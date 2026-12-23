@@ -7,7 +7,7 @@
 // (`show-<way>`, `src/shows.ts`), or why it has none, kept up as it changes; where it isn't up to date (its formula, a
 // source or a cell it reads can't go on), the last value it had, and why; and who it is shared with. A source, a cell
 // under `sources/`, says in words what it does (`src/source-says.ts`), and when the cell it feeds was last set; one that
-// asks an address may be run at once, by Run now.
+// asks an address may be run at once, by Run now, a post once a dialog has asked, as it may be charged for again.
 // The back: its type is chosen before it is written (text, number, markdown, JSON, a formula, a function of other
 // cells, as ((price) => price * 2)({~/price}), code, a generator's body whose numbers are drawn, or a source, said by a
 // field for each part of it), and it is written in that type's own editor (`edit-<type>`, `src/edits.ts`), which
@@ -17,10 +17,9 @@
 // so they go with it wherever it is shared. A code cell's code is run only to draw what it yields, apart from the page
 // (`src/series.ts`). `Cards` is what draws and turns them, for one card here and for every cell in Compute
 // (`catboat/the-cells`). A page that shows a cell its own way defines a `show-<way>`. (An `a-cell` is the doc's thing.)
-import "./catboat-doc.ts";
 import type { CatboatDoc } from "./catboat-doc.ts";
 import { type Edits, shownAs } from "./edits.ts";
-import { PANEL_CSS } from "./panel.ts";
+import { openIn, PANEL_CSS, partOf } from "./panel.ts";
 import { series } from "./series.ts";
 import "./shows.ts";
 import type { Shows, Way } from "./shows.ts";
@@ -31,9 +30,11 @@ import { define } from "./thing.ts";
 const CSS = `${PANEL_CSS}
 #cells { gap: 0.75rem; }
 #cells > li { display: block; padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: 0.75rem; }
-.front header { display: flex; align-items: center; gap: 0.5rem; }
-.front header b { overflow-wrap: break-word; max-width: 60%; }
-.front header small { margin-inline-end: auto; font-size: 0.8rem; opacity: 0.75; }
+/* its type beneath its name, each the width there is beside Edit, however long the name */
+.front header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 0.5rem; }
+.front header b { overflow-wrap: anywhere; }
+.front header small { grid-row: 2; font-size: 0.75rem; opacity: 0.75; }
+.front header button { grid-area: 1 / 2 / span 2; }
 .front code { display: block; margin-block-start: 0.25rem; font-size: 0.85rem; overflow-wrap: anywhere; }
 .front output { display: block; margin-block-start: 0.5rem; overflow-wrap: anywhere; }
 .front .late { display: block; margin-block-start: 0.5rem; font-size: 0.85rem; overflow-wrap: anywhere; }
@@ -65,6 +66,8 @@ show-line small { font-size: 0.8rem; opacity: 0.75; }
 #ways button { text-transform: capitalize; }
 #as [aria-pressed="true"], #ways [aria-pressed="true"] { color: Canvas; background: var(--blue); border-color: transparent; }
 #remove-this { margin-inline-end: auto; }
+/* on a phone, its three answers in one row, and its type in one beside Edit */
+@media (max-width: 30rem) { #edit .answers button, .front header button { padding-inline: 0.5rem; } }
 /* JSON, a formula and code in a fixed width, as written; a code cell's code shown over its lines */
 .fixed, .front code.code { font-family: ui-monospace, monospace; }
 .front code.code { white-space: pre-wrap; }
@@ -90,6 +93,13 @@ const BACK = `<div id="kept" hidden>
     <h2 id="removing-title">Remove <span id="removed"></span>?</h2>
     <p id="removing-said"></p>
     <div class="answers"><button type="button" id="keep">Keep it</button><button class="sure">Remove</button></div>
+  </form>
+</dialog>
+<dialog id="asking" aria-labelledby="asking-title">
+  <form id="ask">
+    <h2 id="asking-title">Ask again now?</h2>
+    <p id="asking-said"></p>
+    <div class="answers"><button type="button" id="not-now">Not now</button><button class="does">Ask again</button></div>
   </form>
 </dialog>`;
 
@@ -149,6 +159,9 @@ function kept(type = "") {
   return { media, shows, options: rest };
 }
 
+/** Whether a cell of this name is a source: one by its name, straight under `sources/`. */
+const isSource = (name: string) => /^sources\/[^/]+$/.test(name);
+
 /** What a member keeps of a cell, to tell whether it was changed: its formula or its value, its type, and who may read
  * it. A formula's value isn't: it changes as what it reads does. */
 const kepts = ({ formula, value, type, shared }: Cell) =>
@@ -158,7 +171,7 @@ const kepts = ({ formula, value, type, shared }: Cell) =>
  * is. An entry no source is said by is JSON, to be put right as it is written. */
 function asOf({ name, formula, type, value }: Cell): As {
   if (formula != null) return "formula";
-  if (/^sources\/[^/]+$/.test(name) && sourceSays(value, "your")) return "source";
+  if (isSource(name) && sourceSays(value, "your")) return "source";
   const { media } = kept(type);
   if (media === "text/markdown") return "markdown";
   if (media === "text/javascript") return "code";
@@ -192,6 +205,7 @@ export abstract class Cards extends HTMLElement {
     const $ = <T extends HTMLElement = HTMLElement>(id: string) => this.$<T>(id);
     $("edit-up").addEventListener("click", () => this.#turn());
     $("keep").addEventListener("click", () => $<HTMLDialogElement>("removing").close());
+    $("not-now").addEventListener("click", () => $<HTMLDialogElement>("asking").close());
     $("remove-this").addEventListener("click", () => {
       $("removed").textContent = this.#turned!;
       // a source is named by no formula: what it is taken from is the cell it sets
@@ -211,6 +225,7 @@ export abstract class Cards extends HTMLElement {
     for (const [id, does] of [
       ["edit", () => this.#save()],
       ["remove", () => this.#remove()],
+      ["ask", () => this.#ask()],
     ] as const)
       $(id).addEventListener("submit", (e) => {
         e.preventDefault();
@@ -222,23 +237,27 @@ export abstract class Cards extends HTMLElement {
     $("cells").addEventListener("focusout", () => (this.#held = undefined));
     $("cells").addEventListener("click", (e) => {
       const button = (e.target as Element).closest<HTMLButtonElement>("button[data-name]");
-      if (button?.dataset.does === "run") void this.#run(button);
-      else if (button) this.editing(this.#rows.get(button.dataset.name!));
+      if (!button) return;
+      const cell = this.#rows.get(button.dataset.name!)!;
+      if (button.dataset.does === "edit") this.editing(cell);
+      else if ((cell.value as { kind: string }).kind !== "post") void this.#run(cell.key);
+      else {
+        this.#asked = cell.key;
+        $("asking-said").textContent =
+          `${cell.name} ${sourceSays(cell.value, "your")}. Asked again, it may be charged for again.`;
+        $<HTMLDialogElement>("asking").showModal();
+      }
     });
   }
 
   /** A part of it, by its id. */
   protected $<T extends HTMLElement = HTMLElement>(id: string) {
-    return this.#root.querySelector<T>(id === "panel" ? `[part~="panel"]` : `#${id}`)!;
+    return partOf<T>(this.#root, id);
   }
 
   /** A doc of cells, opened in it, telling `changed` each change as it comes. */
   protected opened(name: string, changed: () => void) {
-    const doc = Object.assign(document.createElement("catboat-doc") as CatboatDoc, { hidden: true });
-    doc.setAttribute("doc", name);
-    doc.addEventListener("changed", changed);
-    this.#root.append(doc);
-    return doc;
+    return openIn(this.#root, name, changed);
   }
 
   /** The cells a doc of them has now. */
@@ -425,9 +444,16 @@ export abstract class Cards extends HTMLElement {
   }
 
   /** Run a source at once: what it brings is heard as it comes. */
-  async #run(button: HTMLButtonElement) {
-    const no = await this.doc!.write("a-cell", button.dataset.name, { run: true }, this);
-    this.$("why").textContent = no;
+  async #run(key: string) {
+    this.$("why").textContent = await this.doc!.write("a-cell", key, { run: true }, this);
+  }
+
+  /** The post the dialog asks whether to run. */
+  #asked = "";
+  /** Run a post at once, once the dialog has asked. */
+  async #ask() {
+    this.$<HTMLDialogElement>("asking").close();
+    await this.#run(this.#asked);
   }
 
   /** The cell the back is on, as it was turned over, or as it was before it went: none, for a new one. */
@@ -461,17 +487,17 @@ export abstract class Cards extends HTMLElement {
     this.#changing = cell;
     name.readOnly = cell != null || named !== "";
     name.value = named;
-    const as = cell && asOf(cell);
-    // a source is one by its name, which is kept: it is changed as one, and nothing else is made one
+    const as = cell ? asOf(cell) : isSource(named) ? "source" : undefined;
+    // a source is one by its name: where that is kept, or the page's, it is written as one, and nothing else is made one
     $("as").hidden = $("as-is").hidden = as === "source";
     this.#root.querySelector<HTMLElement>('#as [data-as="source"]')!.hidden = name.readOnly;
-    if (cell && as) {
+    if (cell) {
       name.value = cell.name;
-      this.#choose(as, wayOf(cell));
+      this.#choose(as!, wayOf(cell));
       this.#writer().value = as === "formula" ? cell.formula : cell.value;
       $<HTMLInputElement>("currency").value = kept(cell.type).options.currency ?? "";
       $<HTMLInputElement>("everyone").checked = cell.shared.includes("*");
-    } else this.#choose("text");
+    } else this.#choose(as ?? "text");
     this.#turn(cell?.key ?? "");
     (name.readOnly ? $("what") : name).focus();
   }
@@ -557,9 +583,9 @@ export abstract class Cards extends HTMLElement {
     const as = this.#as();
     // added or changed as the back was turned, never by what the list holds: a cell added with a name taken is refused,
     // and says so. A new source is kept under sources/, whether or not it was named there
-    const last = this.#changing && (this.#rows.get(this.#changing.key) ?? this.#changing);
-    // one gone as it was changed is added again: as it was kept, and shared with whom it was
-    const was = this.#turned === "" ? undefined : last;
+    const was = this.#changing && this.#turned !== "" ? this.#rows.get(this.#changing.key) : undefined;
+    // one gone as it was changed is added again: as it was kept, and shared with whom it was, whatever has its name now
+    const last = was ?? this.#changing;
     const named = this.$<HTMLInputElement>("name").value.trim();
     const name = as === "source" ? `sources/${named.replace(/^\/*sources\/+/, "")}` : named;
     // its type and its way, kept in its media type, so they go with it; and of one that is still what it was, its media

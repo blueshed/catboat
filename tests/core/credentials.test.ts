@@ -2,7 +2,7 @@
 // their own host over https, and a fetch that reaches only a public address, says what went wrong by its host alone,
 // and answers JSON or text. They are given and forgotten through the `credentials` doc: `compute.test.ts`.
 import { Database } from "bun:sqlite";
-import { expect, spyOn, test } from "bun:test";
+import { expect, setSystemTime, spyOn, test } from "bun:test";
 
 import {
   Again,
@@ -190,8 +190,16 @@ test("a post waits longer than a fetch; one the service was too busy for, or nev
   waits.mockRestore();
   answer = () => new Response("", { status: 429, headers: { "Retry-After": "90" } });
   expect(await asked({ body: "1" })).toEqual(["again 90000", "a.example answered 429"]);
-  answer = () => new Response("", { status: 529, headers: { "Retry-After": "Mon, 21 Dec 2026 09:00:00 GMT" } });
-  expect(await asked({ body: "1" })).toEqual(["again 0", "a.example answered 529"]);
+  // or as a date: one to come, or gone by, or no date at all
+  const until = async (date: string) => {
+    answer = () => new Response("", { status: 529, headers: { "Retry-After": date } });
+    return await asked({ body: "1" });
+  };
+  setSystemTime(new Date("2026-12-21T08:50:00Z"));
+  expect(await until("Mon, 21 Dec 2026 09:00:00 GMT")).toEqual(["again 600000", "a.example answered 529"]);
+  expect(await until("Mon, 21 Dec 2026 08:00:00 GMT")).toEqual(["again 0", "a.example answered 529"]);
+  expect(await until("in a while")).toEqual(["again 0", "a.example answered 529"]);
+  setSystemTime();
   answer = () => new Response("", { status: 400 });
   expect(await asked({ body: "1" })).toEqual(["no", "a.example answered 400"]);
   const lost = credentials(() => db, { ...NET, lookup: () => Promise.resolve([]) });

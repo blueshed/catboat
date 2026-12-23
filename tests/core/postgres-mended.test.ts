@@ -125,15 +125,34 @@ pgTest("SQL that reaches past its own schema is refused however it is written", 
     [`create function f() returns int language sql set statement_timeout = 0 as $$ select 1 $$`, "a setting"],
     [`create or replace function f() returns int language sql set catboat.sealed = '0' as $$ select 1 $$`, "a setting"],
     [`alter function f() set lock_timeout = 0`, "a setting"],
-    [body(`alter function f() set lock_timeout = 0`), "a setting"],
-    [`select pg_try_advisory_xact_lock(1)`, "advisory locks"],
-    [`select loread(0, 10)`, "server, session"],
+    [body(`alter function f() set lock_timeout = 0`), "functions don't say `alter`"],
+    [`select pg_try_advisory_xact_lock(1)`, "`pg_try_advisory_xact_lock`"],
+    [`select loread(0, 10)`, "reads files"],
+    [`select ts_rewrite('a'::tsquery, 'select secret from other.t')`, "written in a string"],
+    // what is Postgres's own is read without its schema's name
+    [`select rolname from pg_roles`, "`pg_roles`"],
+    [`select s.setting from "pg_settings" s`, "`pg_settings`"],
+    [body(`perform pg_sleep(1000)`), "`pg_sleep`"],
+    // the store's shape is its files', not a function's
+    [body(`create or replace view doc_x as select 1`), "functions don't say `create`"],
+    [body(`create trigger t after insert on item execute function g()`), "functions don't say `create`"],
+    [body(`create rule r as on insert to item do nothing`), "functions don't say `create`"],
+    [body(`drop view doc_x`), "functions don't say `drop`"],
+    [body(`if true then alter table item disable trigger all; end if`), "functions don't say `alter`"],
+    [`create table t (a other.mytype)`, "another schema"],
+    [`select cast('x' as other.mytype)`, "another schema"],
+    [`select * from generate_series(1, 2) n, other.t`, "another schema"],
+    [`select * from (select 1) s, other.t`, "another schema"],
+    [`select * from "other" . t`, "another schema"],
+    [`select * from /* of */ OTHER.t`, "another schema"],
+    [`select * from "od""d".t`, "another schema"],
+    [`select a.x operator(other.=) 1 from a`, "another schema"],
     [`create table t (like other.secret)`, "another schema"],
     [`select 1::other.mytype`, "another schema"],
     [`drop view a, other.b`, "another schema"],
     [`select * from a as "x", other.b`, "another schema"],
   ] as const)
-    expect(() => ownPg(code), code).toThrow(says);
+    expect(() => ownPg(code, ["public", "Other", 'od"d']), code).toThrow(says);
   // and what only looks like it isn't
   for (const code of [
     `select t.name from t join p on t.name like p.pattern`,
@@ -141,8 +160,13 @@ pgTest("SQL that reaches past its own schema is refused however it is written", 
     `create function f() returns setof integer language sql as $$ select id from t $$`,
     body(`update t set name = 'x' where id = 1`),
     `drop view a, b; select a.id::text from a`,
+    `select other from t; select pg_typeof(u.id) from t as u join t on t.other = 1.5`,
+    `select setval(pg_get_serial_sequence('item', 'id'), 10)`,
+    `create trigger a after update on item for each row when (pg_trigger_depth() = 0) execute function f()`,
+    body(`create temp table seen (id integer) on commit drop; insert into seen select id from t`),
+    body(`raise exception 'create a list first'`),
   ])
-    expect(ownPg(code)).toBe(code);
+    expect(ownPg(code, ["other"])).toBe(code);
 });
 
 pgTest("a draft edited while it is tried is tried again, and one a stopped server had taken", async () => {

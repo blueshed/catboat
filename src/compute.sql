@@ -1,7 +1,8 @@
 -- Compute's docs and their rules (`catboat/compute`), made again at each start after the app's SQL. Its tables are
 -- made once (`computeTables`): `catboat_cell`, `catboat_cell_input`, `catboat_cell_dirty`, `catboat_source_set`,
 -- `catboat_source_posts` (when each post source last posted, kept as it is changed or taken away, so neither a restart nor
--- an edit begins its minute again; and what it last sent, so a restart doesn't send it again), `catboat_credential_posts`
+-- an edit begins its minute again; what it last sent, so a restart doesn't send it again; and, its service too busy, when
+-- it asks again and how often it has), `catboat_credential_posts`
 -- (each credential's day, and how many posts were sent with it), `catboat_compute_left` (how often a member of an id was
 -- taken away, as the id may be given again) and `catboat_compute_credential`.
 --
@@ -141,17 +142,20 @@ create trigger catboat_cell_gone after delete on catboat_cell begin
   insert into catboat_cell_dirty (member, path) select old.member, old.path
     where not exists (select 1 from catboat_cell_dirty where member = old.member and path = old.path);
   delete from catboat_source_set where member = old.member and 'sources/' || source = old.path;
-  update catboat_source_posts set sent = null where member = old.member and 'sources/' || source = old.path;
+  update catboat_source_posts set sent = null, next = null, tries = 0
+    where member = old.member and 'sources/' || source = old.path;
   update catboat_cell set trouble = null where old.path glob 'sources/*' and member = old.member and formula is null
     and substr(trouble, 1, length(old.path) + 2) = old.path || ': ';
 end;
 
--- When a source last set its cell, what it last sent and what it said of the cell it feeds are its entry's: changed, none
--- of them is what it says now, and a server started again fetches, or posts, at once.
+-- When a source last set its cell, what it last sent, when it asks a busy service again and what it said of the cell it
+-- feeds are its entry's: changed, as taken away (above), none of them is what it says now, and a server started again
+-- fetches, or posts, at once.
 create trigger catboat_source_said after update of value on catboat_cell
 when old.path glob 'sources/*' and old.value is not new.value begin
   delete from catboat_source_set where member = old.member and 'sources/' || source = old.path;
-  update catboat_source_posts set sent = null where member = old.member and 'sources/' || source = old.path;
+  update catboat_source_posts set sent = null, next = null, tries = 0
+    where member = old.member and 'sources/' || source = old.path;
   update catboat_cell set trouble = null where member = old.member and formula is null
     and substr(trouble, 1, length(old.path) + 2) = old.path || ': ';
 end;

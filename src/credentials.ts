@@ -11,7 +11,7 @@
 import type { Database } from "bun:sqlite";
 
 import { readBounded } from "./files.ts";
-import { has } from "./forward.ts";
+import { forward, has } from "./forward.ts";
 import type { Json } from "./shinko/formula.ts";
 import type { Sent } from "./sources.ts";
 
@@ -32,7 +32,9 @@ export type Net = {
 };
 export const NET: Net = { fetch: (url, init) => fetch(url, init), lookup: (host) => Bun.dns.lookup(host) };
 
-const MAX_BODY = 1 << 20;
+/** The most a cell holds, as JSON in bytes, and so the most read of an answer (a member's own write is held to it by
+ * `compute.sql`). */
+export const MAX_VALUE = 1 << 20;
 /** How long a fetch waits for its answer, and a post, whose service may think before it says anything. */
 const WAIT = 10_000;
 export const POST_WAIT = 120_000;
@@ -56,20 +58,28 @@ const REFUSES = new Set([401, 403]);
 /** What Bun says of an address it couldn't connect to, before anything was sent: another of the host's is tried. */
 const UNCONNECTED = new Set(["ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "EADDRNOTAVAIL", "FailedToOpenSocket"]);
 
+/** How long a service says to wait (its `Retry-After`, in seconds or as a date), in milliseconds; 0, where it doesn't. */
+function waitOf(said: string | null) {
+  const ms = /^\d+$/.test(said ?? "") ? Number(said) * 1000 : Date.parse(said ?? "") - Date.now();
+  return ms > 0 ? ms : 0;
+}
+
 /** One credential as it may be told: never its value. */
 export type Told = { name: string; host: string; header?: string; query?: string; posts: boolean };
 
 /** The credentials' table: each kept by its member and name, and an address it is asked to be checked at (`checking`)
  * and how one last answered it (`checked`). */
-export function credentialTables(db: Database) {
+export function credentialTables(db: Database, step = forward(db)) {
   db.run(`create table if not exists catboat_compute_credential (who text not null, name text not null,
     host text not null, header text, query text, value text not null, checking text, checked text,
     posts integer not null default 0, primary key (who, name))`);
-  if (!has(db, "catboat_compute_credential", "checked"))
-    db.run(`alter table catboat_compute_credential add column checking text;
-      alter table catboat_compute_credential add column checked text`);
-  if (!has(db, "catboat_compute_credential", "posts"))
-    db.run(`alter table catboat_compute_credential add column posts integer not null default 0`);
+  step("compute's credentials are checked, and may post", () => {
+    if (!has(db, "catboat_compute_credential", "checked"))
+      db.run(`alter table catboat_compute_credential add column checking text;
+        alter table catboat_compute_credential add column checked text`);
+    if (!has(db, "catboat_compute_credential", "posts"))
+      db.run(`alter table catboat_compute_credential add column posts integer not null default 0`);
+  });
 }
 
 const NAME = /^[\w-]{1,40}$/;
@@ -235,13 +245,11 @@ export function credentials(db: () => Database, net: Net = NET) {
       const refused = name !== undefined && REFUSES.has(answer.status);
       const said = `${at.host} answered ${answer.status}${refused ? `: ${REFUSED}` : ""}`;
       if (!BUSY.has(answer.status)) throw new Error(said);
-      // how long to wait, where it says so in seconds
-      const after = Number(answer.headers.get("Retry-After"));
-      throw new Again(said, after > 0 ? after * 1000 : 0);
+      throw new Again(said, waitOf(answer.headers.get("Retry-After")));
     }
     // read as it comes, and stopped once it is more than a value may hold, counted in bytes
     const bytes = answer.body
-      ? await readBounded(answer.body, MAX_BODY).catch(() => {
+      ? await readBounded(answer.body, MAX_VALUE).catch(() => {
           throw new Error(`${at.host} stopped as it answered${had}`);
         })
       : Buffer.alloc(0);

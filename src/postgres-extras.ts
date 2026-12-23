@@ -15,7 +15,7 @@ import {
   type Write,
 } from "./catboat.ts";
 import filesTablesSql from "./files.pg.sql" with { type: "text" };
-import { disposition, type FilesOptions, heldPass, ifNoneMatch, openKept, type Store, wait } from "./files.ts";
+import { disposition, type FilesOptions, ifNoneMatch, openKept, type Store, wait } from "./files.ts";
 import { deepEqual, diffPatch, guardedPatch, parsePointer, PatchError, type PatchOp } from "./patch.ts";
 import {
   isPassing,
@@ -70,8 +70,11 @@ export const postgresFilePaths =
     };
   };
 
+/** For an app that tries assemblies: whose Preview a pass is, and its copy. */
+export const previews = new WeakMap<Catboat, (pass: string) => Promise<{ who: Who; t: Catboat } | undefined>>();
+
 /** `/file/:name` route for Postgres apps (`GET`/`HEAD`/`PUT`), matching `catboat/files` quotas, ETag revalidation,
- * crash-safe sweep staging, and Preview copy reads (`?pass=` with `"try"` scope). */
+ * crash-safe sweep staging, and Preview copy reads (`?pass=` with a Preview's). */
 export function postgresFiles(
   s: Catboat,
   store: PostgresDocStore,
@@ -342,14 +345,14 @@ export function postgresFiles(
       try {
         const at = new URL(req.url).searchParams;
         const given = at.get("pass");
-        const tryHeld = given == null ? undefined : heldPass(s, given, "try");
-        const dbPass = given != null && !tryHeld ? await verifyPgPass(store, s, given, "file") : undefined;
-        const me = given == null ? await s.whoOfAsync(req, guest ?? s.guest()) : (tryHeld?.who ?? dbPass?.who ?? null);
+        const tried = given == null ? undefined : await previews.get(s)?.(given);
+        const dbPass = given != null && !tried ? await verifyPgPass(store, s, given, "file") : undefined;
+        const me = given == null ? await s.whoOfAsync(req, guest ?? s.guest()) : (tried?.who ?? dbPass?.who ?? null);
         if (req.method === "GET" || req.method === "HEAD")
-          return await give(req, me, at.get("doc") ?? "", me == null ? s : tryHeld?.copy);
+          return await give(req, me, at.get("doc") ?? "", me == null ? s : tried?.t);
         if (me == null) return shut();
         if (req.method === "PUT")
-          return tryHeld?.copy ? no(403, "a file isn't kept while an assembly is tried") : await keep(req, me);
+          return tried ? no(403, "a file isn't kept while an assembly is tried") : await keep(req, me);
         return new Response("a file is GET, HEAD or PUT", { status: 405, headers: { allow: "GET, HEAD, PUT" } });
       } catch (e) {
         return orUnavailable(e);
@@ -816,10 +819,11 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
         insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data)
         values (${who}, ${w.doc}, ${w.kind}, ${keyJson}::text::jsonb, ${op}, ${undoData}, ${redoData})
       `;
+      // a member and their agents have `max` between them, as the member steps back through them all
       await tx`
         delete from catboat_undo
         where id in (
-          select id from catboat_undo where who = ${who} and undone = 0 order by id desc offset ${max}
+          select id from catboat_undo where who = any(${all}::text[]) and undone = 0 order by id desc offset ${max}
         )
       `;
     };

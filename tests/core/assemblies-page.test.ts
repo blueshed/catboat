@@ -538,14 +538,14 @@ test("a row says what the assembly needs of each member: its sources, cells and 
     "quoted.sql": "create view doc_q as select json_object('x', '--', 'v', c.value) from catboat_cell c;",
     "links.sql": "create view doc_l as select token from catboat_link;",
     "open.sql": "select 'never closed catboat_cell",
-    // what undoes a cell's change holds what it was
+    // what undoes a change holds what was there, whatever doc it was in
     "steps.sql": "create view doc_s as select undo_data from catboat_undo;",
   });
   await drawn();
   expect(part(row, "account").textContent).toBe(
     "Adds all.sql; keys.sql; none.sql; quoted.sql; links.sql; open.sql; steps.sql. Its SQL can read every member's cells, " +
-      "shared or not: all.sql, quoted.sql, open.sql, steps.sql. Its SQL can open members' credentials and sign-in links: keys.sql, " +
-      "links.sql.",
+      "shared or not: all.sql, quoted.sql, open.sql. Its SQL can read what members changed, in every doc, and what it was " +
+      "before: steps.sql. Its SQL can open members' credentials and sign-in links: keys.sql, links.sql.",
   );
 });
 
@@ -611,6 +611,14 @@ test("an Approve held back until it is previewed says so, and a tap on it opens 
   expect(part<HTMLDialogElement>(row, "trying").open).toBe(true);
   expect(asked.splice(0)).toEqual([]);
   part(row, "close").click();
+  // whoever approves has that one button to Preview; anyone else, who isn't shown Approve, has Preview
+  const once = part(row, "try").hidden;
+  row.setAttribute("data-approves", "1");
+  await drawn();
+  const held = part(row, "try").hidden;
+  row.setAttribute("data-seen", "6");
+  await drawn();
+  expect([once, held, part(row, "try").hidden, listed.textContent]).toEqual([false, true, false, "Approve"]);
 });
 
 /** The page Preview shows, inside the document that holds it; "" when none is drawn. */

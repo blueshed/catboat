@@ -37,7 +37,9 @@
 //                                                       Changed, or asked to run, while a post is out, it sends nothing
 //                                                       beside it: it waits for that answer, and once answered, what
 //                                                       was sent counts as sent, unless it now posts to another
-//                                                       address, or with other headers: that is asked anew
+//                                                       address, or with other headers: that is asked anew (another
+//                                                       credential asks the same of the same service, and may not
+//                                                       be charged for it twice)
 //
 // `into` is the member's own (`~/…`), not under `~/sources`, and fed by one source; `from` is any path they can read.
 // Each sets `into` with the type of what it holds (`text/plain` for the time and a fetch's words, `application/json`
@@ -230,8 +232,9 @@ export type Cells = {
 };
 
 /** A post source's last post, as a time in ms, kept by the store, so a restart or an edit doesn't begin its minute again;
- * and what it sent that isn't to be sent again (`sent`, its hash), and whether that is `done`: answered, or said to fail. */
-export type Posts = { last: number; sent?: string; done?: boolean };
+ * what it sent that isn't to be sent again (`sent`, its hash), and whether that is `done`: answered, or said to fail; and
+ * where its service is too busy, when it is asked `next`, and how many `tries` it has had. */
+export type Posts = { last: number; sent?: string; done?: boolean; next?: number; tries?: number };
 /** A credential's day: when it began, in ms, and how many posts were sent with it since, by all its member's sources, those
  * since changed or taken away among them. */
 export type Day = { day: number; posts: number };
@@ -349,7 +352,8 @@ export function sources(
       if (!web) throw new Error("this server posts nothing");
       const post_ = web;
       const { url, from, into, credential, headers } = source;
-      const where = JSON.stringify([url, headers]);
+      // by the headers' names and words, whatever order or case they are said in
+      const where = JSON.stringify([url, ...new Headers(headers)]);
       /** The post source begun: after the post that was out (`flown`), where there was one. */
       const post = (flown?: Flown) => {
         // when it last posted, as the store keeps it: neither a restart nor an edit begins its minute again
@@ -359,8 +363,18 @@ export function sources(
         // what was answered counts as sent, where it is what this one would ask
         const answered = flown?.where === where ? flown : undefined;
         let sent = starting ? kept.sent : answered?.asks;
+        // when it may post next: a minute after its last, or later where the service is too busy, and how often it has
+        // been; started again as it was, it goes on with both
+        const busy: Partial<Posts> = starting ? kept : {};
+        let next_ = busy.next ?? last + POST_GAP;
+        let tries = busy.tries ?? 0;
         const keep = (done: boolean) =>
-          cells.posted(id, { last, ...(sent !== undefined && { sent }), done }, credential, { ...dayOf(credential) });
+          cells.posted(
+            id,
+            { last, ...(sent !== undefined && { sent }), done, ...(tries && { next: next_, tries }) },
+            credential,
+            { ...dayOf(credential) },
+          );
         /** Why its last post failed, if it did. */
         let failed: string | undefined;
         const failing = (e: Error) => says((failed = e.message));
@@ -370,9 +384,6 @@ export function sources(
               "the server stopped before its answer came: it may have been charged for, and is asked again once from changes"),
           );
         if (flown) void keep(true).catch(unkept);
-        /** When it may post next: a minute after its last, or later where the service is too busy. */
-        let next_ = last + POST_GAP;
-        let tries = 0;
         // how deep the set that last changed `from` was: one fed by what it answers stops before it posts past the deepest
         let seen = JSON.stringify(cells.get(from));
         let deep = 0;
@@ -394,7 +405,6 @@ export function sources(
         let waiting: (() => unknown) | undefined;
         stops.push(() => waiting?.());
         const wait = (ms: number) => {
-          waiting?.();
           waiting = timers.after(ms, () => {
             waiting = undefined;
             due();
@@ -404,6 +414,9 @@ export function sources(
         const due = () => {
           // one stopped as a commit is being told may hear it still
           if (!live || posting) return;
+          // whether it waits, and for what, is worked out anew
+          waiting?.();
+          waiting = undefined;
           const now = timers.now().getTime();
           const value = cells.get(from);
           if (value === undefined) return idle();

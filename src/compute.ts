@@ -13,7 +13,7 @@ import type { Database } from "bun:sqlite";
 
 import { type Catboat, No, viewOf, type Who, type Write } from "./catboat.ts";
 import rules from "./compute.sql" with { type: "text" };
-import { credentials, credentialTables, given, NET, type Net, REFUSED } from "./credentials.ts";
+import { credentials, credentialTables, given, MAX_VALUE, NET, type Net, REFUSED } from "./credentials.ts";
 import { forward, has } from "./forward.ts";
 import needs from "./needs.sql" with { type: "text" };
 import { check, FormulaError, type HostFunction, type Json, refs, run } from "./shinko/formula.ts";
@@ -84,20 +84,32 @@ export function computeTables(db: Database) {
     create table if not exists catboat_source_set (member integer not null, source text not null, at text not null,
       primary key (member, source)) without rowid;
     create table if not exists catboat_source_posts (member integer not null, source text not null,
-      last text not null, sent text, done integer, primary key (member, source)) without rowid;
+      last text not null, sent text, done integer, next text, tries integer not null default 0,
+      primary key (member, source)) without rowid;
     create table if not exists catboat_credential_posts (member integer not null, credential text not null,
       day text not null, posts integer not null, primary key (member, credential)) without rowid;
     create table if not exists catboat_compute_left (member integer primary key, times integer not null)`);
-  if (!has(db, "catboat_cell", "trouble")) db.run(`alter table catboat_cell add column trouble text`);
-  if (!has(db, "catboat_cell", "asked")) db.run(`alter table catboat_cell add column asked integer not null default 0`);
-  if (!has(db, "catboat_source_posts", "sent"))
-    db.run(`alter table catboat_source_posts add column sent text;
-      alter table catboat_source_posts add column done integer`);
-  // a day's count was each source's: it is each credential's
-  if (has(db, "catboat_source_posts", "posts"))
-    db.run(`alter table catboat_source_posts drop column day;
-      alter table catboat_source_posts drop column posts`);
-  credentialTables(db);
+  // a store begun before each of these was kept
+  step("compute's cells say why they are late, and its posts what they sent and when they go again", () => {
+    if (!has(db, "catboat_cell", "trouble")) db.run(`alter table catboat_cell add column trouble text`);
+    if (!has(db, "catboat_cell", "asked"))
+      db.run(`alter table catboat_cell add column asked integer not null default 0`);
+    if (!has(db, "catboat_source_posts", "sent"))
+      db.run(`alter table catboat_source_posts add column sent text;
+        alter table catboat_source_posts add column done integer`);
+    if (!has(db, "catboat_source_posts", "tries"))
+      db.run(`alter table catboat_source_posts add column next text;
+        alter table catboat_source_posts add column tries integer not null default 0`);
+    // a day's count was each source's: it is each credential's, all that posted with it together
+    if (has(db, "catboat_source_posts", "posts"))
+      db.run(`insert into catboat_credential_posts (member, credential, day, posts)
+          select p.member, c.value ->> 'credential', max(p.day), sum(p.posts)
+          from catboat_source_posts p join catboat_cell c on c.member = p.member and c.path = 'sources/' || p.source
+          where c.value ->> 'credential' is not null and unixepoch(p.day) > unixepoch('now', '-1 day') group by 1, 2;
+        alter table catboat_source_posts drop column day;
+        alter table catboat_source_posts drop column posts`);
+  });
+  credentialTables(db, step);
   // compute was shinko's peers, each kept as a snapshot and its changes, a trial no store was released with: its cells
   // are rows now, made anew. A store that holds that trial's cells isn't brought forward, and keeps them, until they
   // are taken away by hand
@@ -503,9 +515,6 @@ function inOrder(keys: Iterable<string>, next: Map<string, string[]>): string[][
   return groups.reverse();
 }
 
-/** The most a cell holds, as JSON (a person's write is held to it by `compute.sql`). */
-const MAX_VALUE = 1_048_576;
-
 /** A cell of `member`'s at `path` set to `value` by a source of theirs, while its entry says what it said as it began
  * (checked in the transaction that sets it: a source changed or taken away since sets nothing, and what replaced it
  * stands); its type with it if one is said (the way the member chose it shows kept, where it is the same type), and
@@ -740,13 +749,20 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
         .get(member, id, path.replace(/^~\//, ""))?.at,
     posts: (id) => {
       const kept = s.db
-        .query<{ last: string; sent: string | null; done: number }, [number, string]>(
-          `select last, sent, done from catboat_source_posts where member = ? and source = ?`,
-        )
+        .query<
+          { last: string; sent: string | null; done: number; next: string | null; tries: number },
+          [number, string]
+        >(`select last, sent, done, next, tries from catboat_source_posts where member = ? and source = ?`)
         .get(member, id);
       if (!kept) return undefined;
-      const { last, sent, done } = kept;
-      return { last: Date.parse(last), ...(sent !== null && { sent }), done: !!done };
+      const { last, sent, done, next, tries } = kept;
+      return {
+        last: Date.parse(last),
+        ...(sent !== null && { sent }),
+        done: !!done,
+        ...(next !== null && { next: Date.parse(next) }),
+        tries,
+      };
     },
     day: (credential) => {
       const kept = s.db
@@ -756,18 +772,22 @@ export function compute(s: Catboat, { timers = TIMERS, net = NET }: ComputeOptio
         .get(member, credential);
       return kept ? { day: Date.parse(kept.day), posts: kept.posts } : undefined;
     },
-    posted: (id, { last, sent, done }, credential, { day, posts }) =>
+    posted: (id, { last, sent, done, next, tries = 0 }, credential, { day, posts }) =>
       batched((on) => {
+        const at = (ms: number) => new Date(ms).toISOString();
         on.run(
-          `insert into catboat_source_posts (member, source, last, sent, done) values (?1, ?2, ?3, ?4, ?5)
-           on conflict (member, source) do update set last = ?3, sent = ?4, done = ?5`,
-          [member, id, new Date(last).toISOString(), sent ?? null, done ? 1 : 0],
+          `insert into catboat_source_posts (member, source, last, sent, done, next, tries)
+           values (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+           on conflict (member, source) do update set last = ?3, sent = ?4, done = ?5, next = ?6, tries = ?7`,
+          [member, id, at(last), sent ?? null, done ? 1 : 0, next === undefined ? null : at(next), tries],
         );
-        on.run(
-          `insert into catboat_credential_posts (member, credential, day, posts) values (?1, ?2, ?3, ?4)
-           on conflict (member, credential) do update set day = ?3, posts = ?4`,
-          [member, credential, new Date(day).toISOString(), posts],
-        );
+        // one that hasn't been posted with has no day
+        if (posts)
+          on.run(
+            `insert into catboat_credential_posts (member, credential, day, posts) values (?1, ?2, ?3, ?4)
+             on conflict (member, credential) do update set day = ?3, posts = ?4`,
+            [member, credential, at(day), posts],
+          );
       }),
     late: (id, into, asked = true) =>
       batched((on) => {

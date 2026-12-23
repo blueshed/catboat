@@ -49,6 +49,20 @@ create table if not exists catboat_assembly_seen (
   primary key (assembly, member)
 );
 
+-- A Preview that is open: the schema that is its copy, so that whichever server is asked for its code or a file, or by an
+-- agent for its docs, finds it. It is taken away as its page goes.
+create table if not exists catboat_preview (
+  id text primary key,
+  pass text not null unique,
+  who text not null,
+  link text not null,
+  assembly integer not null,
+  draft integer not null,
+  version integer not null,
+  copy text not null,
+  until bigint not null
+);
+
 create index if not exists catboat_assembly_by on catboat_assembly (by);
 create index if not exists catboat_assembly_live_assembly on catboat_assembly_live (assembly);
 create unique index if not exists catboat_assembly_version on catboat_assembly (version) where version is not null;

@@ -66,8 +66,9 @@ A name says what it is: lower-case letters, digits, dots and hyphens, starting w
   by its name; or on one another live file needs by the same name to be something else, as a member's cells are named
   once for every app: name yours under the app's own word, as `harbour/wind`. The person approving reads them beside the
   rest, each source with where it reaches and whose credential it takes. They are told too of SQL that names
-  `catboat_cell`, `doc_cells` or `catboat_undo`, which reads every member's cells, shared or not, and of SQL that names `decrypt`,
-  `catboat_compute_credential` or `catboat_link`, which can open members' credentials and sign-in links: read `cells`,
+  `catboat_cell` or `doc_cells`, which reads every member's cells, shared or not; `catboat_undo`, which reads what members
+  changed in every doc; or `decrypt`, `catboat_compute_credential` or `catboat_link`, which can open members' credentials
+  and sign-in links: read `cells`,
   `cells/<id>` and `cells/*` as docs. Once live, each member sets them up from their
   `needs` doc, in Needs at their page: each as it is said, or a cell another member shares used in its place (a cell
   the file shares with everyone, as a limit, is each member's own, and offers no one else's). A formula changed by a

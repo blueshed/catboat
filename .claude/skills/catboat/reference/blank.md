@@ -142,8 +142,9 @@ const started = await blankPostgres(new SQL(pgUrl), page, {
   orphaned), Preview iframe + MCP `trial` join, transactional approval + cross-replica `NOTIFY "*"`, versioned `/code/*`,
   revert, files (`Bun.s3` / GCS / folder), undo/redo, `AUTH`, and `TRAIL=1` all work on PostgreSQL. Live pages, guest
   `/code/p/:pass/*`, and agent `/file/:name?pass=*` passes are backed by `catboat_pass` and work across replicas without
-  sticky sessions; interactive Preview sessions (`try` WebSocket + MCP `trial` join) live in the replica that opened
-  them (use session affinity when previewing on multiple replicas; see todo 434).
+  sticky sessions. So does a Preview: its page's WebSocket stays with the replica that made its copy, and
+  `catboat_preview` says where the copy is, so any replica serves its code and files, and an agent that joins it by its
+  `trial` ID writes from any.
 - **Trial isolation**: draft `*.sql` on PostgreSQL requires `POSTGRES_TRIAL_URL` pointing at a dedicated login role with
   no rights but its own (`CREATE ROLE catboat_trial LOGIN PASSWORD '...' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
   GRANT CONNECT ON DATABASE <db> TO catboat_trial;`). One that is in another role, may make a role or a database, or has
@@ -151,8 +152,10 @@ const started = await blankPostgres(new SQL(pgUrl), page, {
   right was given to it or to `PUBLIC` (before PostgreSQL 15: `REVOKE CREATE ON SCHEMA public FROM PUBLIC`). Without
   `POSTGRES_TRIAL_URL`, JS/CSS-only drafts still run and draft `*.sql` is refused. `ownPg()` also blocks `DO`, dynamic `EXECUTE`,
   `U&"..."`, `SET SCHEMA`, `set_config`, role/search_path changes, a function's own settings, advisory locks,
-  notifications, server I/O, and cross-schema qualifiers. It reads the SQL as text, so it is a second look: the trial
-  role's rights and a person's approval are what hold (todo 435).
+  notifications, files and other databases, a name of PostgreSQL's own (`pg_…`, but for `pg_typeof`, `pg_trigger_depth` and
+  `pg_get_serial_sequence`), any of the database's other schemas, and a function that makes, alters or drops anything but a
+  `temp` table. It reads the SQL as text, so it is a second look (a name put together as it runs isn't seen): the trial
+  role's rights and a person's approval are what hold.
 - **MCP instructions**: `postgresAssemblies.words` appends `src/assemblies.pg.md` to `read_instructions` and serves
   [PostgreSQL in CatBoat](postgres.md) as the `postgres` named reference so agents write PostgreSQL views, triggers,
   and migrations directly.

@@ -21,7 +21,7 @@
 import type { Database } from "bun:sqlite";
 
 import { absolute } from "./compute.ts";
-import { placed } from "./credentials.ts";
+import { MAX_VALUE, placed } from "./credentials.ts";
 import { check, type Json } from "./shinko/formula.ts";
 import { MAX_SOURCES, sourceOf } from "./sources.ts";
 
@@ -41,7 +41,6 @@ export type Needs = { cells: Record<string, CellNeed>; credentials: Record<strin
 
 /** A name as a cell's is (`src/compute.sql`): a path of words, no ~, *, { or }, no space, and no part empty or a dot. */
 const PATH = /^(?!(.*\/)?\.\.?(\/|$))[^\s~*{}/]+(\/[^\s~*{}/]+)*$/;
-const MAX_VALUE = 1 << 20;
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 /** Why a need can't be, said by its name. */

@@ -94,15 +94,15 @@ Also enforced across all three backends (`todos 303, 297 & 304`):
 
 Blank's architecture ports to Postgres; existing SQLite-dialect SQL (`json_group_array`, `json_each`, `raise(abort, ...)`, `sqlite_master`) and binary `db.serialize()` snapshots do not auto-translate.
 
-| Blank piece                                                        | SQLite / `:memory:` + GCS             | Postgres (`Bun.SQL`)                                                                                                                    |
-| ------------------------------------------------------------------ | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `code`, `assemblies`, `version`, `seen`                            | SQLite tables                         | Postgres tables (`src/assemblies.pg.{tables,rules,}.sql`, wired via `postgresAssemblies()`)                                             |
-| **Dry-run trial** (building phase 3)                               | `db.serialize()` + child process      | JS validation (`faults()`) + isolated `trial_bg_*` schema (`search_path`, timeouts, `trialSql` required for draft SQL, orphan sweep)    |
-| **Frame copy** (building phase 4, shared browser + MCP `trial` ID) | In-memory copy + `relay` + `trial` ID | Same `mcp.ts` + `an-assembly.ts` pointing at the frame's `trial_pv_*` `PostgresDocStore` handle (sticky sessions per preview, todo 434) |
-| **Approve** (atomic install)                                       | SQLite transaction                    | Advisory-locked transactional Postgres DDL (`BEGIN` -> DDL + views + triggers + unique `version` -> `COMMIT` + `NOTIFY "*"`)            |
-| **App again** (open pages)                                         | Single-process publish of `a-plan`    | `NOTIFY "*"` wakes every Bun -> each invalidates view cache and publishes `a-plan` to its sockets                                       |
-| **Assembly SQL**                                                   | SQLite views + `INSTEAD OF` triggers  | Postgres-native views + PL/pgSQL `INSTEAD OF` triggers (guided by `.claude/skills/catboat/reference/postgres.md`)                       |
-| **Files, trail & undo**                                            | `catboat/files`, `trail`, `undo`      | `postgresFiles` (multi-replica `catboat_pass`), `postgresTrail`, `postgresUndo` (savepoint probes, MCP `file_path`/image blocks)        |
+| Blank piece                                                        | SQLite / `:memory:` + GCS             | Postgres (`Bun.SQL`)                                                                                                                       |
+| ------------------------------------------------------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `code`, `assemblies`, `version`, `seen`                            | SQLite tables                         | Postgres tables (`src/assemblies.pg.{tables,rules,}.sql`, wired via `postgresAssemblies()`)                                                |
+| **Dry-run trial** (building phase 3)                               | `db.serialize()` + child process      | JS validation (`faults()`) + isolated `trial_bg_*` schema (`search_path`, timeouts, `trialSql` required for draft SQL, orphan sweep)       |
+| **Frame copy** (building phase 4, shared browser + MCP `trial` ID) | In-memory copy + `relay` + `trial` ID | Same `mcp.ts` + `an-assembly.ts` pointing at the frame's `trial_pv_*` `PostgresDocStore` handle, found by any replica in `catboat_preview` |
+| **Approve** (atomic install)                                       | SQLite transaction                    | Advisory-locked transactional Postgres DDL (`BEGIN` -> DDL + views + triggers + unique `version` -> `COMMIT` + `NOTIFY "*"`)               |
+| **App again** (open pages)                                         | Single-process publish of `a-plan`    | `NOTIFY "*"` wakes every Bun -> each invalidates view cache and publishes `a-plan` to its sockets                                          |
+| **Assembly SQL**                                                   | SQLite views + `INSTEAD OF` triggers  | Postgres-native views + PL/pgSQL `INSTEAD OF` triggers (guided by `.claude/skills/catboat/reference/postgres.md`)                          |
+| **Files, trail & undo**                                            | `catboat/files`, `trail`, `undo`      | `postgresFiles` (multi-replica `catboat_pass`), `postgresTrail`, `postgresUndo` (savepoint probes, MCP `file_path`/image blocks)           |
 
 ## Two authoring modes
 

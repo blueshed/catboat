@@ -2,7 +2,7 @@
 // one given in a dialog and listed without its value, a refusal said in the dialog, one tried as it is given (and so
 // kept) and beside it once kept, and one forgotten in another, each through the `credentials` doc. A try reaches
 // nothing here: each is refused before it would.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
 import { app, database } from "catboat/app";
 
@@ -43,8 +43,11 @@ afterAll(async () => {
 test("opened, it lists none; one given is listed by its name, host and where it goes, never its value", async () => {
   document.body.innerHTML = `<catboat-doc doc="members"></catboat-doc><the-credentials></the-credentials>`;
   el = document.querySelector<Shown>("the-credentials")!;
+  const faults = spyOn(console, "error").mockImplementation(() => {});
   el.show();
   await until(() => !$("none").hidden, "none yet");
+  expect(faults.mock.calls).toEqual([]);
+  faults.mockRestore();
   expect([open("panel"), $("why").textContent]).toEqual([true, ""]);
   give({ name: "finnhub", host: "Finnhub.io", where: "header", place: "X-Finnhub-Token", value: KEY });
   await until(() => listed().length === 1, "listed");

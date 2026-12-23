@@ -20,7 +20,8 @@ export type Options = {
   owner?: object;
 };
 
-/** `catboat_*` tables owned by the library and their required columns. */
+/** `catboat_*` tables owned by the library, and the columns each has had since it was first made. One added since isn't
+ * here: a store has it once the part it belongs to is on, and this is asked before that. */
 const OWNED_TABLES: Record<string, string[]> = {
   catboat_forward: ["name", "at"],
   catboat_link: ["id", "token", "member", "label", "until"],
@@ -95,7 +96,7 @@ const OWNED_OTHER: Record<string, "view" | "trigger" | "index"> = {
   catboat_assembly_live_assembly: "index",
   catboat_trail_doc: "index",
   catboat_trail_who: "index",
-  catboat_undo_of: "view",
+  catboat_undo_next: "view",
   catboat_undo_in: "trigger",
   catboat_undo_up: "trigger",
   catboat_undo_link_gone: "trigger",

@@ -3,7 +3,7 @@
 // its type chosen before it is written and nothing written guessed at, the way it shows chosen from those its type
 // offers, shared with everyone or not, or removed once a dialog asks. What is written on the back is kept as the list
 // changes around it.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
 import { app, database } from "catboat/app";
 
@@ -264,8 +264,27 @@ test("what is written on a back is kept as the list changes around it, and a car
   $<HTMLFormElement>("edit").requestSubmit();
   await until(() => turned() === undefined && listed().length === 3, "added again");
   expect((s.read(1, "cells") as any[]).find((c) => c.key === "plan").fields.shared).toEqual([7]);
+  // gone as it is changed, and another added by its name: what is saved is what was turned over, refused, not the other's
+  button("Edit plan").click();
   me.rm("~/plan");
   await until(() => listed().length === 2, "gone again");
+  s.write(1, { doc: "cells", kind: "a-cell", fields: { name: "plan", json: '"words"', shared: ["*"] } });
+  await until(() => listed().length === 3, "another by its name");
+  const doc = el.shadowRoot!.querySelector<HTMLElement & { write(...said: unknown[]): Promise<string> }>(
+    "catboat-doc",
+  )!;
+  const wrote = spyOn(doc, "write");
+  $<HTMLFormElement>("edit").requestSubmit();
+  await until(() => $("editing-said").textContent.startsWith("there is a cell called plan"), "refused");
+  expect(wrote.mock.calls[0]!.slice(0, 3)).toEqual([
+    "a-cell",
+    null,
+    { name: "plan", formula: null, json: '{"a":3}', type: "application/json; shows=tree", shared: [7] },
+  ]);
+  wrote.mockRestore();
+  $("edit-up").click();
+  me.rm("~/plan");
+  await until(() => listed().length === 2, "gone for good");
 });
 
 test("what is written stays as the type is made a source and back", () => {

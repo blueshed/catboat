@@ -8,9 +8,8 @@
 //
 //   <the-credentials id="credentials"></the-credentials>
 //   <button slot="mine" onclick="credentials.show()">Credentials</button>
-import "./catboat-doc.ts";
 import type { CatboatDoc } from "./catboat-doc.ts";
-import { PANEL_CSS } from "./panel.ts";
+import { openIn, PANEL_CSS, partOf } from "./panel.ts";
 import { define } from "./thing.ts";
 
 const HTML = `<style>${PANEL_CSS}</style>
@@ -189,11 +188,7 @@ export class TheCredentials extends HTMLElement {
 
   /** The member's `credentials`, opened once. */
   #open() {
-    if (this.#doc) return;
-    this.#doc = Object.assign(document.createElement("catboat-doc") as CatboatDoc, { hidden: true });
-    this.#doc.setAttribute("doc", "credentials");
-    this.#doc.addEventListener("changed", () => this.#list());
-    this.#root.append(this.#doc);
+    this.#doc ??= openIn(this.#root, "credentials", () => this.#list());
   }
 
   /** Once the member's credentials are in, whole: the doc says its `rev` once it is told them. */
@@ -206,7 +201,7 @@ export class TheCredentials extends HTMLElement {
   }
 
   #$<T extends HTMLElement = HTMLElement>(id: string) {
-    return this.#root.querySelector<T>(id === "panel" ? `[part~="panel"]` : `#${id}`)!;
+    return partOf<T>(this.#root, id);
   }
 
   /** What the member has, as the doc has it now: never a value. A check asked is said once it is answered. */

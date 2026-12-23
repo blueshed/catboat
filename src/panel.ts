@@ -2,7 +2,24 @@
 // it asks in, as the page asks a thing's question (page.css): a thin line, buttons to the right, what it does furthest
 // right, in the blue, or in red where it can't be undone; a field drawn as the page's are; what went wrong in red.
 // A panel is no taller than the window: its heading and words stay at its top, Add and Close in one row at its foot,
-// and its list alone scrolls between them, however long it grows.
+// and its list alone scrolls between them, however long it grows. And how each finds its parts, and opens a doc in it.
+import "./catboat-doc.ts";
+import type { CatboatDoc } from "./catboat-doc.ts";
+
+/** A part of a panel, by its id, or `panel`, the panel itself. */
+export const partOf = <T extends HTMLElement = HTMLElement>(root: ShadowRoot, id: string) =>
+  root.querySelector<T>(id === "panel" ? `[part~="panel"]` : `#${id}`)!;
+
+/** A doc opened in a panel, out of sight, telling `changed` each change from here on: whoever opens it has it by then, and
+ * draws what it holds so far. */
+export function openIn(root: ShadowRoot, name: string, changed: () => void) {
+  const doc = Object.assign(document.createElement("catboat-doc") as CatboatDoc, { hidden: true });
+  doc.setAttribute("doc", name);
+  root.append(doc);
+  doc.addEventListener("changed", changed);
+  return doc;
+}
+
 const RED = "light-dark(#b3261e, #ff8a80)";
 export const PANEL_CSS = `
 /* what is hidden stays hidden, whatever display a rule gives it */

@@ -636,8 +636,8 @@ test.if(!!PG_URL)(
           "create function f() returns void language plpgsql as $$ begin set local search_path to public; end $$;",
         ),
       ).toThrow("change `search_path`");
-      expect(() => pg.ownPg("select pg_read_file('/etc/passwd');")).toThrow("server, session, notification");
-      expect(() => pg.ownPg(`delete from "${schema}".member;`, schema)).toThrow("doesn't name another schema");
+      expect(() => pg.ownPg("select pg_read_file('/etc/passwd');")).toThrow("doesn't name `pg_read_file`");
+      expect(() => pg.ownPg(`delete from "${schema}".member;`, [schema])).toThrow("doesn't name another schema");
       expect(() => pg.ownPg("select * from public.member;")).toThrow("doesn't name another schema");
       expect(() =>
         pg.ownPg("create function evil() returns int security definer language sql as $$ select 1 $$;"),
@@ -809,7 +809,7 @@ test.if(!!PG_URL)(
     expect(() => pg.ownPg("abort;")).toThrow("doesn't say `abort`");
     expect(() => pg.ownPg("start transaction;")).toThrow("doesn't say `start`");
     expect(() => pg.ownPg("select * from ts_stat('select to_tsvector(name) from public.member');")).toThrow(
-      "server, session, notification",
+      "SQL written in a string",
     );
     expect(() => pg.ownPg("select E'ok\\''; delete from public.member; --'")).toThrow("another schema");
     expect(() =>
@@ -828,16 +828,16 @@ test.if(!!PG_URL)(
       pg.ownPg(
         "create function f() returns void language plpgsql as $o$ declare a$x$ int; begin perform pg_advisory_lock(1); a$x$ := 1; end; $o$;",
       ),
-    ).toThrow("advisory locks");
+    ).toThrow("`pg_advisory_lock`");
     expect(() =>
       pg.ownPg(
         "create function f() returns void language plpgsql as $o$ begin create function g() returns void language plpgsql as $i$ begin end; $i$; end; $o$;",
       ),
-    ).toThrow("inside another function body");
+    ).toThrow("functions don't say `create`");
     expect(() => pg.ownPg("select 1 as é$$; grant all on member to public; -- $$")).toThrow("doesn't say `grant`");
     expect(() =>
       pg.ownPg("create function f() returns void language plpgsql as $é$ begin perform pg_advisory_lock(1); end; $é$;"),
-    ).toThrow("advisory locks");
+    ).toThrow("`pg_advisory_lock`");
     expect(() => pg.ownPg("select $é$'$; delete from public.member; --'")).toThrow("unclosed dollar-quoted");
     expect(() => pg.ownPg("select éE'foo\\'; delete from public.member; --")).toThrow("another schema");
     expect(() =>
@@ -857,20 +857,20 @@ test.if(!!PG_URL)(
     expect(() => pg.ownPg("create function f() returns void language 'c' as $$x$$;")).toThrow(
       "`sql` or `plpgsql` alone",
     );
-    expect(() => pg.ownPg("select pg_advisory_lock(1);")).toThrow("advisory locks");
-    expect(() => pg.ownPg("select pg_terminate_backend(1);")).toThrow("server, session, notification");
-    expect(() => pg.ownPg("select pg_notify('catboat_public', '*');")).toThrow("server, session, notification");
-    expect(() => pg.ownPg("select query_to_xml('select 1', true, true, '');")).toThrow("server, session, notification");
+    expect(() => pg.ownPg("select pg_advisory_lock(1);")).toThrow("`pg_advisory_lock`");
+    expect(() => pg.ownPg("select pg_terminate_backend(1);")).toThrow("`pg_terminate_backend`");
+    expect(() => pg.ownPg("select pg_notify('catboat_public', '*');")).toThrow("`pg_notify`");
+    expect(() => pg.ownPg("select query_to_xml('select 1', true, true, '');")).toThrow("written in a string");
     expect(() => pg.ownPg("create function f() returns void language plpgsql as $$ begin notify ch; end; $$;")).toThrow(
       "notifications",
     );
-    expect(() => pg.ownPg("select * from other.member;")).toThrow("another schema");
-    expect(() => pg.ownPg("select * from a, other.b;")).toThrow("another schema");
+    expect(() => pg.ownPg("select * from other.member;", ["other"])).toThrow("another schema");
+    expect(() => pg.ownPg("select * from a, other.b;", ["other"])).toThrow("another schema");
     expect(() =>
-      pg.ownPg("create trigger t instead of insert on other.doc_x for each row execute function f();"),
+      pg.ownPg("create trigger t instead of insert on other.doc_x for each row execute function f();", ["other"]),
     ).toThrow("another schema");
-    expect(() => pg.ownPg("create index idx on other.item (id);")).toThrow("another schema");
-    expect(() => pg.ownPg("select other.fn(1);")).toThrow("another schema");
+    expect(() => pg.ownPg("create index idx on other.item (id);", ["other"])).toThrow("another schema");
+    expect(() => pg.ownPg("select other.fn(1);", ["other"])).toThrow("another schema");
     expect(() => pg.ownPg("select * from information_schema.tables;")).toThrow("another schema");
     expect(() => pg.ownPg("select * from trial_bg_123.member;")).toThrow("another schema");
     expect(

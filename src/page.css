@@ -535,7 +535,9 @@ an-assembly:not([data-mine="1"])::part(drop),
 an-assembly:not([data-approves="1"])::part(approve) {
   display: none;
 }
-/* Try again, offered once another is approved while it is open: a button as Try is, without a `does` part's display */
+/* Try, and Try again, offered once another is approved while it is open: each is hidden at times, so neither is a `does`
+   part, whose display would show it */
+an-assembly::part(try),
 an-assembly::part(again) {
   color: inherit;
   background: none;
@@ -1043,9 +1045,11 @@ the-undo::part(redo) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* pale by its colours, not see-through: it is over the page's own words as they scroll beneath it */
 the-undo::part(undo):disabled,
 the-undo::part(redo):disabled {
-  opacity: 0.45;
+  color: color-mix(in srgb, CanvasText 45%, Canvas);
+  border-color: color-mix(in srgb, var(--line) 45%, Canvas);
   cursor: default;
 }
 the-undo::part(undo):focus-visible,

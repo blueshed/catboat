@@ -290,6 +290,13 @@ test("CB-03 Acceptance Test 08: Ann undoes and redoes Tea while Bo raises Milk t
 
     // doc_undo query plan seeks index catboat_undo_who without full table scan
     expect(health(db, new Set(["doc_undo"]))).toContain("doc_undo: one part, no sort.");
+    // and each table is sought: what is asked of one member is no slower for how many there are
+    const plan = db
+      .query<{ detail: string }, []>(`explain query plan select * from doc_undo where who in (1, '1') and doc = 'undo'`)
+      .all()
+      .map((r) => r.detail);
+    expect(plan.filter((d) => /^SCAN (?!a$|json_each |CONSTANT ROW)|AUTOMATIC|MATERIALIZE/.test(d))).toEqual([]);
+    expect(plan.filter((d) => /^SEARCH catboat_undo /.test(d))[0]).toContain("catboat_undo_who (who=? AND undone=?)");
 
     ann.ws.close();
     boWs.ws.close();

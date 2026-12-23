@@ -269,10 +269,9 @@ const PG_BARRED_BODY: [RegExp, string][] = [
   [/(?:^|[^\w$])u&\s*["']/, "an assembly doesn't use unicode-escaped SQL identifiers or strings"],
   [/\bexecute\b(?!\s+(?:function|procedure)\b)/, "an assembly doesn't run dynamic `execute`"],
   [/\blanguage\s+(?!(?:sql|plpgsql)\b)(?:[a-z_"]|'')/, "an assembly writes functions in `sql` or `plpgsql` alone"],
-  [/\bpg_(?:try_)?advisory[a-z0-9_]*\b/, "an assembly doesn't take advisory locks"],
   [
-    /\b(?:pg_terminate_backend|pg_cancel_backend|pg_reload_conf|pg_rotate_logfile|pg_notify|pg_stat_activity|dblink[a-z0-9_]*|lo_[a-z0-9_]+|loread|lowrite|pg_read_[a-z0-9_]+|pg_ls_[a-z0-9_]+|pg_stat_file|pg_execute_server_program|query_to_xml[a-z0-9_]*|table_to_xml[a-z0-9_]*|schema_to_xml[a-z0-9_]*|database_to_xml[a-z0-9_]*|cursor_to_xml[a-z0-9_]*|ts_stat)\b/,
-    "an assembly doesn't call server, session, notification, or cross-database functions",
+    /\b(?:dblink[a-z0-9_]*|lo_[a-z0-9_]+|loread|lowrite|(?:query|table|schema|database|cursor)_to_xml[a-z0-9_]*|ts_stat|ts_rewrite)\b/,
+    "an assembly doesn't call what reads files, another database, or SQL written in a string",
   ],
   [
     /(?:^|;)\s*(?:notify|listen|unlisten)\b|\b(?:begin|then|else|loop)\s+(?:notify|listen|unlisten)\b/,
@@ -280,15 +279,18 @@ const PG_BARRED_BODY: [RegExp, string][] = [
   ],
 ];
 
-const PG_SCHEMA_QUALIFIED: RegExp[] = [
-  /\b(?:from|join|into|update|references|truncate|table|view|sequence|function|procedure|type|domain|index|trigger|rule|policy)\s+(?:only\s+)?(?:if\s+(?:not\s+)?exists\s+)?(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)\s*\./,
-  /\b(?:from|truncate|table|view|sequence|function|procedure|type|domain|index)\s+(?:if\s+exists\s+)?(?:(?:only\s+)?(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)(?:\s+(?:as\s+)?(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*))?\s*,\s*)+(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)\s*\./,
-  /\bcreate\s+(?:or\s+replace\s+)?(?:constraint\s+)?trigger\b[^;]*\bon\s+(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)\s*\./,
-  /\bcreate\s+(?:unique\s+)?index\b[^;]*\bon\s+(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)\s*\./,
-  /(?:^|[^\w$\u0080-\uffff])(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)\s*\.\s*(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)\s*\(/,
-  // a cast to its type, and a table made like its own (`(like …`: a comparison has something before its `like`)
-  /(?:::|[(,]\s*like\s)\s*(?:"[^"]+"|[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*)\s*\./,
-];
+/** A name, and whether a dot follows it. */
+const PG_NAME = /(?:"((?:[^"]|"")+)"|([a-z_\u0080-\uffff][\w$\u0080-\uffff]*))(\s*\.)?/g;
+
+/** The schemas of every database that are never an assembly's. */
+const PG_SCHEMAS = /^(?:public|information_schema|pg_.*|trial_.*)$/;
+
+/** What an assembly may name of Postgres's own `pg_…`: the rest reads the server, or acts on it. */
+const PG_MAY_NAME = new Set(["pg_typeof", "pg_trigger_depth", "pg_get_serial_sequence"]);
+
+/** A function's body that changes the store's shape, not what it holds. */
+const PG_BODY_SHAPE =
+  /\b(create)\s+(?!(?:local\s+|global\s+)?temp)|(?:^|;|\b(?:begin|then|else|loop))\s*(alter|drop)\b/;
 
 /** A setting a function is given for as long as it runs: `create function … set statement_timeout = 0`. */
 const PG_FUNCTION_SETS = /\b(?:create\s+(?:or\s+replace\s+)?|alter\s+)(?:function|procedure|routine)\b[^;]*?\bset\b/;
@@ -296,9 +298,11 @@ const PG_FUNCTION_SETS = /\b(?:create\s+(?:or\s+replace\s+)?|alter\s+)(?:functio
 const PG_BODY_UTILITY =
   /(?:^|;|\b(?:begin|then|else|loop))\s*(grant|revoke|lock|copy|set|reset|listen|notify|unlisten|prepare|deallocate|discard|vacuum|cluster|reindex|load|reassign|checkpoint|do)\b/;
 
-/** Validate Postgres assembly SQL against statements, function bodies, or schema qualifiers that escape a trial schema,
- * touch server settings, take advisory locks, or end the transaction. */
-export function ownPg(code: string, liveSchema?: string) {
+/** An assembly's SQL, refused where its text says it would do more than change its own store: end the transaction, change
+ * a setting or a role, act on the server, make SQL as it runs, or name one of `schemas`, the database's others. It is a
+ * second look: a name made of text as it runs (`('oth' || 'er.t')::regclass`) isn't seen here, and the trial role's
+ * rights and a person's approval are what hold. */
+export function ownPg(code: string, schemas: string[] = []) {
   const { starts, outer, full, bodies } = pgOuter(code);
   for (const w of starts) {
     if (PG_BARRED.has(w))
@@ -309,8 +313,11 @@ export function ownPg(code: string, liveSchema?: string) {
       throw new Error(`an assembly doesn't say \`${pairWord}\`: its SQL is run on this store alone, all of it or none`);
   }
   for (const body of bodies) {
-    if (/\bcreate\s+(?:or\s+replace\s+)?(?:function|procedure)\b/.test(body))
-      throw new Error("an assembly doesn't define functions inside another function body");
+    const shape = PG_BODY_SHAPE.exec(body);
+    if (shape)
+      throw new Error(
+        `an assembly's functions don't say \`${shape[1] ?? shape[2]}\`: its files make the store's shape. A table a function makes for itself is \`create temp table … on commit drop\``,
+      );
   }
   for (const [re, msg] of PG_BARRED_BODY) {
     if (re.test(full)) throw new Error(msg);
@@ -322,18 +329,16 @@ export function ownPg(code: string, liveSchema?: string) {
     if (util)
       throw new Error(`an assembly doesn't say \`${util[1]}\`: its SQL is run on this store alone, all of it or none`);
   }
-  const blockedSchemas = [
-    "public",
-    "pg_catalog",
-    "pg_temp(?:_[0-9]+)?",
-    "pg_toast(?:_[0-9]+)?",
-    "information_schema",
-    "trial_[a-z0-9_]+",
-    ...(liveSchema && liveSchema !== "public" ? [liveSchema] : []),
-  ];
-  const schemaRe = new RegExp(`(?:^|[^\\w$])"?(?:${blockedSchemas.join("|")})"?\\s*\\.`);
-  if (schemaRe.test(full) || PG_SCHEMA_QUALIFIED.some((re) => re.test(full)))
-    throw new Error("an assembly doesn't name another schema: its SQL runs in the current schema alone");
+  const others = new Set(schemas.map((name) => name.toLowerCase()));
+  for (const [, quoted, bare, dot] of full.matchAll(PG_NAME)) {
+    const name = quoted?.replaceAll('""', '"') ?? bare!;
+    if (dot && (PG_SCHEMAS.test(name) || others.has(name)))
+      throw new Error(
+        `an assembly doesn't name another schema, and \`${name}\` is one in this database: its SQL runs in its own alone`,
+      );
+    if (name.startsWith("pg_") && !PG_MAY_NAME.has(name))
+      throw new Error(`an assembly doesn't name \`${name}\`: it is the server's, not this store's`);
+  }
   return code;
 }
 
@@ -355,6 +360,8 @@ export type PostgresDocStoreOptions = {
   listen?: boolean;
   /** How long one statement may take, in ms, on a trial's copy (default: as long as it takes). */
   timeoutMs?: number;
+  /** Another server has this schema open and made its triggers: it is joined as it is (default: `false`). */
+  joins?: boolean;
 };
 
 /** What a transaction in `schema` begins with. On a trial's copy (`timeoutMs`), a statement is given a time to end; and
@@ -615,15 +622,24 @@ export async function verifyPgPass(
     return rows[0];
   });
   if (!row) return undefined;
+  const who = await whoStill(store, s, row, scope === "file");
+  return who == null ? undefined : { who };
+}
+
+/** Who a pass was given to, while the link it was given for still opens the app as them: an `agent`'s, or a page's. */
+export async function whoStill(
+  store: PostgresDocStore,
+  s: Catboat,
+  { who, link }: { who: string; link: string },
+  agent: boolean,
+): Promise<Who | undefined> {
   const hooks = asyncHooks(store)!;
-  const plain = hooks.unseal(row.link);
+  const plain = hooks.unseal(link);
   if (!plain) return undefined;
-  const live =
-    scope === "file"
-      ? await s.whoAsync(plain, true)
-      : ((s.guest() ? await hooks.guestWhose(row.link) : null) ?? (await s.whoAsync(plain, false)));
-  if (live == null || String(live) !== row.who) return undefined;
-  return { who: live };
+  const live = agent
+    ? await s.whoAsync(plain, true)
+    : ((s.guest() ? await hooks.guestWhose(link) : null) ?? (await s.whoAsync(plain, false)));
+  return live != null && String(live) === who ? live : undefined;
 }
 
 /** Install `catboat_touch` and per-table change-tracking triggers on every base table in `schema`. */
@@ -666,7 +682,8 @@ export async function installPgTriggers(tx: SQL, schema: string, channel: string
     select c.relname as name
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
-    where n.nspname = ${schema} and c.relkind in ('r', 'p') and not c.relispartition and c.relname <> 'catboat_pass'
+    where n.nspname = ${schema} and c.relkind in ('r', 'p') and not c.relispartition
+      and c.relname not in ('catboat_pass', 'catboat_preview')
     order by c.relname
   `) as { name: string }[];
   for (const { name } of tables) {
@@ -888,6 +905,7 @@ export async function openPostgresDocStore(
     heartbeatMs = 20_000,
     listen = true,
     timeoutMs,
+    joins = false,
   }: PostgresDocStoreOptions = {},
 ): Promise<PostgresDocStore> {
   checkIdent(schema, "schema");
@@ -924,7 +942,7 @@ export async function openPostgresDocStore(
   // Startup metadata: check tables, account lock-in, link columns, presence, and clear any stale rows for this instance.
   const startup = await sql.begin(async (tx) => {
     await tx.unsafe(begins);
-    await installPgTriggers(tx, schema, channel);
+    if (!joins) await installPgTriggers(tx, schema, channel);
     const objs = new Set(
       (
         (await tx`
@@ -1834,6 +1852,7 @@ const TRIAL_CLEARED = new Set([
   "catboat_account",
   "catboat_auth",
   "catboat_pass",
+  "catboat_preview",
   "catboat_present_instance",
 ]);
 

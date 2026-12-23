@@ -19,7 +19,7 @@ import { COPY, define, drop, icon, template, Thing } from "./thing.ts";
 
 const display = template(
   `<span part="words"></span><small part="whose"></small>` +
-    `<button part="does try" title="See the page with it, as it would be: nothing real is changed">Preview</button>` +
+    `<button part="try" title="See the page with it, as it would be: nothing real is changed">Preview</button>` +
     `<button part="does approve" title="Make it live: every page has it at once">Approve</button>` +
     drop("Remove this assembly", "Remove?") +
     `<small part="account"></small><small part="version"></small><small part="tested"></small>` +
@@ -62,13 +62,14 @@ function account(code: Record<string, string>, replaces: Record<string, string>)
 }
 
 /** What its SQL reaches past what each member is shown, in words, for whoever approves it to weigh: every member's cells,
- * shared or not; and what is kept sealed, a credential or a sign-in link, which SQL that runs in the store can open. */
+ * shared or not; what each has changed, in every doc; and what is kept sealed, a credential or a sign-in link, which SQL that runs in the store can open. */
 function reaches(code: Record<string, string>) {
   const naming = (what: RegExp) =>
     Object.keys(code).filter((n) => n.endsWith(".sql") && what.test(uncommented(code[n]!)));
   return (
     [
-      ["Its SQL can read every member's cells, shared or not", naming(/\b(catboat_cell|doc_cells|catboat_undo)\b/i)],
+      ["Its SQL can read every member's cells, shared or not", naming(/\b(catboat_cell|doc_cells)\b/i)],
+      ["Its SQL can read what members changed, in every doc, and what it was before", naming(/\bcatboat_undo\b/i)],
       [
         "Its SQL can open members' credentials and sign-in links",
         naming(/\b(decrypt|catboat_compute_credential|catboat_link)\b/i),
@@ -136,18 +137,22 @@ function importMapFor(origin: string) {
 /** The document around the previewed page. Where a frame may be sent is said by the policy of the page holding it,
  * never by its own: so the previewed page is held by this one, whose `frame-src 'none'` stops a draft carrying what it
  * reads out in an address (`location = "https://…?" + words`, a link, a refresh). It isn't the app's page that says so,
- * because an app may hold other sites' frames. It passes messages between the page and Preview, and when a draft
- * navigates anyway it goes too, which Preview hears as its frame's second `load`. */
+ * because an app may hold other sites' frames. It passes messages between the page and Preview. When a draft tries to go
+ * to another address, which the policy says, or leaves its page, which the page says (`left`, `src/frame.ts`), it goes
+ * too, and Preview hears that as its frame's second `load`. The held frame's own `load` doesn't say it: WebKit fires
+ * one for a move within the page as well. */
 const confined = (page: string) =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark">` +
   `<meta http-equiv="Content-Security-Policy" content="frame-src 'none'">` +
   `<style>html, body, iframe { display: block; block-size: 100%; inline-size: 100%; margin: 0; border: 0 }</style><script>` +
-  `let loads = 0;` +
+  `const go = () => location.replace("about:blank");` +
+  `addEventListener("securitypolicyviolation", go);` +
   `addEventListener("message", ({ source, data }) => {` +
   `if (source === parent) frames[0]?.postMessage(data, "*");` +
+  `else if (data?.left) go();` +
   `else if (source === frames[0]) parent.postMessage(data, "*"); });` +
   `</script></head><body><iframe sandbox="allow-scripts allow-forms" title="The page, with this assembly" ` +
-  `onload="loads++ && location.replace('about:blank')" srcdoc="${escapeAttr(page)}"></iframe></body></html>`;
+  `srcdoc="${escapeAttr(page)}"></iframe></body></html>`;
 
 /** Wait this long for the preview frame to boot, and after boot before offering Preview again if `ran` hasn't arrived. */
 const START_MS = 10_000;
@@ -264,6 +269,8 @@ export class AnAssembly extends Thing {
     listed.title = held
       ? "See it on the app as it is first: Approve is there"
       : "Make it live: every page has it at once";
+    // whoever approves has one button to Preview, not two
+    this.$("try").hidden = held && this.yes("approves");
   }
   /** This assembly's numeric key. */
   #key() {

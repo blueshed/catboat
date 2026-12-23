@@ -10,6 +10,7 @@ const post = (msg: object) => {
   parent.postMessage(draw ? { draw, ...msg } : msg, "*");
 };
 post({ booted: 1 });
+addEventListener("pagehide", () => post({ left: 1 }));
 
 // A link to a place in the page (`#/list/1`) is read against the page that holds the frame, which has an
 // address; the frame has none, so followed it would leave the frame for that page. It moves within it instead.

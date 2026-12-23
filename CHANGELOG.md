@@ -6,6 +6,35 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **Every todo is closed (todos 164, 255, 321, 426–435, fixed; `docs/archive/todo-closed.jsonl` says how each was):**
+  - **Undo keeps 50 steps for a member and their agents together (426, 429, 430; `src/undo.ts`, `src/undo.rules.sql`,
+    `src/postgres-extras.ts`).** Each kept 50 of its own, and as an agent's steps went to its member the store kept more
+    than `max`. A cell whose formula made its value is undone and redone by its formula alone: a redo wrote the old value
+    beside it. Whose step is next is worked out once for each member (`catboat_undo_next`), so reading `undo` takes no
+    longer as members join.
+  - **A post to a busy service waits as long as it is told, across a restart (428, 431–433; `src/sources.ts`,
+    `src/compute.ts`, `src/credentials.ts`).** `Retry-After` may be a date as well as seconds. A start forgot the wait and
+    how often a post had been tried, and asked again at once. A post isn't asked again because its headers were written in
+    another order, has no wait where it has nothing to ask, and a credential that never posted has no count of posts. A
+    store tried before 0.5.0 keeps its last day's counts.
+  - **A cell's card on a phone (427, 430, 433; `src/the-cell.ts`, `src/panel.ts`, `src/page.css`).** Its type is under its
+    name, its buttons keep to a row, a cell that names a page's source is added as one, and Run now on a post asks first.
+    What an approver is told of SQL that reads `catboat_undo` says it is every doc's. Undo and Redo with nothing to do are
+    pale, not see-through, so words scrolled under them don't show.
+  - **A Preview on PostgreSQL is any server's (434; `src/postgres-assemblies.ts`, `src/assemblies.pg.tables.sql`).** Where
+    two servers share a store, its code, its files and an agent that joins it were found only on the server its page was
+    on. An open Preview is kept in `catboat_preview`, and goes with its page.
+  - **A draft's SQL on PostgreSQL is read name by name (435; `src/postgres.ts`).** A name before a dot is held to the
+    schemas this database has, wherever it stands: a column's type, a `cast`, after a subquery in a `from` list. What is
+    PostgreSQL's own (`pg_roles`, `pg_sleep`) is refused without its schema's name too, and so is a function that makes a
+    view, a trigger or a rule as it runs.
+  - **Measured, and left as they are (164, 255, 321).** OpenStreetMap's tiles come to Japan's shared deck in WebKit and
+    Chrome. SQLite on Linux doesn't say which tables a view reads but by its bytecode. A compiled Blank and a compressed
+    snapshot are deferred, with their numbers (`docs/deferred.md`, Y).
+- **A link within the page no longer closes Preview in Safari (`src/an-assembly.ts`, `src/frame.ts`,
+  `tests/browser/smoke.ts`):** WebKit fires a frame's `load` again for a move within its page (`#/list/1`), which Preview
+  took for the draft leaving. It goes by what says so now: the policy that stopped an address, or the page itself as it is
+  left.
 - **A previewed draft can't carry what it reads to another server by navigating (`src/an-assembly.ts`, `docs/spec.md`, `docs/guide.md`, `docs/deferred.md` P):**
   A draft in Preview could set its frame's `location` to another server's address, with what it had read from the copy in
   it. Preview closed on the frame's second `load`, after the request had gone. Where a frame may navigate is said by the
@@ -493,7 +522,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
   `src/shinko/formula.ts` stays.
 - **Compute mended where reviews 081 and 082 found it wrong (`src/members.sql`, `src/members.tables.sql`, `src/members.ts`, `src/compute.ts`, `src/credentials.ts`, `src/sources.ts`, `src/files.ts`, `src/mcp.ts`, `src/the-cells.ts`, `todo.jsonl` 323, 324, 327, 328, 329, 331, 332, 338, 341; 325 open):** a doc source read its doc as its member, so a cell held what only the member may see, and an agent at the door read every sign-in link through one; it now reads as `compute/<id>`, a row of `asks` that is an agent of the member, indexed so a doc read for one who is still a lookup. A fetch's address check took an IPv4 address written inside an IPv6 one (`::ffff:a9fe:a9fe`, as `new URL()` writes it, or NAT64's `64:ff9b::`) for a public one; the address is now read whole and the IPv4 one it carries judged as IPv4. A name of spaces saved `~/`, writing over all of a member's cells; the panel takes a name, and compute refuses `set`, `def` and `rm` of `~/`. On the snapshot store credentials kept the database the store started with, which a commit closes, and doc sources read before a commit was uploaded and so stayed a write behind; credentials read the store's database each time, and doc sources hear the store's own notice after a commit. Compute stops with the app. A schedule more than about 25 days off ran at once, as `setTimeout` takes no longer wait; it is waited in steps. A fetch answered after its source changed or went wrote over what replaced it; it sets nothing. A fetch's answer was read whole before it was measured, in characters; it is read as it comes, counted in bytes, and stopped past 1 MB. What both reviews found is in `todo.jsonl`, with what was asked for compute and not yet built.
 - **Compute is written down where each reader looks (`docs/guide.md`, `docs/spec.md`, `src/door.md`, `src/mcp.ts`, `README.md`, the `catboat` and `modelling-catboat` skills):** the guide says how compute works: cells, a cell's media type and its way, sources, credentials, the socket, `catboat/the-compute`, the panels, the door and Preview. The spec's Words have a cell's type, its way and its card. The door teaches `set` and `def` with a type, as `application/json; shows=money; currency=EUR`, so an agent says how a cell shows rather than leaving it to be guessed, and its tool says so. The `catboat` skill's references say how the server serves compute, that a page reads cells as `src/assemblies.md` shows, what an agent may do with credentials, that blank serves it, and how a test drives it; modelling asks of each value whether it is a doc or a cell. The README says compute exists.
-- **A held-back Approve says what it needs, and opens Preview (`src/an-assembly.ts`, `docs/guide.md`, `tests/core/assemblies-page.test.ts`):** an assembly approved only once it is previewed on the app as it is (the app moved on since it was written, or it was edited) had its Approve in the row disabled, faded, with its reason in the words below it, and a tap on it did nothing. It now reads "Preview to approve", and a tap opens Preview, where it is approved; it is disabled only while its trial on a copy runs or after it failed, as the row says.
+- **A held-back Approve says what it needs, and opens Preview (`src/an-assembly.ts`, `docs/guide.md`, `tests/core/assemblies-page.test.ts`):** an assembly approved only once it is previewed on the app as it is (the app moved on since it was written, or it was edited) had its Approve in the row disabled, faded, with its reason in the words below it, and a tap on it did nothing. It now reads "Preview to approve", in place of the Preview button beside it, and a tap opens Preview, where it is approved; it is disabled only while its trial on a copy runs or after it failed, as the row says.
 - **Compute's sources, credentials, and compute at the door (`src/sources.ts`, `src/cron.ts`, `src/credentials.ts`, `src/compute.ts`, `src/the-compute.ts`, `src/mcp.ts`, `src/app.ts`, `src/members.ts`, `src/shows.ts`, `src/browser-modules.ts`, `tests/core/shows.test.ts`, `src/door.md`, `docs/spec.md`, `docs/deferred.md`, `src/the-credentials.ts`, `src/the-cells.ts`, `src/panel.ts`, `src/thing.ts`, `src/public-modules.ts`, `src/browser-modules.ts`, `src/page.css`, `examples/blank/`, `tests/core/sources.test.ts`, `tests/core/cron.test.ts`, `tests/core/credentials.test.ts`, `tests/core/compute.test.ts`, `tests/core/the-compute.test.ts`, `tests/core/the-credentials.test.ts`, `tests/core/the-cells.test.ts`, `tests/blank/credentials.test.ts`, todo 322):**
   one place in a member's compute is a cell: a value, or a formula over other cells. A formula reaches no clock,
   network or host, so what it can't reach comes in by a source, an entry under the member's `~/sources` that the

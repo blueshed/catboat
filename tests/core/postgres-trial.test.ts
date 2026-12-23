@@ -2,8 +2,11 @@
 // how long it is given, and what is left behind of it. Needs `POSTGRES_URL`.
 import { expect, setSystemTime, spyOn } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 
-import { loadPg, onPostgres, pgTest, slowed } from "../pg.ts";
+import { folder } from "../../src/files.ts";
+import { loadPg, NOTES, onPostgres, pgTest, slowed } from "../pg.ts";
 import { until } from "../until.ts";
 
 const { sql, fresh, rows, trialRole } = onPostgres();
@@ -43,11 +46,11 @@ async function approve(b: Blank, id: number) {
     fields: { approve: { draft, version } },
   });
 }
-/** The owner's page: what it sends, and what it is told. */
-async function owner(b: Blank) {
+/** The owner's page, or another member's: what it sends, and what it is told. */
+async function owner(b: Blank, link = ROOT) {
   const at = b.server.url.origin;
   const ws = new WebSocket(`${at.replace("http", "ws")}/live`, {
-    headers: { cookie: `link=${ROOT}`, origin: at },
+    headers: { cookie: `link=${link}`, origin: at },
   } as never);
   const told: Record<string, unknown>[] = [];
   ws.onmessage = (e) => told.push(JSON.parse(String(e.data)) as Record<string, unknown>);
@@ -104,6 +107,36 @@ pgTest("a draft's SQL is tried by a role that can do nothing else in the databas
     await b.stop();
   }
 });
+
+pgTest(
+  "a draft that names one of the database's other schemas is refused, and one made since it was tried",
+  async () => {
+    const { blankPostgres } = await loadPg();
+    const { trialSql } = await trialRole();
+    const [schema, theirs, later] = [fresh(), fresh(), fresh()];
+    await sql.unsafe(`create schema "${theirs}"; create table "${theirs}".secret (words text)`);
+    const b = await blankPostgres(sql, page, { port: 0, schema, root: ROOT, trialSql });
+    try {
+      // plpgsql reads a function's body as it runs, so nothing but its text says where it would write
+      const reads = (from: string) => ({
+        "a.sql": `create or replace function a_reads() returns void language plpgsql as $$ begin
+        perform 1 from generate_series(1, 2) n, ${from}.secret; end $$;`,
+      });
+      await b.s.writeAsync(1, draft(reads(theirs)));
+      const said = await tested(schema, 1);
+      expect([said.fails, said.tested]).toEqual([
+        1,
+        expect.stringContaining("a.sql: an assembly doesn't name another schema"),
+      ]);
+      await b.s.writeAsync(1, draft(reads(later), 1));
+      expect(await tested(schema, 1, 2)).toMatchObject({ fails: 0 });
+      await sql.unsafe(`create schema "${later}"`);
+      await expect(approve(b, 1)).rejects.toThrow(`\`${later}\` is one in this database`);
+    } finally {
+      await b.stop();
+    }
+  },
+);
 
 pgTest("a copy that can't be dropped doesn't keep the others", async () => {
   const { sweepTrialSchemas } = await loadPg();
@@ -216,6 +249,113 @@ pgTest("a Preview whose page has gone is taken away, and one page's are made in 
     resolve();
     await until(async () => (await made()).length > 0, "the copy is made");
     await until(async () => !(await made()).length, "and is taken away");
+  } finally {
+    await b.stop();
+  }
+});
+
+pgTest("a Preview is any server's: its code, a file, and an agent that joins it", async () => {
+  const { blankPostgres } = await loadPg();
+  const { trialSql } = await trialRole();
+  const schema = fresh();
+  const dir = mkdtempSync(`${tmpdir()}/catboat-preview-`);
+  let down = false;
+  const failing = slowed(trialSql, (how) => {
+    if (down && typeof how === "function") throw new Error("the copy can't be reached");
+  });
+  const start = (by: typeof sql) =>
+    blankPostgres(sql, page, { port: 0, schema, root: ROOT, trialSql: by, store: folder(dir) });
+  const a = await start(trialSql);
+  const b = await start(failing);
+  const p = await owner(a);
+  const [migration, ...views] = NOTES.split(";\n");
+  try {
+    await a.s.writeAsync(
+      1,
+      draft({
+        "a-one.js": JS,
+        "notes.migration.sql": migration!,
+        "notes.sql": views.join(";\n"),
+      }),
+    );
+    expect(await tested(schema, 1)).toMatchObject({ fails: 0 });
+    const kept = await fetch(new URL("/file/hello.txt", a.server.url), {
+      method: "PUT",
+      headers: { cookie: `link=${ROOT}`, origin: a.server.url.origin },
+      body: "hello",
+    });
+    const file = await kept.text();
+
+    p.send({ try: 1, open: "notes" });
+    const opened = await until(() => p.told.find((m) => m.trial), "the page has its Preview");
+    const [trial, pass] = [opened.trial as string, opened.pass as string];
+    p.send({ try: 1, doc: "notes", kind: "a-note", fields: { text: file } });
+    await until(() => p.told.some((m) => (m.fields as { text?: string })?.text === file), "it holds the file");
+
+    const code = () => fetch(new URL(`/code/try/${pass}/a-one.js`, b.server.url));
+    const read = () => fetch(new URL(`/file/${file}?doc=notes&pass=${pass}`, b.server.url));
+    expect(await (await code()).text()).toBe(JS);
+    const agent = async (args: object) => {
+      const res = await fetch(new URL(b.writer, b.server.url), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "add_thing", arguments: { trial, doc: "notes", kind: "a-note", ...args } },
+        }),
+      });
+      return ((await res.json()) as { result: { isError?: boolean; content: { text: string }[] } }).result;
+    };
+    // a copy that can't be reached is asked for again the next time
+    down = true;
+    expect(await agent({ fields: { text: "unreached" } })).toHaveProperty("isError", true);
+    down = false;
+    expect(await (await read()).text()).toBe("hello");
+    expect(await agent({ fields: { text: "from another server" } })).not.toHaveProperty("isError");
+    await until(
+      () => p.told.some((m) => m.try === 1 && (m.fields as { text?: string })?.text === "from another server"),
+      "the page is told what the agent wrote",
+    );
+    expect(await rows(`select to_regclass('"${schema}".note') as live`)).toEqual([{ live: null }]);
+
+    // and gone with its page, on both
+    p.ws.close();
+    await until(async () => !(await rows(`select 1 from "${schema}".catboat_preview`)).length, "it ends");
+    expect([(await code()).status, (await read()).status]).toEqual([401, 401]);
+    expect((await agent({ fields: { text: "late" } })).content[0]!.text).toContain("This trial ended");
+  } finally {
+    p.ws.close();
+    await a.stop();
+    await b.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+pgTest("a Preview goes on as its page does, once the page's link is replaced", async () => {
+  const { blankPostgres } = await loadPg();
+  const schema = fresh();
+  const b = await blankPostgres(sql, page, { port: 0, schema, root: ROOT });
+  try {
+    await b.s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
+    const [bob] = await rows<{ member: number; token: string }>(
+      `select member, token from "${schema}".catboat_link order by id desc limit 1`,
+    );
+    await b.s.writeAsync(1, draft({ "a-one.js": JS }));
+    expect(await tested(schema, 1)).toMatchObject({ fails: 0 });
+    const p = await owner(b, bob!.token);
+    p.send({ try: 1, open: "code" });
+    const { pass } = await until(() => p.told.find((m) => m.pass), "the page has its Preview");
+    const code = async () => (await fetch(new URL(`/code/try/${String(pass)}/a-one.js`, b.server.url))).status;
+    expect(await code()).toBe(200);
+    p.send({ doc: "members", kind: "a-member", key: bob!.member, fields: { replace: 1 }, mark: 1 });
+    await until(() => p.told.some((m) => m.done === 1), "its link is replaced");
+    expect(await code()).toBe(401);
+    p.send({ try: 1, open: "members" });
+    await until(() => p.told.some((m) => m.try === 1 && m.doc === "members" && m.opened), "it says something more");
+    expect(await code()).toBe(200);
+    p.ws.close();
   } finally {
     await b.stop();
   }

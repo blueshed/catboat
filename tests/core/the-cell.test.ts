@@ -277,3 +277,50 @@ test("a fetch says when what it feeds was last set, and is run at once by Run no
   ] as const)
     expect(() => write(1, key, { run })).toThrow("run is asked of a source, a cell under sources/, and true");
 });
+
+test("a post is run at once only once a dialog has asked, as it may be charged for again", async () => {
+  net.status = 200;
+  s.write(1, {
+    doc: "credentials",
+    kind: "a-credential",
+    fields: { name: "claude", host: "a.example", header: "X-Key", value: "test-not-a-real-key", posts: true },
+  });
+  add(1, "ask", { json: '"wind?"' });
+  const post = { kind: "post", url: "https://a.example/ask", from: "~/ask", into: "~/answer", credential: "claude" };
+  add(1, "sources/post", { json: JSON.stringify(post) });
+  const times = db.query<{ asked: number }, []>(`select asked from catboat_cell where path = 'sources/post'`);
+  const asked = () => times.get()!.asked;
+  const run = '[aria-label="Run sources/post now"]';
+  const dialog = () => $<HTMLDialogElement>("#asking");
+  await until(() => $(run), "listed");
+  $(run).click();
+  expect([dialog().open, $("#asking-said").textContent]).toEqual([
+    true,
+    "sources/post posts ask to a.example with your credential claude, each time it changes, into answer. Asked again, it may be charged for again.",
+  ]);
+  $("#not-now").click();
+  expect([dialog().open, asked()]).toEqual([false, 0]);
+  $(run).click();
+  $<HTMLFormElement>("#ask").requestSubmit();
+  expect(dialog().open).toBe(false);
+  await until(() => asked() === 1, "asked to run");
+  for (const name of ["sources/post", "answer", "ask"]) write(1, name, null);
+});
+
+test("a page that names a source that isn't there adds it as one", async () => {
+  place(`<the-cell name="sources/tick"></the-cell>`);
+  await until(() => !$("#none").hidden, "missing");
+  $("#add").click();
+  // it is a source by its name, so it is asked for as one, and nothing else is offered
+  expect([$("#as").hidden, !!$("edit-source"), $<HTMLInputElement>("#name").readOnly]).toEqual([true, true, true]);
+  say({ kind: "cron", unit: "hours", when: "1", into: "tick" });
+  save();
+  await until(() => cell("sources/tick"), "added");
+  expect(JSON.parse(cell("sources/tick")!.json)).toEqual({ kind: "cron", every: 3_600_000, into: "~/tick" });
+  write(1, "sources/tick", null);
+  // one deeper is a cell like another
+  place(`<the-cell name="sources/tick/notes"></the-cell>`);
+  await until(() => !$("#none").hidden, "missing");
+  $("#add").click();
+  expect([$("#as").hidden, !!$("edit-text")]).toEqual([false, true]);
+});

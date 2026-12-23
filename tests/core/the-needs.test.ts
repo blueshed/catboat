@@ -3,7 +3,7 @@
 // assembly says it or from a member who shares theirs; one they have otherwise offered again as the app says it; and
 // the panel that lists them, sets each up by a button or the rest at once, moves on to the next, and asks for a
 // credential rather than setting it up. Nothing here fetches: the one fetch source is only ever read from another's.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
 import { app, database } from "catboat/app";
 import { assemblies } from "catboat/assemblies";
@@ -85,8 +85,11 @@ afterAll(async () => {
 test("with nothing live that needs anything, the panel says so", async () => {
   document.body.innerHTML = `<the-needs></the-needs>`;
   el = document.querySelector<Shown>("the-needs")!;
+  const faults = spyOn(console, "error").mockImplementation(() => {});
   el.show();
   await until(() => !$("none").hidden, "nothing needed");
+  expect(faults.mock.calls).toEqual([]);
+  faults.mockRestore();
   expect([$<HTMLDialogElement>("panel").open, listed(), $("add").hidden]).toEqual([true, {}, true]);
 });
 

@@ -127,6 +127,12 @@ test("told a plan that what ran isn't how it begins, the page is loaded again, o
   reload.mockRestore();
 });
 
+test("left for another page, it says so to the page that holds it", () => {
+  heard.length = 0;
+  dispatchEvent(new Event("pagehide"));
+  expect(heard.splice(0)).toEqual([{ draw: "draw-1", left: 1 }]);
+});
+
 test("a link to a place in the page moves within the frame; another is left to the frame", () => {
   const [inside, away] = [...document.querySelectorAll("a")];
   const click = (a: Element) => {

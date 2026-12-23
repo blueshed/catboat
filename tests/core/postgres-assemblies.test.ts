@@ -1120,7 +1120,8 @@ pgTest(
         await tx`insert into catboat_assembly (says, by, against) values ('Pending', 1, 0)`;
       });
       await s3.stop();
-      // Start another instance on a dedicated pool with a pre-closed `trialSql` so both `sweepOrphans()` and `untested()` hit their error-logging paths cleanly.
+      // Another instance, on a pool of its own: its sweep is refused, as the pool it sweeps by is closed; its try of a
+      // draft, as the draft can't be marked as being tried; and its look for one, once the drafts have another name.
       const sql4 = new SQL(POSTGRES_URL!);
       const closedTrialSql = new SQL(POSTGRES_URL!);
       await closedTrialSql.close();
@@ -1134,11 +1135,22 @@ pgTest(
         trialSql: closedTrialSql,
         instance: "blank-err",
       });
-      await sql4.close();
-      for (const what of ["trying an assembly", "looking for a draft", "sweeping orphaned trial schemas"])
-        await until(() => failed.mock.calls.some(([said]) => String(said).startsWith(what)), `${what}, failed`);
+      const fails = (what: string) =>
+        until(() => failed.mock.calls.some(([said]) => String(said).startsWith(what)), `${what}, failed`);
+      await fails("sweeping orphaned trial schemas");
+      await sql.unsafe(`create function "${schema3}".refused() returns trigger language plpgsql as
+        'begin raise exception ''not marked''; end';
+        create trigger refused before update on "${schema3}".catboat_assembly
+          for each row execute function "${schema3}".refused()`);
+      await sql.unsafe(`insert into "${schema3}".catboat_assembly (says, by, against) values ('Another', 1, 0)`);
+      await fails("trying an assembly");
+      await sql.unsafe(`alter table "${schema3}".catboat_assembly rename to drafts;
+        insert into "${schema3}".catboat_assembly_code (assembly, name, code)
+          select max(id), 'a.css', 'p {}' from "${schema3}".drafts`);
+      await fails("looking for a draft");
       failed.mockRestore();
       await s4.stop();
+      await sql4.close();
       await dropSchema(sql, schema3);
 
       const leaked = (await sql`select nspname from pg_namespace where nspname like 'trial_%'`) as {

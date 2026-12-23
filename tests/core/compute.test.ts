@@ -555,12 +555,21 @@ test("a store whose cells were kept before trouble was gains it, and what each p
       error text, shared text not null default '[]', at text, primary key (member, path)) without rowid;
     create table catboat_source_posts (member integer not null, source text not null, last text not null,
       day text not null, posts integer not null, primary key (member, source)) without rowid;
-    insert into catboat_source_posts values (1, 'p', '2026-12-21T00:00:00Z', '2026-12-21T00:00:00Z', 5);
-    insert into catboat_cell (member, path, value) values (1, 'guests', '3')`);
+    insert into catboat_source_posts
+      select 1, value ->> 0, '2026-12-21T00:00:00Z', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', value ->> 1), value ->> 2
+      from json_each('[["p", "-2 hours", 5], ["q", "-1 hours", 7], ["r", "-3 days", 90], ["gone", "-1 hours", 9]]');
+    insert into catboat_cell (member, path, value) values (1, 'guests', '3');
+    insert into catboat_cell (member, path, value) select 1, 'sources/' || value, json_object('credential', 'a')
+      from json_each('["p", "q", "r"]')`);
+  const day = db.query<{ day: string }, []>(`select day from catboat_source_posts where source = 'q'`).get()!.day;
   const { s } = start(db);
   expect(cells(s, 1).guests).toBe(3);
-  expect(db.query(`select * from catboat_source_posts`).all()).toEqual([
-    { member: 1, source: "p", last: "2026-12-21T00:00:00Z", sent: null, done: null },
+  expect(db.query(`select * from catboat_source_posts where source = 'p'`).all()).toEqual([
+    { member: 1, source: "p", last: "2026-12-21T00:00:00Z", sent: null, done: null, next: null, tries: 0 },
+  ]);
+  // a day's posts were counted for each source: those of the last day are its credential's, together
+  expect(db.query(`select * from catboat_credential_posts`).all()).toEqual([
+    { member: 1, credential: "a", day, posts: 12 },
   ]);
 });
 
@@ -811,6 +820,51 @@ test("a post is sent only with a credential that may post; its last and its day 
   expect(kept()).toEqual([{ credential: "a", posts: 1 }]);
 });
 
+test("a post's wait for a busy service is kept, and is its entry's; a credential it changed to and hasn't posted with has no day", async () => {
+  const db = database(":memory:");
+  let answer: () => Response | Promise<Response> = () =>
+    new Response("", { status: 529, headers: { "Retry-After": "600" } });
+  const net: Net = {
+    lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
+    fetch: async () => await answer(),
+  };
+  const { s } = start(db, { net });
+  for (const name of ["a", "b"])
+    write(s, 1, {
+      doc: "credentials",
+      kind: "a-credential",
+      fields: { name, host: "a.example", header: "X-Key", value: "test-not-a-real-key", posts: true },
+    });
+  const kept = () =>
+    db
+      .query<{ wait: number | null; tries: number; done: number }, []>(
+        `select round((julianday(next) - julianday(last)) * 86400) wait, tries, done from catboat_source_posts`,
+      )
+      .get();
+  add(s, 1, { name: "ask", json: '"wind?"' });
+  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
+  add(s, 1, { name: "sources/p", json: JSON.stringify(post) });
+  await until(() => kept()?.tries);
+  expect(kept()!.wait).toBeWithin(599, 630);
+  // changed, the wait was another's
+  edit(s, 1, "sources/p", { json: JSON.stringify({ ...post, headers: { "x-a": "1" } }) });
+  expect(kept()).toMatchObject({ wait: null, tries: 0 });
+  // changed to another credential while its post is out, the one it was sent with is counted, and the other isn't
+  let answered = (_: Response) => {};
+  let out = 0;
+  answer = () => (out++, new Promise((ok) => (answered = ok)));
+  add(s, 1, { name: "sources/q", json: JSON.stringify({ ...post, into: "~/other" }) });
+  await until(() => out);
+  edit(s, 1, "sources/q", { json: JSON.stringify({ ...post, into: "~/other", credential: "b" }) });
+  await Bun.sleep(10);
+  answered(Response.json("south"));
+  await until(() => cells(s, 1).other === "south");
+  await until(() => db.query(`select 1 from catboat_source_posts where source = 'q' and done`).get());
+  expect(db.query(`select credential, posts from catboat_credential_posts`).all()).toEqual([
+    { credential: "a", posts: 2 },
+  ]);
+});
+
 test("a post its service refused is asked again once its credential is changed; one that may have been done is not", async () => {
   const { timers, tick } = ticking();
   const took: string[] = [];
@@ -938,7 +992,7 @@ test("a value made a formula keeps no time; a member taken away takes what their
   edit(s, 2, "two", { formula: "1 + 1" });
   expect((s.read(2, "cells") as any[])[0].fields.at).toBeNull();
   db.run(
-    `insert into catboat_source_posts values (2, 'p', '2026-12-21T00:00:00Z', null, 1);
+    `insert into catboat_source_posts (member, source, last) values (2, 'p', '2026-12-21T00:00:00Z');
      insert into catboat_credential_posts values (2, 'a', '2026-12-21T00:00:00Z', 5)`,
   );
   write(s, 1, { doc: "members", kind: "a-member", key: 2, fields: null });
@@ -1404,6 +1458,16 @@ test("a member's cells are undone and redone as they were, and another's cell of
   // and a formula made a value comes back a formula
   expect(edit(s, 1, "seats", { formula: null, json: "7" })).toBe("");
   expect([step(1, "undo"), cells(s, 1).seats, fields(1, "seats")?.formula]).toEqual(["", 2, "1 + 1"]);
+  // what a formula gives changes with what it reads, by no one's change to it: the value it was made is still redone, and
+  // the formula a value was made still undone
+  expect(edit(s, 1, "seats", { formula: "{/2/guests} + 1" })).toBe("");
+  add(s, 2, { name: "guests", json: "1", shared: ["*"] });
+  expect([cells(s, 1).seats, step(1, "undo"), fields(1, "seats")?.formula]).toEqual([2, "", "1 + 1"]);
+  expect(edit(s, 1, "seats", { formula: "{/2/guests} + 1" })).toBe("");
+  expect(edit(s, 1, "seats", { formula: null, json: "99" })).toBe("");
+  expect([step(1, "undo"), cells(s, 1).seats]).toEqual(["", 2]);
+  edit(s, 2, "guests", { json: "10" });
+  expect([cells(s, 1).seats, step(1, "redo"), cells(s, 1).seats]).toEqual([11, "", 99]);
 });
 
 test("a doc source reads the doc as an agent of its member may, and again when a write changes it", async () => {

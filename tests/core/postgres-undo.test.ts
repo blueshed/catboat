@@ -7,6 +7,7 @@ import { SQL } from "bun";
 
 import { app, database } from "../../src/app.ts";
 import type { Catboat, Who } from "../../src/catboat.ts";
+import type { UndoOptions } from "../../src/undo.ts";
 
 const POSTGRES_URL = process.env.POSTGRES_URL;
 const pgTest = POSTGRES_URL ? test : test.skip;
@@ -150,18 +151,18 @@ async function walker(s: Catboat, run: (text: string) => Promise<unknown>) {
 type Walk = Awaited<ReturnType<typeof walker>>;
 
 /** One walk, on SQLite and, where there is one, on PostgreSQL. */
-function onBoth(name: string, walk: (w: Walk) => Promise<void>) {
+function onBoth(name: string, walk: (w: Walk) => Promise<void>, undo: true | UndoOptions = true) {
   test(`${name}, on SQLite`, async () => {
     const db = database(":memory:");
     db.run(LITE_TABLES);
-    const { s } = app(db, LITE, { root: "root-undo", undo: true });
+    const { s } = app(db, LITE, { root: "root-undo", undo });
     await walk(await walker(s, async (text) => db.run(text)));
     db.close();
   });
   pgTest(`${name}, on PostgreSQL`, async () => {
     const { postgresApp } = await loadPg();
     const schema = fresh();
-    const { s, stop } = await postgresApp(sql, PG, { schema, root: "root-undo", undo: true });
+    const { s, stop } = await postgresApp(sql, PG, { schema, root: "root-undo", undo });
     try {
       // by hand, as `psql` would: the schema named, and nothing set
       await walk(
@@ -243,6 +244,28 @@ onBoth("a link taken away gives its steps to its member, a member takes theirs w
     [1, 2, null, "Tide"],
   ]);
 });
+
+onBoth(
+  "a member and their agents have so many steps between them, kept as a link goes",
+  async (w) => {
+    const { tide, sam, link } = w;
+    await w.add(sam, "jam");
+    for (const n of [1, 2, 3]) {
+      await w.add(1, `mine ${n}`);
+      await w.add(tide, `Tide's ${n}`);
+    }
+    expect([await w.history(1), await w.history(tide), await w.history(sam)]).toEqual([
+      [3, 0, "Tide", null],
+      [2, 0, null, null],
+      [1, 0, null, null],
+    ]);
+    await w.s.writeAsync(1, { doc: "members", kind: "a-link", key: link.tide, fields: null });
+    expect(await w.history(1)).toEqual([3, 0, "Tide", null]);
+    for (const n of [3, 2, 1]) expect([n, await w.undo(1)]).toEqual([n, ""]);
+    expect([await w.undo(1), await w.names()]).toEqual(["nothing to undo", "jam, mine 1, Tide's 1, mine 2"]);
+  },
+  { max: 3 },
+);
 
 onBoth("in a doc of each member's own, taking one away leaves another's of the same name theirs to undo", async (w) => {
   for (const who of [1, w.sam]) {

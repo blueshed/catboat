@@ -23,7 +23,7 @@ import rules from "./undo.rules.sql" with { type: "text" };
 import tables from "./undo.sql" with { type: "text" };
 
 export type UndoOptions = {
-  /** Max undo/redo entries kept per member (default: 50). */
+  /** Max undo/redo entries kept for a member and their agents, together (default: 50). */
   max?: number;
   /** Doc root names excluded from undo history (`"undo"` is always excluded). */
   skip?: Iterable<string>;
@@ -163,6 +163,20 @@ function spendRemoved(on: Database, view: string, who: string, doc: string, kind
   }
 }
 
+/** A thing made again by another key is followed by the steps on it: those up to its remove, back to the thing before of
+ * that key, if there was one (a remove undone since took nothing away); or those from its add on, to the next of that key. */
+function follow(on: Database, whos: string[], step: Entry, key: string | number) {
+  const its = `who in (select value from json_each(?1)) and doc = ?2 and kind = ?3 and key in (?4, ?5)`;
+  on.run(
+    `update catboat_undo set key = ?7 where ${its} and ${
+      step.op === "remove"
+        ? `id <= ?6 and id > coalesce((select max(id) from catboat_undo where ${its} and op = 'remove' and undone = 0 and id < ?6), 0)`
+        : `id >= ?6 and id < coalesce((select min(id) from catboat_undo where ${its} and op = 'add' and id > ?6), 9223372036854775807)`
+    }`,
+    [among(whos), step.doc, step.kind, ...both(step.key), step.id, key],
+  );
+}
+
 const whoKey = (me: Who) => String(both(me)[0]);
 const parseFields = (raw: string | null) => JSON.parse(raw ?? "{}") as Record<string, unknown>;
 
@@ -178,6 +192,13 @@ export function namedBy(w: Write) {
     said.includes(undefined)
       ? parseFields(fields)
       : Object.fromEntries(Object.entries(parseFields(fields)).filter(([k]) => said.includes(k)));
+}
+
+/** What takes a thing from one state to another, refused where it has changed since. The value a cell's formula gave it is
+ * no one's change: what the formula reads may have changed it. */
+function between(doc: string, from: Record<string, unknown>, to: Record<string, unknown>) {
+  const ops = guardedPatch(from, to);
+  return doc === "cells" && from.formula != null ? ops.filter((op) => op.op !== "test" || op.path !== "/json") : ops;
 }
 
 /** What of a thing its writer says, to tell whether it is still as they left it: a cell's formula, or its value, its type
@@ -246,11 +267,11 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
         let entry: Entry | null;
         for (;;) {
           entry = on
-            .query<Entry, [Who, string, number]>(
-              `select u.*, o.by whose from catboat_undo_of o join catboat_undo u on u.id = o.id
-               where o.who in (?, ?) and o.undone = ? order by ${isUndo ? "o.id desc" : "o.id asc"} limit 1`,
+            .query<Entry, [Who, string]>(
+              `select u.*, o.${isUndo ? "lastBy" : "nextBy"} whose from catboat_undo_next o
+               join catboat_undo u on u.id = o.${isUndo ? "lastId" : "nextId"} where o.who in (?, ?)`,
             )
-            .get(...both(me), isUndo ? 0 : 1);
+            .get(...both(me));
           if (!entry) {
             if (staleIds.length) throw new SpentError(`that can't be ${verb} any more`);
             throw new No(isUndo ? "nothing to undo" : "nothing to redo");
@@ -339,50 +360,7 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
             }
             on.run(`update catboat_undo set undo_data = ? where id = ?`, [snapshot, curEntry.id]);
             if (String(createdKey) !== String(curEntry.key)) {
-              const whos = among(kin(on, who).all);
-              const oldKeys = both(curEntry.key);
-              const newKey = both(createdKey)[0];
-              // back to the thing before of that key, if there was one: a remove undone since took nothing away
-              if (curEntry.op === "remove")
-                on.run(
-                  `update catboat_undo set key = ?
-                   where who in (select value from json_each(?)) and doc = ? and kind = ? and key in (?, ?) and id <= ?
-                     and id > coalesce((select max(id) from catboat_undo
-                       where who in (select value from json_each(?)) and doc = ? and kind = ? and key in (?, ?) and op = 'remove' and undone = 0 and id < ?), 0)`,
-                  [
-                    newKey,
-                    whos,
-                    curEntry.doc,
-                    curEntry.kind,
-                    ...oldKeys,
-                    curEntry.id,
-                    whos,
-                    curEntry.doc,
-                    curEntry.kind,
-                    ...oldKeys,
-                    curEntry.id,
-                  ],
-                );
-              else
-                on.run(
-                  `update catboat_undo set key = ?
-                   where who in (select value from json_each(?)) and doc = ? and kind = ? and key in (?, ?) and id >= ?
-                     and id < coalesce((select min(id) from catboat_undo
-                       where who in (select value from json_each(?)) and doc = ? and kind = ? and key in (?, ?) and op = 'add' and id > ?), 9223372036854775807)`,
-                  [
-                    newKey,
-                    whos,
-                    curEntry.doc,
-                    curEntry.kind,
-                    ...oldKeys,
-                    curEntry.id,
-                    whos,
-                    curEntry.doc,
-                    curEntry.kind,
-                    ...oldKeys,
-                    curEntry.id,
-                  ],
-                );
+              follow(on, kin(on, who).all, curEntry, both(createdKey)[0]);
             }
           }
         }
@@ -422,9 +400,11 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
         undoData,
         redoData,
       ]);
+      // a member and their agents have `max` between them, as the member steps back through them all
       on.run(
-        `delete from catboat_undo where id in (select id from catboat_undo where who = ? and undone = 0 order by id desc limit -1 offset ?)`,
-        [who, max],
+        `delete from catboat_undo where id in (select id from catboat_undo
+           where who in (select value from json_each(?)) and undone = 0 order by id desc limit -1 offset ?)`,
+        [among(all), max],
       );
     };
 
@@ -457,9 +437,9 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
       if (!after) return;
       const beforeObj = named(before.fields);
       const afterObj = named(after.fields);
-      const undoOps = guardedPatch(afterObj, beforeObj);
+      const undoOps = between(w.doc, afterObj, beforeObj);
       if (!undoOps.length) return;
-      const redoOps = guardedPatch(beforeObj, afterObj);
+      const redoOps = between(w.doc, beforeObj, afterObj);
       push("edit", both(w.key!)[0], JSON.stringify(undoOps), JSON.stringify(redoOps));
     };
   };

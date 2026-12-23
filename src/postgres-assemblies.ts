@@ -22,12 +22,12 @@ import { literalInstructionKeys, type Outcome } from "./assembly-sql.ts";
 import { twice as said } from "./attrs.ts";
 import { browserModules } from "./browser-modules.ts";
 import { type Catboat, catboat, No, type Socket, unavailableResponse, type Who, type Write } from "./catboat.ts";
-import { heldPass, pass, type Store } from "./files.ts";
+import type { Store } from "./files.ts";
 import type { Instructions, Preview } from "./mcp.ts";
 import membersRulesSql from "./members.pg.rules.sql" with { type: "text" };
 import membersViewsSql from "./members.pg.sql" with { type: "text" };
 import { deepEqual } from "./patch.ts";
-import { attachUndoPg, undoOptionsOfPg } from "./postgres-extras.ts";
+import { attachUndoPg, previews, undoOptionsOfPg } from "./postgres-extras.ts";
 import {
   checkIdent,
   checkShapesPg,
@@ -49,6 +49,7 @@ import {
   settings,
   sweepTrialSchemas,
   verifyPgPass,
+  whoStill,
 } from "./postgres.ts";
 import { sealer } from "./seal.ts";
 import { viewOf } from "./store.ts";
@@ -201,7 +202,7 @@ async function liveSqlPg(tx: TransactionSQL, liveSchema?: string): Promise<strin
   `) as { name: string; code: string }[];
   return files
     .map(({ name, code }) => {
-      ownPg(code, liveSchema);
+      ownPg(code, liveSchema ? [liveSchema] : []);
       return remadePg(code, name);
     })
     .join("\n;\n");
@@ -216,20 +217,27 @@ class StepError extends Error {
   }
 }
 
-/** Run an assembly's `*.migration.sql` files once in name order, recording each in `catboat_forward`. */
-async function runStepsPg(tx: TransactionSQL, assembly: Who, liveSchema?: string) {
-  const steps = (await tx`
+/** Run an assembly's `*.migration.sql` files once in name order, recording each in `catboat_forward`: all its SQL is
+ * read first (`ownPg`), beside the schemas this database has. */
+async function runStepsPg(tx: TransactionSQL, assembly: Who) {
+  const files = (await tx`
     select name, code
     from catboat_assembly_code
-    where assembly = ${Number(assembly)} and name like '%.migration.sql' and code <> ''
+    where assembly = ${Number(assembly)} and name like '%.sql' and code <> ''
     order by name
   `) as { name: string; code: string }[];
-  for (const { name, code } of steps) {
+  const schemas = ((await tx`select nspname as name from pg_namespace`) as { name: string }[]).map((s) => s.name);
+  for (const { name, code } of files)
+    try {
+      ownPg(code, schemas);
+    } catch (e) {
+      throw new StepError(name, e);
+    }
+  for (const { name, code } of files.filter((file) => file.name.endsWith(".migration.sql"))) {
     const key = `assembly ${assembly}: ${name}`;
     const done = (await tx`select 1 from catboat_forward where name = ${key}`) as unknown[];
     if (done.length) continue;
     try {
-      ownPg(code, liveSchema);
       await tx.unsafe(code);
     } catch (e) {
       throw new StepError(name, e);
@@ -524,7 +532,7 @@ async function testAssemblyPg(
 
     await runInTrial(execSql, trialSchema, timeoutMs, async (tx) => {
       await applyLivePg(tx, assembly);
-      await runStepsPg(tx, assembly, fromSchema);
+      await runStepsPg(tx, assembly);
       await remakeInSchema(tx, trialSchema, appSql, fromSchema);
       await checkGuardsPg(tx);
     });
@@ -626,11 +634,12 @@ async function openAssemblyPreviewPg(
       await tx.unsafe(membersViewsSql);
       await tx.unsafe(assembliesViewsSql);
       await applyLivePg(tx, assembly);
-      await runStepsPg(tx, assembly, fromSchema);
+      await runStepsPg(tx, assembly);
       await remakeInSchema(tx, trialSchema, appSql, fromSchema);
       await checkGuardsPg(tx);
     });
-    const store = await openPostgresDocStore(execSql, { schema: trialSchema, secret, listen: false, timeoutMs });
+    // it listens: an agent that joins it may write by another server
+    const store = await openPostgresDocStore(execSql, { schema: trialSchema, secret, timeoutMs });
     const t = catboat(store, secret, undefined, relay);
     return {
       schema: trialSchema,
@@ -724,12 +733,26 @@ export function postgresAssemblies(
         version: number;
         preview: Awaited<ReturnType<typeof openAssemblyPreviewPg>>;
         pass: string;
+        link: string;
         expiresAt: number;
+      };
+      /** A Preview as every server reads it. */
+      type Kept = {
+        id: string;
+        who: string;
+        link: string;
+        assembly: number;
+        draft: number;
+        version: number;
+        copy: string;
+        until: number;
       };
       const trying = new Map<Socket, Trying>();
       const gone = new Map<Socket, Who>();
       const expired = new Map<Socket, Who>();
       const pendingDrops = new Set<Promise<unknown>>();
+      /** Copies another server made, joined here for a file or an agent. */
+      const joined = new Map<string, { t: Promise<Catboat>; until: number }>();
 
       const trackClose = (p: Promise<unknown>) => {
         const done: Promise<unknown> = p
@@ -738,18 +761,26 @@ export function postgresAssemblies(
         pendingDrops.add(done);
       };
 
+      /** No server serves it from here on, and its copy goes. */
+      const end = ({ id, preview }: Pick<Trying, "id" | "preview">) => {
+        trackClose(
+          store.mutate(async (tx) => void (await tx`delete from catboat_preview where id = ${id}`), { lock: false }),
+        );
+        trackClose(preview.close());
+      };
+
       const letGo = (ws: Socket) => {
         const active = trying.get(ws);
         trying.delete(ws);
         gone.delete(ws);
         expired.delete(ws);
-        if (active) trackClose(active.preview.close());
+        if (active) end(active);
       };
 
       const clearTrying = () => {
         for (const [ws, active] of trying) {
           gone.set(ws, active.assembly);
-          trackClose(active.preview.close());
+          end(active);
         }
         trying.clear();
       };
@@ -856,7 +887,7 @@ export function postgresAssemblies(
           await tx.unsafe(`set local statement_timeout = ${4 * timeout}`);
           await tx
             .savepoint(async (sp) => {
-              await runStepsPg(sp, key, store.schema);
+              await runStepsPg(sp, key);
               await remake(sp);
             })
             .catch(async (e: unknown) => {
@@ -936,6 +967,7 @@ export function postgresAssemblies(
         clearTimeout(freed);
         if (activeTrial) await Promise.allSettled([activeTrial]);
         clearTrying();
+        for (const id of joined.keys()) leave(id);
         // a Preview still being made is taken away once it is
         while (pendingDrops.size) await Promise.allSettled([...pendingDrops]);
       });
@@ -983,21 +1015,65 @@ export function postgresAssemblies(
           return rows[0]?.member;
         });
 
+      /** An open Preview, by its ID or its pass, on whichever server its page is, while its page's link opens the app as it
+       * did. */
+      const previewBy = async (by: "id" | "pass", value: string) => {
+        const [kept] = await readPg(
+          async (tx) =>
+            (await tx.unsafe(
+              `select id, who, link, assembly, draft, version, copy, until::float8 as until from catboat_preview
+               where ${by} = $1 and until > $2`,
+              [value, Date.now()],
+            )) as Kept[],
+        );
+        const who = kept && (await whoStill(store, s, kept, false));
+        return who == null ? undefined : { ...kept!, who };
+      };
+
+      const leave = (id: string) => {
+        const at = joined.get(id);
+        joined.delete(id);
+        if (at) trackClose(at.t.then((t) => t.drain()));
+      };
+      /** The app on a Preview's copy: this server's, or one joined, and left by the next joined once the Preview has ended. */
+      const appOn = async ({ id, copy, until }: Pick<Kept, "id" | "copy" | "until">) => {
+        for (const active of trying.values()) if (active.id === id) return active.preview.t;
+        for (const [was, at] of joined) if (at.until < Date.now()) leave(was);
+        const had = joined.get(id);
+        if (had) return had.t;
+        const t = openPostgresDocStore(trialSql ?? sql, {
+          schema: copy,
+          secret,
+          listen: false,
+          timeoutMs: timeout,
+          joins: true,
+        }).then((on) => {
+          const app = catboat(on, secret);
+          const undo = undoOptionsOfPg(s);
+          if (undo) attachUndoPg(app, on, undo);
+          return app;
+        });
+        joined.set(id, { t, until });
+        // one that couldn't be opened is asked for again the next time
+        t.catch(() => joined.delete(id));
+        return t;
+      };
+
+      previews.set(s, async (pass) => {
+        const kept = await previewBy("pass", pass);
+        return kept && { who: kept.who, t: await appOn(kept) };
+      });
+
       lookup = async (agent, id) => {
-        for (const [ws, active] of trying) {
-          if (active.id !== id) continue;
-          const owner = await memberOf(agent);
-          if (
-            owner == null ||
-            String(owner) !== String(ws.data.who) ||
-            String(await s.currentAsync(ws)) !== String(owner) ||
-            (await currentOf(active.assembly))?.draft !== active.draft ||
-            !heldPass(s, active.pass, "try")
-          )
-            return undefined;
-          return { t: active.preview.t, refuses: trialRefuses };
-        }
-        return undefined;
+        const kept = await previewBy("id", id);
+        if (
+          !kept ||
+          String(await memberOf(agent)) !== String(kept.who) ||
+          (await currentOf(kept.assembly))?.draft !== kept.draft ||
+          (await maxVersion()) !== kept.version
+        )
+          return undefined;
+        return { t: await appOn(kept), refuses: trialRefuses };
       };
 
       class PreviewExpired extends No {}
@@ -1011,7 +1087,17 @@ export function postgresAssemblies(
         if (at.fails) throw new No(at.tested.replace(/^It fails on a copy of the store: /, ""));
         const had = trying.get(ws);
         if (had && had.assembly === assembly && had.draft === at.draft) {
-          if (heldPass(s, had.pass, "try")) return had;
+          if (had.expiresAt > Date.now()) {
+            // its page's link was replaced since: it stands by the new one
+            if (had.link !== ws.data.link) {
+              had.link = ws.data.link;
+              await store.mutate(
+                async (tx) => void (await tx`update catboat_preview set link = ${had.link} where id = ${had.id}`),
+                { lock: false },
+              );
+            }
+            return had;
+          }
           letGo(ws);
           expired.set(ws, assembly);
           throw new PreviewExpired(PREVIEW_EXPIRED);
@@ -1029,10 +1115,6 @@ export function postgresAssemblies(
         });
         trackClose(Promise.allSettled([making]));
         const preview = await making;
-        if (stopped || ws.readyState !== WebSocket.OPEN) {
-          trackClose(preview.close());
-          throw new No("the page has gone");
-        }
         const undoOpts = undoOptionsOfPg(s);
         if (undoOpts) attachUndoPg(preview.t, preview.store, undoOpts);
         const holds = () => trying.get(ws)?.preview === preview;
@@ -1042,9 +1124,26 @@ export function postgresAssemblies(
           draft: at.draft,
           version,
           preview,
-          pass: pass(s, me, holds, previewMinutes, preview.t, "try").pass,
+          pass: randomBytes(16).toString("hex"),
+          link: ws.data.link,
           expiresAt: Date.now() + previewMinutes * 60_000,
         };
+        try {
+          await store.mutate(
+            async (tx) => {
+              await tx`delete from catboat_preview where until < ${Date.now()}`;
+              await tx`
+                insert into catboat_preview (id, pass, who, link, assembly, draft, version, copy, until)
+                values (${active.id}, ${active.pass}, ${String(me)}, ${active.link}, ${Number(assembly)}, ${at.draft}, ${version},
+                  ${preview.schema}, ${active.expiresAt})`;
+            },
+            { lock: false },
+          );
+          if (stopped || ws.readyState !== WebSocket.OPEN) throw new No("the page has gone");
+        } catch (e) {
+          end(active);
+          throw e;
+        }
         trying.set(ws, active);
         return active;
       }
@@ -1058,7 +1157,7 @@ export function postgresAssemblies(
             String(active.assembly) === String(m.try) &&
             (await currentOf(active.assembly))?.draft === active.draft &&
             active.version === (await maxVersion()) &&
-            heldPass(s, active.pass, "try")
+            active.expiresAt > Date.now()
           )
             await recordSeen(active.assembly, me, active.draft, active.version);
           return;
@@ -1206,13 +1305,12 @@ export function postgresAssemblies(
         },
         "/code/try/:pass/:name": async (req: BunRequest<"/code/try/:pass/:name">) => {
           if (s.unavailable()) return unavailableResponse();
-          const held = heldPass(s, req.params.pass, "try");
-          if (!held?.copy) return new Response("That link opens nothing.", { status: 401 });
+          const kept = await previewBy("pass", req.params.pass);
+          if (!kept) return new Response("That link opens nothing.", { status: 401 });
           const { name } = req.params;
           if (!JS_NAME.test(name)) return new Response("not found", { status: 404 });
-          const previewStore = held.copy.store as PostgresDocStore;
-          const at = qi(previewStore.schema);
-          const rows = (await previewStore.sql.unsafe(
+          const at = qi(kept.copy);
+          const rows = (await (trialSql ?? sql).unsafe(
             `select c.code from ${at}.catboat_assembly_live l
              join ${at}.catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
              where l.name = $1`,

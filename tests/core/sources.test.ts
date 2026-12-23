@@ -743,6 +743,19 @@ test("a post's minute and day are kept: a restart or an edit begins neither; the
   later();
 });
 
+test("a post with nothing to ask waits for nothing", async () => {
+  const { timers, waiting } = clock();
+  const { me, days } = member(timers, { web: () => Promise.resolve("never asked") });
+  days.set("a", { day: timers.now().getTime(), posts: POSTS_A_DAY });
+  me.set("~/ask", "q");
+  me.set("~/sources/p", { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" });
+  await settled();
+  expect(waiting.length).toBe(1);
+  me.rm("~/ask");
+  await settled();
+  expect(waiting).toEqual([]);
+});
+
 test("a post fed by what it answers stops before it posts past the tenth, and says so", async () => {
   const { timers, move } = clock();
   let n = 0;
@@ -843,6 +856,30 @@ test("a post the service was too busy for is asked again, later each time, withi
   again();
 });
 
+test("a server started again waits out what a busy service asked for, and later each time from there; one changed, its minute", async () => {
+  const { timers, move } = clock();
+  let n = 0;
+  const web: Web = () => (n++, Promise.reject(new Again("busy", n === 1 ? 600_000 : 0)));
+  const { me, stop, cells } = member(timers, { web });
+  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
+  me.set("~/ask", "q");
+  me.set("~/sources/p", post);
+  await settled();
+  expect([n, me.why("p")]).toEqual([1, "busy: it is asked again at 2026-12-21T09:09:30.000Z"]);
+  stop();
+  const again = sources(cells, timers, { web });
+  await move(600_000 - 1);
+  expect(n).toBe(1);
+  await move(1);
+  // the second time it is too busy, it is two minutes, not one: it is counted on
+  expect([n, me.why("p")]).toEqual([2, "busy: it is asked again at 2026-12-21T09:11:30.000Z"]);
+  // another address is another service: it waits its minute alone
+  me.set("~/sources/p", { ...post, url: "https://b.example/" });
+  await move(POST_GAP);
+  expect(n).toBe(3);
+  again();
+});
+
 test("a wait keeps no process going whose server has stopped", async () => {
   const from = JSON.stringify(`${import.meta.dir}/../../src/sources.ts`);
   const p = Bun.spawn([process.execPath, "-e", `(await import(${from})).TIMERS.after(60_000, () => {})`], {
@@ -926,6 +963,15 @@ test("a post changed or asked to run while it is out sends nothing beside it: it
   out[4]!.ok("from the new");
   await settled();
   expect([out.length, me.get("~/answer")]).toEqual([5, "from the new"]);
+  // its headers said in another order, or case, are the same: the answer to them is its answer
+  me.set("~/sources/p", { ...post, headers: { "x-a": "1", "x-b": "2" } });
+  me.set("~/ask", "t");
+  await move(POST_GAP);
+  me.set("~/sources/p", { ...post, headers: { "X-B": "2", "x-a": "1" } });
+  await settled();
+  out[5]!.ok("the same");
+  await move(10 * POST_GAP);
+  expect([out.length, me.get("~/answer")]).toEqual([6, "the same"]);
 });
 
 test("an answer that can't be kept, to a post whose source was started again while it was out, says why", async () => {

@@ -524,11 +524,11 @@ member chose for that cell kept, where the type is the same):
   neither a server started again nor a change to the source begins its bounds again, and one started again with its
   entry as it was doesn't send the same again. It waits two minutes for its answer
   (`POST_WAIT`). One the service did none of (it answered 429, 503 or 529, or was never connected to) is asked again, a
-  minute later and then twice as long each time, to an hour, or once the service's `Retry-After` (in seconds) has
-  passed if that is longer; each counts in the day's. That wait is kept while the server runs: one started again waits
-  its minute. Changed, taken away and added again, or asked to run, while its post is out, it sends nothing beside it: it
-  waits for the answer, keeps it, and what was answered counts as sent, unless its `url` or `headers` changed: then that
-  answer is let go, and it asks anew. A member taken away takes theirs with them: one invited since with the same id
+  minute later and then twice as long each time, to an hour, or once the service's `Retry-After` (in seconds, or a date)
+  has passed if that is longer; each counts in the day's. That wait is kept too, so one started again with its entry as it
+  was waits out what is left of it, and longer from there. Changed, taken away and added again, or asked to run, while its post is out, it sends nothing beside it: it
+  waits for the answer, keeps it, and what was answered counts as sent, with whichever credential, unless its `url` or its `headers`
+  (their names and words, in any order) changed: then that answer is let go, and it asks anew. A member taken away takes theirs with them: one invited since with the same id
   gets neither the answer nor the count (`catboat_compute_left`). One sent and not answered may have been charged for: it says so, and is sent again
   only once `from` changes. Until its answer comes, `into` says in its `trouble` that what it holds answers what was
   asked before. Its headers are its own words, never those the server says of what it sends (`Host`,
@@ -581,7 +581,7 @@ is shared with, everyone or each by name. A card turned over keeps what is writt
 they were, and a card is drawn again only when its cell changes. Where another (an agent, another page) changed the cell
 meanwhile, Save says what it is now, and saves over it only when pressed again; where it was removed meanwhile, what is
 written stays, as a new cell's by that name, and the back says so: Save adds it again, shared with whom it was. A source's card says in words what it does (`src/source-says.ts`), when the cell it feeds was last
-set, and why it can't run; a fetch and a post have Run now, which writes `{ "run": true }` on the source: it runs at once, whatever its
+set, and why it can't run; a fetch and a post have Run now, which writes `{ "run": true }` on the source (a post's, once a dialog has asked, as it may be charged for again): it runs at once, whatever its
 schedule, a post within its bounds, asking what it last asked again. Its back has a field for each part of its kind
 (`edit-source`), its cells named as they are called.
 
@@ -629,8 +629,9 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   its name; or on a formula, a source or a credential's place that another live file needs by the same name to be
   something else (`clash`), as a member's cells are named once for every app. The row in `assemblies` says them under what
   it adds, each source with what it does and each credential with its host and whether it is to post; and it says of the
-  assembly's SQL where that can read every member's cells (it names `catboat_cell` or `doc_cells`) or open what is
-  sealed (`decrypt`, `catboat_compute_credential`), which is the approver's to weigh. Approved, the file is live by its name as the rest is, and in no `a-` thing of `code`, as a page needs
+  assembly's SQL where that can read every member's cells (it names `catboat_cell` or `doc_cells`), what members changed in
+  every doc (`catboat_undo`), or what is sealed (`decrypt`, `catboat_compute_credential`, `catboat_link`), which is the
+  approver's to weigh. Approved, the file is live by its name as the rest is, and in no `a-` thing of `code`, as a page needs
   none of it. A store from before is brought forward by a step that makes its code table again, to let the name in.
   What is live is each member's `needs` doc (`src/needs.sql`, made where the store has both compute and assemblies):
   an `a-need` for each, by its name (a cell's, `sources/<name>`, `credentials/<name>`: no cell is named under
@@ -727,7 +728,7 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   refused. Each assembly keeps the version it was last written against (`against`), and its number is never given again
   (`autoincrement`), so a frame open on one removed approves nothing. Once the app has moved past it, or once it has been
   edited (`draft > 1`), it is approved by a person the database has seen preview that draft on the app as it is:
-  `catboat_assembly_seen`, recorded once the preview frame settles cleanly (`ran: []`, todo 319). Until then its row's Approve says "Preview to approve", and a tap on it opens Preview, where it is approved; it is disabled only while its trial on a copy runs, or after it failed, as the row says. Its row lists what it adds, replaces (`replaces`) and removes, what has changed since (`changed`), and
+  `catboat_assembly_seen`, recorded once the preview frame settles cleanly (`ran: []`, todo 319). Until then its row's Approve says "Preview to approve", in place of its Preview button, and a tap on it opens Preview, where it is approved; it is disabled only while its trial on a copy runs, or after it failed, as the row says. Its row lists what it adds, replaces (`replaces`) and removes, what has changed since (`changed`), and
   whether whoever reads it has previewed it (`yours`). An open frame is let go on approval and answered no until it is
   shut; the page explains why and offers Preview again. Written again while it is open, it is shut and rendered again;
   a frame not rendered by the time another is approved, or closed, isn't rendered at all; and a doc the frame is refused
@@ -854,7 +855,7 @@ const { s } = app(db, sql, { root, undo: true }); // or undo: { max: 50, skip: [
   deletes their ledger rows and their agents'; removing an agent's link gives its rows to its member, under its name;
   each by a trigger on the table, so the same however they are removed. Preview's copy attaches compute before undo, as the app does.
 - **Whose:** A member steps through their own changes and those of the agents whose links they made, the newest first;
-  an agent, through its own alone. `lastBy` and `nextBy` name the agent whose change is next, and are null for one's own.
+  an agent, through its own alone. The last 50 are kept, of a member and their agents together (`max`). `lastBy` and `nextBy` name the agent whose change is next, and are null for one's own.
   `lastId` and `nextId` are those steps. A write may name the step it means (`{"step": "undo", "id": 42}`), as the
   buttons do: where another, anyone's, has been written since, it is refused, and says whose comes first. A member's own write ends what they could
   redo; an agent's leaves it.
@@ -862,7 +863,8 @@ const { s } = app(db, sql, { root, undo: true }); // or undo: { max: 50, skip: [
   step as that member through the store's `around` and `recorded` hooks (so app checks run and `trail` logs the real
   target doc/kind/key, not `undo`). A step refused on replay is rolled back, deleted as spent, and answers
   `"that can't be undone any more"` / `"that can't be redone any more"`. A thing added is undone only while it is as it
-  was left; a cell is by its value or formula, its type and who may read it, not by when it was set.
+  was left; a cell is by its value or formula, its type and who may read it, not by when it was set, nor by what its formula gives,
+  which changes with what it reads.
 - **On the page:** `doc_undo` exposes `{ undo, redo, last, next, lastBy, nextBy, lastId, nextId }` only while the member has history (omitted from
   `list_docs` when empty). Mount `<catboat-doc id="undo" doc="undo"></catboat-doc>` and import `catboat/the-undo` for
   Undo/Redo buttons, which say whose change is next where it is an agent's (`Undo Tide's`), plus Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z / Ctrl+Y outside text-entry controls.

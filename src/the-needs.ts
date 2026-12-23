@@ -13,9 +13,8 @@
 //
 //   <the-needs id="needs"></the-needs>
 //   <button slot="mine" onclick="needs.show()">Needs</button>
-import "./catboat-doc.ts";
 import type { CatboatDoc } from "./catboat-doc.ts";
-import { PANEL_CSS } from "./panel.ts";
+import { openIn, PANEL_CSS, partOf } from "./panel.ts";
 import { sourceSays } from "./source-says.ts";
 import { define } from "./thing.ts";
 
@@ -133,18 +132,13 @@ export class TheNeeds extends HTMLElement {
   /** Open the panel over the page, with what is needed of the member, kept up as it changes. */
   show() {
     this.#$<HTMLDialogElement>("panel").showModal();
-    if (!this.#doc) {
-      this.#doc = Object.assign(document.createElement("catboat-doc") as CatboatDoc, { hidden: true });
-      this.#doc.setAttribute("doc", "needs");
-      this.#doc.addEventListener("changed", () => this.#list());
-      this.#root.append(this.#doc);
-    }
+    this.#doc ??= openIn(this.#root, "needs", () => this.#list());
     this.#$("why").textContent = "";
     this.#list();
   }
 
   #$<T extends HTMLElement = HTMLElement>(id: string) {
-    return this.#root.querySelector<T>(id === "panel" ? `[part~="panel"]` : `#${id}`)!;
+    return partOf<T>(this.#root, id);
   }
 
   /** What is needed, as the doc has it now: each set up, or the ways it can be. */

@@ -266,8 +266,9 @@ async function testBlankPreviewAndPopover(view: Bun.WebView, consoleErrors: stri
   }
 }
 
-/** A draft that would carry the copy's data to another server in an address, each way a frame may send itself: nothing
- * reaches that server, and Preview closes, saying so. A link to a place in the page still moves within it. */
+/** A draft that would carry the copy's data to another server in an address, each way a frame may send itself, or that
+ * leaves its page: nothing reaches that server, and Preview closes, saying so. A link to a place in the page moves within
+ * it, and Preview stays open. */
 async function testPreviewGoesNowhere(view: Bun.WebView, dir: string) {
   const reached: string[] = [];
   const elsewhere = Bun.serve({ port: 0, fetch: ({ url }) => (reached.push(url), new Response("reached")) });
@@ -277,6 +278,8 @@ async function testPreviewGoesNowhere(view: Bun.WebView, dir: string) {
     "a link": `document.body.append(Object.assign(document.createElement("a"), { href: to, id: "out" }));
       document.getElementById("out").click()`,
     "a refresh": `document.head.append(Object.assign(document.createElement("meta"), { httpEquiv: "refresh", content: "0;url=" + to }))`,
+    "loading itself again": `location.reload()`,
+    "a blank page": `location = "about:blank"`,
   };
   try {
     for (const go of Object.values(ways))
@@ -293,8 +296,8 @@ async function testPreviewGoesNowhere(view: Bun.WebView, dir: string) {
                   if (this.firstChild) return;
                   this.innerHTML = '<main><a id="within" href="#/within">Within</a></main>';
                   addEventListener("message", (e) => {
+                    if (e.data === "within") document.getElementById("within").click();
                     if (e.data !== "go") return;
-                    document.getElementById("within").click();
                     const who = document.querySelector("a-member")?.dataset.name;
                     const to = "http://127.0.0.1:${elsewhere.port}/?" + encodeURIComponent(location.hash + " " + who);
                     parent.postMessage({ __smokeGoing: to }, "*");
@@ -324,10 +327,13 @@ async function testPreviewGoesNowhere(view: Bun.WebView, dir: string) {
       await view.evaluate(`document.getElementById("assemblies-panel").showPopover()`);
       await view.evaluate(`${row}.querySelector('[part~="try"]').click()`);
       await waitFor(async () => (await ran()).includes("It runs on the page."), `Preview settled, before ${way}`);
-      await view.evaluate(`(() => {
-        window.__smokeGoing = "";
-        ${row}.querySelector("iframe").contentWindow.postMessage("go", "*");
-      })()`);
+      const tell = (words: string) =>
+        view.evaluate(`${row}.querySelector("iframe").contentWindow.postMessage("${words}", "*")`);
+      await view.evaluate(`window.__smokeGoing = ""`);
+      await tell("within");
+      await Bun.sleep(200);
+      assert((await ran()).includes("It runs on the page."), `A link within the page closed Preview: ${await ran()}`);
+      await tell("go");
       const to = await waitFor(async () => String(await view.evaluate(`window.__smokeGoing`)), `it goes by ${way}`);
       assert(to.includes(encodeURIComponent("#/within")), `A link to a place in the page didn't move within it: ${to}`);
       await waitFor(async () => (await ran()).includes("the draft navigated away"), `Preview closed after ${way}`);
@@ -335,7 +341,7 @@ async function testPreviewGoesNowhere(view: Bun.WebView, dir: string) {
       assert(reached.length === 0, `Preview reached another server by ${way}: ${reached.join(", ")}`);
       await view.evaluate(`${row}.querySelector('[part~="close"]').click()`);
     }
-    console.log("  ✓ blank preview goes nowhere (its location, a link, a refresh)");
+    console.log(`  ✓ blank preview goes nowhere (${Object.keys(ways).join(", ")}), and moves within its page`);
   } finally {
     await srv.server.stop(true);
     await elsewhere.stop(true);

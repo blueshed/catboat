@@ -2,7 +2,7 @@
 
 What catboat deliberately doesn't do: a limit kept, or an idea not built until an app needs it. None of it is a todo.
 
-Each entry has a letter, and the number of the todo it was, where it was one. Neither is used again; the next letter is Y.
+Each entry has a letter, and the number of the todo it was, where it was one. Neither is used again; the next letter is Z.
 Each ends with **When**, what would make it worth doing. When that happens, it becomes a todo. Built, no longer so, or
 decided against, it moves to [the archive](archive/deferred-closed.md) in the same commit, so what is here is so now.
 
@@ -106,9 +106,6 @@ slow an app (193), people who would read a PDF and not keep it (195).
 
 ## G. Assemblies and the code a store keeps
 
-me: among people who trust each other, the look before yes. Not built: a link that reads and can't write to try
-by, or the change shown beside what it replaces.
-
 - **What is run and then taken away stays until a reload (46), and a web component changed loads every open
   page again (52).** A browser can't take back a custom element it defined; so what's typed in a field is lost
   when one changes.
@@ -129,9 +126,6 @@ or a trial that runs out of its time over the docs it has to check (106).
 
 - **Lists' leftovers from review 004 (21):** a page test signed in as an invited member, and `on delete cascade` in
   lists' SQL, which an existing store takes only by a migration.
-  losing its ticks, are in git at `5947203`.
-  Better: a join in the query. (spec's half, its points reading their sayer's colour from another doc's elements, went
-  with spec.)
 
 **When:** the example is shown to someone for what it lacks.
 
@@ -350,3 +344,16 @@ and tries again when it fails, and what came of it is written back as any write 
 isn't built is a way for catboat to wake them when a doc changes, so that they needn't keep asking.
 
 **When:** an app needs work tried again with nobody there, done at a set time for everyone, or an agent woken by a write.
+
+## Y. A smaller snapshot, and a compiled server (321)
+
+Both were measured on 22 Dec 2026 for Blank on Cloud Run, with Bun 1.5.0.
+
+- **A snapshot is sent as it is.** Each write to a store kept in a bucket (`src/snapshot.ts`) sends the whole store.
+  Gzip at its fastest makes one of lists and dates 38% of its size, in 0.4 ms for 0.6 MB and 4 ms for 6 MB. At 50 MB
+  a second that saves a write 7 ms and 69 ms. As it is, what is in the bucket is a SQLite file anyone's tools open.
+- **Blank runs from its source.** Its first page comes 86 ms after `bun main.ts` is started, 71 ms after a program made
+  by `bun build --compile`, and 59 ms after one made by `bun compile`, which Bun calls experimental; memory is 69, 51
+  and 47 MB.
+
+**When:** a store of more than a few megabytes is kept in a bucket, or `bun compile` is no longer experimental.
