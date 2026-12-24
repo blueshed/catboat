@@ -699,7 +699,7 @@ test("`anyone` reads files and nothing else, and is nobody's who: not a member's
     expect(await answer(put("a.png", picture, headers, at))).toEqual([401, "That link opens nothing."]);
   // it opens no doc: its socket is shut, with no link, and by a link said to be anyone's
   for (const [headers, words] of [
-    [{}, "You need your link to come in."],
+    [{}, "You need your link to come in: ask whoever invited you for it."],
     [theirs, "That link opens nothing."],
   ] as const) {
     const ws = new WebSocket(`${at.replace("http", "ws")}/live`, { headers } as never);

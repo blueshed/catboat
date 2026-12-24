@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 
 import { app, database } from "../../src/app.ts";
 import type { Catboat, Who } from "../../src/catboat.ts";
-import { loadPg, onPostgres, pgTest } from "../pg.ts";
+import { loadPg, onPostgres, pgTest, POSTGRES_URL } from "../pg.ts";
 import { until } from "../until.ts";
 
 const { sql, fresh } = onPostgres();
@@ -197,5 +197,24 @@ pgTest("a page asking as the database is lost is closed, to come back", async ()
     await again.stop();
   } finally {
     await stop();
+  }
+});
+
+test("an app given neither its root nor its secret takes them from ROOT_TOKEN and LINK_KEY, on each store", async () => {
+  const schema = fresh();
+  const starts = {
+    lite: `const { app, database } = await import("./src/app.ts"); const db = database(":memory:"); app(db, "");
+      const kept = db.query("select token from catboat_link").all();`,
+    pg: `const { postgresApp } = await import("./src/postgres.ts"); const sql = new Bun.SQL(process.env.POSTGRES_URL);
+      const { stop } = await postgresApp(sql, "", { schema: "${schema}" });
+      const kept = await sql.unsafe('select token from "${schema}".catboat_link'); await stop(); await sql.close();`,
+  };
+  for (const how of POSTGRES_URL ? (["lite", "pg"] as const) : (["lite"] as const)) {
+    const started = Bun.spawn(["bun", "-e", `${starts[how]} console.log(JSON.stringify(kept.map((k) => k.token)))`], {
+      cwd: `${import.meta.dir}/../..`,
+      env: { ...process.env, ROOT_TOKEN: "root-said", LINK_KEY: "key-said" },
+    });
+    const [token] = JSON.parse(await new Response(started.stdout).text()) as string[];
+    expect([how, token]).toEqual([how, expect.stringMatching(/^sealed\./)]);
   }
 });

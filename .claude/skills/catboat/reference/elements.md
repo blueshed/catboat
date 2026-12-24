@@ -1,131 +1,154 @@
-# Elements: a thing rendered
+# Elements: a thing drawn
 
 ## Contents
 
-- [A kind's element](#a-kinds-element)
-- [From fields to element](#from-fields-to-element)
-- [Fields written where they stand](#fields-written-where-they-stand)
-- [Writing, and asking first](#writing-and-asking-first)
+- [An element for each kind](#an-element-for-each-kind)
+- [From fields to what is seen](#from-fields-to-what-is-seen)
+- [A button that writes](#a-button-that-writes)
+- [Taking away, and asking first](#taking-away-and-asking-first)
+- [Fields to type in](#fields-to-type-in)
+- [Things it holds](#things-it-holds)
 - [What the person may do](#what-the-person-may-do)
+- [Other help](#other-help)
 - [A canvas, a worker, and sound](#a-canvas-a-worker-and-sound)
 
-The examples here are JavaScript, as an assembly's web components are.
+In catboat's repository, this is shown working in `examples/northwind/components/`: the smallest is `a-category.ts`, and a
+form of many fields is `fields.ts`. There they are TypeScript. The examples here are JavaScript, as an assembly's are.
 
-In catboat's repository, shown working in `examples/northwind/components/`. The smallest is `a-category.ts`;
-fields are `fields.ts`.
+## An element for each kind
 
-## A kind's element
-
-Each kind is an element of its name, made from `Thing`. Its display is a shadow DOM of named parts (with
-`[hidden] { display: none !important }` built in), and its fields arrive as `data-<field>` attributes. Name each kind
-for what it means rather than how it looks (`a-letter`, `a-song`, `a-happening`, not `a-point` or `a-box`), and keep
-visual classes, colours and widths out of a thing's fields. Write a short comment beside the class saying what it means
-and when to choose it; styling lives in the app's or assembly's stylesheet via `::part()` (`patterns`, `page`):
+A thing of kind `a-sum` is drawn by the element `a-sum`, a class that extends `Thing`:
 
 ```js
 import { define, template, Thing } from "catboat/thing";
-import { money, to } from "./fields.js";
 
-const display = template(`<a part="open"><span part="words"></span><span part="figure"></span></a>`);
-export class ASum extends Thing {
-  constructor() { super(display); }
+const display = template(`<a part="open"><span part="words"></span> <b part="figure"></b></a>`);
+
+/** What someone has sold: their name and the total. */
+class ASum extends Thing {
+  constructor() {
+    super(display);
+  }
   render() {
-    this.$("open").href = to(`employee/${this.field("employee")}`);
-    this.$("words").textContent = this.field("name") ?? "";
-    this.$("figure").textContent = money(this.field("total"));
+    this.$("open").href = `#/person/${this.getAttribute("key")}`;
+    this.$("words").textContent = this.field("name");
+    this.$("figure").textContent = `€${(this.number("total") / 100).toFixed(2)}`;
   }
 }
 define("a-sum", ASum);
 ```
 
-- A `kind` must match `/^[a-z][a-z0-9]*(-[a-z0-9]+)+$/` (`a-list`, not `list`): non-matching top-level things are
-  silently dropped; held ones become JSON text in `data-<field>`.
-- Do not declare `observedAttributes`: one shared `MutationObserver` watches every connected `Thing` for any
-  `data-*` attribute change.
-- `render()` updates from `data-*` attributes, once per microtask batch: a line told its qty and subtotal renders
-  once. Override `render()`, not `attributeChangedCallback`.
-- For transitions (which field, old and new value), override `changed(name, was, now)`, as `<a-member>` does.
-- Off the page, it doesn't render (not in a doc). It renders on connect; any subclass `connectedCallback` calls
-  `super.connectedCallback()` first, as `<a-member>` does.
-- `this.$("words")` finds a part by name (`part="does drop"` matches `this.$("drop")`).
-- A row in a list is an `<a part="open">` to its own doc (`#/order/11074`). The router marks the open one.
-- Draw an `<a>` to another doc only where the reader may go. Northwind's `link(a, doc)` leaves
-  the words alone where `doc` is null.
+- `display` is its shadow DOM. Name each part with `part="…"`: `this.$("words")` finds it here, and `a-sum::part(words)`
+  styles it in the stylesheet. A part may have two names, `part="does more"`, and is found by either. Put no `<style>` in it. `page` lists the part names that have a look already.
+- `render()` runs when the thing is put on the page and each time its fields change. It sets everything from the fields.
+- Add listeners once, in the constructor, never in `render()`.
+- If you write a `connectedCallback` or `disconnectedCallback`, call `super`'s first. Don't write `observedAttributes`.
+- To see one field change, with its old value, write `changed(name, was, now)`.
+- Name a kind for what it is (`a-song`), not how it looks (`a-box`), and keep colours and widths out of its fields.
 
-## From fields to element
+## From fields to what is seen
 
-- Each of its fields is a lowercase `data-<field>` attribute, as text. Read text with `this.field("name")` (returns
-  `string | null`), a truth as `this.yes("open")` (it says `1`: `"0"` is text, and true), and a number as
-  `this.number("qty")` (`null` where it says nothing).
-- Its identity stays on the `key` attribute (`this.getAttribute("key")`).
-- A field that is null or absent has no `data-*` attribute: read `this.field(k) ?? …`. A change sets the
-  attributes of the fields that changed; a doc told whole takes away any `data-*` attribute that isn't a field, so keep
-  an element's own state in `:state()` or a part. No other attribute (`class`, `hidden`) is touched.
-- A CSS `[data-*]` selector (like `an-item[data-priority="high"]::part(priority)`) matches only where the doc says that
-  field, or the element sets `this.dataset.*` itself.
-- An object or a list that isn't things is JSON text: `JSON.parse(this.field("shippers") ?? "[]")`.
-- A child thing (or growing list) is a child element, rendered by its own class, shown with `<slot>`.
+Each field is an attribute, `data-<field>`, in lower case. The key is the attribute `key`.
 
-## Fields written where they stand
+- `this.field("name")` is text, or `null` where the field isn't there. `this.number("qty")` is a number or `null`.
+  `this.yes("done")` is whether it says `1`. In JavaScript the text `"0"` is true, so ask `yes`.
+- A list or object of plain values is JSON text: `JSON.parse(this.field("tags") ?? "[]")`.
+- The app sets and removes every `data-*` attribute, and no other. Mark something of the page's own with a class.
 
-- `this.fillIn(field, value)` shows a thing's field in an input, and leaves it alone while someone types in it. Left, it
-  shows what the doc says; but in a form with a Save (a submit button) what they wrote stays until its `submit` writes it
-  (`this.write`, called there), or a `<button type="reset">` takes it back.
-- `this.setName(input, name)` writes words from an input where it stands. `this.counts(input, name)` writes a whole
-  number. Return writes; Escape puts it back. What isn't one writes nothing. Both are
-  `this.edits({ field, name, read, shown })`: what the input says is `read` (`undefined` writes nothing, `null`
-  empties the field), and what the doc says is `shown` in it.
-- `this.nameOf(input, mine, name)` shows a name, read-only unless `mine`.
-- Northwind's `Fields` does this for a form of inputs: `field(key, label, as)` in the display, and
-  `this.fill(mine)` in `render`, each input by `this.edits`. Money is typed in dollars and written in cents.
-- Text entry uses a native HTML `<form>` with `required` inputs, a `submit` listener reading `FormData`, and
-  `sent(doc.add("a-list", { name }), input)` to clear the input once the write succeeds.
+## A button that writes
 
-## Writing, and asking first
+`this.write(fields)` asks for an edit of this thing. To add a thing from here, use its doc: `this.doc.add(kind, fields)`.
 
-- An element never writes a table. `this.write({ qty: 20 })` asks its doc to change some of its fields,
-  `this.patch([{ op: "test", path: "/status", value: "open" }, { op: "replace", path: "/qty", value: 20 }])` sends RFC
-  6902 ops with preconditions, and `this.write(null)` asks it to take it away. A nested child writes in place, by its own kind and key. It
-  answers `""` once done, or why not, which is a `no` event on the element too: `if (await this.write(…))` puts
-  back what it showed. `sent(write, field)` (`catboat/thing`) clears an input once done and keeps it on refusal.
-- `drop(label, sure)` and `asks(question, sure)` (`catboat/thing`) are HTML, put in the display's template.
-  `drop(label)` is a × (`part="does drop"`) that `Thing` wires itself: it writes `null` at once; with `asks(…)` in
-  the display too, it asks first, in that `<dialog>`; with `sure` and no dialog, it is tapped twice.
-- `this.ask(button, write, label)` asks before any write, in the display's `asks(…)` dialog: the question is
-  `asks`' own, with `{name}` as `label` answers (by default the thing's `name` field). The-order's Ship is
-  `this.ask(this.$("ship"), { shipped: 1 }, () => "order " + this.getAttribute("key"))`.
-- Never use `confirm`, `alert` or `prompt`. In a WebView or the browser pane they answer no, unseen.
-- `this.copy()` copies its `path` and says so (`said`), or says why it couldn't (`no`).
-- `this.doc` is its doc's element. `this.doc.keep(file)` keeps a file and answers its name, and
-  `this.doc.href(name)` is where to read it.
-- `icon(PERSON, part, label)` and `icon(AGENT, …)` render person/agent icons. `CLIP` is a paperclip for files, `COPY` two sheets for copy buttons.
-- `qr(text, label)` (`catboat/qr`) is a QR code of `text`, up to 271 bytes, as one inline `<svg>`: a page's link,
-  to be scanned from the screen or printed.
-- `<the-undo>` (`catboat/the-undo`) renders Undo/Redo for `<catboat-doc doc="undo">` (only while history exists) and
-  binds Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z, and Ctrl+Y outside text inputs.
+```js
+const display = template(`<span part="name"></span><button part="action" type="button">I'll bring it</button>`);
+// in the constructor
+this.$("action").addEventListener("click", () => this.doc.add("an-offer", { dish: Number(this.getAttribute("key")) }));
+```
+
+- `write`, `add` and `patch` each answer once the server has: `""` when it is done, or the words of the refusal. The page
+  shows a refusal by itself. Put back what you showed too soon: `if (await this.write({ done: 1 })) this.render();`.
+- `this.write(null)` takes the thing away. `this.patch([…])` sends RFC 6902 operations, with a `test` for what must still
+  be so.
+- `this.doc` is the `<catboat-doc>` the thing is in, and may be a list or the thing's own page.
+
+## Taking away, and asking first
+
+`drop(label)` is a small × that takes the thing away. `label` is what it is called for someone who can't see it. It works
+without a listener.
+
+```js
+import { asks, define, drop, template, Thing } from "catboat/thing";
+
+template(`<span part="words"></span>${drop("Take it away")}`); // at once
+template(`<span part="words"></span>${drop("Take it away", "Sure?")}`); // tapped twice: it reads "Sure?" between
+template(`<span part="words"></span>${drop("Take it away")}${asks("Take {name} away?", "Take away")}`); // in a dialog
+```
+
+`asks(question, yes)` is a dialog with two buttons, Cancel and `yes`, so say "Call it off" of what is itself a cancelling.
+`{name}` is the thing's `name`. For another button that should ask first, wire it once in the constructor. Its second argument
+is what is written on a yes (`null` takes the thing away), and its third, where you give one, is what `{name}` says. A thing has one dialog and so
+one question: beside such a button, give the × words of its own, `drop("Take it away", "Sure?")`.
+
+```js
+this.ask(this.$("ship"), { shipped: 1 }, () => `order ${this.getAttribute("key")}`);
+```
+
+Never use `alert`, `confirm` or `prompt`: some browsers show nothing, and answer no.
+
+## Fields to type in
+
+- One field, written where it stands. In the constructor, `this.setName(input, "name")` for words, or
+  `this.counts(input, "qty")` for a whole number, which may be below zero: anything else isn't written. In `render()`, `this.nameOf(input, this.yes("mine"), "name")` shows it, and
+  lets it be changed only where its second argument is true. Return, or leaving the field, writes it. Escape puts it back.
+- A form with a Save button. In `render()`, `this.fillIn(input, this.field("name") ?? "")` for each field shows what the doc
+  says, and leaves alone what someone is typing. On `submit`, write them together: `this.write({ name: …, qty: … })`. If you
+  wait for something before that, say which form it is: `this.write(fields, form)`. A `<button type="reset">` puts back
+  what the doc says.
+- A form that adds a thing is the page's (`page`). `sent(doc.add("a-list", { name: input.value }), input)` empties the input
+  once it is added, and keeps the words if it is refused.
+
+## Things it holds
+
+A thing that holds others (`query`) has them as child elements, each drawn by its own class. Show them with a `<slot>` in
+the display:
+
+```js
+const display = template(`<h2 part="title"></h2><slot></slot>`);
+```
+
+For two lists in one thing, give the holder two places, `<slot></slot>` and `<slot name="waiting"></slot>`, and let each held
+thing say which is its own, in its `render()`:
+
+```js
+this.slot = this.yes("waiting") ? "waiting" : "";
+```
 
 ## What the person may do
 
-The trigger decides, the fields say it, and the stylesheet shows it. An element knows of its reader only what its
-doc says to them: a field such as `mine` or `open`, said in the view for each who. Hide what the fields say can't be
-by the element's attribute, in the stylesheet:
+The trigger decides. The view says so in a field. The stylesheet shows it:
 
 ```css
-an-order-line:not([data-open="1"])::part(drop) { display: none; }
+a-job:not([data-mine="1"])::part(drop) {
+  display: none;
+}
 ```
 
-`part.hidden = true` works even when a stylesheet sets `display`. Grey a field in the element, `input.readOnly = !this.yes("open")`.
-A refusal is for what slips past, never for what the page offered.
+Offer nothing that would be refused.
+
+## Other help
+
+- `icon(PERSON, part, label)`, and `AGENT`, `CLIP` (a file), `COPY`, from `catboat/thing`, are small drawings.
+- `this.doc.keep(file)` keeps a file and answers its name, to write in a field. `this.doc.href(name)` is where to read it.
+- `qr(text, label)`, from `catboat/qr`, is a QR code as an `<svg>`.
+- `say(words)` shows words on the page's line, and `notice(words)` at its top for a few seconds, from `catboat/said`.
 
 ## A canvas, a worker, and sound
 
-An element may draw on a `<canvas>` in its display, with WebGL2 (`getContext("webgl2")`), and may do its work off
-the page in a worker. Both run on the page and in Preview alike, written this one way:
+An element may draw on a `<canvas>`, with WebGL2 too, and work in a worker. Written this way it runs in Preview as it does
+live:
 
 ```js
-import { define, template, Thing } from "catboat/thing";
-
-/** What the worker runs: it imports nothing, and is sent what it needs. */
+/** What the worker runs. It is sent what it needs, and uses no name from outside itself. */
 const work = () => {
   onmessage = ({ data: canvas }) => {
     const gl = canvas.getContext("webgl2");
@@ -138,12 +161,13 @@ const work = () => {
     requestAnimationFrame(draw);
   };
 };
-/** Where this file's worker starts from: a Blob of its own code. */
 const from = URL.createObjectURL(new Blob([`(${work})()`], { type: "text/javascript" }));
 
 const display = template(`<canvas part="drawn" width="320" height="200"></canvas>`);
-export class AFire extends Thing {
-  constructor() { super(display); }
+class AFire extends Thing {
+  constructor() {
+    super(display);
+  }
   connectedCallback() {
     super.connectedCallback();
     const canvas = this.$("drawn").transferControlToOffscreen();
@@ -159,17 +183,8 @@ export class AFire extends Thing {
 define("a-fire", AFire);
 ```
 
-- A worker is no file of its own: every `.js` of an assembly is run on the page. Its code is a function in its
-  element's file, started from a Blob of its text, since Preview's frame, of an origin of its own, refuses a worker
-  started from an address.
-- Start it as here, `new Worker(from)`: with `{ type: "module" }` it doesn't start in Preview, and says nothing.
-- The function is run as text, away from its file: it uses no name outside itself, and imports nothing. It is sent
-  what it needs (`postMessage`), and sends back what it works out.
-- In Preview a worker's `fetch`, `XMLHttpRequest` and `WebSocket` are refused, as the page's are. Live, they aren't.
-- `getContext("webgl2")` answers `null` once the browser has no more to give, and it gives a page few: one canvas
-  draws many things.
-- A canvas is given to a worker once. An element taken off the page (a thing moved into another is) ends its worker
-  and puts a fresh canvas in its display, to start again when put back. Listeners go on the element, not the canvas.
-- Sound is Web Audio's own nodes. An `AudioContext` waits for a tap: make or `resume()` it in a click's listener. An
-  `AudioWorklet` isn't for an assembly: its module is refused from a Blob in Preview, and fails on the page, where
-  every `.js` is run.
+- Start a worker from a Blob of its own code, as here, and without `{ type: "module" }`: Preview refuses it otherwise.
+- A canvas is given to a worker once. So when the element leaves the page, its worker ends and a fresh canvas takes its
+  place. Put listeners on the element, not the canvas.
+- A browser gives few WebGL contexts: draw many things on one canvas.
+- Sound is Web Audio. Make or `resume()` the `AudioContext` in a click's listener. An `AudioWorklet` doesn't work here.

@@ -161,7 +161,7 @@ test("lists is written through the door in one call, and is on nobody's page unt
   ]);
   removeEventListener("try", hear);
   expect(part($("an-assembly"), "tested").textContent).toStartWith(
-    "It runs on a copy of the store, and a start after it. No row is lost. New tables: item, list, share. Its doc views",
+    "It runs on a copy of the store, and a start after it. No row is lost. New tables: item, list, share.",
   );
   // its SQL isn't everyone's yet: nothing of lists is kept, or said, until it is approved
   expect(db.query(`select 1 from sqlite_master where name = 'list'`).get()).toBeNull();
@@ -217,7 +217,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
 test("aisles: an aisle holds its items, in one assembly; an item is put in one, and told where it stands", async () => {
   // as `bun run blank:aisles <door>` writes it: lists' SQL read from the store, and aisles beside it
   expect(await tried(await aisles(door))).toStartWith(
-    "It runs on a copy of the store, and a start after it. No row is lost. New tables: aisle. Its doc views",
+    "It runs on a copy of the store, and a start after it. No row is lost. New tables: aisle.\n",
   );
   // approved: an item's element is new (its aisle beside it), and what ran can't be taken back, so the page
   // is loaded again to run it, once, and runs none of it first (todo 224)
@@ -296,7 +296,7 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
 
 test("tasks: a wall of steps; next waits on the one selected, while on what it waits on; a join waits on two", async () => {
   expect(await tried(await tasks(door))).toStartWith(
-    "It runs on a copy of the store, and a start after it. No row is lost. New tables: brick, task, waits. Its doc views",
+    "It runs on a copy of the store, and a start after it. No row is lost. New tables: brick, task, waits.\n",
   );
   await approve();
   await until(() => !$("#assemblies > an-assembly"), "tasks, approved");
@@ -617,7 +617,12 @@ test("the writer's link said anew replaces the one before, and an end given it i
   expect(rotated.s.who("quill-2", true)).toStartWith("agent/");
   const links = rotated.s.read(1, "members").filter((t) => t.kind === "a-link");
   expect(links.map((t) => t.fields?.path)).toEqual(["/mcp/quill-2"]);
+  // none said, and the one before ended: another is made, that opens
+  rotated.db.run(`update catboat_link set until = '2000-01-01T00:00:00Z' where label = 'Writer'`);
   rotated.db.close();
+  const unsaid = await start("");
+  expect(unsaid.s.who(unsaid.writer.slice("/mcp/".length), true)).toStartWith("agent/");
+  unsaid.db.close();
 });
 
 test("defaultDir falls back to process.cwd() inside a compiled binary (todo 293)", () => {

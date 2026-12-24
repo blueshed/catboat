@@ -325,7 +325,7 @@ would answer no `members` or `code` doc, or not every assembly waiting in `assem
 fail it. The copy encrypts with a secret of its own, so nothing encrypted in the database opens there. Its words say no value
 read from a row: a rule's words, and what SQLite quotes back, are said where the SQL says them, and a thing said
 twice by its kind and its doc's view (that it fails or runs is still said: deferred, `docs/deferred.md` 105). It
-says too how the app's doc views (and any built-in doc views the assembly modifies, omitting unmodified built-ins) are
+says too that neither the page nor what each member may write was tried, and how the doc views the assembly changes are
 asked (9), and fails on none of it: its parts, or why it is one; that it gives no
 sort order; that it may read the clock; each table a part reads row by row to be asked for one doc; and what a write to each table costs on the
 copy, timed: the write, and asking again for one doc each part it reaches.

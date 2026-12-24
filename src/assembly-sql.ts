@@ -31,17 +31,21 @@ export type Outcome = { words: string; fails: 0 | 1 };
  * it holds. A trial is of SQL nobody has approved. The `end` a trigger closes with isn't a statement (`begins`). */
 const BARRED = ["attach", "vacuum", "begin", "commit", "end", "rollback", "savepoint", "release", "pragma"];
 
-/** Built-in doc views omitted from trial query-health prose unless an assembly changes them (todo 270). */
-const BUILTIN_DOCS = new Set([
-  "doc_assemblies",
-  "doc_code",
-  "doc_members",
-  "doc_trail",
-  "doc_undo",
-  "doc_cells",
-  "doc_credentials",
-  "doc_needs",
-]);
+/** What an assembly that runs did on a copy of the store, in two lines: the first for the person who approves it, what became
+ * of the rows and instructions; the second for whoever wrote it, what wasn't tried, and how the docs it changes are asked. */
+export const ranWords = (did: { lost: string[]; fresh: string[]; grew: string[]; unsaid: string; asked: string }) =>
+  [
+    [
+      "It runs on a copy of the store, and a start after it.",
+      did.lost.length ? `Rows are lost: ${did.lost.join(", ")}.` : "No row is lost.",
+      did.fresh.length ? `New tables: ${did.fresh.join(", ")}.` : "",
+      did.grew.length ? `Rows added: ${did.grew.join(", ")}.` : "",
+      did.unsaid,
+    ],
+    ["This tried neither its page nor what each member may write: Preview is where both are.", did.asked],
+  ]
+    .map((line) => line.filter(Boolean).join(" "))
+    .join("\n");
 
 /** An assembly's SQL, read before it is run, just as it will be: refused whole where a statement is one of `BARRED`,
  * or a comment is left open, which would take in what is run after it. */
@@ -138,7 +142,7 @@ export function findTwice(on: Database, redact = false) {
       `select who, doc, kind, key,
               count(distinct coalesce(json(fields), 'null')) > 1 as dup,
               max(json(fields) like '%"fields":{%' or json(fields) like '%"fields":null%') as inline
-       from docs
+       from docs where who not glob 'compute/*' -- a member's compute reads what they do: asked of them already
        group by who, doc, kind, key
        having dup or inline`,
     )
@@ -403,23 +407,9 @@ export async function runTrialInMemory({ bytes, assembly, parts, mark, seal }: T
           ", ",
         )}.`
       : "";
-    // todo 270 (review 046, finding 17): report query health only for app doc views or modified built-in views
-    const focusViews = new Set(
-      [...afterViews.entries()]
-        .filter(([name, sql]) => !BUILTIN_DOCS.has(name) || beforeViews.get(name) !== sql)
-        .map(([name]) => name),
-    );
-    const words = [
-      "It runs on a copy of the store, and a start after it.",
-      lost.length ? `Rows are lost: ${lost.join(", ")}.` : "No row is lost.",
-      fresh.length ? `New tables: ${fresh.join(", ")}.` : "",
-      grew.length ? `Rows added: ${grew.join(", ")}.` : "",
-      lostInstructions,
-      focusViews.size ? health(on, focusViews) : "",
-    ]
-      .filter(Boolean)
-      .join(" ");
-    return { words, fails: 0 };
+    const changed = new Set([...afterViews].flatMap(([name, sql]) => (beforeViews.get(name) === sql ? [] : name)));
+    const asked = changed.size ? health(on, changed) : "";
+    return { words: ranWords({ lost, fresh, grew, unsaid: lostInstructions, asked }), fails: 0 };
   } catch (e) {
     const msg = e instanceof No ? e.message : on ? fit(on, e) : (e as Error).message;
     return { words: `It fails on a copy of the store: ${msg}`, fails: 1 };

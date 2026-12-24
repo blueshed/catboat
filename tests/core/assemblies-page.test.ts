@@ -385,18 +385,19 @@ test("an open page told a new plan runs only what follows what ran, unchanged; e
 
 test("an assembly's row: what it says, whose it is, what it did on a copy, and what it asks", async () => {
   document.body.innerHTML = `<an-assembly key="4" data-says="Ticks are green." data-by="Peter" data-via="claude" data-draft="3"
-    data-tested="It runs." data-fails="0" data-code='{"an-item.js":"1 + 1","old.css":""}' data-mine="1" data-against="0" data-version="0"></an-assembly>
+    data-tested="It runs.
+Not tried yet: its page." data-fails="0" data-code='{"an-item.js":"1 + 1","old.css":""}' data-mine="1" data-against="0" data-version="0"></an-assembly>
     <an-assembly key="5" data-by="Sam" data-code="not json" data-against="0"></an-assembly>`;
   const [mine, sams] = [...document.querySelectorAll("an-assembly")];
   await drawn();
   const shown = (d: Element | undefined) =>
-    ["words", "whose", "tested", "names", "lines"].map((p) => part(d, p).textContent);
+    ["words", "whose", "tested", "lines", "asked"].map((p) => part(d, p).textContent);
   expect(shown(mine)).toEqual([
     "Ticks are green.",
     "Peter, by claude",
     "It runs.",
-    "an-item.js, old.css",
     "── an-item.js\n1 + 1\n\n── old.css\n(it is taken away)",
+    "Not tried yet: its page.",
   ]);
   expect(shown(sams)).toEqual(["", "Sam", "", "", ""]);
   // pending row has list Approve disabled until its store trial passes (todo 258; review 056)
@@ -642,6 +643,23 @@ test("Preview draws the page an assembly adds, wherever it is opened from, and a
     part(row, "again").click();
     expect(runs()).toEqual(["/", "It runs on the page."]);
     expect(await approves()).toEqual([[approve(1, 6)], []]);
+    // written again with other pages while Preview is open, in one change: it draws, says and goes to one of those it
+    // has now (todo 462)
+    row.setAttribute("data-code", '{"chat-page.js":"1","home-page.js":"2"}');
+    await drawn();
+    part(row, "try").click();
+    at.value = "/chat";
+    at.dispatchEvent(new Event("change"));
+    expect(runs()).toEqual(["/chat", "It runs on the page at /chat."]);
+    row.setAttribute("data-draft", "2");
+    row.setAttribute("data-code", '{"admin-page.js":"1"}');
+    await drawn();
+    expect(at.value).toBe("/admin");
+    expect(runs()).toEqual(["/admin", "It runs on the page at /admin."]);
+    // what is approved is what was drawn, whatever the choice says since
+    row.setAttribute("data-code", '{"home-page.js":"2"}');
+    await drawn();
+    expect(await approves()).toEqual([[approve(2, 6)], [["/admin"]]]);
   } finally {
     gone.mockRestore();
   }

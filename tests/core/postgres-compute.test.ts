@@ -13,7 +13,7 @@ import { sealer } from "../../src/seal.ts";
 import type { Timers } from "../../src/sources.ts";
 import type { SqliteDocStore } from "../../src/store.ts";
 import type { UndoOptions } from "../../src/undo.ts";
-import { until } from "../until.ts";
+import { until, untilMoved } from "../until.ts";
 
 const POSTGRES_URL = process.env.POSTGRES_URL;
 const pgTest = POSTGRES_URL ? test : test.skip;
@@ -362,9 +362,10 @@ onBoth("where a source fails, what is worked out from it says it isn't up to dat
   await add(1, { name: "sail", formula: "{~/wind} < 15" });
   await add(2, { name: "theirs", formula: "{/1/wind} * 2" });
   answer = () => new Response("", { status: 500 });
-  await Bun.sleep(5);
-  tick(60_000);
-  await until(async () => (await said(1, "sail"))[2] !== null);
+  await untilMoved(
+    () => tick(60_000),
+    async () => (await said(1, "sail"))[2] !== null,
+  );
   const began = "sources/w: a.example answered 500";
   expect([(await said(1, "sources/w"))[1], await said(1, "wind"), await said(1, "sail")]).toEqual([
     "a.example answered 500",
@@ -376,15 +377,17 @@ onBoth("where a source fails, what is worked out from it says it isn't up to dat
     ["12", null, "it isn't up to date"],
   ]);
   answer = () => Response.json({ wind: 12 });
-  await Bun.sleep(5);
-  tick(60_000);
-  await until(async () => (await said(1, "sail"))[2] === null);
+  await untilMoved(
+    () => tick(60_000),
+    async () => (await said(1, "sail"))[2] === null,
+  );
   expect(await said(2, "theirs")).toEqual(["24", null, null]);
   // a source taken away takes what it said of its cell with it
   answer = () => new Response("", { status: 500 });
-  await Bun.sleep(5);
-  tick(60_000);
-  await until(async () => (await said(1, "sail"))[2] !== null);
+  await untilMoved(
+    () => tick(60_000),
+    async () => (await said(1, "sail"))[2] !== null,
+  );
   expect(await edit(1, "sources/w", null)).toBe("");
   expect([(await said(1, "weather"))[2], (await said(1, "wind"))[2]]).toEqual([null, null]);
 });
@@ -397,10 +400,11 @@ onBoth("a member's sources run from when the server starts, and stop with it", a
   await until(async () => (await first.cells(1)).now);
   await until(async () => (await first.cells(1))["sources/bad"] === 'kind is "cron", "bag", "fetch", "doc" or "post"');
   const { cells } = await first.again();
-  await Bun.sleep(5);
   const was = (await cells(1)).now;
-  tick(1000);
-  await until(async () => (await cells(1)).now !== was);
+  await untilMoved(
+    () => tick(1000),
+    async () => (await cells(1)).now !== was,
+  );
   for (const stop of stops.splice(0)) await stop();
 });
 
@@ -584,6 +588,8 @@ onBoth(
     // nothing kept says it: not the trail, nor what undoes a write
     for (const table of ["catboat_undo", "catboat_trail", "catboat_cell", "catboat_compute_credential"])
       expect(JSON.stringify(await rows(`select * from ${table}`))).not.toContain(key);
+    // nor does what undoes a write hold it sealed
+    expect(await rows(`select * from catboat_undo where doc = 'credentials'`)).toEqual([]);
   },
 );
 
@@ -660,13 +666,13 @@ async function two(options: (n: number) => Options) {
     let stopped: Promise<unknown> | undefined;
     const stop = () => (stopped ??= Promise.resolve(at.stop()));
     stops.push(stop);
-    const { add, edit, cells, cell } = walker(
+    const { add, edit, credential, cells, cell } = walker(
       at.s,
       () => Promise.resolve(),
       () => Promise.resolve([]),
       () => Promise.reject(new Error("none")),
     );
-    servers.push({ ...at, stop, add, edit, cells, cell });
+    servers.push({ ...at, stop, add, edit, credential, cells, cell });
   }
   return { a: servers[0]!, b: servers[1]!, schema };
 }
@@ -770,7 +776,10 @@ pgTest("one server runs the members' sources, and the other takes them up as it 
   );
   await Bun.sleep(30);
   expect(asked).toEqual([0]);
-  clocks[1]!.tick(60_000);
+  await untilMoved(
+    () => clocks[1]!.tick(60_000),
+    () => asked.length === 2,
+  );
   await until(async () => (await b.cells(1)).rate === 2);
   expect(asked).toEqual([0, 1]);
 });
@@ -787,23 +796,19 @@ pgTest("a server keeps its turn at the sources, and one that couldn't ask for it
     )[0]!;
   const first = await lead();
   expect(first.instance).toBe(a.store.instance);
-  await Bun.sleep(5);
-  tick(20_000);
-  await until(async () => (await lead()).until > first.until, "it says so again");
+  const turn = () => tick(20_000);
+  await untilMoved(turn, async () => (await lead()).until > first.until, "it says so again");
   const failed = spyOn(console, "error").mockImplementation(() => {});
   try {
     await sql.unsafe(`alter table "${schema}".catboat_compute_lead rename to away`);
-    tick(20_000);
-    await until(() => failed.mock.calls.length, "it couldn't");
+    await untilMoved(turn, () => failed.mock.calls.length, "it couldn't");
     expect(failed.mock.calls[0]![0]).toBe("asking to run the members' sources failed, to be tried again:");
     await sql.unsafe(`alter table "${schema}".away rename to catboat_compute_lead`);
   } finally {
     failed.mockRestore();
   }
   const { until: before } = await lead();
-  await Bun.sleep(5);
-  tick(20_000);
-  await until(async () => (await lead()).until > before, "it could");
+  await untilMoved(turn, async () => (await lead()).until > before, "it could");
   expect((await lead()).instance).toBe(a.store.instance);
 });
 
@@ -895,6 +900,46 @@ pgTest(
     expect(await lead()).toBe(b.store.instance);
     await a.store.mutate((tx) => tx`update catboat_compute_lead set until = 0`);
     await until(async () => (await lead()) === a.store.instance, "the first has them again");
+  },
+);
+
+pgTest(
+  "a server that takes up the sources works out first what the app's SQL changed (review 098, finding 3)",
+  async () => {
+    const posted: string[] = [];
+    const clocks = [ticking(), ticking()];
+    const { a, b, schema } = await two((n) => ({
+      timers: clocks[n]!.timers,
+      net: {
+        lookup: at,
+        fetch: (_, init) => (n && posted.push(init.body as string), Promise.resolve(Response.json("done"))),
+      },
+    }));
+    expect(
+      await a.credential(1, null, { name: "k", host: "a.example", header: "X-K", value: "test-not-a-real-key" }),
+    ).toBe("");
+    expect(await a.credential(1, "k", { posts: true })).toBe("");
+    expect(await a.add(1, { name: "x", json: "1" })).toBe("");
+    expect(await a.add(1, { name: "ask", formula: "{~/x} * 10" })).toBe("");
+    // changed by the app's own SQL, and the server that was to work it out ended first; nobody is told
+    const post = JSON.stringify({
+      kind: "post",
+      url: "https://a.example/",
+      from: "~/ask",
+      into: "~/answer",
+      credential: "k",
+    });
+    await sql.begin(async (tx) => {
+      await tx.unsafe(`set local search_path to "${schema}"; set local catboat.in_write = '1'`);
+      await tx.unsafe(`insert into catboat_cell (member, path, value) values (1, 'sources/post', '${post}')`);
+      await tx.unsafe(`update catboat_cell set value = '2' where member = 1 and path = 'x'`);
+      await tx.unsafe(`update catboat_compute_lead set until = 0`);
+    });
+    clocks[1]!.tick(20_000);
+    await until(() => posted.length, "the second posts it");
+    await until(async () => (await b.cells(1)).ask === 20, "it is worked out");
+    await Bun.sleep(50);
+    expect(posted).toEqual(["20"]);
   },
 );
 

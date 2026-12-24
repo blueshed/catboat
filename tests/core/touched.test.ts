@@ -259,24 +259,24 @@ test("the health of a store's doc views, as the trial says it: parts, places, th
     analyze; insert into sqlite_stat1 values ('loose', null, '1')`);
   expect(health(db).split(/(?<=[.:]) (?=doc_|A write|2 parts read)/)).toEqual([
     "Its doc views, as asked for one doc:",
-    "doc_a: 2 parts, part 2 scans loose.",
-    "doc_b: one part (it says `union`, not `union all`), no sort, may read the clock, scans loose.",
+    "doc_a: 2 parts, part 2 reads every row of loose.",
+    "doc_b: one part (it says `union`, not `union all`), no sort, may read the clock, reads every row of loose.",
     "doc_c: one part (it starts with a `with`), no sort.",
-    "doc_d: one part (it says `intersect`), no sort, scans loose.",
-    "doc_e: one part (its last part says `order`), no sort, scans loose.",
+    "doc_d: one part (it says `intersect`), no sort, reads every row of loose.",
+    "doc_e: one part (its last part says `order`), no sort, reads every row of loose.",
     "doc_f: one part, no sort.",
     "doc_g: one part, no sort.",
-    "doc_h: one part, no sort, scans keyed.",
-    "doc_i: one part, no sort, scans empty.",
+    "doc_h: one part, no sort, reads every row of keyed.",
+    "doc_i: one part, no sort, reads every row of empty.",
     // a date of a column alone reads no clock; one asked of 'now' does (review 025)
     "doc_j: one part, no sort.",
     "doc_k: one part, no sort, may read the clock.",
-    "doc_l: one part, no sort, scans firm.",
+    "doc_l: one part, no sort, reads every row of firm.",
     // the cost of a write is timed: how long, as it runs here
     expect.stringMatching(
       new RegExp(
         "^A write to each table, on this copy: the write itself, and the parts it asks again, asked for one doc " +
-          "each: empty holds no row, 1 part \\(no doc says them\\); firm can't be written so, 1 part \\d+\\.\\d\\d ms; keyed \\d+\\.\\d\\d ms, 1 part \\d+\\.\\d\\d ms; loose holds no row, 4 parts \\d+\\.\\d\\d ms; " +
+          "each: empty holds no row, 1 part \\(nothing in them yet\\); firm can't be written so, 1 part \\d+\\.\\d\\d ms; keyed \\d+\\.\\d\\d ms, 1 part \\d+\\.\\d\\d ms; loose holds no row, 4 parts \\d+\\.\\d\\d ms; " +
           "thing \\d+\\.\\d\\d ms, 7 parts \\d+\\.\\d\\d ms\\.$",
       ),
     ),

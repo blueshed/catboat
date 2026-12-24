@@ -18,12 +18,11 @@ Name who acts, what was true beforehand, the action, and what each person sees c
 a person who must see nothing change where it matters. Find a nearby refusal. What does the person keep when
 the action fails? What would they do next?
 
-Use the stories the app already has. Ordinary sentences are enough. Keep exploration proportionate to the
-change. A request to move a button rarely calls for a new model.
+Use the stories the app already has. Ordinary sentences are enough. Keep exploration in proportion to the change. A
+request to move a button rarely calls for a new model.
 
-At the MCP endpoint, the assembly's `says` carries the story for whoever approves it, and the rules and refusals
-future agents must know live in the app's `instructions` doc (approved assemblies leave `assemblies` and stay in
-`code` only briefly as `a-change`).
+An assembly's `says` carries the story for whoever approves it. What later agents must know, the rules and refusals, goes
+in the app's `instructions` doc.
 
 In catboat's repository, a story is kept as a test in `tests/<app>/story.test.ts`, its title the story's
 sentence, written as each who (`.claude/skills/catboat/reference/tests-and-walk.md`), and the docs it touches
@@ -69,8 +68,8 @@ Preserve their work wherever the story permits.
 
 ## Decide what is a doc and what is a cell
 
-Where the app serves compute, a member also keeps cells: values, and formulas over other cells, kept up as they
-change. Ask of each value in the story where it comes from and who may change it.
+Where the app keeps compute, a member also has cells: values of their own, and formulas over other cells. Ask of each value
+in the story where it comes from and who may change it. The references `compute` and `needs` say how cells are written.
 
 - What the app holds as fact and members share as one is a doc: its rules are triggers, and it is refused in the
   app's words. Who is coming to supper is a doc.
@@ -115,28 +114,21 @@ Peter changes his order from three chairs to twelve while Nora is looking at the
 
 ## Put the model to work
 
-When growing a running app, ask “Can this change be expressed as an addition to what is already running?
-What would the application need to expose to make that possible?” Name what someone might have in hand
-when the change arrives and check that story on an open page and again on a fresh one. For an example,
-see the desktop in `patterns`.
+The design ends as a map: for each doc, its name, its kinds, who reads it, who writes what, and each rule in a line. The
+story and the map are enough to build from: nothing comes between them and the SQL.
 
-For a design request, give the smallest useful account of the story, the docs and what leads from one to
-another, the facts, who may do what, and what each person sees change. Surface unresolved choices with an
-example of how each changes what someone sees. Stop at the design when that is what was asked for.
-
-The design ends as the map: each doc's route, its kinds, who reads it, who writes what, and a rule in a line.
-The person approves the map before anything is built. At the MCP endpoint, a small change is confirmed with the person
-in words, and what the assembly says carries it.
+- Asked for a design, give the map and stop. Where a choice is open, show what each answer changes for someone.
+- Asked to build something large, or where a wrong guess would cost them much, show the map in a few plain lines and wait for
+  a yes.
+- Asked for something small and complete, build it. `says` tells them what you decided, and they approve it or not.
 
 In catboat's repository, the map is drawn by `docs/<app>/map.ts` (step 1 of the `catboat` skill,
-`.claude/skills/catboat/SKILL.md`), and the building instructions are that skill and its references.
+`.claude/skills/catboat/SKILL.md`), the person approves it before anything is built, and the building instructions are
+that skill and its references. The story is tested there as each who, two members at once among them.
 
-For an implementation, translate the decisions directly into the docs' SQL views and triggers, web
-components and the app's `instructions` doc. At the MCP endpoint, the references `read_instructions` lists say how each
-part of an assembly is written. The story and the map are enough to build from: nothing between them and the SQL.
+When growing a running app, ask “Can this change be expressed as an addition to what is already running?
+What would the application need to expose to make that possible?” Name what someone might have in hand
+when the change arrives. For an example, see the last part of `patterns`.
 
-Test the story on a copy: check refusals, what the page displays, and what an agent reads. Because each
-person's Preview frame has its own copy, check what reaches another person across two members of a disposable app
-(or in the story test in a checkout). If only the SQL was exercised, say so. The person approves the tested
-change separately from the map: only they approve it. When the prototype reveals a misunderstanding, revise
-the story with them and test the change again.
+Say what you tried and what you didn't. If only the SQL was run, say so. When Preview shows a misunderstanding, put the
+story right with them first, and then the change.

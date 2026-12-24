@@ -178,12 +178,14 @@ function asOf({ name, formula, type, value }: Cell): As {
   return typeof value === "string" ? "text" : typeof value === "number" ? "number" : "json";
 }
 
-/** The way a cell shows: the one it keeps, or its type's own, or, for a formula that keeps none, what its value is. */
+/** The way a cell shows: the one it keeps, or its type's own, or, for a formula that keeps none, markdown where it says
+ * it is, or what its value is. */
 function wayOf(cell: Cell): string {
-  const { shows } = kept(cell.type);
+  const { media, shows } = kept(cell.type);
   if (shows) return shows;
   const as = asOf(cell);
   if (as !== "formula") return AS[as].ways[0] ?? "";
+  if (media === "text/markdown") return "markdown";
   return typeof cell.value === "number" ? "number" : typeof cell.value === "string" ? "text" : "tree";
 }
 

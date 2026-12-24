@@ -69,7 +69,7 @@ test("Northwind is written through the door in one call, its scripts importing f
     by: "Root",
     tested: expect.stringContaining(
       "It runs on a copy of the store, and a start after it. No row is lost. New tables: category, customer, " +
-        "employee, order_line, orders, product, shipper, supplier. Its doc views",
+        "employee, order_line, orders, product, shipper, supplier.\n",
     ),
   });
 });
@@ -94,7 +94,7 @@ test("approved, the page is Northwind's: the orders, and an order opened beside 
 
 test("written again, a fix, its migration finds its tables and rows there and leaves them, its line included", async () => {
   expect((await tried(await write(door))).tested).toStartWith(
-    "It runs on a copy of the store, and a start after it. No row is lost. Its doc views",
+    "It runs on a copy of the store, and a start after it. No row is lost.\n",
   );
   expect(db.query(`select qty from order_line where ord = 11074 and product = 16`).get()).toEqual({ qty: 40 });
 });
@@ -131,9 +131,9 @@ test("an agent at the door is told whom it works for, then how Northwind is work
   const at = (words: string) => skill.indexOf(words);
   expect(at("You work there for Andrew Fuller, Vice President, Sales (`employee/2`).")).toBeGreaterThan(0);
   expect(at("## Doing things for your user")).toBeGreaterThan(at("You work there for Andrew Fuller"));
-  // blank's assemblies.md stays after the app's words, with the six references listed by name
-  expect(at("## The app itself")).toBeGreaterThan(at("## Doing things for your user"));
-  expect(at("- `modelling`: Modelling a CatBoat app")).toBeGreaterThan(at("## The app itself"));
+  // blank's assemblies.md stays after the app's words, with the references listed by name
+  expect(at("## Changing the app itself")).toBeGreaterThan(at("## Doing things for your user"));
+  expect(at("- `modelling`: Modelling a CatBoat app")).toBeGreaterThan(at("## Changing the app itself"));
 });
 
 test("a pattern goes in beside it, and each says its own words to an agent (review 096, finding 18)", async () => {

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 
 import { folder } from "catboat/files";
 
+import { callTool } from "../../examples/assemblies/as-code.ts";
 import { assembly, PATTERNS, write } from "../../examples/assemblies/patterns.ts";
 import { blank } from "../../examples/blank/server.ts";
 import { browser, enter, leave, part, states, type, until } from "../dom.ts";
@@ -580,4 +581,10 @@ test("chat's page: the rooms in the column; one joined opens beside them, and wh
   expect(($("#say") as HTMLInputElement).value).toBe("");
   type($("#new-room") as HTMLInputElement, "Garden");
   await until(() => document.querySelectorAll("#list > a-room").length === 3, "the garden");
+});
+
+test("a sample written by a link that has ended says to copy it again, and one refused says why", async () => {
+  for (const wrong of ["/mcp/ended", "/not/a/door", "/"])
+    await expect(write(`${at}${wrong}`, "chat")).rejects.toThrow("copy your agent's link again");
+  await expect(callTool(`${at}${writer}`, "read_doc", { doc: "nowhere" })).rejects.toThrow("no doc called nowhere");
 });

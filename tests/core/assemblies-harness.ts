@@ -32,14 +32,22 @@ export const no = (write: () => unknown) => {
   }
 };
 
+/** The files of the app an agent is shown whole, each under its name, as `src/assemblies.md` has them. */
+export const shown = (words: string) =>
+  Object.fromEntries(
+    [...words.matchAll(/^`([a-z][\w.-]*)`[^\n]*:\n\n```\w+\n([\s\S]*?)```/gm)].map((m) => [m[1]!, m[2]!]),
+  );
+
 export const RUNS = "It runs on a copy of the store, and a start after it.";
 
-/** What a trial says that ran with no app doc views: its words alone, with no built-in view noise (todo 270). */
-export const ran = (words: string) => `${RUNS} ${words}`;
+const UNTRIED = "This tried neither its page nor what each member may write: Preview is where both are.";
 
-/** What a trial says that ran with app doc views: its words, then how its doc views are asked (`health`). */
+/** What a trial says of an assembly that changes no doc view: its words, and what wasn't tried. */
+export const ran = (words: string) => `${RUNS} ${words}\n${UNTRIED}`;
+
+/** What a trial says of one that changes a doc view: then how those it changes are asked, too (`health`). */
 export const ranWithViews = (words: string) =>
-  expect.stringContaining(`${RUNS} ${words} Its doc views, as asked for one doc: `);
+  expect.stringContaining(`${RUNS} ${words}\n${UNTRIED} Its doc views, as asked for one doc: `);
 
 /** The app's version, as a store's `assemblies` doc shows it to the root: what a page approving one sends. */
 export const version = (t: { read: (me: Who, doc: string) => { fields?: Record<string, unknown> | null }[] }) =>

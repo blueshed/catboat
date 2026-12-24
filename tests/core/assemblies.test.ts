@@ -9,12 +9,12 @@ import { tmpdir } from "node:os";
 import { catboat } from "catboat";
 import { assemblies, served } from "catboat/assemblies";
 import { files, folder } from "catboat/files";
-import { mcp } from "catboat/mcp";
+import { briefing, type Instructions, mcp } from "catboat/mcp";
 import { members } from "catboat/members";
 
 import skill from "../../src/door.md" with { type: "text" };
 import { spread } from "../dom.ts";
-import { approve, assembly, edit, makeAssemblyStore, no, ran, ranWithViews } from "./assemblies-harness.ts";
+import { approve, assembly, edit, makeAssemblyStore, no, ran, ranWithViews, shown } from "./assemblies-harness.ts";
 
 const sql = "";
 const { db, a, s, routes, read, page, last, settled } = makeAssemblyStore(sql);
@@ -177,7 +177,7 @@ test("an assembly's migration: its migrations run once when it is approved, and 
   // one that loses rows says so, before anyone approves it
   s.write(AGENT, assembly({ "trim.migration.sql": "delete from note where id > 1" }));
   await settled();
-  expect(last().tested).toEqual(ranWithViews("Rows are lost: note 3 → 1."));
+  expect(last().tested).toEqual(ran("Rows are lost: note 3 → 1."));
   s.write(AGENT, edit(last().key, null));
   await settled();
 });
@@ -241,7 +241,7 @@ test("an assembly is tried after its write is answered, and what it did is told 
     [null, null],
   ]);
   await settled();
-  expect([last().tested, last().fails, changed.mock.calls.length]).toEqual([ranWithViews("No row is lost."), 0, 1]);
+  expect([last().tested, last().fails, changed.mock.calls.length]).toEqual([ran("No row is lost."), 0, 1]);
   changed.mockRestore();
   for (const t of read(1, "assemblies").slice(-2)) s.write(1, edit(t.key, null));
   await settled();
@@ -392,9 +392,18 @@ test("a member removed: their assemblies go, and what they wrote that is everyon
   expect(told).toBeFunction();
 });
 
-test("review 042: blank's door keeps assemblies.md inline, lists its six references by name, and stays under budget", async () => {
-  const { instructions: said, named } = assemblies.words;
-  expect(Object.keys(named)).toEqual(["modelling", "query", "writes", "elements", "page", "patterns"]);
+test("review 042: blank's door keeps assemblies.md inline, lists its references by name, and stays under budget", async () => {
+  const { instructions: said, named } = briefing(assemblies.told, true) as Exclude<Instructions, string>;
+  expect(Object.keys(named)).toEqual([
+    "modelling",
+    "query",
+    "writes",
+    "elements",
+    "page",
+    "patterns",
+    "needs",
+    "compute",
+  ]);
   const all = [said, ...Object.values(named)].join("\n");
   expect(named.patterns).toStartWith("# Patterns: a game, a board, a log");
   expect(named.patterns).toContain('import { register } from "./home-page.js"');
@@ -404,7 +413,6 @@ test("review 042: blank's door keeps assemblies.md inline, lists its six referen
   // the repository's own paragraphs go, and only they: what follows a contents list is the reference's
   expect(all).not.toContain("In catboat's repository");
   expect(all).not.toContain("tests/<app>");
-  expect(all).toContain("The examples here are JavaScript, as an assembly's web components are.");
   // a skill's frontmatter is the repository's: what the door gives starts at its heading
   expect(named.modelling).toStartWith("# Modelling a CatBoat app\n");
 
@@ -422,7 +430,7 @@ test("review 042: blank's door keeps assemblies.md inline, lists its six referen
   w.serve(t, r);
   t.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
   const path = t.read(1, "members").find((x) => x.kind === "a-link")!.fields!.path as string;
-  const server = Bun.serve({ port: 0, routes: { "/mcp/:token": mcp(t, w.words) } });
+  const server = Bun.serve({ port: 0, routes: { "/mcp/:token": mcp(t, briefing(assemblies.told, true)) } });
   const told = async (args: object) => {
     const res = await fetch(`${server.url.origin}${path}`, {
       method: "POST",
@@ -440,8 +448,7 @@ test("review 042: blank's door keeps assemblies.md inline, lists its six referen
     expect(opening).toStartWith(skill);
     // the app's instructions doc comes before blank's assemblies.md, which stays in full in the first answer
     expect(opening.indexOf(northwindSkill)).toBeGreaterThan(0);
-    expect(opening.indexOf("## The app itself")).toBeGreaterThan(opening.indexOf(northwindSkill));
-    expect(opening).toContain('call `read_instructions` with\n`{"name": "modelling"}`');
+    expect(opening.indexOf("## Changing the app itself")).toBeGreaterThan(opening.indexOf(northwindSkill));
     for (const [name, text] of Object.entries(named)) {
       // listed by its heading, and not given until asked for
       expect(opening).toContain(`- \`${name}\`: ${text.match(/^# (.+)$/m)![1]}\n`);
@@ -450,12 +457,39 @@ test("review 042: blank's door keeps assemblies.md inline, lists its six referen
       expect(body).toBe(text);
       expect(Buffer.byteLength(body)).toBeLessThan(10_000);
     }
-    // a client may read no more of a tool's answer than about 45 KB: the opening with an app's words fits well under 40 KB
-    expect(Buffer.byteLength(opening)).toBeLessThan(40_000);
+    // read by every agent before anything else: what is the door's and blank's own of it is kept short
+    expect(Buffer.byteLength(opening) - Buffer.byteLength(northwindSkill)).toBeLessThan(13_000);
   } finally {
     await server.stop(true);
     fresh.close();
   }
+});
+
+test("the whole app an agent is shown is one: it passes its trial, and does what is said of it", async () => {
+  const code = shown(assemblies.words.instructions);
+  expect(Object.keys(code)).toEqual([
+    "jobs.migration.sql",
+    "jobs.sql",
+    "instructions.sql",
+    "a-job.js",
+    "home-page.js",
+    "jobs.css",
+  ]);
+  const { s, read, last, settled } = makeAssemblyStore();
+  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+  s.write(1, assembly(code));
+  await settled();
+  expect(last()).toMatchObject({ fails: 0 });
+  s.write(1, edit(1, approve(1, 0)));
+  const job = { doc: "jobs", kind: "a-job" };
+  s.write(1, { ...job, fields: { words: " Sweep the stairs " } });
+  s.write(2, { ...job, key: 1, fields: { done: 1 } });
+  expect(read(1, "jobs")).toEqual([{ key: 1, words: "Sweep the stairs", done: 1, by: "Root", mine: 1 }]);
+  expect(no(() => s.write(2, { ...job, key: 1 }))).toBe("only who added a job takes it away");
+  expect(no(() => s.write(2, { ...job, fields: {} }))).toBe("a job needs words");
+  expect(read(2, "instructions")[0]!.text).toContain("`jobs` is the house's jobs");
+  s.write(1, { ...job, key: 1 });
+  expect(read(1, "jobs")).toEqual([]);
 });
 
 test("a doc that says a thing twice, differently, fails on the copy, and is said at a start", async () => {

@@ -409,21 +409,26 @@ test("a card saved as it was keeps its type whole; one still what it was keeps w
     await until(() => turned() === undefined, "saved");
   };
   const way = (w: string) => el.shadowRoot!.querySelector<HTMLButtonElement>(`#ways [data-way="${w}"]`)!.click();
-  // a formula shown as markdown, one with an option of an app's own, and one that keeps no way
+  // a formula shown as markdown, one that says it is markdown and no way, one with an option of an app's own, and one
+  // that keeps no way
   me.def("~/note", '"### " + "Tonight"', { type: "text/markdown; shows=markdown" });
+  me.def("~/told", '"### " + "Later"', { type: "text/markdown" });
   me.set("~/shape", [1, 2], { type: "application/geo+json; shows=line; unit=kn" });
   me.set("~/plain", 5, { type: "application/json" });
   await until(() => listed().some(([n]) => n === "plain"), "listed");
-  const before = [type("note"), type("shape"), type("plain")];
-  for (const name of ["note", "shape", "plain"]) await saved(name);
-  expect([type("note"), type("shape"), type("plain")]).toEqual(before);
+  // its owner sees it as whoever it is shared with does
+  expect(listed().find(([n]) => n === "told")?.[1]).toBe("formula, shown as markdown");
+  const names = ["note", "told", "shape", "plain"];
+  const before = names.map(type);
+  for (const name of names) await saved(name);
+  expect(names.map(type)).toEqual(before);
   await saved("shape", () => way("tree"));
   expect(type("shape")).toBe("application/geo+json; shows=tree; unit=kn");
   // made something else, it is that alone
   button("Edit shape").click();
   save({ as: "text", what: "a" });
   await until(() => type("shape") === "text/plain; shows=text", "text");
-  await cleared("note", "shape", "plain");
+  await cleared(...names);
 });
 
 test("a card not up to date shows the last it had, and why; one shared with a member says their name", async () => {

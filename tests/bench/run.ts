@@ -5,6 +5,7 @@
 import { Database } from "bun:sqlite";
 
 import { catboat, Unchanged } from "catboat";
+import { fileTables } from "catboat/files";
 import { members } from "catboat/members";
 
 import { design } from "./design.ts";
@@ -19,6 +20,7 @@ function store(p: Pattern, people: number) {
   db.run(`pragma foreign_keys = on`);
   // what is kept of each open doc is in a temp table: in memory, as the store is, not in a file beside it
   db.run(`pragma temp_store = memory`);
+  fileTables(db);
   members(db, "", { secret: "bench", root: "bench" });
   db.run(p.tables);
   members(db, p.sql, { secret: "bench", root: "bench" });

@@ -57,7 +57,7 @@ test("Japan assembly passes trial, approves live on blank, and serves its three 
   expect(await tried(await write(door))).toMatchObject({
     says,
     tested: expect.stringContaining(
-      "It runs on a copy of the store, and a start after it. No row is lost. New tables: card, deck. Its doc views",
+      "It runs on a copy of the store, and a start after it. No row is lost. New tables: card, deck.\n",
     ),
   });
 

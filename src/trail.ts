@@ -228,13 +228,11 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
       if (keep) {
         let activeSweep: Promise<unknown> | undefined;
         const runSweep = () => {
-          if (isLocalDocStore(s.store)) void sweep();
-          else
-            activeSweep = sweepAsync()
-              .catch((e) => {
-                if (!(e instanceof FencedError)) console.error("sweeping the trail failed, to be tried again:", e);
-              })
-              .finally(() => (activeSweep = undefined));
+          activeSweep = sweepAsync()
+            .catch((e) => {
+              if (!(e instanceof FencedError)) console.error("sweeping the trail failed, to be tried again:", e);
+            })
+            .finally(() => (activeSweep = undefined));
         };
         runSweep();
         const timer = setInterval(runSweep, HOUR);

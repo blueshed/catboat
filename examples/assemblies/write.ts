@@ -20,6 +20,12 @@ import { write as northwind } from "./northwind.ts";
 import { write as pattern } from "./patterns.ts";
 import { write as tasks } from "./tasks.ts";
 
+/** Say what is next, once an assembly is written through `door`. */
+async function said(door: string, writing: Promise<string>) {
+  await writing;
+  console.log(`It is written. See it with Preview, and approve it, at ${new URL("/", door).href}`);
+}
+
 const [first, ...rest] = process.argv.slice(2);
 if (first === "out") {
   const [store, folder] = rest;
@@ -28,7 +34,7 @@ if (first === "out") {
 } else if (first === "in") {
   const [door, folder, says] = rest;
   if (!door || !folder) throw new Error("say the door and the folder: bun run blank:in http://…/mcp/<link> <folder>");
-  console.log(await carried(door, folder, says));
+  await said(door, carried(door, folder, says));
 } else if (first === "to-postgres") {
   const { values, positionals } = parseArgs({
     args: rest,
@@ -64,12 +70,12 @@ if (first === "out") {
 } else if (first === "pattern") {
   const [name, door] = rest;
   if (!name || !door) throw new Error("say the pattern and the door: bun run blank:pattern chat http://…/mcp/<link>");
-  console.log(await pattern(door, name));
+  await said(door, pattern(door, name));
 } else {
   const writers = { lists, aisles, tasks, northwind, japan };
   type Named = "aisles" | "tasks" | "northwind" | "japan";
   const named = ["aisles", "tasks", "northwind", "japan"].includes(first ?? "");
   const [what, door] = named ? [first as Named, rest[0]] : ["lists" as const, first];
   if (!door) throw new Error(`say the door: bun run blank:${what} http://localhost:3433/mcp/<link>`);
-  console.log(await writers[what](door));
+  await said(door, writers[what](door));
 }

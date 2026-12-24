@@ -11,7 +11,7 @@ import { Database } from "bun:sqlite";
 import { mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import { callTool, mergeInstructions } from "./as-code.ts";
+import { call, callTool, mergeInstructions } from "./as-code.ts";
 
 /** What an assembly holds: a migration, a web component, a style, or what it needs of each member's compute. */
 const CODE = /\.(sql|js|css|needs\.json)$/;
@@ -108,15 +108,6 @@ export async function places(folder: string): Promise<string[] | undefined> {
   return (await said.exists()) ? ((await said.json()) as string[]) : undefined;
 }
 
-/** Call one of a door's tools. */
-async function call(door: string, name: string, args: object) {
-  const res = await fetch(door, {
-    method: "POST",
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-  });
-  return ((await res.json()) as { result: { isError?: boolean; content: { text: string }[] } }).result;
-}
-
 /** Whether a door is that of a store on PostgreSQL: it alone has instructions for it. */
 const onPostgres = async (door: string) => !(await call(door, "read_instructions", { name: "postgres" })).isError;
 
@@ -157,5 +148,5 @@ export async function write(door: string, folder: string, says = `${folder}, fro
   const files = { ...(await read(folder)), ...(await dialect(door, folder)) };
   const code = { ...files, ...(await words(door, folder, files)) };
   const fields = { says, code, places: await places(folder) };
-  return (await call(door, "add_thing", { doc: "assemblies", kind: "an-assembly", fields })).content[0]!.text;
+  return callTool(door, "add_thing", { doc: "assemblies", kind: "an-assembly", fields });
 }

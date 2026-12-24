@@ -1,17 +1,24 @@
 # Working on catboat
 
-For an agent working on the library. What it is is the README, what each phase of its two loops (runtime and
-building) takes and gives is `docs/spec.md`, and how each part works is `docs/guide.md`: read them first. A change holds to the spec's rule:
+For an agent working on the library. What each phase of its two loops (runtime and building) takes and gives is
+`docs/spec.md`, and how each part works is `docs/guide.md`: read them first. What it gives people is the README. A change holds to the spec's rule:
 it keeps what its phase gives, and asks nothing new of an earlier phase or of the app.
-To build an app on catboat, in order, load the `catboat` skill (`.claude/skills/catboat/`). An agent
+Asked for an app, start it from blank, by the `starting-on-catboat` skill. To build one in code instead, in order, load
+the `catboat` skill (`.claude/skills/catboat/`). An agent
 using a running app through its door reads `src/door.md` instead (the door serves it as `read_instructions`);
 it is a different reader, and the two aren't merged. An agent growing an app from blank has only the door, and
 blank's door serves it `src/assemblies.md` in `read_instructions`, and the `modelling-catboat` skill and the `catboat`
 skill's query, writes, elements, page and patterns references by name: so those are written for a reader who has
-nothing else, in JavaScript, and say what the repository holds as its.
+nothing else, in JavaScript, and what only the repository holds is in their one paragraph that begins "In catboat's
+repository, ", which the door leaves out. Where an app keeps compute, its door gives `src/compute.md` too, by name, and
+blank's `src/needs.md`. The app in `src/assemblies.md` (and `src/assemblies.pg.md`) is run by the tests, as it is written.
 
 ## How work is done here
 
+- **Each document has its reader.** A README is for people: what they get, and how to start. `CLAUDE.md`, `docs/` and
+  the skills are for agents. An app's page speaks to whoever uses it, and its door to an agent already in it. The
+  `starting-on-catboat` skill is for an agent asked for an app in any folder, so it says what it needs itself; the
+  template it starts is `docs/create.md`'s. A README says where an agent starts, and no more to it.
 - **Each fact is said in one place**, and everything else links to it: the words and the phases are
   `docs/spec.md`'s, how each part works `docs/guide.md`'s, how an app is built the `catboat` skill's references.
   A copy is how they drift.

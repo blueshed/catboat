@@ -45,6 +45,10 @@ nav {
 main {
   container: main / inline-size;
 }
+/* a page with no nav is its main alone, as wide as the page */
+main:where(:not(nav ~ *)) {
+  grid-column: 1 / -1;
+}
 /* A detail place with nothing open stays away; one without a doc (a clock) stays. */
 main:where(:has(catboat-doc):not(:has(catboat-doc[doc]:not([doc=""])))) {
   display: none;
@@ -301,10 +305,6 @@ catboat-doc ::part(does) {
   min-block-size: var(--target);
   text-align: center;
 }
-/* a button that asks something of the server is in a form, which takes no room of its own */
-catboat-doc ::part(leave) {
-  display: contents;
-}
 /* what a tap does something with, and where the keyboard is */
 @media (hover: hover) {
   a-member[data-path]:hover {
@@ -413,6 +413,10 @@ catboat-doc ::part(armed) {
 }
 /* offered only to who may: a list's and a share's × to the list's maker; a member's × to who may remove them,
    ✎ to themself, ↻ where their link is mine to see and isn't the first */
+/* Sign out is a button in a form, which takes no room of its own */
+a-member::part(leave) {
+  display: contents;
+}
 a-member:not([data-yours="1"])::part(drop),
 a-member:not([data-me="1"])::part(rename),
 a-member:not([data-me="1"])::part(out),

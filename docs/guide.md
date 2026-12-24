@@ -1,8 +1,10 @@
 # The catboat guide
 
-How catboat works, for someone building an app with it. What it is, and how to try it, is
+How catboat works, for an agent building an app on it in code. What it gives people, and how they start, is
 the [README](../README.md); what each phase of its two loops, runtime and building, takes and gives is the
 [specification](spec.md); working on the library is [CLAUDE.md](../CLAUDE.md).
+
+![A browser page and an AI agent send the same JSON messages to CatBoat, which selects, inserts, updates and deletes through a doc's SQLite view, over the app's tables and triggers](artwork/how-it-works.svg)
 
 ## A doc's query is a view
 
@@ -482,7 +484,7 @@ own cell, `{/2/guests}` member 2's where they share it, `{/*/guests}` everyone's
 holds; `{/*/…}` reads each member's path so, as `{/2/…}` would, and leaves out those who give it nothing. A formula is
 written as a function of what it reads, called with them, so each is named once and its result is what it gives:
 `((cost, rate) => cost * rate)({~/cost}, {~/rate})`, its cell's type saying what that result is; a short one may say
-the cells in place, as `{~/guests} * 2`. The whole language is listed for an agent in `src/door.md`, and a test holds that
+the cells in place, as `{~/guests} * 2`. The whole language is listed for an agent in `src/compute.md`, and a test holds that
 list to the evaluator's. Beside it, compute gives a formula two functions of its own (`FUNCTIONS` in `src/compute.ts`):
 `json(value)` is a value as JSON text, so what a post asks can hold a cell; and `time(at)` reads a time a cron wrote as milliseconds, where it says its zone or is a
 day alone (a day in UTC), so a deadline or an age is worked out; a time with no zone would be the server's own, and is
@@ -741,8 +743,9 @@ Two docs hold them: `code`, the app as it stands (`doc_code`), and `assemblies`,
   server or a restart: `src/try.ts`, todo 242; Preview refuses any assembly still being tested or that failed): as
   approving it would, and a start after it. It is tested once its write is answered (the server's next turn, never
   inside the write), and again only when its code changes or another is approved; until then it can't be. What it did
-  is recorded beside it (`tested`): that it runs, or how it fails; any rows lost; the tables it makes; and how each doc
-  view is asked (`health` in `src/touched.ts`): its parts, `sort`, the clock, each table a part reads row by row for one
+  is recorded beside it (`tested`), in two lines. The first is for whoever approves it: that it runs, or how it fails; any rows
+  lost; the tables it makes. The second is for whoever wrote it, and the page keeps it under Code and details: that neither
+  the page nor what each member may write was tried, and how each doc view it changes is asked (`health` in `src/touched.ts`): its parts, `sort`, the clock, each table a part reads row by row for one
   doc (by SQLite's plan, its tables' sizes forgotten), and what a write to each table costs, timed on the copy: one
   of its rows written as it is and undone, and each part that reads it asked for one doc. One that fails isn't approved
   until it is written again. A draft's SQL runs over every member's rows there, so the copy encrypts by a throwaway
@@ -914,6 +917,10 @@ const { s } = app(db, sql, { root, undo: true }); // or undo: { max: 50, skip: [
   was left, by them or their agents: what the store set beside one of their own writes in that doc (a time, a count) is no one else's change, and
   another member's is. A cell is as it was left by its value or formula, its type and who may read it, not by when it was set, nor by what its formula gives,
   which changes with what it reads.
+- **Keys:** Undoing a removal, or redoing an add, adds the thing again through the app's `instead of insert` trigger,
+  which is given its fields and no key. Where the database chooses the id, it can come back under a new one; where the
+  trigger takes the key from the fields, it keeps its own. The member's steps on it, and their agents', follow it to its
+  new key. Anything else that holds the old key (another table's row, a link, an agent) isn't changed, and no longer finds it.
 - **On the page:** `doc_undo` exposes `{ undo, redo, last, next, lastBy, nextBy, lastId, nextId }` only while the member has history (omitted from
   `list_docs` when empty). Mount `<catboat-doc id="undo" doc="undo"></catboat-doc>` and import `catboat/the-undo` for
   Undo/Redo buttons, which say whose change is next where it is an agent's (`Undo Tide's`), plus Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z / Ctrl+Y outside text-entry controls.
@@ -941,8 +948,9 @@ words about its docs: `mcp(s, words)`. What is written for the member the link s
 doc of its SQL, `instructions` (`doc_instructions`), read as that member reads it (each thing's `text`) and given first: the agent is
 told whom it works for and what they may do, not what someone might. A server may also give references by name,
 `mcp(s, { instructions, named })`, each listed in `read_instructions`'s first answer by its first `#` heading and read whole with
-`read_instructions` (`{"name": "…"}`). Blank keeps `src/assemblies.md` in that first answer and lists `modelling`, `query`,
-`writes`, `elements`, `page` and `patterns` by name, so an app's own words fit beside it.
+`read_instructions` (`{"name": "…"}`). An app that keeps compute lists `compute` (`src/compute.md`) of itself. Blank keeps `src/assemblies.md` in that first answer
+and lists `modelling`, `query`, `writes`, `elements`, `page`, `patterns` and, with compute, `needs` (`src/needs.md`) by
+name, so an app's own words fit beside it.
 
 ## Routes
 

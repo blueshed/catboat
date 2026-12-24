@@ -4,6 +4,7 @@ import type { BunRequest } from "bun";
 import { version } from "../package.json";
 import { every } from "./attrs.ts";
 import { type Catboat, orUnavailable, unavailableResponse, Unchanged, type Who, type Write } from "./catboat.ts";
+import compute from "./compute.md" with { type: "text" };
 import { pair, type Thing } from "./delta.ts";
 import skill from "./door.md" with { type: "text" };
 import { openKept, readBounded, type Store } from "./files.ts";
@@ -149,6 +150,18 @@ const FILE = tool(
  * read by its name (blank's `query`), listed there by its first `#` heading. */
 export type Instructions = string | { instructions: string; named: Record<string, string> };
 
+/** What an app says it tells its agents: nothing of its own (`true`), words, or a function that gives them, told whether
+ * the app keeps compute. */
+export type Briefing = true | Instructions | ((compute: boolean) => Instructions);
+
+/** What an app tells its agents, with how a member's compute is used where it keeps any. */
+export function briefing(told: Briefing, keeps: boolean): Instructions {
+  const words = told === true ? "" : typeof told === "function" ? told(keeps) : told;
+  if (!keeps) return words;
+  const { instructions, named } = typeof words === "string" ? { instructions: words, named: {} } : words;
+  return { instructions, named: { ...named, compute } };
+}
+
 const heading = (text: string) => text.match(/^# (.+)$/m)?.[1];
 
 /** Collect unique image file keys (`<sha256>.<ext>`) held in a doc's things so `read_doc` can attach image blocks
@@ -244,7 +257,8 @@ export function mcp(
     ]
       .filter(Boolean)
       .join("\n\n");
-    return told ? `${skill}\n## This app\n\n${told}\n` : skill;
+    // what begins with a heading of its own needs none put before it
+    return told ? `${skill}\n${told.startsWith("## ") ? "" : "## This app\n\n"}${told}\n` : skill;
   }
 
   async function call(

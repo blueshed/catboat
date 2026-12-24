@@ -2,121 +2,144 @@
 
 ## Contents
 
-- [The page](#the-page)
-- [Routes](#routes)
-- [Writing, and the line of words](#writing-and-the-line-of-words)
-- [The look](#the-look)
+- [The page's element](#the-pages-element)
+- [How the page is laid out](#how-the-page-is-laid-out)
+- [Forms that add](#forms-that-add)
+- [Several docs, and routes](#several-docs-and-routes)
+- [Refusals, and a lost connection](#refusals-and-a-lost-connection)
+- [What has a look already](#what-has-a-look-already)
+- [Your own look](#your-own-look)
 
-In catboat's repository, shown working in `examples/northwind/index.html`, `examples/northwind/page.ts`,
-`examples/northwind/route.ts`, `examples/northwind/northwind.css`, `src/route.ts` and `src/page.css`.
+In catboat's repository, this is shown working in `examples/northwind/index.html`, `examples/northwind/page.ts`,
+`examples/northwind/northwind.css`, `src/route.ts` and `src/page.css`. An app of its own has an `index.html` that holds what
+is written here inside `<home-page>`, with `<p id="no" role="status"></p>`; its script imports `catboat/doc`,
+`catboat/the-members`, `catboat/said` and each element, and its stylesheet starts `@import "catboat/page.css";`.
 
-## The page
+## The page's element
 
-Grown from blank, the page is what `home-page.js` renders inside `<home-page>` (with `display: contents`), and
-`<catboat-doc>`, `<the-members>`, `<the-undo>` (`#undo`), `#no` and `page.css` are there already: no `index.html`, no script of its own, and
-no `@import`. What follows is that page's body.
-
-The page is places for docs, each a `<catboat-doc>`, and `<a>`s to routes:
-
-```html
-<nav>
-  <a href="#/orders" data-to="orders order">Orders</a>
-  <the-members as="avatar"><a slot="mine" id="me" href="#/employee/">My page</a><catboat-doc doc="members"></catboat-doc></the-members>
-</nav>
-<main>
-  <section id="lists"><form id="take-order">…</form><catboat-doc id="list" doc="orders"></catboat-doc></section>
-  <section id="open"><a class="back"></a><catboat-doc id="here"></catboat-doc></section>
-</main>
-<p id="no" role="status"></p>
-```
-
-In an app of its own, its script imports what the page renders (grown from blank, it has them):
+`home-page.js` defines `<home-page>`, which the page at `/` puts in place. `chat-page.js` defines `<chat-page>`, for the page
+at `/chat`. It is a plain element with no shadow DOM, and fills itself once:
 
 ```js
-import "catboat/doc";
-import "catboat/the-members";
-import "./components/an-order.js";
+import { define } from "catboat/thing";
+
+define(
+  "home-page",
+  class extends HTMLElement {
+    connectedCallback() {
+      if (this.firstChild) return;
+      document.title = "Supper";
+      this.innerHTML = `<main><h1>Supper</h1><catboat-doc doc="menu"></catboat-doc></main>`;
+    }
+  },
+);
 ```
 
-`<the-members>` is members: an avatar, a strip or a list.
+- `<catboat-doc doc="menu">` shows a doc and keeps it up to date. Each thing in it is drawn by the element of its kind.
+  A page that shows one doc needs nothing more.
+- Give what the page needs a class or an `id` of its own. Taken already: `code`, `undo`, `members`, `assemblies`, `trail`,
+  `start`, `cells`, `credentials`, `needs`, `no` and `said`.
+- Undo, the assemblies waiting and the members' avatar are at the top right already, where someone invites others and makes
+  a link for an agent. To have the members elsewhere, put `<the-members as="avatar">`, `as="strip"` or `as="list"` in your
+  page, and the corner's goes.
+- `doc.addEventListener("changed", …)`, on a `<catboat-doc>`, hears each change to it and its first arrival, empty or not, for a
+  page that draws something from the whole doc. Its things are its children: `[...doc.children]`, each with its `key` and
+  `dataset`. It has come once it has the attribute `rev`: don't say
+  before then that there is nothing.
+- Where a thing shows something of another doc, call its `render()` as that doc's `changed` is heard, and read it there.
 
-## Routes
+## How the page is laid out
 
-A route is `#/` and a doc's name. `route` opens it in the page's place for it, so there is no table of
-routes:
+`page.css` is there already.
+
+- At a desk the page is at most 52rem wide. A `<nav>` is a column 15rem wide with `<main>` beside it. With no `<nav>`,
+  `<main>` has the whole width. Change these where your page is: `:root:has(home-page) { --page: 66rem; --nav: 18rem; }`.
+- On a phone, below 42rem, it is one column. A `<nav>` steps aside while `<main>` has a doc open, and an `<a class="back">` in
+  `<main>` leads back to it.
+- On a phone, the first `form` or `input` that is a child of `<main>` keeps to the foot of the screen, under the thumb. For
+  a form that should stay where it is written, put it in a `<section>`.
+- `<main>` is hidden while no `<catboat-doc>` in it names a doc. One that names a doc is shown, though the doc is empty.
+- In a doc, each thing is a row: a flex box with some padding. Lay it out your own way with `a-dish { display: block; }`.
+- Leave the top right of the page clear. A bar of your own that stays in sight goes beneath it: `top: var(--strip, 0px)`.
+- Try it at 375px wide. What is tapped is at least 44px high.
+
+## Forms that add
+
+```js
+this.querySelector("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const { name } = e.target.elements;
+  sent(menu.add("a-dish", { name: name.value }), name);
+});
+```
+
+- `menu` is the `<catboat-doc>`. `add(kind, fields)` adds a thing. `write(kind, key, fields)` changes one, or takes it away
+  with `null` for its fields. `patch(kind, key, ops)` sends RFC 6902 operations. Each answers `""` once it is done, or the
+  words of the refusal.
+- `sent(answer, …inputs)`, from `catboat/thing`, empties the inputs once it is done, and keeps them if it is refused. To do
+  more then, as closing the form, wait for what `add` answers yourself.
+- Show a form only to those it is for. The page has the members, so what is the owner's alone (member 1) is hidden by:
+  `body:not(:has(a-member[key="1"][data-me="1"])) .captain { display: none; }`. The trigger still refuses them.
+
+## Several docs, and routes
+
+A route is `#/` and a doc's name. `#/order/12` opens the doc `order/12`.
 
 ```js
 import { route } from "catboat/route";
-const beside = { order: { list: "orders", row: "an-order" }, customer: { list: "customers", row: "a-customer" } };
-route({ places: { here, list }, home: "orders", beside, opened: (doc) => { /* what goes with it */ } });
+
+this.innerHTML = `<nav><a href="#/orders" data-to="orders order">Orders</a><catboat-doc id="list"></catboat-doc></nav>
+  <main><a class="back"></a><catboat-doc id="here"></catboat-doc></main>`;
+route({
+  places: { list: this.querySelector("#list"), here: this.querySelector("#here") },
+  home: "orders",
+  beside: { order: { list: "orders", row: "an-order" } },
+  opened: (doc) => {},
+});
 ```
 
-- A list opens in `list`. A thing's own doc (`order/11074`) opens in `here`, with its list beside it in
-  `list`. Its row there is marked (`--open-row`, on the row's `open` part). Each is live: a write in one is heard in
-  the other.
-- A doc with no `/` in its name (`sales`) opens in `list`. Name it in the nav, and leave it out of `beside`.
-- A thing whose first word isn't in `beside` (`employee/2`) has the page to itself. A page of one place gives
-  `here` alone (Northwind's page for a customer).
-- `a.back` is the way back to the list on a phone, named as the nav names it.
-- The nav's `<a>` to where you are gets `aria-current`. `data-to` names the routes it stands for.
-  `body[data-doc]` and `body[data-route]` (its name's first word) say where the page is.
-- `opened` runs at each route. Open there what goes with it: an order's lines are chosen from the
-  products, so Northwind opens `products` in a hidden `<catboat-doc>` while an order is open.
-- A thing new at a doc's top goes where the doc's query puts it: a new order first, where they are newest first.
+- A list opens in `list`. A thing's own doc opens in `here`, with its list beside it and its row there marked. `beside` says
+  which list and which kind. What isn't in `beside` has `here` to itself.
+- In a row, `<a part="open" href="#/order/12">` opens it. Draw the link only where this person may read that doc.
+- `home` is the doc for an address with none. `opened` runs at each route. Other docs that a route needs, as the products to
+  choose from, go in a `<catboat-doc hidden>`.
+- `body[data-route="order"]` and `body[data-doc="order/12"]` say where the page is, for the stylesheet. The `<a>` in the nav
+  to where you are has `aria-current`. `data-to` lists the first words it stands for.
+- A page may have 64 docs open.
+- A page at a path of its own may be opened by a guest's link, `/customer?link=…`, where the app's SQL gives them one.
 
-## Writing, and the line of words
+## Refusals, and a lost connection
 
-- A form writes through its doc: `list.add("an-order", { customer })` to add, `write(kind, key, fields)` to edit
-  (`null` fields remove), or `patch(kind, key, ops)` for RFC 6902 JSON Patch ops (including `test` preconditions and
-  exact `null` vs `remove`). When `catboat/undo` is enabled, `doc.undo()` and `doc.redo()` (or `<catboat-doc doc="undo">`
-  with `catboat/the-undo`) step through the member's own changes and their agents': `doc.undo()` the newest, whatever it
-  is, and `<the-undo>`'s buttons the step each shows (`lastId`, `nextId`), refused where another came first.
-- `write` answers, once the server has: `""` when it's done (what changed is on the page by then), or the
-  refusal's words.
-- A refusal comes back as the `no` event, on the element that asked, and a notice from an element as `said`. A page that imports
-  `catboat/said` renders a refusal in `#no`, and clears it once something is written, and a notice at the page's top
-  (`#said`), gone a few seconds after; `say(words)` and `notice(words)` show something there itself (Northwind
-  clears `#no` on a new route).
-- A thing taken away sends `gone` (its kind and key) from its doc. Each `<catboat-doc>` also dispatches a non-bubbling `changed` event after whole fills, patches, deletions, and clears (`4401` or `doc` change/removal).
-- A page may have 64 docs open at once. Past that, opening another is refused in words.
-- While the websocket is lost, every doc's element is `:state(lost)`. When it isn't let in, every doc's element
-  is `:state(out)`. In both it is `inert`, and a write is refused in words. Grey the forms too:
-  `body:has(catboat-doc:state(lost)) main form`.
+- A refusal is shown at the foot of the page, and goes once something is written. Don't show it again.
+- `say(words)`, from `catboat/said`, shows words there. `notice(words)` shows them at the top for a few seconds.
+- While the connection is lost, each `<catboat-doc>` is `:state(lost)` and can't be used, and the page says so. Grey your
+  own forms with it: `body:has(catboat-doc:state(lost)) form { opacity: 0.5; }`.
 
-## The look
+## What has a look already
 
-`catboat/page.css` is the page, its line of words, a doc's things by their parts, a thing's main action, the
-dialog, a member's row and each member's colour. Grown from blank it is there already; in an app of its own, the
-app's stylesheet starts `@import "catboat/page.css";`. Either styles its own parts with `::part()`:
+These part names, in a thing that is in a doc, are styled by `page.css`. Use one for what it is, and other names for
+anything else.
 
-```css
-catboat-doc ::part(open) { display: grid; grid-template-areas: "words figure state" "whose figure state"; }
-```
+| Part | What it is |
+| --- | --- |
+| `row`, `open`, `words`, `whose` | a row that opens something, its words, and whose it is |
+| `name` | an input a name is written in |
+| `kind` | an icon at the head of a row |
+| `toggle`, `does` | small buttons: on and off, and one that does something, as `drop`'s × does |
+| `action` | the main thing to do here, filled in blue: give it its border, padding and size |
+| `ask`, `asks`, `answers`, `keep`, `sure`, `armed` | what `asks()` and `drop()` make |
 
-- `catboat/page.css` defines custom properties `--line`, `--blue`, `--target`, `--open-row`, and member hues
-  `--m1`–`--m6` (setting `--hue` on any element with `data-colour="1"`–`"6"`). It lays each direct child of
-  `catboat-doc` (and nested `[key]`) out as a padded flex row, hides `main:has(catboat-doc)` when no `<catboat-doc>` in
-  it has a non-empty `doc`, and treats `main:has(catboat-doc[doc]:not([doc=""]))` as an open detail pane
-  on a phone (hiding `nav`, showing `.back`, and sticking `main > :is(input, form):first-of-type` to the foot).
-- A dark page says `:root { color-scheme: dark; }`: page.css draws on `Canvas`, which follows it, as does blank's
-  corner at top right (`#undo`, `#assemblies-btn`, `#trail-btn`): leave it room. A bar of the page's own that stays in
-  sight is stuck beneath it, `top: var(--strip, 0px)`: blank says `--strip` while the corner holds something.
-- Show two docs side by side at a desk. Below `64rem` show one at a time, with `a.back`. A phone is below
-  `42rem`.
-- Let each column lay out its rows by its own width: `container-type: inline-size` on it, and
-  `@container (max-width: 34rem)` for compact rows.
-- Show a form with the list it adds to: `#lists:has(> #list[doc="orders"]) #take-order`.
-- Name a thing's main action, where it has one, `part="action"` (the café's next step for an order): page.css fills
-  it in the page's blue, and the app gives it its shape (its border, padding and size).
-- Hide a control from those it isn't for, by members:
-  `body:not(:has(the-members a-member[data-me="1"][data-boss="1"])) .bosses { display: none; }`. The trigger still refuses
-  the rest. A page grown from blank does the same: members are in its light DOM, and in Preview too. A control on a
-  thing is hidden by its own fields instead ([Elements](elements.md), What the person may do).
-- A field in the page (`body > * > form > input`, or inside a `display: contents` page element) has page.css's look; one in a thing's display starts plain, as the words
-  it is, and is the app's to style by its part (Northwind's `catboat-doc ::part(input)`, `the-order::part(choice)`).
-- Tie a page's look to its route, `body[data-route="customer"]`, never a class on `<body>`. Grown from blank, a
-  page's own look is said where its element is, `:root:has(customer-page) { … }` (the page renders inside its element
-  with `display: contents`).
-- Mark UI state on a thing with a class (`.selected`, `.picked`) or a non-`data-*` attribute (`aria-current`), or a
-  style rule where it may not be rendered yet, as the router marks the open row. Server fields own all `data-*` attributes
-  and leave non-`data-*` attributes untouched.
+It also gives `--line` (a border), `--blue` (what is tapped, and links), `--target` (a small button's least size), `--open-row`
+(the row that is open), and `--hue` to an element with `data-colour="1"` to `"6"`, a
+member's colour.
+
+## Your own look
+
+- Style a thing from outside: `a-dish::part(name) { font-weight: 600; }`, and by its fields:
+  `a-dish[data-taken="1"]::part(action) { display: none; }`.
+- For one page alone, begin with where its element is: `:root:has(chat-page) { … }`.
+- The page is light or dark as the person's device is. For one of your own, `:root { color-scheme: dark; }`, and take colours
+  from `Canvas`, `CanvasText` and `light-dark(…)`.
+- Let a column lay out its rows by its own width: `container-type: inline-size` on it, and `@container (max-width: 34rem)`.
+- An outside font or picture doesn't load in Preview. Draw with CSS or an inline `<svg>`, and use the fonts people have.
+- A `<dialog>` of the page's own has no look until you give it one.

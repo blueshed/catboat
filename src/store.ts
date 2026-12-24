@@ -1,7 +1,7 @@
 // Async commit-before-publish boundary for `catboat`: `DocStore` lets local SQLite, fenced snapshots
 // (`catboat/snapshot`), and future SQL backends share one durability seam while keeping local SQLite synchronous
 // underneath. Named `DocStore` to stay distinct from `catboat/files`'s blob `Store`.
-import type { Database } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 
 import { hash, pair, rev, type Thing, tops } from "./delta.ts";
 import { enforceEncrypted } from "./members.ts";
@@ -9,6 +9,9 @@ import { applyPatch, checkDepth, deepEqual, PatchError, type PatchOp, validatePa
 import { seals } from "./seal.ts";
 import type { SnapshotStore } from "./snapshot.ts";
 import { type Invalidation, partQueries, type Touched, touched } from "./touched.ts";
+
+// a write and what it tells ask more than twenty statements: kept, none is worked out again at the next
+Database.MAX_QUERY_CACHE_SIZE = 200;
 
 export type Who = string | number;
 /** The who a doc says a file to for whoever asks (`catboat/files`): it reads files and nothing else, so no link is
@@ -420,14 +423,21 @@ export function applyWrite(db: Database, view: string, me: Who, { doc, kind, key
     const current = (row.fields ? (JSON.parse(row.fields) ?? {}) : {}) as Record<string, unknown>;
     const next = applyPatch(current, patch);
     if (deepEqual(next, current)) return 0;
-    db.run(`update ${view} set fields = ? where ${at}`, [JSON.stringify(next), ...both(me), doc, kind, ...keys]);
+    db.query(`update ${view} set fields = ? where ${at}`).run(JSON.stringify(next), ...both(me), doc, kind, ...keys);
     return totalChanges(db) - n;
   }
   const json = JSON.stringify(fields ?? {});
   if (key == null)
-    db.run(`insert into ${view} (who, doc, kind, fields) values (?, ?, ?, ?)`, [both(me)[0], doc, kind, json]);
-  else if (fields == null) db.run(`delete from ${view} where ${at}`, [...both(me), doc, kind, ...keys]);
-  else db.run(`update ${view} set fields = json_patch(fields, ?) where ${at}`, [json, ...both(me), doc, kind, ...keys]);
+    db.query(`insert into ${view} (who, doc, kind, fields) values (?, ?, ?, ?)`).run(both(me)[0], doc, kind, json);
+  else if (fields == null) db.query(`delete from ${view} where ${at}`).run(...both(me), doc, kind, ...keys);
+  else
+    db.query(`update ${view} set fields = json_patch(fields, ?) where ${at}`).run(
+      json,
+      ...both(me),
+      doc,
+      kind,
+      ...keys,
+    );
   return totalChanges(db) - n;
 }
 

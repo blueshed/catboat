@@ -367,8 +367,13 @@ function liveCopy(store: PostgresDocStore, secret: string) {
     settled,
     /** Resolves once the copy has all that was committed and heard before it was asked. */
     upToDate: () => inTurn(() => Promise.resolve()),
-    /** Resolves once it has all that was committed, heard of or not. */
-    caughtUp: () => inTurn(catchUp),
+    /** Resolves once it has all that was committed, heard of or not, with what the app's own SQL changed worked out: a
+     * source would send what a formula said before it (review 098, finding 3). */
+    caughtUp: async () => {
+      await inTurn(catchUp);
+      await marking;
+      await inTurn(catchUp);
+    },
     hear: (hear: (tables: string[]) => void) => (hearing.add(hear), () => void hearing.delete(hear)),
     close: () => {
       unwatch();

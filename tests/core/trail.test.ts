@@ -1,13 +1,16 @@
 // `catboat/trail`: who changed what, and by which hand, kept in the same transaction as each write.
 import { Database } from "bun:sqlite";
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 import { catboat, Unchanged } from "catboat";
-import { app } from "catboat/app";
+import { app, database } from "catboat/app";
 import { assemblies } from "catboat/assemblies";
 import { trail } from "catboat/trail";
 
 import { health } from "../../src/touched.ts";
+import { until } from "../until.ts";
 
 const APP_TABLES = `
 create table if not exists note (
@@ -283,4 +286,39 @@ test("maxFields truncation, custom redact, limit, custom auditors, and retention
   expect(t.sweep()).toBe(2);
   expect(entries(db).length).toBe(3);
   db.close();
+});
+
+test("a sweep that finds the store locked says so, and is tried again in an hour: the server goes on", async () => {
+  const dir = mkdtempSync(`${tmpdir()}/catboat-trail-`);
+  const hourly: (() => void)[] = [];
+  const timed = spyOn(globalThis, "setInterval").mockImplementation(((f: () => void) => {
+    hourly.push(f);
+    return { unref: () => {} };
+  }) as never);
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  const db = database(`${dir}/trail.sqlite`);
+  db.run("pragma busy_timeout = 0");
+  try {
+    const { s } = app(db, "", { root: "foo", trail: { keep: { rows: 1 } } });
+    for (const name of ["Sam", "Ann"]) s.write(1, { doc: "members", kind: "a-member", fields: { name } });
+    const rows = () => db.query<{ n: number }, []>("select count(*) n from catboat_trail").get()!.n;
+    const other = new Database(`${dir}/trail.sqlite`);
+    other.run("begin immediate");
+    for (const f of hourly) f();
+    await until(() => logged.mock.calls.length, "it is said");
+    expect(logged.mock.calls[0]).toEqual([
+      "sweeping the trail failed, to be tried again:",
+      expect.objectContaining({ message: "database is locked" }),
+    ]);
+    expect(rows()).toBe(2);
+    other.run("rollback");
+    other.close();
+    for (const f of hourly) f();
+    await until(() => rows() === 1, "it is swept");
+  } finally {
+    timed.mockRestore();
+    logged.mockRestore();
+    db.close();
+    rmSync(dir, { recursive: true });
+  }
 });

@@ -354,3 +354,37 @@ pgTest("what a snapshot read of a view that has changed since isn't kept", async
     await app.stop();
   }
 });
+
+pgTest("what a page couldn't be told, asked twice, is told it at the next tick, not a minute later", async () => {
+  const { postgresApp } = await loadPg();
+  let failing = 0;
+  const failed = slowed(sql, (how) => {
+    if (failing && String(how).includes("repeatable read")) {
+      failing--;
+      throw new Error("connection closed");
+    }
+  });
+  const { s, stop } = await postgresApp(failed, NOTES, { schema: fresh(), root: ROOT });
+  const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
+  const origin = server.url.origin;
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  const ws = new WebSocket(`${origin.replace("http", "ws")}/live`, {
+    headers: { cookie: `link=${ROOT}`, origin },
+  } as never);
+  const heard: string[] = [];
+  ws.onmessage = (e) => heard.push(String(e.data));
+  try {
+    await new Promise((open) => (ws.onopen = open));
+    ws.send(JSON.stringify({ open: "notes" }));
+    await until(() => heard.length, "the doc is opened");
+    failing = 2;
+    await s.writeAsync(1, note("lost for a moment"));
+    await until(() => heard.some((m) => m.includes("lost for a moment")), "it is told");
+    expect(logged).toHaveBeenCalledWith("what changed couldn't be told:", "connection closed");
+  } finally {
+    logged.mockRestore();
+    ws.close();
+    await server.stop(true);
+    await stop();
+  }
+});

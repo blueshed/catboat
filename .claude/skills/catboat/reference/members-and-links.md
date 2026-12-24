@@ -55,7 +55,7 @@ select token, 'customer/' || id, 0 from customer;
   link (`guest: true`).
 - Say a link with `decrypt(token)`: `'/customer?link=' || decrypt(c.token)`.
 - Tell an agent no link by checking `agent`, never by pattern-matching `who`: `'path', iif(u.agent, null, …)`.
-- No link is `anyone`'s, the who a public file is exposed to ([query](query.md#a-docs-view)): one said to be opens nothing.
+- No link is `anyone`'s, the who a public file is exposed to ([query](query.md#files)): one said to be opens nothing.
 - `s.who(link)` asks whose a person's or a customer's link is (`agent = 0`). `s.who(link, true)` asks for an agent's
   link (`agent = 1`). Each kind of link opens only its own way in.
 - To rotate a member's or agent's link, write `{ replace: 1 }` (`path` is read-only).

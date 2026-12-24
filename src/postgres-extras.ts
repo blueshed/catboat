@@ -35,7 +35,17 @@ import trailTablesSql from "./trail.pg.sql" with { type: "text" };
 import { kept, type TrailOptions } from "./trail.ts";
 import undoRulesSql from "./undo.pg.rules.sql" with { type: "text" };
 import undoTablesSql from "./undo.pg.sql" with { type: "text" };
-import { between, checkMax, comesFirst, namedBy, saidOf, setBeside, type UndoOptions, withThese } from "./undo.ts";
+import {
+  between,
+  checkMax,
+  comesFirst,
+  DEFAULT_SKIP,
+  namedBy,
+  saidOf,
+  setBeside,
+  type UndoOptions,
+  withThese,
+} from "./undo.ts";
 
 const NAME = /^file:[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
 const rawFileKey = (name: string) => name.slice(5);
@@ -493,7 +503,6 @@ type UndoEntry = {
   whose: string | null;
 };
 
-const DEFAULT_SKIP = ["undo", "trail", "assemblies", "code", "members"];
 const pgUndoOptions = new WeakMap<Catboat, UndoOptions>();
 const pgPendingDrops = new WeakMap<Catboat, Promise<unknown>>();
 

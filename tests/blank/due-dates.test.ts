@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import type { CatboatDoc } from "catboat/doc";
 import { folder } from "catboat/files";
 
-import { callTool } from "../../examples/assemblies/as-code.ts";
+import { call } from "../../examples/assemblies/as-code.ts";
 import { dueDates, write as dates } from "../../examples/assemblies/due-dates.ts";
 import { write } from "../../examples/assemblies/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
@@ -16,7 +16,7 @@ let { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", s
 const door = `http://localhost:${server.port}${writer}`;
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 /** What an agent asks of the door, and what it's told. */
-const agent = (name: string, args: object) => callTool(door, name, args);
+const agent = async (name: string, args: object) => (await call(door, name, args)).content[0]!.text;
 /** The page loaded again, where it was. */
 const again = () =>
   loaded(`http://localhost:${server.port}/${location.hash}`, `${import.meta.dir}/../../examples/blank/page.ts`);

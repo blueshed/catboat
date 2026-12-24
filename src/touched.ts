@@ -335,7 +335,9 @@ export function health(db: Database, only?: ReadonlySet<string>): string {
       parts.length > 1 ? `${parts.length} parts` : why ? `one part (${why})` : "one part",
       parts[0]?.sort ? "" : "no sort",
       parts.some((p) => p.clock) ? "may read the clock" : "",
-      ...scans.map((s, i) => (s.length ? `${parts.length > 1 ? `part ${i + 1} ` : ""}scans ${s.join(", ")}` : "")),
+      ...scans.map((s, i) =>
+        s.length ? `${parts.length > 1 ? `part ${i + 1} ` : ""}reads every row of ${s.join(", ")}` : "",
+      ),
     ];
     return `${name}: ${of.filter(Boolean).join(", ")}.`;
   });
@@ -409,5 +411,5 @@ function cost(db: Database, table: string, parts: Part[]) {
     }),
   );
   const n = `${parts.length} part${parts.length > 1 ? "s" : ""}`;
-  return `${write}, ${n} ${one.some(Boolean) ? said(asked) : "(no doc says them)"}`;
+  return `${write}, ${n} ${one.some(Boolean) ? said(asked) : "(nothing in them yet)"}`;
 }

@@ -147,6 +147,9 @@ type Row = {
 
 /** The most formulas one write works out before it is refused. */
 const MOST = 10_000;
+/** The most steps one formula does before it fails, about a tenth of a second: enough to add up a season's results, and
+ * one that would run on holds nobody up for long. */
+const STEPS = 10_000_000;
 
 /** An ISO time that says its zone, or a day alone (which is a day in UTC): read the same on any server. */
 const ISO = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/;
@@ -460,7 +463,7 @@ export function settle(db: Database, said = false) {
             const worked = run(
               absolute(row.formula!, row.member),
               (ref) => lookup(db, row.member, row.path, ref, kept, told),
-              { functions: FUNCTIONS },
+              { steps: STEPS, functions: FUNCTIONS },
             );
             [value, error] = [worked === undefined ? null : JSON.stringify(worked), null];
           } catch (e) {
@@ -773,11 +776,11 @@ export function runSources(ground: Ground, { timers = TIMERS, net = NET }: Compu
       // cell, so no mark is left to refuse the writes after it
       if (db().query(`select 1 from catboat_cell_dirty limit 1`).get())
         mutate((on) => settle(on, true)).catch((e: unknown) => {
-          if (!(e instanceof FencedError)) console.error(e);
+          if (!isStoreGone(e)) console.error(e);
         });
       for (const see of [...seeing]) see();
     } catch (e) {
-      if (!(e instanceof FencedError)) throw e;
+      if (!isStoreGone(e)) throw e;
       return stop();
     }
     soon ??= setTimeout(() => {

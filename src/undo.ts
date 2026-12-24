@@ -45,7 +45,7 @@ type Entry = {
 
 // a credential is never undone: its value would be kept again, in words, in what undoes it (`catboat/compute`); nor a
 // need set up, which is the cells it made, each taken away as any other
-const DEFAULT_SKIP = ["undo", "trail", "assemblies", "code", "members", "credentials", "needs"];
+export const DEFAULT_SKIP = ["undo", "trail", "assemblies", "code", "members", "credentials", "needs"];
 
 const optionsByServer = new WeakMap<Catboat, UndoOptions>();
 const pendingDrops = new WeakMap<Catboat, Promise<unknown>>();
@@ -450,26 +450,18 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
       if (op === "add") setAside(on, all, w, key);
       // a member's own write ends what they and their agents could redo; an agent's, what they could of the thing it wrote,
       // which is no longer as they left it
-      on.run(
+      on.query(
         `delete from catboat_undo where who in (select value from json_each(?1)) and undone = 1
          and (?6 or (doc = ?2 and kind = ?3 and key in (?4, ?5)))`,
-        [among(all), w.doc, w.kind, ...both(key), who === member],
-      );
-      on.run(`insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data) values (?, ?, ?, ?, ?, ?, ?)`, [
-        who,
-        w.doc,
-        w.kind,
-        key,
-        op,
-        undoData,
-        redoData,
-      ]);
+      ).run(among(all), w.doc, w.kind, ...both(key), who === member);
+      on.query(
+        `insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data) values (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(who, w.doc, w.kind, key, op, undoData, redoData);
       // a member and their agents have `max` between them, as the member steps back through them all
-      on.run(
+      on.query(
         `delete from catboat_undo where id in (select id from catboat_undo
            where who in (select value from json_each(?)) and undone = 0 order by id desc limit -1 offset ?)`,
-        [among(all), max],
-      );
+      ).run(among(all), max);
     };
 
     if (w.key == null) {

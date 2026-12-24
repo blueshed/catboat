@@ -2,98 +2,52 @@
 
 ## Contents
 
-- [A board is nested things](#a-board-is-nested-things)
+- [A board](#a-board)
 - [A move, and an event](#a-move-and-an-event)
-- [What is said once](#what-is-said-once)
-- [The look, and a phone](#the-look-and-a-phone)
-- [A command joins an open desktop](#a-command-joins-an-open-desktop)
+- [A log](#a-log)
+- [A command joins an open page](#a-command-joins-an-open-page)
 
-Learnt from a dungeon grown in blank (13 Dec 2026), and from what it had to work around. Each is how catboat is
-meant to be used, not a new part of it.
+In catboat's repository, these are shown working in `examples/assemblies/dungeon/`, a dungeon an agent is the master of, and
+in `examples/assemblies/desktop/` and `examples/assemblies/words/`.
 
-In catboat's repository, shown working in `examples/assemblies/dungeon/`, a dungeon an agent is the master of.
+## A board
 
-## A board is nested things
-
-- Each square is a parent thing, referencing its children in a field (`'here'`,
-  `json_group_array(json_object('kind', 'a-piece', 'key', p.id))`). Each piece is declared once as a row of the doc,
-  and catboat fills its fields into the square ([The query](query.md), Nested things).
-- Each kind renders itself: a square its ground, a piece its picture, with a `<slot>` in the square's display for
-  what stands on it. A piece moved is published inside the square it is on now, and its element is moved there.
-- Never an element that renders nothing, read by another that renders everything: use `<catboat-doc>`'s non-bubbling
-  `changed` event ([Page and routes](page-and-routes.md), Writing, and the line of words) instead of a
-  `MutationObserver` over the doc.
-- What each person sees is the view's to return, per `who`: a square out of sight shows only what was seen there, and
-  has no children. The page shows what it is sent.
-- An agent is told apart from a person by `asks`' `agent` (1 for an agent): a game's master that sees all is an
-  agent's view of the same doc.
+- Each square is a thing that holds the pieces on it (`query`, Things inside things). A square draws its ground, with a
+  `<slot>` for what stands there. A piece draws its picture. A piece that moves is held by its new square, and its element
+  moves there by itself.
+- What each person sees is the view's to say. A square out of sight says only what was seen there, and holds nothing.
+  `asks.agent` tells an agent from a person, for a game whose master is an agent and sees everything.
+- What many branches and triggers ask alike, as who sees which square, is one view: `sight (member, x, y)`.
+- The board fits the screen: a grid of `repeat(16, 1fr)` by `repeat(12, 1fr)` at `aspect-ratio: 16 / 12`, never pixels.
+  Each square puts itself in place by its `x` and `y`, with `this.style.gridArea`, so the order of the doc doesn't matter.
+- On a phone a square is smaller than a thumb. Give a pad of buttons at least 44px high that does what the keys do.
+- First rows, as a starting board, go in the migration. If the board can begin again, keep where it begins in a table of its
+  own, `start`, which both the migration and the reset read.
 
 ## A move, and an event
 
-- A move is an edit of what moved: a piece's `x` and `y`, a door's `open`. Its trigger checks it (`raise`) and
-  writes it.
-- A trigger that does much with what was asked puts it in a table of what is asked, as columns
-  (`stride (member, piece, x, y)`), and an `after insert` trigger on that table does it, reading `new.x`, and takes
-  the row away when it is done: each value read once, by name, not `new.fields ->> 'x'` in every statement.
-- An event is a thing added: a blow, a roll, a word to the table. Add `a-blow` with what it is at
-  (`{"at": 105}`), and its `instead of insert` trigger does what a blow does; a log line says what came of it.
-- Never a field that isn't kept, written to make something happen (`{"attack": 1}` on a monster): an edit says
-  what a thing is now, and which trigger heard it should be plain from the kind and the field.
-- A thing writes itself (`this.write(…)`); a page adds through its doc (`<catboat-doc>`'s `add(kind, …)`).
-  One thing's element doesn't write another thing: the page, which knows what a tap or a key means, writes each
-  through its doc (`board.write("a-piece", key, { x, y })`).
-- A key the page listens for is its own only outside a field: read the event's `composedPath()`, not its `target`,
-  for a key typed in a field in a shadow root (members, a name being changed) reaches the page as the element that
-  holds the field.
-- A step that way means what is there: the page reads the square it would step onto, as rendered, and writes what
-  that is (a monster there, a blow; a shut door, `open`; else the step). One at a time: the next waits for the last
-  one's answer (`await` the write), for it is worked out from what the last one rendered.
+- A move is an edit of what moved: a piece's `x` and `y`, a door's `open`. Its trigger checks it and writes it.
+- Something that happens is a thing added: a blow, a roll of a die. `a-blow` is added with what it is aimed at, and its
+  trigger does what a blow does. Don't edit a field that isn't kept (`{"attack": 1}`) to make something happen.
+- Where a trigger does much with what was asked, insert that into a table of its own, `stride (member, piece, x, y)`. A
+  trigger `after insert` on it does the work from `new.x`, and deletes the row.
+- The page knows what a key or a tap means, and writes the piece through the doc: `board.write("a-piece", key, { x, y })`.
+  A step towards a monster is a blow, and towards a shut door it opens the door: read what is drawn there.
+- Take one step at a time: `await` each write before the next, as the next is worked out from what the last one drew.
+- Listen for keys on the page, and leave alone those typed in a field: `if (e.composedPath()[0].matches?.("input,
+textarea")) return;`. `e.target` is not enough, as a field may be inside another element.
 
-## What is said once
+## A log
 
-- Tables, indexes and rows put in once, as a starting board, are a migration: `<name>.migration.sql`, run once when the
-  assembly is approved, before views and triggers (`<name>.sql`, which holds only views and triggers and runs at every
-  start).
-- A board that can begin again reads where it begins from one table (`start`), which the migration fills, so the
-  migration and the reset say it once between them.
-- What several branches or triggers ask alike (who sees which square) is a view of its own, `sight (member, x, y)`,
-  joined where it is needed.
-- A log that grows is said as its last 50 in the view, by the 50th id from the end:
-  `where l.id >= coalesce((select id from line order by id desc limit 1 offset 49), 0)`. Never `limit` on the view's
-  rows: many readers' docs may be asked together, and a limit would cut across them. A doc is sent whole to whoever
-  opens it.
-- Every field maps to a lowercase `data-<field>` attribute (`key` stays `key`), so field names never collide with
-  HTML attributes (`hidden`, `title`, `style`, `slot`, or `on*`).
+A line says what came of each event, written by the same trigger. The doc says the last 50 (`query`, Speed). A doc is sent
+whole to whoever opens it, so don't say them all.
 
-## The look, and a phone
+## A command joins an open page
 
-- How it looks is the assembly's stylesheet, each element's parts by `::part()`: not a `<style>` in a script.
-- A refusal is said once, by catboat, in `#no`: the page doesn't say it again. It is at the foot of the screen, or on
-  a phone at its head, where `main` has a field at its foot.
-- page.css gives a look to these parts of a thing in a doc: `action`, `answers`, `armed`, `ask`, `asks`, `does`,
-  `keep`, `kind`, `leave`, `name`, `open`, `row`, `sure`, `toggle`, `whose`, `words`. A part named so has
-  that look; name one of your own (`who`, not `ask`) for anything else.
-- A thing's question has its look from page.css (`asks(…)`); a page's own `<dialog>` has none, and its look is said in
-  the assembly's stylesheet, as page.css says a thing's.
-- At a desk page.css makes `body` a grid at most `--page` wide (52rem), of two columns: `--nav` (15rem) and the
-  rest. Grown from blank, a page's `<main>` is the first of them, so it stands in the 15rem one unless it says
-  otherwise. A page of one wide thing (a board, a dashboard) says
-  `:root:has(home-page) { --page: 66rem; }` and `main.board { grid-column: 1 / -1; }`, naming its own element
-  (`home-page` at `/`, `x-page` at `/x`) and its own `<main>`. On a phone it is one column.
-- Every page works on a phone, 375 px wide. A board fits the screen's width: a grid of
-  `repeat(16, 1fr)` by `repeat(12, 1fr)` at `aspect-ratio: 16 / 12`, never a size in pixels, each square put in its
-  place by its own `x` and `y` (`this.style.gridArea`), so one not seen is a gap and the doc's order doesn't matter.
-- Squares of a board on a phone are smaller than a thumb: what is tapped is at least 44 px (a pad of four
-  buttons), and what a key does a tap does too. On a phone page.css makes `main` a column as tall as the screen; a
-  `main` laid out as a grid says `align-content: start`. Try it on a phone before it is offered.
+Someone is writing a note when a new command, Count words, is approved. It should join the page without losing what they
+have typed.
 
-## A command joins an open desktop
-
-I am writing a note when someone adds Count words. I can count the words I have already typed.
-
-The first assembly's `home-page.js` owns the note and the bar. It offers each command the current text
-when clicked. The bar exists as soon as the module runs, so a button can join it before or after the
-page connects.
+The first assembly's `home-page.js` has the note and a bar, and offers a way in:
 
 ```js
 const bar = document.createElement("div");
@@ -120,7 +74,7 @@ customElements.define(
 );
 ```
 
-Once that assembly is approved, the second needs just a new name, `words.js`.
+The second assembly is one new file, `words.js`:
 
 ```js
 import { register } from "./home-page.js";
@@ -128,9 +82,5 @@ import { register } from "./home-page.js";
 register("Count words", (text) => String(text.match(/\S+/g)?.length ?? 0));
 ```
 
-The new command imports the desktop. Leave the approved script unchanged so the open page can run
-just the addition. Replacing that script reloads the page. Check that the same note still has its text
-and the button counts it. Open a fresh page and check that one button appears and counts a new note.
-Here the note lives only on the page. The app chooses what `register` offers a command.
-
-In catboat's repository, the two assemblies are `examples/assemblies/desktop` and `examples/assemblies/words`.
+An open page runs a new script where it stands. A script that is replaced makes the page load again. So leave the first file
+as it is, and add. Try it on a page already open and on a fresh one.

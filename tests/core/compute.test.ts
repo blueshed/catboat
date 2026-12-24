@@ -10,7 +10,7 @@ import { FencedError } from "catboat/snapshot";
 import type { Net } from "../../src/credentials.ts";
 import type { Timers } from "../../src/sources.ts";
 import type { SqliteDocStore } from "../../src/store.ts";
-import { until } from "../until.ts";
+import { until, untilMoved } from "../until.ts";
 
 const stops: (() => unknown)[] = [];
 afterEach(async () => {
@@ -154,6 +154,20 @@ test("a formula is said in words it can read; one that fails as it runs says why
   expect(cells(s, 1).later).toMatch(/length/);
   expect(edit(s, 1, "later", { formula: "42" })).toBe("");
   expect(cells(s, 1).later).toBe(42);
+});
+
+test("a formula goes through a long list for each of many things; one that would run on fails, and keeps its last value", () => {
+  const { s } = start();
+  const list = (n: number) => JSON.stringify(Array.from({ length: n }, (_, i) => i));
+  add(s, 1, { name: "results", json: list(1000) });
+  add(s, 1, {
+    name: "table",
+    formula: "((all) => all.map((p) => all.filter((r) => r === p).length).length)({~/results})",
+  });
+  expect(cells(s, 1).table).toBe(1000);
+  expect(edit(s, 1, "results", { json: list(3000) })).toBe("");
+  expect(cells(s, 1).table).toBe("that formula does too much work");
+  expect(JSON.parse((s.read(1, "cells") as any[]).find((t) => t.key === "table").fields.json)).toBe(1000);
 });
 
 test("a formula reads a time a cron wrote as milliseconds, by time(), where the time says its zone", () => {
@@ -455,8 +469,10 @@ test("where a source or a formula fails, what is worked out from it keeps its la
   const [, why] = said(1, "words");
   expect(said(1, "loud")).toEqual(['"!"', null, `words: ${why}`]);
   answer = () => new Response("", { status: 500 });
-  tick(60_000);
-  await until(() => said(1, "sail")[2] !== null);
+  await untilMoved(
+    () => tick(60_000),
+    () => said(1, "sail")[2] !== null,
+  );
   const began = "sources/w: a.example answered 500";
   expect([said(1, "sources/w")[1], said(1, "weather")[2], said(1, "wind"), said(1, "sail")]).toEqual([
     "a.example answered 500",
@@ -473,9 +489,10 @@ test("where a source or a formula fails, what is worked out from it keeps its la
   expect(said(2, "gusts")).toEqual(['{"1":12}', null, "/1/gust: it isn't up to date"]);
   // answered again, with what it had: every one of them is up to date
   answer = () => Response.json({ wind: 12 });
-  await Bun.sleep(5);
-  tick(60_000);
-  await until(() => said(1, "sail")[2] === null);
+  await untilMoved(
+    () => tick(60_000),
+    () => said(1, "sail")[2] === null,
+  );
   expect([said(1, "sail"), said(2, "theirs"), said(2, "all")[2]]).toEqual([
     ["true", null, null],
     ["24", null, null],
@@ -483,9 +500,10 @@ test("where a source or a formula fails, what is worked out from it keeps its la
   ]);
   // a value of the member's own is up to date; and a source taken away takes what it said of its cell with it
   const failed = async (ms: number) => {
-    await Bun.sleep(5);
-    tick(ms);
-    await until(() => said(1, "weather")[2] !== null);
+    await untilMoved(
+      () => tick(ms),
+      () => said(1, "weather")[2] !== null,
+    );
     return said(1, "wind")[2];
   };
   answer = () => new Response("", { status: 500 });
@@ -513,7 +531,7 @@ test("what a formula may call is listed for an agent, every one the language has
   const names = said.replace(/\([^)]*\)/g, "").match(/\b[a-zA-Z][A-Za-z0-9]+\b/g)!;
   const words = new Set(["lists", "text", "numbers", "also", "and", "to", "fail", "on", "purpose"]);
   const listed = new Set(
-    (await src("door.md")).split("What it may call is this")[1]!.split("\n\nA number that")[0]!.match(/\w+/g),
+    (await src("compute.md")).split("What it may call is this")[1]!.split("\n\nA number that")[0]!.match(/\w+/g),
   );
   const calls = names.filter((n) => !words.has(n)).concat("PI", "E", Object.keys(FUNCTIONS));
   expect(calls.length).toBeGreaterThan(70);
@@ -856,7 +874,9 @@ test("a post's wait for a busy service is kept, and is its entry's; a credential
   add(s, 1, { name: "sources/q", json: JSON.stringify({ ...post, into: "~/other" }) });
   await until(() => out);
   edit(s, 1, "sources/q", { json: JSON.stringify({ ...post, into: "~/other", credential: "b" }) });
-  await Bun.sleep(10);
+  // a source added after the change runs once the change has been heard
+  add(s, 1, { name: "sources/z", json: JSON.stringify({ kind: "cron", every: 60_000, into: "~/heard" }) });
+  await until(() => cells(s, 1).heard);
   answered(Response.json("south"));
   await until(() => cells(s, 1).other === "south");
   await until(() => db.query(`select 1 from catboat_source_posts where source = 'q' and done`).get());
@@ -1101,8 +1121,10 @@ test("a post run again while it is out, its from changed since, says its answer 
   const answer = () => (s.read(1, "cells") as any[]).find((c) => c.key === "answer")?.fields;
   await until(() => answer()?.json === '"south"' && answer().trouble);
   expect(answer()).toMatchObject({ json: '"south"', trouble: "sources/p: asked, and not answered yet" });
-  tick(60_000);
-  await until(() => out.length === 2);
+  await untilMoved(
+    () => tick(60_000),
+    () => out.length === 2,
+  );
   out[1]!.answer(Response.json("dry"));
   await until(() => cells(s, 1).answer === "dry" && answer().trouble === null);
 });
@@ -1625,19 +1647,27 @@ test("a store closed as a write is heard is asked no more, and what else fails t
     // each fails in a timer, whose error nobody could catch: it would end the server
     at.told([]);
     at.fails = "disk I/O error";
-    await Bun.sleep(5);
+    await until(() => logged.mock.calls.length);
     expect(logged.mock.calls.map(([said]) => said)).toEqual([
       "looking at the members' sources failed, to be tried again after the next write:",
     ]);
     at.fails = "";
     at.told([]);
     at.fails = "Cannot use a closed database";
-    await Bun.sleep(5);
+    const before = at.asked;
+    await until(() => at.asked > before);
     expect(logged).toHaveBeenCalledTimes(1);
     const asked = at.asked;
     at.told([]);
     await Bun.sleep(5);
     expect(at.asked).toBe(asked);
+    // closed before what was heard is looked at, too (review 098, finding 3)
+    at.fails = "";
+    const next = compute(on);
+    at.fails = "Cannot use a closed database";
+    at.told([]);
+    next.stop();
+    expect(logged).toHaveBeenCalledTimes(1);
   } finally {
     logged.mockRestore();
     run.stop();

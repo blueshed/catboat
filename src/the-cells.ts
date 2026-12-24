@@ -12,7 +12,7 @@ import { define } from "./thing.ts";
 
 const HTML = `<dialog part="panel" aria-labelledby="title"><div>
   <h2 id="title">Compute</h2>
-  <p>Your cells, each a value, a formula over other cells, or a source that brings one in; then what others share with you. Edit turns one over.</p>
+  <p>A cell holds a value, works one out from other cells, or brings one in: the time, the weather, a share price, an answer from Claude. When a cell changes, whatever is worked out from it changes too. You can share a cell, and use what others share with you. Your agent can set these up for you: just ask.</p>
   <ul id="cells"></ul>
   <p id="none" hidden>None yet.</p>
   <p id="why" role="status"></p>

@@ -50,27 +50,29 @@ are the rules' own: when a rule changes in the SQL, its line on the map changes 
 
 Read the file for the step at hand. Each stands alone, and says each thing once.
 
-- **[The query: docs in SQL](reference/query.md)** (step 2): an app's SQL file, who sees what, a doc's
-  view, a thing's fields, nested things, speed.
-- **[Writes and refusals](reference/writes-and-rules.md)** (3): triggers, guards, `nothing changed`, refusals in
-  words.
+- **[The query: docs in SQL](reference/query.md)** (step 2): a doc's view, who is asking, tables, a thing's fields,
+  things inside things, members, dates, speed.
+- **[Writes and refusals](reference/writes-and-rules.md)** (3): triggers, who may, refusals in words, `nothing
+  changed`, two people at once.
 - **[Tests and the walk](reference/tests-and-walk.md)** (4, 8, 9): the rules in SQL, the page in happy-dom, the gate,
   the walk, an agent.
 - **[Members, sign-in links and the MCP endpoint](reference/members-and-links.md)** (5): members, the app's own
   people and their who, other links, encrypted links, agents, the MCP endpoint's instructions.
 - **[The server](reference/server.md)** (6): the call order, pages, the MCP endpoint and files, compute, a database,
   migrations.
-- **[The page, its routes and its look](reference/page-and-routes.md)** (7): places, routes, forms, the line of
-  words, the stylesheet.
-- **[Elements: a thing rendered](reference/elements.md)** (7): `Thing`, `render`, fields to element, inputs, asking
-  first.
+- **[The page, its routes and its look](reference/page-and-routes.md)** (7): the page's element, its layout, forms,
+  routes, what has a look already.
+- **[Elements: a thing drawn](reference/elements.md)** (7): `Thing`, `render`, fields to element, buttons, asking first,
+  inputs.
 - **[Grown from blank](reference/blank.md)**: an assembly, what it holds, its pages and scripts, its server, previewing
   and approving, running blank on PostgreSQL, and migrating from SQLite.
 - **[PostgreSQL in CatBoat](reference/postgres.md)** (2, 3): tables, views, `jsonb`, `plpgsql` `INSTEAD OF` triggers,
   `P0001` refusals, and SQLite → PostgreSQL translation (also served to Blank's MCP endpoint on PostgreSQL as `postgres`).
-- **[Patterns: a game, a board, a log](reference/patterns.md)** (2, 3, 7): nested things, a move and an
-  event, what is said once, a phone.
+- **[Patterns: a game, a board, a log](reference/patterns.md)** (2, 3, 7): a board of things inside things, a move and an
+  event, a command that joins an open page.
 
-Blank's MCP endpoint serves `src/assemblies.md` in `read_instructions` (plus `src/assemblies.pg.md` on PostgreSQL), and
+Blank's MCP endpoint serves `src/assemblies.md` in `read_instructions` (with the SQL of `src/assemblies.pg.md` on PostgreSQL), and
 the `modelling-catboat` skill and the query, writes, elements, page, patterns (and `postgres` on PostgreSQL) references
-by name (`modelling`, `query`…): write them for a reader who has only the MCP endpoint.
+by name (`modelling`, `query`…), with `src/needs.md` and `src/compute.md` where there is compute: write them for a
+reader who has only the MCP endpoint. What only this repository holds goes in a paragraph that begins "In catboat's
+repository, ", which the endpoint leaves out.

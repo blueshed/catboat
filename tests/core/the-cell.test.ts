@@ -304,6 +304,7 @@ test("a post is run at once only once a dialog has asked, as it may be charged f
   $<HTMLFormElement>("#ask").requestSubmit();
   expect(dialog().open).toBe(false);
   await until(() => asked() === 1, "asked to run");
+  await until(() => db.query(`select 1 from catboat_cell where path = 'answer'`).get(), "answered");
   for (const name of ["sources/post", "answer", "ask"]) write(1, name, null);
 });
 

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { folder } from "../../src/files.ts";
 import { loadPg, NOTES, onPostgres, pgTest, slowed } from "../pg.ts";
 import { until } from "../until.ts";
+import { shown } from "./assemblies-harness.ts";
 
 const { sql, fresh, rows, trialRole } = onPostgres();
 const page = () => new Response("<html><body></body></html>");
@@ -471,6 +472,64 @@ pgTest(
           tested: `It fails on a copy of the store: "${view.split(" ")[0]}" does not have the columns catboat expects (${wants})`,
         });
       }
+    } finally {
+      await b.stop();
+    }
+  },
+);
+
+pgTest("the whole app an agent is shown is one, in PostgreSQL's SQL", async () => {
+  const { blankPostgres, postgresAssemblies } = await loadPg();
+  const { trialSql } = await trialRole();
+  const b = await blankPostgres(sql, page, { port: 0, schema: fresh(), root: ROOT, trialSql });
+  try {
+    const { instructions } = postgresAssemblies.words;
+    // it is said first which SQL is written here, and SQLite's isn't shown beside it
+    expect(instructions).toStartWith("## This app is on PostgreSQL");
+    for (const lite of ["json_object(", "raise(abort"]) expect(instructions).not.toContain(lite);
+    await b.s.writeAsync(1, draft(shown(instructions)));
+    expect(await tested(b.store.schema, 1)).toMatchObject({ fails: 0 });
+    await approve(b, 1);
+    await b.s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+    const sam = (await b.s.readAsync(1, "members")).find((t) => t.fields?.name === "Sam")!.key as number;
+    const job = { doc: "jobs", kind: "a-job" };
+    await b.s.writeAsync(1, { ...job, fields: { words: " Sweep the stairs " } });
+    await b.s.writeAsync(sam, { ...job, key: 1, fields: { done: 1 } });
+    expect(await b.s.readAsync(1, "jobs")).toMatchObject([
+      { kind: "a-job", key: 1, fields: { words: "Sweep the stairs", done: 1, by: "Root", mine: 1 } },
+    ]);
+    await expect(b.s.writeAsync(sam, { ...job, key: 1 })).rejects.toThrow("only who added a job takes it away");
+    await expect(b.s.writeAsync(sam, { ...job, fields: {} })).rejects.toThrow("a job needs words");
+    await b.s.writeAsync(1, { ...job, key: 1 });
+    expect(await b.s.readAsync(1, "jobs")).toEqual([]);
+  } finally {
+    await b.stop();
+  }
+});
+
+pgTest(
+  "a trial says which table a doc reads whole, however few its rows, and not one it finds by an index",
+  async () => {
+    const { blankPostgres } = await loadPg();
+    const { trialSql } = await trialRole();
+    const b = await blankPostgres(sql, page, { port: 0, schema: fresh(), root: ROOT, trialSql });
+    const doc = (name: string) => `create view doc_${name} (who, doc, kind, key, fields) as
+    select a.who, '${name}/' || a.member, 'a-note', to_jsonb(n.id), jsonb_build_object('words', n.words)
+    from asks a join ${name} n on n.member = a.member;`;
+    try {
+      await b.s.writeAsync(
+        1,
+        draft({
+          "notes.migration.sql": `create table slow (id serial primary key, member integer, words text);
+          create table quick (id serial primary key, member integer, words text);
+          create index quick_member on quick (member);`,
+          "notes.sql": doc("slow") + doc("quick"),
+        }),
+      );
+      const { tested: said, fails } = await tested(b.store.schema, 1);
+      expect(fails).toBe(0);
+      expect(said).toContain("doc_slow: one part, no sort, reads every row of slow.");
+      expect(said).toContain("doc_quick: one part, no sort.");
     } finally {
       await b.stop();
     }

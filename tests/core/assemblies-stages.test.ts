@@ -8,7 +8,7 @@ import { catboat } from "catboat";
 import { assemblies } from "catboat/assemblies";
 import { members } from "catboat/members";
 
-import { approve, assembly, edit, no, settled } from "./assemblies-harness.ts";
+import { approve, assembly, edit, no, ran, settled } from "./assemblies-harness.ts";
 
 const sql = "";
 
@@ -55,7 +55,7 @@ test("Stage 8 HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pas
     modRes.headers.get("content-type"),
     etag.startsWith('"cb-'),
   ]).toEqual([200, "*", "public, no-cache", "text/javascript; charset=utf-8", true]);
-  expect(await modRes.text()).toContain("Relay");
+  expect(await modRes.text()).toContain("postMessage");
   // ETag revalidation returns 304 Not Modified on stable entrypoints
   const notMod = await fetch(`${base}/_catboat/frame.js`, { headers: { "if-none-match": etag } });
   expect([notMod.status, notMod.headers.get("etag"), notMod.headers.get("cache-control")]).toEqual([
@@ -313,7 +313,7 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
   const pr = members(plainDb, pw.sql, { root: "foo" });
   plainDb.run(`insert into catboat_assembly (says, by, against) values ('plain', 1, 0)`);
   expect(await runTrialInMemory({ bytes: plainDb.serialize(), assembly: 1, parts: pr.parts(plainDb), mark })).toEqual({
-    words: "It runs on a copy of the store, and a start after it. No row is lost.",
+    words: ran("No row is lost."),
     fails: 0,
   });
   plainDb.close();

@@ -167,7 +167,10 @@ test("no one is told nothing: a socket, a visit or the door without a link is re
   const { visit, page } = start();
   // a socket is let in only to be told why not, in words (a browser can't tell a page why one was refused):
   // with no link, or with one that opens nothing (replaced, say, while its page was away)
-  const told = { "": "You need your link to come in.", nobody: "That link opens nothing." };
+  const told = {
+    "": "You need your link to come in: ask whoever invited you for it.",
+    nobody: "That link opens nothing.",
+  };
   for (const [link, words] of Object.entries(told)) {
     const nobody = await page(link);
     expect([await nobody.closed, await nobody.why]).toEqual([4401, words]);
@@ -558,7 +561,7 @@ test("an agent comes through the door by a link of its member's own", async () =
   ]);
   // the instructions, and the app's own words after them
   const skill = await claude.call("read_instructions");
-  expect(skill).toContain("# A catboat doc, through its door");
+  expect(skill).toContain("# Working in this app");
   expect(skill).toContain("## This app\n\nLists, shared by their maker.");
   // the door is POST alone, one message at a time; a notification is taken and not answered
   const post = (body: string) => fetch(at + link.fields!.path, { method: "POST", body });

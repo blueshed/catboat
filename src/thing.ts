@@ -153,8 +153,8 @@ function observerFor(el: Thing) {
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 /** A form's Save: a button that submits it. */
 const SAVES = `button:not([type]), [type="submit"]`;
-/** The fields of the form an event is of. */
-const fieldsOf = (e: Event) => [...(e.target as HTMLFormElement).querySelectorAll<Field>("input, select, textarea")];
+/** A form's fields. */
+const fieldsOf = (form: HTMLFormElement) => [...form.querySelectorAll<Field>("input, select, textarea")];
 
 export abstract class Thing extends HTMLElement {
   protected readonly root = this.attachShadow({ mode: "open" });
@@ -164,6 +164,8 @@ export abstract class Thing extends HTMLElement {
   #given = new WeakMap<Element, string>();
   // the form being submitted, for as long as its `submit` is heard
   #submit?: Event;
+  // what each form's fields said as it was last submitted
+  #sent = new WeakMap<HTMLFormElement, (readonly [Field, string])[]>();
 
   /** Its display is made once, when it is, and never again. */
   constructor(display: HTMLTemplateElement) {
@@ -172,15 +174,26 @@ export abstract class Thing extends HTMLElement {
     this.root.append(display.content.cloneNode(true));
     // a field left shows what the doc says, which may have changed while someone was in it (`fillIn`)
     this.root.addEventListener("focusout", () => schedule(this));
-    this.root.addEventListener("submit", (e) => (this.#submit = e), { capture: true });
+    this.root.addEventListener(
+      "submit",
+      (e) => {
+        this.#submit = e;
+        const form = e.target as HTMLFormElement;
+        this.#sent.set(
+          form,
+          fieldsOf(form).map((field) => [field, field.value]),
+        );
+      },
+      { capture: true },
+    );
     // the browser empties a form reset once this is heard: then it shows what the doc says
-    this.root.addEventListener("reset", (e) => setTimeout(() => this.#shows(fieldsOf(e))));
-    // × takes it away: at once, asked first where its display has the question (`asks`), or tapped twice where
-    // it says what it asks (`drop(label, sure)`)
+    this.root.addEventListener("reset", (e) => setTimeout(() => this.#shows(fieldsOf(e.target as HTMLFormElement))));
+    // × takes it away: at once, tapped twice where it says what it asks (`drop(label, sure)`), or asked first where its
+    // display has the question (`asks`)
     const drop = this.root.querySelector<HTMLElement>(`[part~="drop"]`);
     if (drop) {
-      if (this.root.querySelector(`[part~="ask"]`)) this.ask(drop, null);
-      else if (drop.dataset.sure) this.twice(drop, null, drop.dataset.sure);
+      if (drop.dataset.sure) this.twice(drop, null, drop.dataset.sure);
+      else if (this.root.querySelector(`[part~="ask"]`)) this.ask(drop, null);
       else
         drop.addEventListener("click", () => {
           void this.write(null);
@@ -218,19 +231,20 @@ export abstract class Thing extends HTMLElement {
 
   /** Show a value in a field, unless someone is in it or its own write is in flight: what they are typing stays until
    * they leave it, and what they wrote stays until the write settles. In a form with a Save (a submit button) what they
-   * wrote stays when they leave it too, until the doc says the same, or the form is saved, or reset. */
+   * wrote stays when they leave it too, to the letter, until the doc says the same, or the form is saved, or reset. */
   protected fillIn(field: Field, value: string) {
     if (this.root.activeElement === field || this.#pending.has(field)) return;
     const given = this.#given.get(field);
-    const isKept = field.value.trim() === value.trim();
-    if (given !== undefined && field.value !== given && !isKept && field.form?.querySelector(SAVES)) return;
+    const isWritten = given !== undefined && field.value !== given && field.value !== value;
+    if (isWritten && field.form?.querySelector(SAVES)) return;
     field.value = value;
     this.#given.set(field, field.value);
   }
 
-  /** Some of a form's fields show what the doc says, whatever was written in them. */
+  /** What some of a form's fields say now is no longer someone's to save: they show what the doc says, but for what is
+   * written in them after this. */
   #shows(fields: Field[]) {
-    for (const field of fields) this.#given.delete(field);
+    for (const field of fields) this.#given.set(field, field.value);
     schedule(this);
   }
 
@@ -261,18 +275,22 @@ export abstract class Thing extends HTMLElement {
   }
 
   /** Ask for some of its fields to change, or (null) to be taken away. Answers "" when it is done, or why it
-   * isn't (said on it as a `no` too), as the doc it's in answers; in none, "" at once. */
-  protected write(fields: Record<string, unknown> | null) {
+   * isn't (said on it as a `no` too), as the doc it's in answers; in none, "" at once. Called as a form's `submit` is
+   * heard, it saves that form, and once done its fields show what the doc says; one that waits for something first
+   * says which `form` it saves. */
+  protected write(fields: Record<string, unknown> | null, form?: HTMLFormElement) {
     const asked: Asked = new CustomEvent("write", { detail: fields, bubbles: true });
     this.dispatchEvent(asked);
     const answered = asked.answered ?? Promise.resolve("");
-    // a form saved: each field says what the doc does again, but one written in since
-    if (this.#submit?.eventPhase) {
-      const sent = fieldsOf(this.#submit).map((field) => [field, field.value] as const);
-      void answered.then(
-        (no) => no || this.#shows(sent.flatMap(([field, value]) => (field.value === value ? field : []))),
-      );
-    }
+    // a form saved, or found to be so already: each field says what the doc does again, but one written in since it was
+    // submitted (todo 463)
+    const saved = form ?? (this.#submit?.eventPhase ? (this.#submit.target as HTMLFormElement) : undefined);
+    const sent = saved && this.#sent.get(saved);
+    if (sent)
+      void answered.then((no) => {
+        if (no && no !== "nothing changed") return;
+        this.#shows(sent.flatMap(([field, value]) => (field.value === value ? field : [])));
+      });
     return answered;
   }
 
@@ -289,13 +307,12 @@ export abstract class Thing extends HTMLElement {
     trigger.addEventListener("click", () => {
       this.$("asks").textContent = (dialog.dataset.asks ?? "").replace("{name}", label);
       dialog.returnValue = "";
+      // heard once, for this asking: another button may ask in the same dialog
+      dialog.addEventListener("close", () => void (dialog.returnValue && this.write(write)), { once: true });
       dialog.showModal();
     });
     // Return held down from the trigger isn't an answer to what it asks
     dialog.addEventListener("keydown", (e) => e.repeat && e.preventDefault());
-    dialog.addEventListener("close", () => {
-      if (dialog.returnValue) void this.write(write);
-    });
   }
 
   /** Wire `trigger` to ask where it stands, for something small that a dialog would make too much of: tapped once it

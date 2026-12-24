@@ -7,12 +7,12 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import type { SQL, TransactionSQL } from "bun";
 
-import { chosen } from "./app.ts";
+import { chosen, ROOT, SECRET } from "./app.ts";
 import { type Catboat, catboat, type CatboatOptions, type Provider } from "./catboat.ts";
 import type { ComputeOptions } from "./compute.ts";
 import { hash, pair, rev, type Thing, tops } from "./delta.ts";
 import type { FilesOptions, Store } from "./files.ts";
-import { type Instructions, mcp as makeMcp, type Preview } from "./mcp.ts";
+import { type Briefing, briefing, mcp as makeMcp, type Preview } from "./mcp.ts";
 import membersRulesSql from "./members.pg.rules.sql" with { type: "text" };
 import membersViewsSql from "./members.pg.sql" with { type: "text" };
 import membersTablesSql from "./members.pg.tables.sql" with { type: "text" };
@@ -1068,6 +1068,8 @@ export async function openPostgresDocStore(
           : [`select ${columnList} from ${qSchema}.${qi(view)}`];
       const sampleWho = whoKind === "int" ? "$1::bigint" : whoKind === "jsonb" ? "$1::jsonb" : "$1::text";
       const functions = await readingFunctions(tx, schema);
+      // planned as if no table were small, so one of five rows hides no missing index
+      await tx.unsafe("set local enable_seqscan = off");
       const parts: (DocViewPart & { sql: string; scans: string[] })[] = [];
       for (const pSql of partSqls) {
         const [ex] = (await tx.unsafe(
@@ -1076,6 +1078,7 @@ export async function openPostgresDocStore(
         const { reads, scans, clock } = analyzePgPlan(ex!["QUERY PLAN"], pSql, functions);
         parts.push({ sql: pSql, reads, scans, clock, sort });
       }
+      await tx.unsafe("set local enable_seqscan = on");
       return { view, whoKind, keyKind, fieldsKind, sort, triggers, parts };
     }, existingTx);
     if (at === viewsAt) viewCache.set(view, meta);
@@ -1737,13 +1740,15 @@ export async function openPostgresDocStore(
         const meta = await inspectView(name, tx);
         if (!meta) continue;
         const { why } = cut(`create view ${name} as ${def.replace(/;\s*$/, "")}`, pastPg);
+        // who is asking is found in these two, for every doc there is: nothing its view could say otherwise
+        const scans = meta.parts.map((p) => p.scans.filter((table) => table !== "member" && table !== "catboat_link"));
         const of = [
           meta.parts.length > 1 ? `${meta.parts.length} parts` : why ? `one part (${why})` : "one part",
           meta.sort ? "" : "no sort",
           meta.parts.some((p) => p.clock) ? "may read the clock" : "",
           meta.parts.some((p) => !p.reads) ? "asked after any write (it calls a function that isn't `immutable`)" : "",
-          ...meta.parts.map((p, i) =>
-            p.scans.length ? `${meta.parts.length > 1 ? `part ${i + 1} ` : ""}scans ${p.scans.join(", ")}` : "",
+          ...scans.map((s, i) =>
+            s.length ? `${meta.parts.length > 1 ? `part ${i + 1} ` : ""}reads every row of ${s.join(", ")}` : "",
           ),
         ];
         said.push(`${name}: ${of.filter(Boolean).join(", ")}.`);
@@ -2084,7 +2089,7 @@ export async function dropTrialSchema(sql: SQL, trialSchema: string) {
   await sql.unsafe(`drop schema if exists ${qi(trialSchema)} cascade`);
 }
 
-export type PostgresAppOptions = Omit<PostgresMembersOptions, "channel"> & {
+export type PostgresAppOptions = Partial<PostgresMembersOptions> & {
   channel?: string;
   instance?: string;
   heartbeatMs?: number;
@@ -2094,7 +2099,7 @@ export type PostgresAppOptions = Omit<PostgresMembersOptions, "channel"> & {
   undo?: boolean | UndoOptions;
   files?: { store: Store } & FilesOptions;
   /** What an agent is told, or a function that gives it, told whether the app has compute. */
-  mcp?: boolean | Instructions | ((compute: boolean) => Instructions);
+  mcp?: false | Briefing;
   /** Each member's cells, credentials and sources (`src/postgres-compute.ts`): `true`, or the clock and net they run on. */
   compute?: boolean | ComputeOptions;
   preview?: Preview;
@@ -2110,8 +2115,8 @@ export async function postgresApp(
   appSql: string | ((tx: TransactionSQL) => string | Promise<string>),
   {
     schema = "public",
-    root,
-    secret = "",
+    root = ROOT,
+    secret = SECRET,
     owner,
     channel = `catboat_${schema}`,
     instance,
@@ -2158,9 +2163,8 @@ export async function postgresApp(
   undoMod?.serve(s, store);
   if (filesOpt) Object.assign(s.routes, postgresFiles(s, store, filesOpt.store, filesOpt));
   if (mcp) {
-    const words = mcp === true ? "" : typeof mcp === "function" ? mcp(compute) : mcp;
     const filePaths = filesOpt ? postgresFilePaths(s, store) : undefined;
-    Object.assign(s.routes, { "/mcp/:token": makeMcp(s, words, filePaths, filesOpt?.store, preview) });
+    Object.assign(s.routes, { "/mcp/:token": makeMcp(s, briefing(mcp, compute), filePaths, filesOpt?.store, preview) });
   }
   const stop = async () => {
     s.closeAll(1001, "Server shutting down: reconnect.");

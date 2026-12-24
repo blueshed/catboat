@@ -274,7 +274,8 @@ export function files(
     const now = Date.now();
     const { old, pending } = await run((cur) => {
       const old: string[] = [];
-      const holding = held(cur);
+      // what the docs hold is read of everyone: not where no file is kept
+      const holding = cur.query(`select 1 from catboat_file limit 1`).get() ? held(cur) : new Set<string>();
       const since = cur.query<unknown, [number | null, string]>(`update catboat_file set unheld = ? where name = ?`);
       for (const { name, unheld } of cur
         .query<{ name: string; unheld: number | null }, []>(`select name, unheld from catboat_file`)

@@ -12,7 +12,7 @@ import { hostname } from "node:os";
 import { type Catboat, catboat, refuseLinkModeOnAccountStore } from "./catboat.ts";
 import { besides, compute as makeCompute, type ComputeOptions } from "./compute.ts";
 import { files as makeFiles, type FilesOptions, fileTables, paths, type Store } from "./files.ts";
-import { type Instructions, mcp as makeMcp, type Preview } from "./mcp.ts";
+import { type Briefing, briefing, mcp as makeMcp, type Preview } from "./mcp.ts";
 import { members, type Options, type SQL } from "./members.ts";
 import { sessionLimits, type SessionOptions, sessions, type SignIn } from "./sign-in.ts";
 import { type ObjectStore, openSnapshotStore, type SnapshotOptions } from "./snapshot.ts";
@@ -78,7 +78,7 @@ export type AppOptions = Partial<Options> & {
   files?: Store | ({ store: Store } & FilesOptions);
   /** MCP endpoint instructions (`true` for default instructions, a string, or `{ instructions, named }`; or a function
    * that gives them, told whether the app has compute, as `assemblies.told`). Adds `/mcp/:token` to `s.routes`. */
-  mcp?: boolean | Instructions | ((compute: boolean) => Instructions);
+  mcp?: false | Briefing;
   /** Each member's cells, values and formulas over other cells, as the `cells` and `credentials` docs, and their
    * sources run by the server (`catboat/compute`): `true`, or the clock and the net they run on. */
   compute?: boolean | ComputeOptions;
@@ -116,9 +116,8 @@ function wire(
     Object.assign(s.routes, makeFiles(s, store, opts));
   }
   if (mcp) {
-    const words = mcp === true ? "" : typeof mcp === "function" ? mcp(!!compute) : mcp;
     Object.assign(s.routes, {
-      "/mcp/:token": makeMcp(s, words, fileStore ? paths(s) : undefined, fileStore, preview),
+      "/mcp/:token": makeMcp(s, briefing(mcp, !!compute), fileStore ? paths(s) : undefined, fileStore, preview),
     });
   }
 }

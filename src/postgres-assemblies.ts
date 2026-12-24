@@ -12,13 +12,14 @@ import postgresRef from "../.claude/skills/catboat/reference/postgres.md" with {
 import queryRef from "../.claude/skills/catboat/reference/query.md" with { type: "text" };
 import writesRef from "../.claude/skills/catboat/reference/writes-and-rules.md" with { type: "text" };
 import modelling from "../.claude/skills/modelling-catboat/SKILL.md" with { type: "text" };
+import { ROOT, SECRET } from "./app.ts";
 import assemblyMd from "./assemblies.md" with { type: "text" };
 import pgGuideMd from "./assemblies.pg.md" with { type: "text" };
 import assembliesRulesSql from "./assemblies.pg.rules.sql" with { type: "text" };
 import assembliesViewsSql from "./assemblies.pg.sql" with { type: "text" };
 import assembliesTablesSql from "./assemblies.pg.tables.sql" with { type: "text" };
 import { JS_NAME, runTrial, served, told, VERSION } from "./assemblies.ts";
-import { literalInstructionKeys, type Outcome } from "./assembly-sql.ts";
+import { literalInstructionKeys, type Outcome, ranWords } from "./assembly-sql.ts";
 import { twice as said } from "./attrs.ts";
 import { browserModules } from "./browser-modules.ts";
 import { type Catboat, catboat, No, type Socket, unavailableResponse, type Who, type Write } from "./catboat.ts";
@@ -26,6 +27,7 @@ import type { Store } from "./files.ts";
 import type { Instructions, Preview } from "./mcp.ts";
 import membersRulesSql from "./members.pg.rules.sql" with { type: "text" };
 import membersViewsSql from "./members.pg.sql" with { type: "text" };
+import needs from "./needs.md" with { type: "text" };
 import { heldNeeds, toSetUp } from "./needs.ts";
 import { deepEqual } from "./patch.ts";
 import { attachComputePg, computeSqlPg, computeTablesPg, settlePg } from "./postgres-compute.ts";
@@ -58,16 +60,6 @@ import { viewOf } from "./store.ts";
 import trailRulesSql from "./trail.pg.rules.sql" with { type: "text" };
 import undoRulesSql from "./undo.pg.rules.sql" with { type: "text" };
 
-const BUILTIN_DOCS = new Set([
-  "doc_assemblies",
-  "doc_code",
-  "doc_members",
-  "doc_trail",
-  "doc_undo",
-  "doc_cells",
-  "doc_credentials",
-  "doc_needs",
-]);
 const PREVIEW_MINUTES = 24 * 60;
 const PREVIEW_EXPIRED = "This preview ended. Preview again from live to open a fresh copy: what you did here goes.";
 
@@ -287,7 +279,7 @@ async function findTwicePg(tx: TransactionSQL, sql: SQL, schema: string, redact 
     select who, doc, kind, key,
            count(distinct coalesce(fields::text, 'null')) > 1 as dup,
            bool_or(fields::text ~ '"fields": (\\{|null)') as inline
-    from docs
+    from docs where who not like 'compute/%'
     group by who, doc, kind, key
     having count(distinct coalesce(fields::text, 'null')) > 1
         or bool_or(fields::text ~ '"fields": (\\{|null)')
@@ -622,32 +614,18 @@ async function testAssemblyPg(
       ? `instructions no longer says: ${[...droppedPublic, ...(droppedHidden ? [`${droppedHidden} other`] : [])].join(", ")}.`
       : "";
 
-    const focusViews = new Set(
-      [...afterViews.entries()]
-        .filter(([name, def]) => !BUILTIN_DOCS.has(name) || beforeViews.get(name) !== def)
-        .map(([name]) => name),
-    );
-    let healthText = "";
-    if (focusViews.size) {
+    const changed = new Set([...afterViews].flatMap(([name, def]) => (beforeViews.get(name) === def ? [] : name)));
+    let asked = "";
+    if (changed.size) {
       const trialStore = await openPostgresDocStore(execSql, { schema: trialSchema, secret, listen: false, timeoutMs });
       try {
-        healthText = await trialStore.health(focusViews);
+        asked = await trialStore.health(changed);
       } finally {
         await trialStore.close();
       }
     }
 
-    const words = [
-      "It runs on a copy of the store, and a start after it.",
-      lost.length ? `Rows are lost: ${lost.join(", ")}.` : "No row is lost.",
-      fresh.length ? `New tables: ${fresh.join(", ")}.` : "",
-      grew.length ? `Rows added: ${grew.join(", ")}.` : "",
-      lostInstructions,
-      healthText,
-    ]
-      .filter(Boolean)
-      .join(" ");
-    return { words, fails: 0 };
+    return { words: ranWords({ lost, fresh, grew, unsaid: lostInstructions, asked }), fails: 0 };
   } catch (e) {
     return { words: `It fails on a copy of the store: ${await fitPg(trialSql ?? sql, trialSchema, e)}`, fails: 1 };
   } finally {
@@ -716,8 +694,16 @@ async function openAssemblyPreviewPg(
   }
 }
 
+/** A file of the example, its name and its SQL: `a.sql`, a colon, and the SQL fenced. */
+const SQL_FILE = /^`([a-z.]+)`[^\n]*:\n\n```sql\n([\s\S]*?)```\n*/gm;
+/** What is told on PostgreSQL: that it is, first, and then the same words, each of the example's files in its SQL. */
+function inPg(words: string, pg: string) {
+  const files = new Map([...pg.matchAll(SQL_FILE)].map(([, name, sql]) => [name, sql!]));
+  return `${pg.replace(SQL_FILE, "").trim()}\n\n${words.replace(SQL_FILE, (all, name: string, sql: string) => all.replace(sql, () => files.get(name) ?? sql))}`;
+}
+
 const pgWords = {
-  instructions: `${served(assemblyMd, "assemblies.md")}\n\n${served(pgGuideMd, "assemblies.pg.md")}`,
+  instructions: inPg(served(assemblyMd, "assemblies.md"), served(pgGuideMd, "assemblies.pg.md")),
   named: Object.fromEntries(
     Object.entries({
       modelling,
@@ -727,6 +713,7 @@ const pgWords = {
       page: pageRef,
       patterns,
       postgres: postgresRef,
+      needs,
     }).map(([name, text]) => [name, served(text, name)]),
   ),
 } satisfies Instructions;
@@ -740,7 +727,7 @@ export type PostgresAssembliesOptions = {
   previewMinutes?: number;
   /** Dedicated Postgres connection logged in as a role with no rights but its own (required for draft SQL). */
   trialSql?: SQL;
-  /** Secret used when scrubbing trial tokens (default: `""`). */
+  /** Secret used when scrubbing trial tokens (default: `LINK_KEY`). */
   secret?: string;
 };
 
@@ -755,7 +742,7 @@ export function postgresAssemblies(
     timeout = 5_000,
     previewMinutes = PREVIEW_MINUTES,
     trialSql,
-    secret = "",
+    secret = SECRET,
   }: PostgresAssembliesOptions = {},
 ) {
   checkIdent(schema, "schema");
@@ -1465,8 +1452,8 @@ export async function blankPostgres(
   page: Parameters<Catboat["page"]>[1],
   {
     port = Number(process.env.PORT ?? 3433),
-    root,
-    secret = "",
+    root = ROOT,
+    secret = SECRET,
     store: blobStore,
     max,
     writer: token = process.env.WRITER_TOKEN,

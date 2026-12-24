@@ -37,7 +37,62 @@ What changed, and may need something of you:
 
 ### Each change
 
-- **Mend review 097 (`feedback/097-ecc1bc5.md`; each finding by its number):**
+- **Say in the guide that undo can give a thing a new key (`docs/guide.md`):** a removal undone, or an add redone, goes
+  through the app's insert trigger with no key, so a thing whose id the database chooses can come back under a new one. The
+  guide says what follows it there, and what doesn't.
+- **What an agent is told is written again (`src/door.md`, `src/assemblies.md`, `src/assemblies.pg.md`, `src/compute.md`,
+  `src/needs.md`, the `catboat` skill's references).** The first answer of `read_instructions` is 12 KB in Blank, where it was
+  30 KB: the steps, and one small app whole, which the tests run as it is written on both stores. Compute and needs are
+  references of their own, given where there is compute. What only this repository holds is left out of what the door
+  serves, and an app that says nothing of itself has no empty heading for it.
+- **A formula may do ten times the work, and an agent is told more of compute (`src/compute.ts`, `src/compute.md`,
+  `src/needs.md`, `src/assemblies.md`, `tests/core/compute.test.ts`).** A formula does ten million steps, about a tenth of a
+  second, where it did a million: a season of football results for eight teams was refused. The first page an agent reads
+  says when an app wants compute, and the references say what was missing: that limit, what a function given to `filter` and
+  the rest is given, that a fetched answer over 1 MiB is refused, and that the needs file goes in with the assembly.
+- **The README is for people, and the rest for agents (`README.md`, `CLAUDE.md`, `docs/guide.md`, `.env.example`).** The
+  README says what someone gets and starts them on Blank, and says where an agent starts. How it works, drawn, is in the
+  guide, and the settings of a deployment are `.env.example`'s.
+- **A skill starts an app from Blank (`.claude/skills/starting-on-catboat`)**, for an agent asked, in any folder, for
+  something a group will share: what is already made, what is left to make, and how to start.
+- **The Compute panel says what a cell is for (`src/the-cells.ts`)**: what it holds or brings in, that it may be shared, and
+  that an agent can set it up.
+- **A formula that says it is markdown is shown as markdown to its owner (`src/the-cell.ts`)**, as it was to those it is
+  shared with.
+- **Mend reviews 098 and 099 (`feedback/archive/098-0ed822a.md`, `feedback/099-0ed822a.md`; todos 462, 463):**
+  - **Preview draws the page it says it shows (462; `src/an-assembly.ts`).** Where a draft and new names for its pages came
+    together, it drew the page from before.
+  - **A field keeps the spaces someone typed, and a form saved after a wait lets go of its fields (463; `src/thing.ts`).**
+  - **A server that takes up the members' sources waits for what is still being marked (098, finding 3;
+    `src/postgres-compute.ts`)**, and a stopped store isn't taken for a fault (`src/compute.ts`).
+- **Two faults in the sources are known, and open (464, 465):** a bag may stop, saying it feeds itself, where its `from` changes
+  many times very quickly; and a post is sent again where its entry is changed just as its answer arrives.
+- **A thing with two buttons that ask does what was asked, and only that (`src/thing.ts`, `tests/core/thing.test.ts`).** They
+  share one dialog, and a yes to either did both: a Ship beside a × took the order away. A × with words of its own is tapped
+  twice, whether or not its thing has a dialog.
+- **PostgreSQL, before its first release (`src/postgres-extras.ts`, `src/postgres.ts`, `src/postgres-assemblies.ts`):**
+  - **Undo keeps no credentials**, as on SQLite.
+  - **`ROOT_TOKEN` and the secret are read from the environment** where they aren't given, as on SQLite.
+  - **A change that couldn't be told, as the database was away, is told with the next (`src/catboat.ts`).**
+  - **A trial says which of the app's tables a doc reads row by row (`tests/core/postgres-trial.test.ts`)**, on a small copy
+    too, and leaves out the two that say who is asking.
+- **A sweep of the trail that fails is logged and tried again, on SQLite as on PostgreSQL (`src/trail.ts`).**
+- **Blank never prints an MCP address that has ended (`examples/blank/server.ts`).**
+- **The card that waits for an approval says what matters first (`src/an-assembly.ts`, `src/assembly-sql.ts`,
+  `src/touched.ts`)**: what was tried and what is lost; how its docs are asked is under Code and details.
+- **Faster:** a write's SQL is compiled once and kept (`src/store.ts`, `src/undo.ts`); pages that open a doc
+  together read what is the same for each of them once (`src/catboat.ts`); a trial and a start no longer read every member's cells to look for a thing said
+  twice; Blank's page is nearly a quarter smaller, and asks for its modules at once (`src/browser-modules.ts`, `src/code.ts`).
+- **A button named `leave` keeps its box (`src/page.css`)**: what Sign out needs of its form was given to every app's.
+- **A page with no `<nav>` has its whole width (`src/page.css`)**, where its `<main>` stood in the column kept for one.
+- **Someone signed out is told what to do**: to ask whoever invited them for their link.
+- **catboat downloaded as an archive is under 1 MB (`.gitattributes`)**, where it was 11 MB: reviews, artwork and tests stay in
+  the repository.
+- **Tests of compute wait for what they wait for (`tests/until.ts`, `tests/core/{compute,postgres-compute,the-cell}.test.ts`):**
+  nine moved a test's clock once, or slept a few milliseconds, before what they waited for was sure to be there, and one failed
+  on a busy machine. `untilMoved` moves the clock on until it is so.
+- **`bun run bench` runs again (`tests/bench/`)**, and the sample scripts say how they are used (`examples/assemblies/`).
+- **Mend review 097 (`feedback/archive/097-ecc1bc5.md`; each finding by its number):**
   - **A page signed out elsewhere is told nothing more on PostgreSQL (1; `src/catboat.ts`, `tests/core/store.test.ts`).** As
     another page of the same member opened a doc, one whose session had ended was sent what had changed, before the server
     heard that it had. Who may be told is asked before anything is.
@@ -45,7 +100,7 @@ What changed, and may need something of you:
     `tests/core/postgres-compute.test.ts`).** It could run them without what it hadn't yet been told of. One that is told another
     has them stops at once, and one stopped as it takes them up begins none.
   - **A field saved some other way than by its form's own Save says what the doc does from then on (3; `src/thing.ts`,
-    `tests/core/thing.test.ts`)**, and spaces about it make it no different. A `<button>` with no `type` submits its form, by HTML,
+    `tests/core/thing.test.ts`)**. A `<button>` with no `type` submits its form, by HTML,
     so it is a Save as it was; and the last submit is kept only as long as its element.
   - **An event let go and taken again at once is looked at once a frame (4; `examples/week-and-month.ts`)**, and Japan says
     where a stop with no time went without a space at the end.

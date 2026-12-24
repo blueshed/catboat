@@ -50,6 +50,7 @@ import { heldPass, pass } from "./files.ts";
 import { forward, has } from "./forward.ts";
 import type { Instructions, Preview } from "./mcp.ts";
 import { dropViews } from "./members.ts";
+import needs from "./needs.md" with { type: "text" };
 import { examples, heldNeeds, toSetUp } from "./needs.ts";
 import { remade } from "./sql.ts";
 import { isLocalDocStore, type SqliteDocStore } from "./store.ts";
@@ -830,7 +831,7 @@ export function served(reference: string, name = "reference"): string {
 const words = {
   instructions: served(assembly, "assemblies.md"),
   named: Object.fromEntries(
-    Object.entries({ modelling, query, writes, elements, page, patterns }).map(([name, text]) => [
+    Object.entries({ modelling, query, writes, elements, page, patterns, needs }).map(([name, text]) => [
       name,
       served(text, name),
     ]),
@@ -840,13 +841,15 @@ assemblies.words = words;
 
 const NO_COMPUTE = `## Compute is off here
 
-What is said above of compute isn't so in this app: there are no \`cells\`, \`credentials\` or \`needs\` docs, no Compute,
-Credentials or Needs at the page, and no web component imports \`catboat/the-cell\` or the others that show them; a
-\`.needs.json\` is refused. Keep what a member sets in a table of the app's, and what is worked out from it in a view.`;
+This app keeps no cells. There are no docs called \`cells\`, \`credentials\` or \`needs\`, and a \`.needs.json\`, or a script that
+imports \`catboat/the-cell\`, is refused. Keep what a member sets in a table, and what is worked out from it in a view.`;
 
-/** What an agent is told (`words`) by an app that has compute, or has none. */
-export const told = (words: Exclude<Instructions, string>, compute: boolean): Instructions =>
-  compute ? words : { ...words, instructions: `${words.instructions}\n\n${NO_COMPUTE}` };
+/** What an agent is told (`words`) by an app that keeps compute, or keeps none. */
+export function told(words: Exclude<Instructions, string>, compute: boolean): Instructions {
+  if (compute) return words;
+  const { needs: _, ...named } = words.named;
+  return { instructions: `${words.instructions}\n\n${NO_COMPUTE}`, named };
+}
 /** Given to `app` as its `mcp`, which says whether it has compute. */
 assemblies.told = (compute: boolean) => told(words, compute);
 export { preflightRetainedUpgrade };

@@ -10,3 +10,12 @@ export async function until<T>(so: () => T | Promise<T>, what = String(so), ms =
     if (clock() > end) throw new Error(`never so: ${what}`);
   }
 }
+
+/** Wait until it is so, moving a test's own clock on (`move`) each time it isn't yet: what is to come due may not have
+ * been set when the clock is first moved, and a clock moved once would leave it waiting for ever. */
+export const untilMoved = <T>(move: () => void, so: () => T | Promise<T>, what = String(so)) =>
+  until(async () => {
+    const found = await so();
+    if (!found) move();
+    return found;
+  }, what);

@@ -309,11 +309,22 @@ export async function exampleCss(raw: string) {
   return css.trim();
 }
 
-/** Call one MCP tool on a door (`http://…/mcp/<link>`) and return its first text block (review 058, finding 5). */
-export async function callTool(door: string, name: string, args: object) {
+/** Call one MCP tool on a door (`http://…/mcp/<link>`): what it answers, a refusal (`isError`) among them. */
+export async function call(door: string, name: string, args: object) {
   const res = await fetch(door, {
     method: "POST",
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
   });
-  return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
+  // a page's address, given for an agent's link, answers with the page
+  const said: unknown = res.headers.get("content-type")?.startsWith("application/json") ? await res.json() : {};
+  const { result } = said as { result?: { isError?: boolean; content: { text: string }[] } };
+  if (!result) throw new Error("that link opens nothing here: copy your agent's link again, from its page");
+  return result;
+}
+
+/** Call one, and return its first text block; refused, its words are thrown (review 058, finding 5). */
+export async function callTool(door: string, name: string, args: object) {
+  const { isError, content } = await call(door, name, args);
+  if (isError) throw new Error(content[0]!.text);
+  return content[0]!.text;
 }

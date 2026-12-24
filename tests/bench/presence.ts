@@ -147,8 +147,9 @@ async function run(c: Case, n: number) {
             !seen.has(m.doc) ||
             m.kind !== "a-note" ||
             m.key !== 1 ||
-            m.fields?.words !== "new" ||
-            m.fields.people !== (beforeDeparture ? n : present) ||
+            // only the fields that changed are told
+            ![undefined, "new"].includes(m.fields?.words) ||
+            ![undefined, beforeDeparture ? n : present].includes(m.fields?.people) ||
             !m.rev
           )
             return fail("wrong or duplicate change");

@@ -158,7 +158,7 @@ const started = await blankPostgres(new SQL(pgUrl), page, {
   `pg_get_serial_sequence`), any of the database's other schemas, and a function that makes, alters or drops anything but a
   `temp` table. It reads the SQL as text, so it is a second look (a name put together as it runs isn't seen): the trial
   role's rights and a person's approval are what hold.
-- **MCP instructions**: `postgresAssemblies.words` appends `src/assemblies.pg.md` to `read_instructions` and serves
+- **MCP instructions**: `postgresAssemblies.words` puts the SQL of `src/assemblies.pg.md` in the example of `read_instructions`, and serves
   [PostgreSQL in CatBoat](postgres.md) as the `postgres` named reference so agents write PostgreSQL views, triggers,
   and migrations directly.
 - **Migrating an existing SQLite Blank store to PostgreSQL** (e.g. Railway volume → Railway Postgres + S3/R2):

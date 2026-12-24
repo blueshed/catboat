@@ -23,7 +23,7 @@ const display = template(
     `<button part="does approve" title="Make it live: every page has it at once">Approve</button>` +
     drop("Remove this assembly", "Remove?") +
     `<small part="account"></small><small part="version"></small><small part="tested"></small>` +
-    `<details part="code"><summary part="names"></summary><pre part="lines"></pre></details>` +
+    `<details part="code"><summary part="names">Code and details</summary><pre part="lines"></pre><small part="asked"></small></details>` +
     `<dialog part="trying" aria-label="The page, with this assembly"><form method="dialog" part="bar">` +
     `<span part="trying-words"></span><small part="ran" role="status"></small>` +
     `<select part="at" aria-label="The page shown" hidden></select>` +
@@ -34,7 +34,7 @@ const display = template(
     `<button part="trial-copy" type="button" aria-label="Copy the trial ID" title="Copy the trial ID">${icon(COPY, "copy-icon")}</button></span>` +
     `<small part="copied" role="status"></small></div>` +
     `<button part="does approve" type="button">Approve</button>` +
-    `<button part="does close">Close</button><small part="trying-account"></small></form>` +
+    `<button part="does close" autofocus>Close</button><small part="trying-account"></small></form>` +
     `<iframe part="page" sandbox="allow-scripts allow-forms" title="The page, with this assembly"></iframe></dialog>`,
 );
 
@@ -170,7 +170,7 @@ let drawSeq = 0;
 /** An assembly: what it says it does; whose it is, and the agent that wrote it; what it adds, replaces and takes away;
  * the app's version it was written against, and what has changed since; what it did on a copy of the store; Preview
  * opens the page with it, in a sandboxed frame; Approve, offered to whoever approves, makes the draft shown on the
- * app version shown live; × takes away one of mine; and beneath, the names of its code, which open it. */
+ * app version shown live; × takes away one of mine; and beneath, folded away, its code and how its docs are asked. */
 export class AnAssembly extends Thing {
   readonly #dialog = this.$<HTMLDialogElement>("trying");
   /** The frame the page is drawn in: a new one each time, so what the one before it still loads is never taken for this
@@ -180,9 +180,9 @@ export class AnAssembly extends Thing {
   readonly #approves = [...this.root.querySelectorAll<HTMLButtonElement>(`[part~="approve"]`)];
   /** The doc it was tried from: taken off the page, it is in none, and the copy is let go by it (review 023). */
   #from: CatboatDoc | null = null;
-  /** The draft, app version, per-draw channel nonce, and server expiry timestamp for the currently mounted preview
-   * frame (review 056, finding 7; todo 301; review 065 finding 6). */
-  #shown?: { draft: number; version: number; draw: string; expiresAt?: number; booted?: boolean };
+  /** The draft, app version, page path, per-draw channel nonce, and server expiry timestamp for the currently mounted
+   * preview frame (review 056, finding 7; todo 301; review 065 finding 6). */
+  #shown?: { draft: number; version: number; page: string; draw: string; expiresAt?: number; booted?: boolean };
   /** The page Preview draws, by its path, of those it draws: this one if it is among them, till another is chosen. */
   readonly #at = this.$<HTMLSelectElement>("at");
   /** True while the dialog is open and waiting for the current draft's store trial to finish (todo 258). */
@@ -204,7 +204,7 @@ export class AnAssembly extends Thing {
       if (!this.#shown) return;
       if (this.#shown.expiresAt != null && Date.now() >= this.#shown.expiresAt) return void this.#expired();
       // approved where it was seen: a page at another path is gone to, as nothing on this one leads to it yet
-      const at = this.#page();
+      const at = this.#shown.page;
       void this.write({ approve: { draft: this.#shown.draft, version: this.#shown.version } }).then((no) => {
         if (!no && at !== location.pathname) location.assign(at);
       });
@@ -241,14 +241,7 @@ export class AnAssembly extends Thing {
   }
   render() {
     const [by, via] = [this.field("by") ?? "", this.field("via")];
-    let code: Record<string, string> = {};
-    let replaces: Record<string, string> = {};
-    try {
-      code = JSON.parse(this.field("code") ?? "{}") as Record<string, string>;
-      replaces = JSON.parse(this.field("replaces") || "{}") as Record<string, string>;
-    } catch {
-      // malformed JSON leaves empty code and replaces maps
-    }
+    const [code, replaces] = [this.#map("code"), this.#map("replaces")];
     const names = Object.keys(code);
     this.#offers(pagesIn(code));
     this.$("words").textContent = this.$("trying-words").textContent = this.field("says") || names.join(", ");
@@ -261,8 +254,10 @@ export class AnAssembly extends Thing {
       ["version", this.#version()],
     ] as const)
       Object.assign(this.$(part), { textContent: words, hidden: !words });
-    this.$("tested").textContent = this.field("tested") ?? "";
-    this.$("names").textContent = names.join(", ");
+    // its first line is for whoever approves it; the rest is for whoever wrote it, and is with its code (`ranWords`)
+    const [did = "", ...asked] = (this.field("tested") ?? "").split("\n");
+    this.$("tested").textContent = did;
+    this.$("asked").textContent = asked.join("\n");
     this.$("lines").textContent = names.map((name) => `── ${name}\n${code[name] || "(it is taken away)"}`).join("\n\n");
     // pending or failed can't be approved, as `tested` says; behind or edited without a preview on the current
     // version is previewed first, as the button itself says (todos 258, 299; review 056)
@@ -275,6 +270,14 @@ export class AnAssembly extends Thing {
       : "Make it live: every page has it at once";
     // whoever approves has one button to Preview, not two
     this.$("try").hidden = held && this.yes("approves");
+  }
+  /** A field that says something of each file, by the file's name: nothing of any where it says none, or is malformed. */
+  #map(field: "code" | "replaces") {
+    try {
+      return JSON.parse(this.field(field) || "{}") as Record<string, string>;
+    } catch {
+      return {};
+    }
   }
   /** The pages it draws, offered in Preview where there are more than one. */
   #offers(pages: string[]) {
@@ -372,7 +375,7 @@ export class AnAssembly extends Thing {
       this.$("ran").textContent = [
         fails
           ? `It fails: ${e.data.ran.join("; ")}`
-          : `It runs on the page${this.#page() === location.pathname ? "" : ` at ${this.#page()}`}`,
+          : `It runs on the page${shown.page === location.pathname ? "" : ` at ${shown.page}`}`,
         ...(order.length ? [`Its scripts loaded in plan order: ${order.join(", ")}`] : []),
       ]
         .map((said) => `${said}.`)
@@ -489,6 +492,9 @@ export class AnAssembly extends Thing {
       return;
     }
     this.#waiting = false;
+    // written again with other pages, it is drawn before `render`: the page is one of those it has now (todo 462)
+    this.#offers(pagesIn(this.#map("code")));
+    const at = this.#page();
     this.$("ran").textContent = "Running it…";
     this.$("ran").setAttribute("part", "ran");
     const draw = `${++drawSeq}-${Math.random().toString(36).slice(2, 10)}`;
@@ -507,7 +513,7 @@ export class AnAssembly extends Thing {
       `form-action 'none'`,
     ].join("; ");
     const page = confined(
-      `<!doctype html><html lang="en" data-page="${encodeURI(this.#page())}" data-origin="${escapeAttr(origin)}" data-draw="${draw}">` +
+      `<!doctype html><html lang="en" data-page="${encodeURI(at)}" data-origin="${escapeAttr(origin)}" data-draw="${draw}">` +
         `<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escapeAttr(csp)}">` +
         `${stylesheetLinks()}<script type="importmap">${json}</script></head><body>` +
         `<catboat-doc id="code" doc="code"></catboat-doc>` +
@@ -516,7 +522,7 @@ export class AnAssembly extends Thing {
         `<script type="module" src="${escapeAttr(origin)}/_catboat/frame.js"></script></body></html>`,
     );
     this.#refill(page);
-    this.#shown = { draft: this.number("draft") ?? 1, version: this.#now(), draw };
+    this.#shown = { draft: this.number("draft") ?? 1, version: this.#now(), page: at, draw };
     this.#approves[1]!.disabled = true;
     this.#startTimer = setTimeout(() => {
       this.#refill();

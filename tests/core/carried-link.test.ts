@@ -140,7 +140,10 @@ test("a normal page ignores ?link=, while a carried page uses ?link= alone with 
     code: 4401,
     reason: "That link opens nothing.",
   });
-  expect(await closed("/_live/carry", {})).toEqual({ code: 4401, reason: "You need your link to come in." });
+  expect(await closed("/_live/carry", {})).toEqual({
+    code: 4401,
+    reason: "You need your link to come in: ask whoever invited you for it.",
+  });
 
   // With none in the address, a carried page is the cookie's, as `/` is
   const plain = await (await fetch(`${at}/carry`, { headers: { cookie: "link=foo" } })).text();

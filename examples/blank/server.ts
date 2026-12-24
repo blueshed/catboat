@@ -57,7 +57,8 @@ function seedWriter(db: Database, token?: string): string {
   }
   const existing = db
     .query<{ token: string }, []>(
-      `select decrypt(token) token from catboat_link where member = 1 and label is not null order by id limit 1`,
+      `select decrypt(token) token from catboat_link where member = 1 and label is not null
+       and (until is null or until > strftime('%Y-%m-%dT%H:%M:%SZ')) order by id limit 1`,
     )
     .get()?.token;
   if (existing) return `/mcp/${existing}`;

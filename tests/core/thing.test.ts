@@ -310,7 +310,10 @@ test("a form with a Save keeps what is written as its fields are left, until it 
       );
       this.$("form").addEventListener("submit", (e) => {
         e.preventDefault();
-        void this.write(Object.fromEntries(FIELDS.map((f) => [f, this.$<HTMLInputElement>(f).value.trim()])));
+        const written = Object.fromEntries(FIELDS.map((f) => [f, this.$<HTMLInputElement>(f).value.trim()]));
+        // one that waits for something first says which form it saves
+        if (waits) void waits.then(() => this.write(written, e.target as HTMLFormElement));
+        else void this.write(written);
       });
     }
     render() {
@@ -318,6 +321,7 @@ test("a form with a Save keeps what is written as its fields are left, until it 
     }
   }
   const FIELDS = ["title", "kind", "notes"];
+  let waits: Promise<void> | undefined;
   define("a-saved", Saved);
   const saved = document.createElement("a-saved");
   const doc = (fields: Record<string, string>) => {
@@ -373,15 +377,47 @@ test("a form with a Save keeps what is written as its fields are left, until it 
   await until(() => notes.value === "in the hall", "the form says what the doc does");
   expect(says()).toEqual(["Retro", "b", "in the hall"]);
 
-  // saved some other way (its handler waited for something first), the doc says what the field does, but for the spaces
-  // about it: it says what the doc does from then on (review 097, finding 3)
-  await writes(title, " Room B ");
-  doc({ title: "Room B" });
+  // spaces are words like any other, and are left until they are saved (todo 463)
+  await writes(notes, "  in the hall\n");
+  expect(notes.value).toBe("  in the hall\n");
+  // saved, nothing changed, as the app takes no notice of them: it says what the doc does from then on
+  save();
+  answers.pop()!("nothing changed");
+  await until(() => notes.value === "in the hall", "the notes are as the doc says them");
+  doc({ notes: "upstairs" });
   await drawn();
-  expect(title.value).toBe("Room B");
-  doc({ title: "Room C" });
+  expect(notes.value).toBe("upstairs");
+
+  // saved by a handler that waits for something first, and kept by the app its own way: so too
+  let ready!: () => void;
+  waits = new Promise((r) => (ready = r));
+  await writes(title, "005");
+  await writes(notes, "one");
+  save();
+  await writes(notes, "two");
+  ready();
+  await until(() => answers.length === 1, "it is written");
+  doc({ title: "5", notes: "one" });
+  answers.pop()!("");
+  await until(() => title.value === "5", "the title is as the doc says it");
+  // but for what was written as it waited
+  expect(notes.value).toBe("two");
+  doc({ title: "6" });
   await drawn();
-  expect(title.value).toBe("Room C");
+  expect(says()).toEqual(["6", "b", "two"]);
+  waits = undefined;
+
+  // saved by Return, someone is in the field still: what they go on to write is left
+  title.focus();
+  title.value = "7";
+  save();
+  doc({ title: "7" });
+  answers.pop()!("");
+  await drawn();
+  title.value = "78";
+  title.blur();
+  await drawn();
+  expect(title.value).toBe("78");
   saved.remove();
 });
 
@@ -546,4 +582,49 @@ test("text reads a string field from FormData or an HTMLFormElement and returns 
   form.append(input);
   expect(text(form, "title")).toBe("Launch");
   expect(text(form, "missing")).toBe("");
+});
+
+test("two buttons that ask in one dialog each do their own, and a × with words of its own is tapped twice", async () => {
+  const { asks, define, drop, template, Thing } = await import("catboat/thing");
+  const display = (own: string) =>
+    template(`<button part="ship"></button>${drop("Remove", own)}${asks("Do that to {name}?", "Yes")}`);
+  class Shipped extends Thing {
+    constructor(own = "") {
+      super(display(own));
+      this.ask(this.$("ship"), { shipped: 1 });
+    }
+  }
+  define("a-shipped", Shipped);
+  define(
+    "a-sure",
+    class extends Shipped {
+      constructor() {
+        super("Sure?");
+      }
+    },
+  );
+  const wrote: unknown[] = [];
+  const made = (kind: string) => {
+    const el = document.body.appendChild(document.createElement(kind));
+    el.addEventListener("write", (e) => wrote.push((e as CustomEvent).detail));
+    return el;
+  };
+  const answer = (el: HTMLElement, value: string) => part<HTMLDialogElement>(el, "ask").close(value);
+  const one = made("a-shipped");
+  part(one, "ship").click();
+  answer(one, "sure");
+  expect(wrote.splice(0)).toEqual([{ shipped: 1 }]);
+  // asked, and answered no: what was asked before isn't done by the next yes
+  part(one, "ship").click();
+  answer(one, "");
+  part(one, "drop").click();
+  answer(one, "sure");
+  expect(wrote.splice(0)).toEqual([null]);
+  const two = made("a-sure");
+  part(two, "drop").click();
+  expect([part<HTMLDialogElement>(two, "ask").open, part(two, "drop").textContent]).toEqual([false, "Sure?"]);
+  part(two, "drop").click();
+  expect(wrote.splice(0)).toEqual([null]);
+  one.remove();
+  two.remove();
 });

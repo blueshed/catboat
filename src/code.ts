@@ -110,6 +110,11 @@ function applyPlan(host: HTMLElement, next: [string, number][], version: string)
   for (const entry of added) loaded.push(entry);
   generation++;
   queue = queue.then(async () => {
+    // all are asked for at once, and run one after another, in the plan's order
+    for (const [name] of added) {
+      const href = await moduleUrl(name);
+      if (href) document.head.append(Object.assign(document.createElement("link"), { rel: "modulepreload", href }));
+    }
     for (const [name] of added) {
       if (reloading) return;
       try {

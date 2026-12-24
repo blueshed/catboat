@@ -87,6 +87,7 @@ export function browserModules(build: typeof Bun.build = Bun.build): Promise<Map
       target: "browser",
       format: "esm",
       splitting: true,
+      minify: true,
       publicPath: "./",
     });
     const out = new Map<string, BuiltModule>();

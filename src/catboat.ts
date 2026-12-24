@@ -723,10 +723,14 @@ export function catboat(
   // what a gen's asking has read, kept for its next turn: each is known by its texts' hashes, so it is good
   // whatever was asked since, and is let go at the next gen
   let reading = { gen: -1, seen: new Map<bigint, Got>(), worked: new Map<string, Said[]>() };
+  const readNow = () =>
+    reading.gen === gen
+      ? reading
+      : (reading = { gen, seen: new Map<bigint, Got>(), worked: new Map<string, Said[]>() });
   const again = (late: Open[]) =>
     db().transaction(() => {
       const told: Told[] = [];
-      if (reading.gen !== gen) reading = { gen, seen: new Map(), worked: new Map() };
+      readNow();
       for (const [view, docs] of Map.groupBy(late, (o) => o.view)) {
         // a view whose query fails (the app's: words read as JSON that aren't) is logged and left as it was, its docs
         // behind, not stamped as asked: the next asking tries it again, and the other views' docs are told (todo 244)
@@ -856,7 +860,7 @@ export function catboat(
   const againAsync = (late: Open[]) =>
     pg!.snapshot(async (isolate) => {
       const told: Told[] = [];
-      if (reading.gen !== gen) reading = { gen, seen: new Map(), worked: new Map() };
+      readNow();
       for (const [view, docs] of Map.groupBy(late, (o) => o.view)) {
         const back = asNow(docs);
         const n = told.length;
@@ -1024,7 +1028,10 @@ export function catboat(
       return told;
     };
     const next = inTurn(run);
-    next.catch((e: unknown) => console.error("what changed couldn't be told:", (e as Error).message));
+    next.catch((e: unknown) => {
+      console.error("what changed couldn't be told:", (e as Error).message);
+      owed = true;
+    });
     return next;
   }
   function queueTell(inv: Invalidation) {
@@ -1151,7 +1158,8 @@ export function catboat(
     }
     const fill = filled.get(at(me, doc));
     filled.delete(at(me, doc));
-    const now = fill?.gen === gen && still() ? fill.now : whole(me, doc);
+    // what is the same for each who opens it is kept once
+    const now = fill?.gen === gen && still() ? fill.now : whole(me, doc, undefined, readNow().seen);
     return joined(me, doc, now, gen);
   }
 
@@ -1323,7 +1331,12 @@ export function catboat(
     s: Server<Socket["data"]>,
     { me, token, kept, isGuest }: ReturnType<typeof resolve>,
   ) => {
-    const no = me != null ? undefined : token || provider ? SHUT[1] : "You need your link to come in.";
+    const no =
+      me != null
+        ? undefined
+        : token || provider
+          ? SHUT[1]
+          : "You need your link to come in: ask whoever invited you for it.";
     if (!s.upgrade(req, { data: { link: kept, who: me ?? "", docs: [], no, ...(isGuest && { guest: true }) } }))
       return new Response(null, { status: 400 });
   };
@@ -1413,7 +1426,7 @@ export function catboat(
                       if (me == null) return;
                       const doc = el.getAttribute("doc");
                       if (!doc) return;
-                      fillElement(el, whole(me, doc), doc);
+                      fillElement(el, whole(me, doc, undefined, readNow().seen), doc);
                     },
                   })
                   .transform(raw);

@@ -239,7 +239,7 @@ test("4–6, 10: customer sees only their order, Ana stays Ana opening it, and c
   // A bad or empty link in /order's address closes 4401, never falling back to Ana's cookie
   for (const [bad, reason] of [
     ["not-a-real-order", "That link opens nothing."],
-    ["", "You need your link to come in."],
+    ["", "You need your link to come in: ask whoever invited you for it."],
   ] as const) {
     const ws = await page("foo", bad);
     expect(await ws.closed).toEqual({ code: 4401, reason });
