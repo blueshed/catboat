@@ -236,6 +236,14 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
     fails: 1,
     words: expect.stringContaining("It fails on a copy of the store: ") as string,
   });
+  // and its needs, whose formulas read what nothing says: told where the draft says them, not where they were live
+  const needs = (formula: string): [string, string] => ["a.needs.json", JSON.stringify({ cells: { x: { formula } } })];
+  expect(await worker({ live: [], next: [needs("{~/guests}.length")] })).toEqual({
+    words: "What reads these wasn't worked out, as nothing here says what they hold: ~/guests.",
+    fails: 0,
+  });
+  for (const formula of ["{~/guests}.length", "[1][3].size"])
+    expect(await worker({ live: [needs(formula)], next: [needs(formula)] })).toEqual({ words: "", fails: 0 });
 
   // 2. Revert rejects non-1 values and combined code (todo 269)
   const on = new Database(":memory:");

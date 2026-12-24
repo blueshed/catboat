@@ -14,15 +14,16 @@
 //
 // What a source brings may be shown by an `example` beside its `json`: Preview runs no source, so its copy of the store
 // puts that in the cell the source feeds, marked as one (`examples`), and the page is seen working before it is approved.
+// Its trial works its formulas out from them too, and one that can't be fails it (`workedOut`).
 //
 // Each is held to what the member's own write of it is held to, so what an assembly needs can be set up as it says;
 // its trial says the first that can't, by its name (`needed`); and the first that another live assembly needs by the same
 // name to be something else, as a member's cells are named once for every app (`clash`).
-import type { Database } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 
-import { absolute } from "./compute.ts";
+import { absolute, computeTables, resolve, settle } from "./compute.ts";
 import { MAX_VALUE, placed } from "./credentials.ts";
-import { check, type Json } from "./shinko/formula.ts";
+import { check, type Json, refs } from "./shinko/formula.ts";
 import { MAX_SOURCES, sourceOf } from "./sources.ts";
 
 /** A cell an assembly needs: its value or formula, and, where said, its type, who it is shared with, whether a
@@ -177,6 +178,97 @@ export function heldNeeds(drafts: { name: string; code: string }[], live: { name
     } catch (e) {
       throw new Error(`${name}: ${(e as Error).message}`, { cause: e });
     }
+}
+
+/** Whether one path is the other, or below it. */
+const meet = (a: string, b: string) => `${a}/`.startsWith(`${b}/`) || `${b}/`.startsWith(`${a}/`);
+
+/** What the formulas in the needs files of some code come to, for a member who has set all of them up and whose sources
+ * have each brought their `example`: worked out by compute itself, in a store of its own in memory. Those that can't be
+ * are `fails`, by file, one that fails for reading another after it; and what they read that nothing says the value of
+ * is `unsaid`, by file: a source with no example, or a cell no file has. What reads that isn't said to fail. */
+export function workedOut(code: Map<string, string>) {
+  const cells = new Map<string, CellNeed & { file: string }>();
+  for (const [file, text] of code)
+    if (file.endsWith(".needs.json"))
+      try {
+        for (const [name, need] of Object.entries(needed(text).cells)) cells.set(name, { ...need, file });
+      } catch {
+        // live since before it was held to this (`heldNeeds`): it has nothing to work out
+      }
+  const formulas = [...cells].flatMap(([name, { formula, file }]) =>
+    formula === undefined ? [] : { name, formula, file },
+  );
+  const fails: { file: string; why: string }[] = [];
+  const unsaid: { file: string; what: string }[] = [];
+  if (!formulas.length) return { fails, unsaid };
+
+  using db = new Database(":memory:");
+  computeTables(db);
+  // no member's number, so a cell read by a member's number is another's, whom nothing here says anything of
+  const ME = 0;
+  const put = (path: string, value: Json, formula?: string, shared: string[] = []) =>
+    db.run(
+      `insert into catboat_cell (member, path, value, formula, shared) values (?, ?, ?, ?, ?)
+       on conflict (member, path) do update set value = excluded.value`,
+      [ME, path, value === undefined ? null : JSON.stringify(value), formula ?? null, JSON.stringify(shared)],
+    );
+  // each cell there is, and the source that feeds it, where nothing says what that brings
+  const fed = new Map<string, string | undefined>();
+  for (const [name, { json, formula, shared }] of cells) {
+    put(name, json, formula, shared);
+    fed.set(name, undefined);
+  }
+  for (const [name, { json, example }] of cells) {
+    if (!name.startsWith("sources/")) continue;
+    const into = (json as { into: string }).into.slice(2);
+    if (example !== undefined) put(into, example);
+    if (!fed.has(into)) fed.set(into, example === undefined ? `${name} (give it an \`example\`)` : undefined);
+  }
+  db.run(`insert or ignore into catboat_cell_dirty (member, path) select member, path from catboat_cell`);
+  settle(db, true);
+
+  /** The cells each formula reads, and what it reads that is no cell here. */
+  const reads = new Map(
+    formulas.map(({ name, formula }) => {
+      const read = { cells: [] as string[], none: [] as string[] };
+      for (const { ref } of refs(formula, true)) {
+        const to = resolve(ME, name, ref);
+        if (!to) continue;
+        const there =
+          to.member === ME || to.member === "*" ? [...fed.keys()].filter((path) => meet(path, to.path)) : [];
+        read.cells.push(...there);
+        if (!there.length) read.none.push(to.member === ME ? `~/${to.path}` : ref);
+      }
+      return [name, read];
+    }),
+  );
+  /** What a formula reads that nothing says the value of, itself or by what it reads. */
+  const without = (name: string, seen = new Set<string>()): string[] => {
+    const read = reads.get(name);
+    if (!read || seen.has(name)) return [];
+    seen.add(name);
+    return [...read.none, ...read.cells.flatMap((path) => fed.get(path) ?? without(path, seen))];
+  };
+  const errors = new Map(
+    db
+      .query<{ path: string; error: string }, []>(`select path, error from catboat_cell where error is not null`)
+      .all()
+      .map(({ path, error }) => [path, error]),
+  );
+  const after: typeof fails = [];
+  for (const { name, file } of formulas) {
+    const missing = without(name);
+    for (const what of missing)
+      if (!unsaid.some((u) => u.file === file && u.what === what)) unsaid.push({ file, what });
+    if (missing.length || !errors.has(name)) continue;
+    const reader = reads.get(name)!.cells.some((path) => path !== name && errors.has(path));
+    (reader ? after : fails).push({
+      file,
+      why: `${file}: ${name}: its formula can't be worked out from the values and examples here: ${errors.get(name)}`,
+    });
+  }
+  return { fails: [...fails, ...after], unsaid };
 }
 
 /** What a Preview sets up for the member looking at it, as they would in Needs, so the page is seen working: each cell and

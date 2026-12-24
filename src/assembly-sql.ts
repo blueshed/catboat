@@ -8,6 +8,7 @@ import { BROWSER_SOURCES, PUBLIC_MODULES } from "./browser-modules.ts";
 import { No, viewOf, type Who } from "./catboat.ts";
 import { has, record } from "./forward.ts";
 import { checkNames, docs, dropViews, enforceEncrypted } from "./members.ts";
+import { workedOut } from "./needs.ts";
 import { deepEqual } from "./patch.ts";
 import { COMPUTE_MODULES } from "./public-modules.ts";
 import { plain, seals } from "./seal.ts";
@@ -22,7 +23,8 @@ export type Task = {
   mark: string;
   seal?: string;
 };
-/** The web components a draft would leave live, and those live now, where its SQL is tried elsewhere (`catboat/postgres`). */
+/** The code a draft would leave live, and what is live now, its web components and needs read here where its SQL is tried
+ * elsewhere (`catboat/postgres`). */
 export type Scripts = { live: [string, string][]; next: [string, string][]; compute: boolean };
 export type Outcome = { words: string; fails: 0 | 1 };
 
@@ -33,7 +35,14 @@ const BARRED = ["attach", "vacuum", "begin", "commit", "end", "rollback", "savep
 
 /** What an assembly that runs did on a copy of the store, in two lines: the first for the person who approves it, what became
  * of the rows and instructions; the second for whoever wrote it, what wasn't tried, and how the docs it changes are asked. */
-export const ranWords = (did: { lost: string[]; fresh: string[]; grew: string[]; unsaid: string; asked: string }) =>
+export const ranWords = (did: {
+  lost: string[];
+  fresh: string[];
+  grew: string[];
+  unsaid: string;
+  untried: string;
+  asked: string;
+}) =>
   [
     [
       "It runs on a copy of the store, and a start after it.",
@@ -42,7 +51,7 @@ export const ranWords = (did: { lost: string[]; fresh: string[]; grew: string[];
       did.grew.length ? `Rows added: ${did.grew.join(", ")}.` : "",
       did.unsaid,
     ],
-    ["This tried neither its page nor what each member may write: Preview is where both are.", did.asked],
+    ["This tried neither its page nor what each member may write: Preview is where both are.", did.untried, did.asked],
   ]
     .map((line) => line.filter(Boolean).join(" "))
     .join("\n");
@@ -325,10 +334,22 @@ export async function faults(code: Map<string, string>, compute: boolean) {
   return said;
 }
 
-/** The first fault a draft brings: one that is live already isn't its own. */
-async function newFault(live: Map<string, string>, next: Map<string, string>, compute: boolean) {
-  const was = new Set(await faults(live, compute));
-  return (await faults(next, compute)).find((f) => !was.has(f));
+/** The first fault a draft brings, in its web components or its formulas: one that is live already isn't its own, but in
+ * a needs file it writes again. And, in words, what its formulas read that nothing says the value of. */
+async function brings(live: Map<string, string>, next: Map<string, string>, compute: boolean) {
+  const own = (file: string) => live.get(file) !== next.get(file);
+  const was = new Set([
+    ...(await faults(live, compute)),
+    ...workedOut(live).fails.flatMap(({ file, why }) => (own(file) ? [] : why)),
+  ]);
+  const { fails, unsaid } = workedOut(next);
+  const missing = new Set(unsaid.flatMap(({ file, what }) => (own(file) ? what : [])));
+  return {
+    fault: [...(await faults(next, compute)), ...fails.map(({ why }) => why)].find((f) => !was.has(f)),
+    untried: missing.size
+      ? `What reads these wasn't worked out, as nothing here says what they hold: ${[...missing].join(", ")}.`
+      : "",
+  };
 }
 
 /** Whether compute is on: its rules say so, as its tables stay where it has been turned off since. */
@@ -350,7 +371,7 @@ export async function runTrialInMemory({ bytes, assembly, parts, mark, seal }: T
       );
     const LIVE = `select l.name, c.code from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name`;
     const compute = computes(on);
-    const broken = await newFault(
+    const { fault: broken, untried } = await brings(
       code(`${LIVE} order by l.name`),
       code(
         `select name, code from catboat_assembly_code where assembly = ? and code <> ''
@@ -409,7 +430,7 @@ export async function runTrialInMemory({ bytes, assembly, parts, mark, seal }: T
       : "";
     const changed = new Set([...afterViews].flatMap(([name, sql]) => (beforeViews.get(name) === sql ? [] : name)));
     const asked = changed.size ? health(on, changed) : "";
-    return { words: ranWords({ lost, fresh, grew, unsaid: lostInstructions, asked }), fails: 0 };
+    return { words: ranWords({ lost, fresh, grew, unsaid: lostInstructions, untried, asked }), fails: 0 };
   } catch (e) {
     const msg = e instanceof No ? e.message : on ? fit(on, e) : (e as Error).message;
     return { words: `It fails on a copy of the store: ${msg}`, fails: 1 };
@@ -431,8 +452,8 @@ export async function runTrialStdin(exit?: (code: number) => void) {
   const meta = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + headerLen))) as Omit<Task, "bytes"> | Scripts;
   let outcome: Outcome;
   if ("live" in meta) {
-    const broken = await newFault(new Map(meta.live), new Map(meta.next), meta.compute);
-    outcome = broken ? { words: `It fails on a copy of the store: ${broken}`, fails: 1 } : { words: "", fails: 0 };
+    const { fault, untried } = await brings(new Map(meta.live), new Map(meta.next), meta.compute);
+    outcome = fault ? { words: `It fails on a copy of the store: ${fault}`, fails: 1 } : { words: untried, fails: 0 };
   } else outcome = await runTrialInMemory({ ...meta, bytes: buf.subarray(4 + headerLen) });
   process.stdout.write(JSON.stringify(outcome));
   exit?.(0);

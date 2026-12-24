@@ -267,6 +267,19 @@ pgTest(
         "It fails on a copy of the store: b.needs.json: x: a.needs.json needs it to be something else, and a member's cells are named once for every app: name yours otherwise",
       );
       expect(await fails({ "a.needs.json": { cells: { x: { formula: "2" } } } })).toBe("");
+      // worked out from what its source is said to bring, or, with nothing said, left untried in words
+      const wind = (example?: object) => ({
+        "wind.needs.json": {
+          cells: { knots: { formula: "{~/now}.wind.speed" }, "sources/w": { json: fetches("~/now"), example } },
+        },
+      });
+      expect(await fails(wind({ gusts: 12 }))).toBe(
+        "It fails on a copy of the store: wind.needs.json: knots: its formula can't be worked out from the values and examples here: can't read .speed of undefined",
+      );
+      await b.s.writeAsync(1, written(wind()));
+      expect((await tried(b)).tested).toContain(
+        "What reads these wasn't worked out, as nothing here says what they hold: sources/w (give it an `example`).",
+      );
     } finally {
       await b.stop();
     }

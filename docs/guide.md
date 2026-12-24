@@ -504,7 +504,10 @@ a cell moved is heard where it was too. Preview's copy of the store works its fo
 (`attachCompute`), and runs no source. As it is made, what the assembly previewed needs of the member is set up on it,
 as they would in Needs, but for what is optional or a credential; and where a source it needs gives an `example` of what
 it brings, that is put in the cell it feeds, where that cell holds nothing (`examples` in `src/needs.ts`), its `trouble` saying it is
-an example, as does all that is worked out from it. So a page fed by a source is seen working before it is approved.
+an example, as does all that is worked out from it. So a page fed by a source is seen working before it is approved. A
+trial, on either store, works every formula an assembly needs out from those examples (`workedOut` in `src/needs.ts`), in a store
+of its own in memory, and one that can't be worked out fails it by its name, unless it was live already. What reads a
+source with no example, or a cell nothing says the value of, isn't said to fail: whoever wrote it is told what that is.
 
 **Trouble travels with the value.** A source that fails, and a formula that can't be worked out, keep the last value they
 had, so what is worked out from it would look as good as new. Each such cell says so: the cell a failing source feeds,

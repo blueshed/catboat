@@ -37,6 +37,9 @@ What changed, and may need something of you:
 
 ### Each change
 
+- **A trial works out the formulas an assembly needs (`src/needs.ts`, `src/assembly-sql.ts`)**, on SQLite and PostgreSQL,
+  from its values and its sources' examples. One that can't be worked out fails the trial by its name, before anyone is
+  asked to approve it. What reads a source with no example isn't tried, and whoever wrote it is told which.
 - **Mend reviews 100 and 101 (`feedback/archive/100-80faebb.md`, `feedback/101-80faebb.md`; todos 466–468):**
   - **What couldn't be told on PostgreSQL is told whole at the next tick (466; `src/catboat.ts`).** Where it failed before it
     was known which docs were behind, a page stayed as it was until the next write.

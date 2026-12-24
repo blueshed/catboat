@@ -39,8 +39,10 @@ rest: without it there, Needs has nothing to set up.
   those, and isn't counted as still to set up, nor set up in Preview.
 - The cell a source feeds is made by the source: don't list it. Leave out `credentials` where there are none.
 - A source that says `every` runs as soon as it is set up, and then each time that passes.
-- Give each source an `example` of what it brings. No source runs in Preview: once the source is set up there, the example is
-  shown in its place. Nothing checks an example against the address, so ask the address yourself first, if you can.
+- Give each source an `example` of what it brings. The trial works every formula out from the examples, and one that can't be
+  fails it: put in what could catch a formula out, as a player with no result yet. No source runs in Preview: once the
+  source is set up there, the example is shown in its place. Nothing checks an example against the address, so ask the
+  address yourself first, if you can.
 - A credential says its host and the `header` or `query` it goes in, with `"posts": true` where a source posts with it.
   Never write its value: each member gives their own.
 - The trial fails, by name, on one that a member couldn't write themself, or that another file needs by the same name to be

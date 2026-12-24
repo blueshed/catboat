@@ -62,7 +62,13 @@
         }
       }
     },
-    "sources/harbour-crew": { "json": { "kind": "doc", "doc": "crew", "into": "~/harbour/crew" } },
+    "sources/harbour-crew": {
+      "json": { "kind": "doc", "doc": "crew", "into": "~/harbour/crew" },
+      "example": [
+        { "kind": "a-sailor", "key": 1, "fields": { "name": "Sam", "aboard": 1 } },
+        { "kind": "a-sailor", "key": 2, "fields": { "name": "Ana", "aboard": 1 } }
+      ]
+    },
     "sources/harbour-winds": {
       "json": { "kind": "bag", "from": "~/harbour/wind", "keep": 48, "into": "~/harbour/winds" }
     }

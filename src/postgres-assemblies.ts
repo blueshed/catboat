@@ -511,8 +511,8 @@ async function testAssemblyPg(
 ): Promise<Outcome> {
   const id = Number(assembly);
   const { secret, compute } = app;
-  // 1. Read what it needs of each member's compute, and its web components (syntax, allowed imports, sibling exports,
-  // cycles), before cloning Postgres schema.
+  // 1. Read what it needs of each member's compute, its formulas worked out from their examples, and its web components
+  // (syntax, allowed imports, sibling exports, cycles), before cloning Postgres schema.
   const { drafts, beside, scripts } = await reading(
     sql,
     fromSchema,
@@ -625,7 +625,7 @@ async function testAssemblyPg(
       }
     }
 
-    return { words: ranWords({ lost, fresh, grew, unsaid: lostInstructions, asked }), fails: 0 };
+    return { words: ranWords({ lost, fresh, grew, unsaid: lostInstructions, untried: read.words, asked }), fails: 0 };
   } catch (e) {
     return { words: `It fails on a copy of the store: ${await fitPg(trialSql ?? sql, trialSchema, e)}`, fails: 1 };
   } finally {

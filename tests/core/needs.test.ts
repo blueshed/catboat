@@ -8,7 +8,7 @@ import { assemblies } from "catboat/assemblies";
 import { members } from "catboat/members";
 
 import { MAX_VALUE } from "../../src/credentials.ts";
-import { needed } from "../../src/needs.ts";
+import { needed, workedOut } from "../../src/needs.ts";
 import { approve, assembly, edit, makeAssemblyStore } from "./assemblies-harness.ts";
 
 const WEATHER = { kind: "fetch", url: "https://api.example.com/wind", every: 600_000, into: "~/harbour/weather" };
@@ -180,6 +180,86 @@ test("an assembly that needs a name another live one needs to be something else 
   // one live that can't be read any longer is no reason to refuse another
   db.run(`update catboat_assembly_code set code = '{"more":1}' where name = 'a.needs.json'`);
   expect(await tried({ "b.needs.json": { cells: { seats: { formula: "{~/guests}" } } } })).toBe("");
+});
+
+/** Why a formula can't be worked out, as its trial says it. */
+const broken = (name: string, words: string, file = "a.needs.json") =>
+  `${file}: ${name}: its formula can't be worked out from the values and examples here: ${words}`;
+const fetches = (into: string, example?: unknown) => ({
+  json: { kind: "fetch", url: "https://a.example/", every: 60_000, into },
+  ...(example !== undefined && { example }),
+});
+/** A league's results, worked out from its players and who played: `has` asks whether a player is there. */
+const league = (has: string, players?: unknown) => ({
+  "league/a-table": { formula: "{./results}.length" },
+  "league/results": { formula: `{./played}.map((id) => (${has} ? {./players}[id].pos : 0))` },
+  "sources/played": fetches("~/league/played", [7, 9]),
+  "sources/players": fetches("~/league/players", players),
+});
+const TRAP = "{./players}[id] != null";
+
+test("the formulas an assembly needs are worked out from its values and its sources' examples", () => {
+  const comes = (cells: object) => {
+    const { fails, unsaid } = workedOut(new Map([["a.needs.json", JSON.stringify({ cells })]]));
+    return [fails.map((f) => f.why), unsaid.map((u) => u.what)];
+  };
+  const players = { "7": { pos: 1 } };
+  // one that can't be is said, before what fails for reading it: here the player with no entry isn't `null`
+  expect(comes(league(TRAP, players))).toEqual([
+    [
+      broken("league/results", "can't read .pos of undefined"),
+      broken("league/a-table", "can't read .length of undefined"),
+    ],
+    [],
+  ]);
+  expect(comes(league("{./players}[id] !== undefined", players))).toEqual([[], []]);
+  // an optional one is held to it too, and those that read each other round about
+  expect(comes({ a: { formula: "1 / 0", optional: true } })[0]).toHaveLength(1);
+  const round = "it reads itself, round about";
+  expect(comes({ a: { formula: "{~/b}" }, b: { formula: "{~/a}" } })[0]).toEqual([
+    broken("a", round),
+    broken("b", round),
+  ]);
+  // what reads what nothing says isn't said to fail, however far off that is; what that is, is
+  expect(comes(league(TRAP))).toEqual([[], ["sources/players (give it an `example`)"]]);
+  expect(comes({ a: { formula: "{~/guests}.length" }, b: { formula: "{/2/guests}.length + {~/a}" } })).toEqual([
+    [],
+    ["~/guests", "/2/guests"],
+  ]);
+  // a source's cell may be said beside it, everyone's is one member's here, and a path that leads nowhere is nothing
+  const bag = { json: { kind: "bag", from: "~/limit", into: "~/limits" } };
+  expect(
+    comes({
+      limit: { json: 18, shared: ["*"] },
+      limits: { json: [] },
+      "sources/limits": bag,
+      a: { formula: "{~/limits}.length + Object.values({/*/limit}).length + ({../../x} ?? 1)" },
+    }),
+  ).toEqual([[], []]);
+});
+
+test("an assembly with a formula that can't be worked out from its examples fails its trial; one live already is its own", async () => {
+  const { db, s, last, settled } = makeAssemblyStore("", true);
+  const tried = async (name: string, cells: object) => {
+    s.write(1, assembly({ [name]: JSON.stringify({ cells }) }));
+    await settled();
+    const { key, draft, version, fails, tested } = last();
+    s.write(1, edit(key, fails ? null : approve(draft, version)));
+    return tested;
+  };
+  const players = { "7": { pos: 1 } };
+  const fails = `It fails on a copy of the store: ${broken("league/results", "can't read .pos of undefined")}`;
+  expect(await tried("a.needs.json", league(TRAP, players))).toBe(fails);
+  // with no example it runs, and whoever wrote it is told what that leaves untried
+  expect(await tried("a.needs.json", league(TRAP))).toEndWith(
+    "Preview is where both are. What reads these wasn't worked out, as nothing here says what they hold: sources/players (give it an `example`).",
+  );
+  // one live since before it was held to this fails no other, but is held to it as it is written again
+  db.run(`update catboat_assembly_code set code = ? where name = 'a.needs.json'`, [
+    JSON.stringify({ cells: league(TRAP, players) }),
+  ]);
+  expect(await tried("b.needs.json", { twice: { formula: "2 * 2" } })).toEndWith("Preview is where both are.");
+  expect(await tried("a.needs.json", { ...league(TRAP, players), more: { json: 1 } })).toBe(fails);
 });
 
 test("a store from before needs is brought forward: its code kept, and a needs file let in", () => {

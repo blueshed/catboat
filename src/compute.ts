@@ -179,7 +179,7 @@ export const FUNCTIONS: Record<string, HostFunction> = {
 
 /** Where a reference written in a formula at `at`, a cell of `owner`'s, points: a member's cell (`member` "*" for
  * everyone's), or nowhere. */
-function resolve(owner: number, at: string, ref: string): { member: number | "*"; path: string } | undefined {
+export function resolve(owner: number, at: string, ref: string): { member: number | "*"; path: string } | undefined {
   const own = /^~\/(.+)$/.exec(ref);
   if (own) return { member: owner, path: own[1]! };
   const theirs = /^\/(\d+|\*)\/(.+)$/.exec(ref);
