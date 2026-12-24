@@ -64,7 +64,8 @@ tan atan atan2 hypot PI E`;
 that fails says why in `error`.
 
 A formula does at most ten million steps, about a tenth of a second, and fails where it would do more. Going through a long
-list again for each thing in another is what comes to that: pick out what is wanted from the long one first, once.
+list again for each thing in another is what comes to that: pick out what is wanted from the long one first, once. Text it
+puts together is at most 1,000,000 characters, though a cell it reads may hold more.
 
 ## Types
 

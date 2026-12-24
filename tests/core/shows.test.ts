@@ -71,7 +71,50 @@ test("JSON as a tree of open folds, each saying what it holds", () => {
   ]);
 });
 
+test("of a large value the tree draws the beginning, and the rest as it is opened or asked for", () => {
+  const players = Array.from({ length: 11_250 }, (_, id) => ({
+    id,
+    name: `Player ${id}`,
+    in: [1, 2, 3],
+    score: { goals: id % 5 },
+  }));
+  const el = shown("tree", { players, last: "one" });
+  // the list's first hundred, the first of those open, and a button for the rest
+  expect(el.querySelectorAll("*").length).toBeLessThan(3000);
+  const list = el.querySelectorAll("details")[1]!;
+  const rows = () => [...list.children].filter((row) => row.matches("div"));
+  const more = [...list.children].at(-1) as HTMLButtonElement;
+  const said = (n: number) => new Intl.NumberFormat().format(n);
+  expect([rows().length, more.type, more.textContent]).toEqual([100, "button", `100 more of ${said(11_150)}`]);
+  expect(rows()[0]!.textContent).toBe('0: {4}id: 0name: "Player 0"in: [3]0: 11: 22: 3score: {1}goals: 0');
+  expect(el.textContent).toEndWith('last: "one"');
+  // one of the rest is closed, with nothing in it until it is opened, and then what it holds is
+  const closed = rows()[99]!.querySelector("details")!;
+  expect([closed.open, closed.textContent]).toEqual([false, "{4}"]);
+  closed.open = true;
+  closed.dispatchEvent(new Event("toggle"));
+  expect(closed.textContent).toBe('{4}id: 99name: "Player 99"in: [3]0: 11: 22: 3score: {1}goals: 4');
+  // the next hundred, and the last of them all, once
+  more.click();
+  expect([rows().length, more.textContent]).toEqual([200, `100 more of ${said(11_050)}`]);
+  const few = shown(
+    "tree",
+    Array.from({ length: 130 }, (_, n) => n),
+  );
+  const rest = few.querySelector("button")!;
+  expect(rest.textContent).toBe("30 more");
+  rest.click();
+  expect([few.querySelectorAll("div").length, few.querySelector("button")]).toEqual([130, null]);
+  expect(few.querySelectorAll("div")[129]!.textContent).toBe("129: 129");
+});
+
 test("a line of numbers, or of pairs whose last is the number, with its last, low and high; anything else says so", () => {
+  // however many
+  const many = shown(
+    "line",
+    Array.from({ length: 1_000_000 }, (_, n) => n % 7),
+  );
+  expect(many.querySelector("small")!.textContent).toEndWith("low 0, high 6");
   const line = shown("line", [1, 3, 2]);
   expect(line.querySelector("polyline")!.getAttribute("points")).toBe("0.0,76.0 150.0,4.0 300.0,40.0");
   expect(line.querySelector("small")!.textContent).toBe("last 2, low 1, high 3");

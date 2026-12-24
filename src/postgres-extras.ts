@@ -40,6 +40,7 @@ import {
   checkMax,
   comesFirst,
   DEFAULT_SKIP,
+  MOST_HELD,
   namedBy,
   saidOf,
   setBeside,
@@ -893,11 +894,16 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
         insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data)
         values (${who}, ${w.doc}, ${w.kind}, ${keyJson}::text::jsonb, ${op}, ${undoData}, ${redoData})
       `;
-      // a member and their agents have `max` between them, as the member steps back through them all
+      // a member and their agents have `max` between them, as the member steps back through them all, and `MOST_HELD`
       await tx`
         delete from catboat_undo
         where id in (
-          select id from catboat_undo where who = any(${all}::text[]) and undone = 0 order by id desc offset ${max}
+          select id from (
+            select id, row_number() over last as nth,
+              sum(coalesce(octet_length(undo_data), 0) + coalesce(octet_length(redo_data), 0)) over last as held
+            from catboat_undo where who = any(${all}::text[]) and undone = 0
+            window last as (order by id desc)
+          ) s where nth > ${max} or nth > 1 and held > ${MOST_HELD}
         )
       `;
     };

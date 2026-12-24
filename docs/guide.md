@@ -464,7 +464,7 @@ imports a module that shows compute (`COMPUTE_MODULES` in `src/public-modules.ts
 path of words, as `price` or `cart/total`), a value (JSON) or a formula over other cells, a media type, who else may
 read it, and, for a value, when it was last written (a formula keeps no time: what it reads keeps it, and a page that
 says when shows the time of the cell it reads, as the harbour does for the weather it reads from another's). `cells`
-is a member's own, each an `a-cell` keyed by its name, its fields `name`, `json` (its value as JSON text, at most 1
+is a member's own, each an `a-cell` keyed by its name, its fields `name`, `json` (its value as JSON text, at most 5
 MiB), `formula`, `type`, `error` (why its formula couldn't be worked out, or its source can't run: its value is the last
 it had), `trouble` (why its value isn't up to date, below), `shared` (member ids, as numbers, or `"*"` for everyone),
 `with` (those members' names) and `at`; a change that says each field as it is writes nothing. A cell is added by the same fields, so one
@@ -621,7 +621,7 @@ they share it, to read alone. The headcount's total is one. `catboat/the-cells`,
 as cards, and after them what other members share with them (`cells/*`), each to read alone, with whose it is and how a
 formula names it. A card's front is its name, its type and way,
 its formula, and its value drawn by a reader of its way (`src/shows.ts`: `show-text`, `show-number`, `show-money`,
-`show-markdown`, `show-tree`, `show-line`); a way no reader is defined for is drawn as a tree, a long string in it folded. Edit, or Add a cell,
+`show-markdown`, `show-tree`, `show-line`); a way no reader is defined for is drawn as a tree, a long string in it folded, and of a large value only the beginning open: the rest is drawn as it is opened, a long list a hundred at a time. Edit, or Add a cell,
 turns a card to its back, where its type is chosen before its value is written (text, number, markdown, JSON, a
 formula, code or a source), and what is written is read as that type alone, never guessed at: a postcode written as text stays text,
 and a number is refused unless it is written as one. The ways offered are its type's; the one chosen is kept in its
@@ -909,7 +909,7 @@ const { s } = app(db, sql, { root, undo: true }); // or undo: { max: 50, skip: [
   deletes their ledger rows and their agents'; removing an agent's link gives its rows to its member, under its name;
   each by a trigger on the table, so the same however they are removed. Preview's copy attaches compute before undo, as the app does.
 - **Whose:** A member steps through their own changes and those of the agents whose links they made, the newest first;
-  an agent, through its own alone. The last 50 are kept, of a member and their agents together (`max`). `lastBy` and `nextBy` name the agent whose change is next, and are null for one's own.
+  an agent, through its own alone. The last 50 are kept, of a member and their agents together (`max`), or fewer where they hold more than 32 MiB between them, but always the last. `lastBy` and `nextBy` name the agent whose change is next, and are null for one's own.
   `lastId` and `nextId` are those steps. A write may name the step it means (`{"step": "undo", "id": 42}`), as the
   buttons do: where another, anyone's, has been written since, it is refused, and says whose comes first. A member's own write ends what they and
   their agents could redo; an agent's ends what they could of the thing it wrote, and leaves the rest.

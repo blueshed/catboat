@@ -60,13 +60,26 @@ function member(timers: Timers, reach: { web?: Web; mayNot?: () => string | unde
   const setBy = new Map<string, string>();
   const types = new Map<string, string | undefined>();
   const errors = new Map<string, string>();
-  const hears = new Set<(depth: number) => void>();
+  const hears = new Set<() => void>();
   const taps = new Set<() => void>();
+  /** The cells worked out from others, and how: in the change that changed those, as the store's are. */
+  const formulas = new Map<string, () => Json>();
+  /** How deep the last source's set to change each cell was, and which of them all; and the last each source asked of. */
+  const sets = new Map<string, { depth: number; nth: number }>();
+  const asked = new Map<string, number>();
+  let nth = 0;
   const fault = { on: false, say: false };
   // each change is told at once to what taps, and heard after, as the store's commits are
-  const told = (depth = 0) => {
+  const told = (set?: { cell: string; depth: number }) => {
+    if (set) sets.set(set.cell, { depth: set.depth, nth: ++nth });
+    for (const [p, work] of formulas) {
+      const value = work();
+      if (JSON.stringify(value) === JSON.stringify(values.get(p))) continue;
+      values.set(p, value);
+      if (set) sets.set(p, { depth: set.depth, nth });
+    }
     for (const see of [...taps]) see();
-    queueMicrotask(() => [...hears].forEach((hear) => hear(depth)));
+    queueMicrotask(() => [...hears].forEach((hear) => hear()));
   };
   const path = (p: string) => p.replace(/^~\//, "");
   /** Each post source's last post, and each credential's day, kept as the store keeps them. */
@@ -103,13 +116,19 @@ function member(timers: Timers, reach: { web?: Web; mayNot?: () => string | unde
     set: (p, value, type, by) => {
       if (fault.on) return Promise.reject(new Error("the disk is full"));
       // as the store checks it: set only while its entry says what it said as it began
-      if (JSON.stringify(values.get(`sources/${by.id}`)) !== by.said) return Promise.resolve();
+      if (JSON.stringify(values.get(`sources/${by.id}`)) !== by.said) return Promise.resolve(false);
       values.set(path(p), value);
       at.set(path(p), timers.now().toISOString());
       setBy.set(path(p), by.id);
       types.set(path(p), type);
-      told(by.depth);
-      return Promise.resolve();
+      told({ cell: path(p), depth: by.depth });
+      return Promise.resolve(true);
+    },
+    depth: (id, p) => {
+      const since = asked.get(id) ?? 0;
+      asked.set(id, nth);
+      const deep = [...sets].filter(([cell, set]) => set.nth > since && (p === undefined || cell === path(p)));
+      return Math.max(0, ...deep.map(([, { depth }]) => depth));
     },
     say: (id, why, into) => {
       if (fault.say) return Promise.reject(new Error("the disk is full"));
@@ -130,15 +149,8 @@ function member(timers: Timers, reach: { web?: Web; mayNot?: () => string | unde
     why: (id: string) => errors.get(id),
     /** Ask a source to run at once. */
     run: (id: string) => (runs.set(id, (runs.get(id) ?? 0) + 1), told()),
-    /** A formula: `p` worked out from other cells as each change is heard, in the commit heard, as deep. */
-    formula: (p: string, work: () => Json) =>
-      hears.add((depth) => {
-        const value = work();
-        if (JSON.stringify(value) === JSON.stringify(values.get(path(p)))) return;
-        values.set(path(p), value);
-        setBy.delete(path(p));
-        told(depth);
-      }),
+    /** A formula: `p` worked out from other cells. */
+    formula: (p: string, work: () => Json) => (formulas.set(path(p), work), told()),
   };
   const stop = sources(cells, timers, reach);
   return { me, stop, fault, hears, at, cells, kept, days, late, unlate, troubled };
@@ -458,7 +470,9 @@ test("a source fed by what it sets stops, and says so; a doc source reads no cel
   const { timers } = clock();
   let sets = 0;
   // a doc that holds what the source sets, so each set reads anew
-  const { me, cells } = member(timers, { docs: { read: () => ({ n: ++sets, at: me.get("~/loop") ?? null }) } });
+  const { me, cells } = member(timers, {
+    docs: { read: () => Promise.resolve({ things: { n: ++sets, at: me.get("~/loop") ?? null }, cells: true }) },
+  });
   me.set("~/sources/loop", { kind: "doc", doc: "mine", into: "~/loop" });
   await Bun.sleep(30);
   expect(sets).toBe(DEEPEST + 1);
@@ -574,6 +588,40 @@ test("a wait longer than a timer takes (a schedule a month off) is waited in ste
   }
 });
 
+test("a source isn't said to feed itself for how often what it reads is changed, only for changing that itself", async () => {
+  const { timers } = clock();
+  let things = 0;
+  const { me, cells } = member(timers, { docs: { read: () => Promise.resolve({ things, cells: false }) } });
+  // each set is slow to be kept, so what is written meanwhile is heard with it; two bags of cells of their own, and a doc
+  const set = cells.set.bind(cells);
+  cells.set = (...of) => Bun.sleep(1).then(() => set(...of));
+  for (const n of ["a", "b"]) {
+    me.set(`~/${n}`, 0);
+    me.set(`~/sources/${n}`, { kind: "bag", from: `~/${n}`, into: `~/seen-${n}`, keep: 500 });
+  }
+  me.set("~/sources/doc", { kind: "doc", doc: "mine", into: "~/mine" });
+  await settled();
+  for (let i = 1; i <= 40; i++) {
+    things = i;
+    for (const n of ["a", "b"]) me.set(`~/${n}`, i);
+    await Bun.sleep(1);
+  }
+  await Bun.sleep(20);
+  expect(["a", "b", "doc"].map(me.why)).toEqual([undefined, undefined, undefined]);
+  for (const n of ["a", "b"]) expect(me.get(`~/seen-${n}`)).toEqual(Array.from({ length: 41 }, (_, i) => i));
+  expect(me.get("~/mine")).toBe(40);
+  // one of what it sets does, however else that changes: it stops
+  me.formula("~/round", () => [me.get("~/a") ?? null, (me.get("~/seen-round") as Json[] | undefined)?.length ?? 0]);
+  me.set("~/sources/round", { kind: "bag", from: "~/round", into: "~/seen-round", keep: 500 });
+  for (let i = 0; i < 40; i++) {
+    me.set("~/a", -i);
+    await Bun.sleep(1);
+  }
+  await Bun.sleep(40);
+  expect(me.why("round")).toBe(`it feeds itself, round about, ${DEEPEST} times: it stops until it is changed`);
+  expect(me.why("a")).toBeUndefined();
+});
+
 test("a doc source sets the doc's things, and again only when a write changes how it reads", async () => {
   const { timers } = clock();
   let things: Json = [{ kind: "item", key: 1, fields: { text: "milk" } }];
@@ -582,7 +630,7 @@ test("a doc source sets the doc's things, and again only when a write changes ho
     read: (doc) => {
       reads++;
       if (doc !== "list/1") throw new Error(`no doc called ${doc}`);
-      return things;
+      return Promise.resolve({ things, cells: false });
     },
   };
   const { me, stop, hears, fault } = member(timers, { docs });
@@ -592,30 +640,30 @@ test("a doc source sets the doc's things, and again only when a write changes ho
   expect([me.get("~/list"), me.type("~/list")]).toEqual([things, "application/json"]);
   expect(me.why("gone")).toBe("no doc called list/9");
   things = [...(things as Json[]), { kind: "item", key: 2, fields: { text: "eggs" } }];
-  for (const hear of hears) hear(0);
+  for (const hear of hears) hear();
   await settled();
   expect(me.get("~/list")).toHaveLength(2);
   // a write that changes nothing it reads sets nothing
   const before = reads;
-  for (const hear of hears) hear(0);
+  for (const hear of hears) hear();
   await settled();
   expect(reads).toBe(before + 2); // once by each doc source
   // one whose cell can't be set says why
   fault.on = true;
   things = [];
-  for (const hear of hears) hear(0);
+  for (const hear of hears) hear();
   await settled();
   expect(me.why("list")).toBe("the disk is full");
   // what wasn't kept is written at the next commit, though the doc is as it was then
   fault.on = false;
-  for (const hear of hears) hear(0);
+  for (const hear of hears) hear();
   await settled();
   expect([me.get("~/list"), me.why("list")]).toEqual([[], undefined]);
   // a doc that can no longer be read says why
   docs.read = () => {
     throw new Error("the doc is gone");
   };
-  for (const hear of hears) hear(0);
+  for (const hear of hears) hear();
   await settled();
   expect(me.why("list")).toBe("the doc is gone");
   stop();
@@ -764,7 +812,6 @@ test("a post fed by what it answers stops before it posts past the tenth, and sa
   const { me } = member(timers, { web });
   // a formula that reads the answer into what is asked
   me.formula("~/ask", () => ((me.get("~/answer") as number | undefined) ?? 0) + 1);
-  me.set("~/ask", 1);
   me.set("~/sources/p", { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" });
   for (let i = 0; i < 15; i++) await move(POST_GAP);
   expect([n, me.why("p")]).toEqual([
@@ -975,6 +1022,40 @@ test("a post changed or asked to run while it is out sends nothing beside it: it
   expect([out.length, me.get("~/answer")]).toEqual([6, "the same"]);
 });
 
+test("an answer that comes as its post's entry is changed is kept by the one after it, and not asked for again", async () => {
+  const { timers, move } = clock();
+  let asked = 0;
+  const { me, cells, kept } = member(timers, { web: () => Promise.resolve(`answer ${++asked}`) });
+  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
+  // changed as each answer is about to be kept: twice, so the one after it can't keep it either
+  const changes: Json[] = [
+    { ...post, headers: {} },
+    { ...post, credential: "b" },
+  ];
+  const set = cells.set.bind(cells);
+  cells.set = async (...of) => {
+    const change = changes.shift();
+    if (change) me.set("~/sources/p", change);
+    return set(...of);
+  };
+  me.set("~/ask", "q");
+  me.set("~/sources/p", post);
+  await settled();
+  await move(10 * POST_GAP);
+  expect([asked, me.get("~/answer"), me.why("p"), kept.get("p")!.done]).toEqual([1, "answer 1", undefined, true]);
+  // and goes on from there
+  me.set("~/ask", "r");
+  await move(POST_GAP);
+  expect([asked, me.get("~/answer")]).toEqual([2, "answer 2"]);
+  // changed to ask elsewhere, that answer is no answer to it: it asks there
+  changes.push({ ...post, url: "https://b.example/" });
+  me.set("~/ask", "s");
+  await move(POST_GAP);
+  expect([asked, me.get("~/answer")]).toEqual([3, "answer 2"]);
+  await move(POST_GAP);
+  expect([asked, me.get("~/answer")]).toEqual([4, "answer 4"]);
+});
+
 test("an answer that can't be kept, to a post whose source was started again while it was out, says why", async () => {
   const { timers } = clock();
   let answer = (_: Json) => {};
@@ -1090,7 +1171,7 @@ test("a post with a credential that may not says why, sends and counts nothing, 
   await settled();
   expect([n, me.why("p"), kept.has("p")]).toEqual([0, "a may not post", false]);
   held = undefined;
-  for (const hear of hears) hear(0);
+  for (const hear of hears) hear();
   await settled();
   expect([n, me.why("p"), me.get("~/answer")]).toEqual([1, undefined, 1]);
   // held again, then with nothing to ask: it says why no more

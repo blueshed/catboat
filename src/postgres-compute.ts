@@ -211,7 +211,7 @@ function computeCopy(secret: string) {
       const all: Due = [...had, value === undefined ? [last + 1] : [last + 1, value]];
       // one that can't run keeps none of them: no more is held for it than a cell may hold
       let text = JSON.stringify(all);
-      while (all.length > 1 && text.length > MAX_VALUE) {
+      while (all.length > 1 && Buffer.byteLength(text) > MAX_VALUE) {
         all.splice(0, Math.ceil(all.length / 2));
         text = JSON.stringify(all);
       }
@@ -494,7 +494,7 @@ async function leads(s: Catboat, store: PostgresDocStore, copy: LiveCopy, option
     async read(who, doc) {
       if (!(await hooks.hasView(doc))) throw noDoc(doc);
       const things = (await s.readAsync(who, doc)) as Json;
-      return { things, reads: readsOf(await hooks.partsOf(viewOf(doc))) };
+      return { things, ...readsOf(await hooks.partsOf(viewOf(doc))) };
     },
   };
 

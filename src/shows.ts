@@ -91,18 +91,23 @@ function inline(text: string) {
 }
 
 /** JSON as a tree: each object and list a fold, open, of its keys and what each holds; and a long string one, closed, so
- * a service's answer isn't hidden by what it signs it with. */
+ * a service's answer isn't hidden by what it signs it with. Of a large value only the beginning is open: the rest is
+ * folds, each drawn as it is opened, and a long list is drawn a part at a time. */
 class ShowTree extends Show {
   protected draw(value: unknown) {
-    this.replaceChildren(tree(value));
+    this.replaceChildren(tree(value, { left: OPEN }));
   }
 }
+
+/** How many keys the tree draws open at once, in all its folds; and how many of one fold's. */
+const OPEN = 500;
+const AT_ONCE = 100;
 
 /** How long a string is, as JSON, before the tree folds it, and how much of it the fold says. */
 const LONG = 200;
 const SAID = 40;
 
-function tree(value: unknown): Node {
+function tree(value: unknown, room: { left: number }): Node {
   if (value === null || typeof value !== "object") {
     const leaf = document.createElement("span");
     leaf.textContent = JSON.stringify(value) ?? "nothing";
@@ -115,18 +120,45 @@ function tree(value: unknown): Node {
     return fold;
   }
   const fold = document.createElement("details");
-  fold.open = true;
   const keys = Object.keys(value);
   const summary = document.createElement("summary");
   summary.textContent = Array.isArray(value) ? `[${keys.length}]` : `{${keys.length}}`;
   fold.append(summary);
-  for (const key of keys) {
-    const row = document.createElement("div");
-    const name = document.createElement("b");
-    name.textContent = `${key}: `;
-    row.append(name, tree((value as Record<string, unknown>)[key]));
-    fold.append(row);
-  }
+  let drawn = 0;
+  /** The next of its keys, and what each holds. */
+  const next = (room: { left: number }) => {
+    const now = keys.slice(drawn, (drawn += AT_ONCE));
+    room.left -= now.length;
+    return now.map((key) => {
+      const row = document.createElement("div");
+      const name = document.createElement("b");
+      name.textContent = `${key}: `;
+      row.append(name, tree((value as Record<string, unknown>)[key], room));
+      return row;
+    });
+  };
+  const fill = (room: { left: number }) => {
+    fold.append(...next(room));
+    if (drawn >= keys.length) return;
+    const more = document.createElement("button");
+    more.type = "button";
+    const says = () => {
+      const left = keys.length - drawn;
+      const words = (n: number) => new Intl.NumberFormat().format(n);
+      more.textContent = left > AT_ONCE ? `${words(AT_ONCE)} more of ${words(left)}` : `${words(left)} more`;
+    };
+    more.addEventListener("click", () => {
+      more.before(...next({ left: OPEN }));
+      if (drawn < keys.length) says();
+      else more.remove();
+    });
+    says();
+    fold.append(more);
+  };
+  if (room.left > 0) {
+    fold.open = true;
+    fill(room);
+  } else fold.addEventListener("toggle", () => fill({ left: OPEN }), { once: true });
   return fold;
 }
 
@@ -140,7 +172,7 @@ class ShowLine extends Show {
     if (ys.length < 2 || !ys.every((y) => typeof y === "number" && Number.isFinite(y)))
       return void (this.textContent = "a line shows a list of two numbers or more");
     const numbers = ys as number[];
-    const [low, high] = [Math.min(...numbers), Math.max(...numbers)];
+    const [low, high] = [numbers.reduce((a, b) => Math.min(a, b)), numbers.reduce((a, b) => Math.max(a, b))];
     const points = numbers
       .map(
         (y, i) =>

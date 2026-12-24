@@ -271,6 +271,21 @@ onBoth(
   { max: 3 },
 );
 
+onBoth("steps that hold much are fewer: the oldest go, but never the last", async (w) => {
+  const long = (letter: string) => letter.repeat(5 << 20);
+  await w.add(1, "short");
+  await w.rename(1, "short", long("a"));
+  // what it was and is, each way: twice 5 MiB from a short name, and four times from a long one
+  expect((await w.history(1))![0]).toBe(2);
+  await w.rename(1, long("a"), long("b"));
+  await w.rename(1, long("b"), long("c"));
+  expect((await w.history(1))![0]).toBe(1);
+  expect(await w.undo(1)).toBe("");
+  expect((await w.names()) === long("b")).toBe(true);
+  expect([await w.undo(1), await w.redo(1)]).toEqual(["nothing to undo", ""]);
+  expect((await w.names()) === long("c")).toBe(true);
+});
+
 onBoth("in a doc of each member's own, taking one away leaves another's of the same name theirs to undo", async (w) => {
   for (const who of [1, w.sam]) {
     await w.add(who, "motto", "a-word", "words", { said: "calm" });

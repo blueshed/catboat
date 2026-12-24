@@ -183,8 +183,8 @@ test("an assembly that needs a name another live one needs to be something else 
 });
 
 /** Why a formula can't be worked out, as its trial says it. */
-const broken = (name: string, words: string, file = "a.needs.json") =>
-  `${file}: ${name}: its formula can't be worked out from the values and examples here: ${words}`;
+const broken = (name: string, words: string) =>
+  `${name}: its formula can't be worked out from the values and examples here: ${words}`;
 const fetches = (into: string, example?: unknown) => ({
   json: { kind: "fetch", url: "https://a.example/", every: 60_000, into },
   ...(example !== undefined && { example }),
@@ -199,9 +199,15 @@ const league = (has: string, players?: unknown) => ({
 const TRAP = "{./players}[id] != null";
 
 test("the formulas an assembly needs are worked out from its values and its sources' examples", () => {
-  const comes = (cells: object) => {
-    const { fails, unsaid } = workedOut(new Map([["a.needs.json", JSON.stringify({ cells })]]));
-    return [fails.map((f) => f.why), unsaid.map((u) => u.what)];
+  const comes = (...files: object[]) => {
+    const code = files.map((cells, i) => [`${"abc"[i]}.needs.json`, JSON.stringify({ cells })] as const);
+    // the same in whatever order the files come: each cell is what the first of them by name says
+    const [is, back] = [code, code.toReversed()].map((of) => {
+      const { fails, unsaid } = workedOut(new Map(of));
+      return [fails.map((f) => f.why), [...new Set(unsaid.map((u) => u.what))]];
+    });
+    expect(back).toEqual(is);
+    return is!;
   };
   const players = { "7": { pos: 1 } };
   // one that can't be is said, before what fails for reading it: here the player with no entry isn't `null`
@@ -226,6 +232,17 @@ test("the formulas an assembly needs are worked out from its values and its sour
     [],
     ["~/guests", "/2/guests"],
   ]);
+  // a value two files say is the first's, by name, as Needs sets it up, and what a source brings is as either says
+  const counts = (list: unknown) => ({ list: { json: list }, count: { formula: "{~/list}.length" } });
+  expect(comes(counts([]), { list: { json: null } })).toEqual([[], []]);
+  expect(comes(counts(null), { list: { json: [] } })).toEqual([[broken("count", "can't read .length of null")], []]);
+  expect(comes(league(TRAP), { "sources/players": fetches("~/league/players", players) })[0]).toHaveLength(2);
+  // a cell there is what is read, whatever is below it; and none has the number of nobody
+  const app = { app: { json: { ok: 1 } }, "sources/child": fetches("~/app/child") };
+  expect(comes({ ...app, a: { formula: "{~/app}.nope.boom" } })[0]).toHaveLength(1);
+  expect(comes({ ...app, a: { formula: "{~/app/child}.boom" } })[1]).toEqual(["sources/child (give it an `example`)"]);
+  expect(comes({ ...app, a: { formula: "{~/app/ok}.boom.boom" } })[0]).toHaveLength(1);
+  expect(comes({ ...app, a: { formula: "{/0/app}.nope.boom" } })).toEqual([[], ["/0/app"]]);
   // a source's cell may be said beside it, everyone's is one member's here, and a path that leads nowhere is nothing
   const bag = { json: { kind: "bag", from: "~/limit", into: "~/limits" } };
   expect(
@@ -248,8 +265,9 @@ test("an assembly with a formula that can't be worked out from its examples fail
     return tested;
   };
   const players = { "7": { pos: 1 } };
-  const fails = `It fails on a copy of the store: ${broken("league/results", "can't read .pos of undefined")}`;
-  expect(await tried("a.needs.json", league(TRAP, players))).toBe(fails);
+  const fails = (file: string) =>
+    `It fails on a copy of the store: ${file}: ${broken("league/results", "can't read .pos of undefined")}`;
+  expect(await tried("a.needs.json", league(TRAP, players))).toBe(fails("a.needs.json"));
   // with no example it runs, and whoever wrote it is told what that leaves untried
   expect(await tried("a.needs.json", league(TRAP))).toEndWith(
     "Preview is where both are. What reads these wasn't worked out, as nothing here says what they hold: sources/players (give it an `example`).",
@@ -259,7 +277,10 @@ test("an assembly with a formula that can't be worked out from its examples fail
     JSON.stringify({ cells: league(TRAP, players) }),
   ]);
   expect(await tried("b.needs.json", { twice: { formula: "2 * 2" } })).toEndWith("Preview is where both are.");
-  expect(await tried("a.needs.json", { ...league(TRAP, players), more: { json: 1 } })).toBe(fails);
+  expect(await tried("a.needs.json", { ...league(TRAP, players), more: { json: 1 } })).toBe(fails("a.needs.json"));
+  // and as another file says it, whichever of the two comes first by name
+  for (const file of ["0", "z"].map((n) => `n${n}.needs.json`).concat("a-first.needs.json"))
+    expect(await tried(file, league(TRAP, players))).toBe(fails(file));
 });
 
 test("a store from before needs is brought forward: its code kept, and a needs file let in", () => {

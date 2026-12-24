@@ -712,6 +712,76 @@ test("a bag keeps each value its from was written as, though the writes come tog
   expect(cells(s, 1).seen).toEqual([0, 2, 4, 6]);
 });
 
+test("a bag and a doc source keep up with what changes many times very quickly, and one fed by what it sets stops", async () => {
+  const { s } = start();
+  const source = (id: string, said: object) => add(s, 1, { name: `sources/${id}`, json: JSON.stringify(said) });
+  add(s, 1, { name: "guests", json: "0" });
+  source("seen", { kind: "bag", from: "~/guests", into: "~/seen", keep: 500 });
+  source("who", { kind: "doc", doc: "members", into: "~/who" });
+  await until(() => cells(s, 1).seen && cells(s, 1).who);
+  for (let n = 1; n <= 40; n++) {
+    edit(s, 1, "guests", { json: String(n) });
+    s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: `Alice ${n}` } });
+    await Bun.sleep(1);
+  }
+  await until(() => cells(s, 1).seen.length === 41 && JSON.stringify(cells(s, 1).who).includes("Alice 40"));
+  expect(cells(s, 1).seen).toEqual(Array.from({ length: 41 }, (_, n) => n));
+  const why = (id: string) => (s.read(1, "cells") as any[]).find((t) => t.key === `sources/${id}`).fields.error;
+  expect([why("seen"), why("who")]).toEqual([null, null]);
+  // round about, by a formula that reads what the bag keeps, while what else it reads changes too
+  add(s, 1, { name: "round", formula: "[{~/guests}, ({~/rounds} ?? []).length]" });
+  source("rounds", { kind: "bag", from: "~/round", into: "~/rounds", keep: 500 });
+  for (let n = 1; n <= 20; n++) {
+    edit(s, 1, "guests", { json: String(-n) });
+    await Bun.sleep(1);
+  }
+  await until(() => why("rounds"));
+  expect(why("rounds")).toBe("it feeds itself, round about, 10 times: it stops until it is changed");
+  expect(why("seen")).toBeNull();
+});
+
+test("an answer that comes as its post is changed is kept, and not asked for again", async () => {
+  const db = database(":memory:");
+  let asked = 0;
+  const answers: ((answer: Response) => void)[] = [];
+  const net: Net = {
+    lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
+    fetch: () => (asked++, new Promise((answer) => answers.push(answer))),
+  };
+  const { timers, tick } = ticking();
+  const { s } = start(db, { net, timers });
+  s.write(1, {
+    doc: "credentials",
+    kind: "a-credential",
+    fields: { name: "k", host: "q.example", header: "X-Key", value: "v", posts: true },
+  });
+  /** The entry, said one way or another: it asks the same of the same address. */
+  const post = (n: number) =>
+    JSON.stringify({
+      ...{ kind: "post", url: "https://q.example/", from: "~/ask", into: "~/answer", credential: "k" },
+      headers: { [n % 2 ? "X-N" : "x-n"]: "1" },
+    });
+  add(s, 1, { name: "sources/p", json: post(0) });
+  // changed once, a turn later each time from as its answer comes: until that is kept, it is kept and not asked again
+  for (let n = 1; ; n++) {
+    if (n === 1) add(s, 1, { name: "ask", json: "1" });
+    else edit(s, 1, "ask", { json: String(n) });
+    tick(120_000);
+    await until(() => answers.length);
+    const was = asked;
+    answers.shift()!(Response.json(n));
+    for (let turn = 1; turn < n; turn++) await (turn < 8 ? new Promise(setImmediate) : Bun.sleep(1));
+    const kept = cells(s, 1).answer === n;
+    edit(s, 1, "sources/p", { json: post(n) });
+    await until(() => cells(s, 1).answer === n);
+    tick(120_000);
+    await Bun.sleep(5);
+    // changed once it is kept, it is asked anew
+    if (kept) break;
+    expect([n, asked]).toEqual([n, was]);
+  }
+});
+
 test("what a source answers once it, or its member, is taken away sets nothing; and what it sets keeps the way it shows", async () => {
   const db = database(":memory:");
   const answers: ((answer: Response) => void)[] = [];

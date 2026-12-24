@@ -57,6 +57,10 @@ export function checkMax(max: number) {
   return max;
 }
 
+/** The most that the steps of a member and their agents hold between them, in bytes: past it the oldest go, but never the
+ * last. A step holds what it changed as it was and as it is, each way, so one of a cell of 5 MiB is about 20. */
+export const MOST_HELD = 32 << 20;
+
 /** Why a step asked for by its id isn't taken: another, whose it says, has been written since. */
 export const comesFirst = (whose: string | null, isUndo: boolean) =>
   `a change of ${whose == null ? "your own" : `${whose}'s`} comes first now: press ${isUndo ? "Undo" : "Redo"} again if you mean it`;
@@ -457,11 +461,14 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
       on.query(
         `insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data) values (?, ?, ?, ?, ?, ?, ?)`,
       ).run(who, w.doc, w.kind, key, op, undoData, redoData);
-      // a member and their agents have `max` between them, as the member steps back through them all
+      // a member and their agents have `max` between them, as the member steps back through them all, and `MOST_HELD`
       on.query(
-        `delete from catboat_undo where id in (select id from catboat_undo
-           where who in (select value from json_each(?)) and undone = 0 order by id desc limit -1 offset ?)`,
-      ).run(among(all), max);
+        `delete from catboat_undo where id in (select id from (
+           select id, row_number() over last nth,
+             sum(coalesce(octet_length(undo_data), 0) + coalesce(octet_length(redo_data), 0)) over last held
+           from catboat_undo where who in (select value from json_each(?)) and undone = 0
+           window last as (order by id desc)) where nth > ? or nth > 1 and held > ?)`,
+      ).run(among(all), max, MOST_HELD);
     };
 
     if (w.key == null) {

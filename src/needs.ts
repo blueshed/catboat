@@ -99,7 +99,7 @@ export function needed(text: string): Needs {
       }
     }
     for (const value of [json, example])
-      if (value !== undefined && new TextEncoder().encode(JSON.stringify(value)).length > MAX_VALUE)
+      if (value !== undefined && Buffer.byteLength(JSON.stringify(value)) > MAX_VALUE)
         throw no(name, "a value is at most 5 MiB, as JSON");
     if (example !== undefined && !name.startsWith("sources/"))
       throw no(name, "an example is a source's: what it brings, for Preview to show");
@@ -180,43 +180,47 @@ export function heldNeeds(drafts: { name: string; code: string }[], live: { name
     }
 }
 
-/** Whether one path is the other, or below it. */
-const meet = (a: string, b: string) => `${a}/`.startsWith(`${b}/`) || `${b}/`.startsWith(`${a}/`);
-
 /** What the formulas in the needs files of some code come to, for a member who has set all of them up and whose sources
  * have each brought their `example`: worked out by compute itself, in a store of its own in memory. Those that can't be
- * are `fails`, by file, one that fails for reading another after it; and what they read that nothing says the value of
- * is `unsaid`, by file: a source with no example, or a cell no file has. What reads that isn't said to fail. */
+ * are `fails`, each with the files that say it, one that fails for reading another after it; and what they read that
+ * nothing says the value of is `unsaid`: a source with no example, or a cell no file has. What reads that isn't said to
+ * fail. */
 export function workedOut(code: Map<string, string>) {
-  const cells = new Map<string, CellNeed & { file: string }>();
-  for (const [file, text] of code)
+  // each cell as Needs sets it up, by the first file to say it (`needs.sql`), with every file that does
+  const cells = new Map<string, CellNeed & { files: string[] }>();
+  for (const [file, text] of [...code].sort(([a], [b]) => (a < b ? -1 : 1)))
     if (file.endsWith(".needs.json"))
       try {
-        for (const [name, need] of Object.entries(needed(text).cells)) cells.set(name, { ...need, file });
+        for (const [name, need] of Object.entries(needed(text).cells)) {
+          const first = cells.get(name);
+          first?.files.push(file);
+          if (!first) cells.set(name, { ...need, files: [file] });
+          else if (first.example === undefined) first.example = need.example;
+        }
       } catch {
         // live since before it was held to this (`heldNeeds`): it has nothing to work out
       }
-  const formulas = [...cells].flatMap(([name, { formula, file }]) =>
-    formula === undefined ? [] : { name, formula, file },
+  const formulas = [...cells].flatMap(([name, { formula, files }]) =>
+    formula === undefined ? [] : { name, formula, files },
   );
-  const fails: { file: string; why: string }[] = [];
-  const unsaid: { file: string; what: string }[] = [];
+  const fails: { files: string[]; why: string }[] = [];
+  const unsaid: { files: string[]; what: string }[] = [];
   if (!formulas.length) return { fails, unsaid };
 
   using db = new Database(":memory:");
   computeTables(db);
   // no member's number, so a cell read by a member's number is another's, whom nothing here says anything of
-  const ME = 0;
-  const put = (path: string, value: Json, formula?: string, shared: string[] = []) =>
+  const ME = Number.MAX_SAFE_INTEGER;
+  const put = (path: string, value: Json, formula?: string) =>
     db.run(
-      `insert into catboat_cell (member, path, value, formula, shared) values (?, ?, ?, ?, ?)
-       on conflict (member, path) do update set value = excluded.value`,
-      [ME, path, value === undefined ? null : JSON.stringify(value), formula ?? null, JSON.stringify(shared)],
+      `insert into catboat_cell (member, path, value, formula) values (?, ?, ?, ?)
+       on conflict (member, path) do update set value = excluded.value, formula = excluded.formula`,
+      [ME, path, value === undefined ? null : JSON.stringify(value), formula ?? null],
     );
   // each cell there is, and the source that feeds it, where nothing says what that brings
   const fed = new Map<string, string | undefined>();
-  for (const [name, { json, formula, shared }] of cells) {
-    put(name, json, formula, shared);
+  for (const [name, { json, formula }] of cells) {
+    put(name, json, formula);
     fed.set(name, undefined);
   }
   for (const [name, { json, example }] of cells) {
@@ -228,27 +232,33 @@ export function workedOut(code: Map<string, string>) {
   db.run(`insert or ignore into catboat_cell_dirty (member, path) select member, path from catboat_cell`);
   settle(db, true);
 
+  /** The cells a path reads, as a formula does: the one there, or those below it, or else the nearest above it. */
+  const read = (path: string) => {
+    if (fed.has(path)) return [path];
+    const below = [...fed.keys()].filter((p) => p.startsWith(`${path}/`));
+    const above = [...fed.keys()].filter((p) => path.startsWith(`${p}/`));
+    return below.length ? below : above.toSorted((a, b) => b.length - a.length).slice(0, 1);
+  };
   /** The cells each formula reads, and what it reads that is no cell here. */
   const reads = new Map(
     formulas.map(({ name, formula }) => {
-      const read = { cells: [] as string[], none: [] as string[] };
+      const has = { cells: [] as string[], none: [] as string[] };
       for (const { ref } of refs(formula, true)) {
         const to = resolve(ME, name, ref);
         if (!to) continue;
-        const there =
-          to.member === ME || to.member === "*" ? [...fed.keys()].filter((path) => meet(path, to.path)) : [];
-        read.cells.push(...there);
-        if (!there.length) read.none.push(to.member === ME ? `~/${to.path}` : ref);
+        const there = to.member === ME || to.member === "*" ? read(to.path) : [];
+        has.cells.push(...there);
+        if (!there.length) has.none.push(to.member === ME ? `~/${to.path}` : ref);
       }
-      return [name, read];
+      return [name, has];
     }),
   );
   /** What a formula reads that nothing says the value of, itself or by what it reads. */
   const without = (name: string, seen = new Set<string>()): string[] => {
-    const read = reads.get(name);
-    if (!read || seen.has(name)) return [];
+    const has = reads.get(name);
+    if (!has || seen.has(name)) return [];
     seen.add(name);
-    return [...read.none, ...read.cells.flatMap((path) => fed.get(path) ?? without(path, seen))];
+    return [...has.none, ...has.cells.flatMap((path) => fed.get(path) ?? without(path, seen))];
   };
   const errors = new Map(
     db
@@ -257,15 +267,14 @@ export function workedOut(code: Map<string, string>) {
       .map(({ path, error }) => [path, error]),
   );
   const after: typeof fails = [];
-  for (const { name, file } of formulas) {
+  for (const { name, files } of formulas) {
     const missing = without(name);
-    for (const what of missing)
-      if (!unsaid.some((u) => u.file === file && u.what === what)) unsaid.push({ file, what });
+    for (const what of missing) unsaid.push({ files, what });
     if (missing.length || !errors.has(name)) continue;
     const reader = reads.get(name)!.cells.some((path) => path !== name && errors.has(path));
     (reader ? after : fails).push({
-      file,
-      why: `${file}: ${name}: its formula can't be worked out from the values and examples here: ${errors.get(name)}`,
+      files,
+      why: `${name}: its formula can't be worked out from the values and examples here: ${errors.get(name)}`,
     });
   }
   return { fails: [...fails, ...after], unsaid };

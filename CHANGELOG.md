@@ -26,8 +26,8 @@ What changed, and may need something of you:
 
 - **Breaking:** a client of `/live` of your own, or a test that spells out what a socket hears or `s.write()` answers, takes
   `some: 1` and the changed fields (below).
-- **Undo reaches what a member's agents did**, and the last 50 steps are kept for a member and their agents together, where
-  they were kept for each.
+- **Undo reaches what a member's agents did**, and the last 50 steps, or 32 MiB of them, are kept for a member and their
+  agents together, where 50 were kept for each.
 - **An app with a doc of its own called `cells`, `credentials` or `needs`** starts without compute, and the log says which to
   rename.
 - **`$`, `@`, `:` and `#` outside quotes are refused in an assembly's SQL.**
@@ -37,11 +37,25 @@ What changed, and may need something of you:
 
 ### Each change
 
+- **Mend reviews 102 and 103 (`feedback/archive/102-ee1182f.md`, `feedback/103-ee1182f.md`; todos 464, 465, 469–473):**
+  - **A bag and a doc source keep up with what changes many times very quickly (464; `src/compute.ts`, `src/sources.ts`)**,
+    where they stopped, saying they fed themselves. One that does feed itself still stops.
+  - **A post's answer is kept though its entry is changed as it comes (465; `src/sources.ts`)**, where it was lost and the
+    same was posted again.
+  - **A trial works out each cell as Needs sets it up (469, 470; `src/needs.ts`, `src/assembly-sql.ts`)**: the first file to
+    say it, by name, and each path read as compute reads it.
+  - **A large cell's tree opens at once (471; `src/shows.ts`)**: its beginning is drawn, and the rest as it is opened, a list
+    a hundred at a time. 10,800 players in 4.8 MiB take 0.08 s where they took 54. A line of
+    a million numbers is drawn, where it was an error.
+  - **Undo keeps at most 32 MiB of steps, and always the last (473; `src/undo.ts`, `src/postgres-extras.ts`)**, where 50
+    edits of a cell of 5 MiB kept 1 GiB.
+  - **Left as they are:** text a formula puts together is at most 1,000,000 characters, which `src/compute.md` now says; and
+    `write(fields, form)`, which review 103 would have release the form as it did, was in no version.
 - **A trial works out the formulas an assembly needs (`src/needs.ts`, `src/assembly-sql.ts`)**, on SQLite and PostgreSQL,
   from its values and its sources' examples. One that can't be worked out fails the trial by its name, before anyone is
   asked to approve it. What reads a source with no example isn't tried, and whoever wrote it is told which.
-- **Mend reviews 100 and 101 (`feedback/archive/100-80faebb.md`, `feedback/101-80faebb.md`; todos 466–468):**
-  - **What couldn't be told on PostgreSQL is told whole at the next tick (466; `src/catboat.ts`).** Where it failed before it
+- **Mend reviews 100 and 101 (`feedback/archive/100-80faebb.md`, `feedback/archive/101-80faebb.md`; todos 466–468):**
+  - **What couldn't be told on PostgreSQL is told at the next tick (466; `src/catboat.ts`).** Where it failed before it
     was known which docs were behind, a page stayed as it was until the next write.
   - **A trial on PostgreSQL says where a doc reads every member (467; `src/members.pg.tables.sql`, `src/postgres.ts`)**, and
     who is asking is found by an index.

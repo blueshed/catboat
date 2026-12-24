@@ -102,8 +102,8 @@ type Post = {
 };
 type Source = Cron | Bag | Fetch | Doc | Post;
 
-/** What a doc source reads, as the member: a doc's things, or a promise of them, through its own view. */
-export type Docs = { read: (doc: string) => Json };
+/** What a doc source reads, as the member: a doc's things, through its own view, and whether that may read `cells`. */
+export type Docs = { read: (doc: string) => Promise<{ things: Json; cells: boolean }> };
 
 /** What is posted: a body, as JSON text, and the headers said beside it. */
 export type Sent = { body: string; headers?: Record<string, string> };
@@ -199,15 +199,15 @@ export function sourceOf(said: Json): Source | string {
   return 'kind is "cron", "bag", "fetch", "doc" or "post"';
 }
 
-/** Who sets a cell: the source by its id, as its entry said it (JSON text), and how many sets of sources, each heard
- * from the last, led to this one (1 for one a clock or a person's write began). */
+/** Who sets a cell: the source by its id, as its entry said it (JSON text), and how many sets of sources, each changing
+ * what the next one reads, led to this one (1 for one a clock or a person's write began). */
 export type By = { id: string; said: string; depth: number };
 
 /** A member's cells, as their sources reach them: what each entry under `sources/` says, by its id, and how often it has
  * been asked to run at once (none, never); what a path holds
  * and when it was set; a cell set by a source, with its type if one is said, only while its entry says what it said;
- * why a source can't run, said on its own cell; each change to the store, heard once it is committed, with the
- * depth of the deepest source's set among what is heard (0 for none); and each commit told at once, one by one, for
+ * why a source can't run, said on its own cell; each change to the store, heard once it is committed, and how deep a
+ * source's set was that changed what another reads; and each commit told at once, one by one, for
  * what must see each (a bag), before those heard together, with what a path has been since it was last asked. */
 export type Cells = {
   entries(): [string, Json, number?][];
@@ -216,7 +216,11 @@ export type Cells = {
   been(id: string, path: string): Json[];
   /** When source `id` last set `path`, where none has set it since. */
   since(id: string, path: string): string | undefined;
-  set(path: string, value: Json, type: string | undefined, by: By): Promise<unknown>;
+  /** Whether it was set: it isn't where the entry no longer says what it said. */
+  set(path: string, value: Json, type: string | undefined, by: By): Promise<boolean>;
+  /** How deep the set of a source was that has changed what `path` reads, or any cell where none is said, since source
+   * `id` last asked, the deepest of them; 0, none has: what else changes it begins anew. */
+  depth(id: string, path?: string): number;
   /** Say why source `id` can't run, on its own cell and on the one it feeds, `into`, which isn't kept up; or, with no
    * why, take it away from both. */
   say(id: string, why: string | undefined, into?: string): Promise<unknown>;
@@ -229,7 +233,7 @@ export type Cells = {
   day(credential: string): Day | undefined;
   /** Keep when post source `id` posted, and the day so far of the credential it posts with. */
   posted(id: string, posts: Posts, credential: string, day: Day): Promise<unknown>;
-  heard(hear: (depth: number) => void): () => void;
+  heard(hear: () => void): () => void;
   tap(see: () => void): () => void;
 };
 
@@ -242,13 +246,13 @@ export type Posts = { last: number; sent?: string; done?: boolean; next?: number
 export type Day = { day: number; posts: number };
 const hashed = (body: string) => new Bun.CryptoHasher("sha256").update(body).digest("base64");
 
-/** The most sets of sources, each heard from the last, that one change leads to: a source past it feeds itself, round
- * about, and stops until it is changed. */
+/** The most sets of sources, each changing what the next reads, that one change leads to: a source past it feeds itself,
+ * round about, and stops until it is changed. */
 export const DEEPEST = 10;
 
-/** A post that was out as its source was started again: what it asked, and `where` (its address and headers), once
- * answered, and the answer where the source that asked was stopped before it could keep it; nothing, where it wasn't
- * answered. */
+/** A post that was out as its source was changed or started again: what it asked, and `where` (its address and headers),
+ * once answered, and the answer where the source that asked couldn't keep it, for the one after it to; nothing, where it
+ * wasn't answered. */
 type Flown = { asks: string; where: string; answer?: { value: Json; type: string; depth: number } } | undefined;
 
 /** What each source sets its cell as: the time is words, and what a bag or a doc holds is JSON; a fetch's is JSON or
@@ -272,7 +276,7 @@ export function sources(
   const running = new Map<string, { said: string; asked: number; stop: () => void }>();
   /** How often each entry had been asked to run at once, when last looked at: one asked since is. */
   const ran = new Map<string, number>();
-  /** Each post being answered, by its entry's id: one started again while it is out waits for it. */
+  /** Each post being answered, or whose answer is still to be kept, by its entry's id: one started again waits for it. */
   const flights = new Map<string, Promise<Flown>>();
   /** Each credential's day, once posted with: counted here as each post is sent, and kept by the store after. */
   const days = new Map<string, Day>();
@@ -296,6 +300,7 @@ export function sources(
   /** One entry's source, run: why it can't be, or what stops it. One `asked` to runs now, whatever its schedule. */
   function start(id: string, said: string, source: Source, starting: boolean, asked: boolean): () => void {
     let live = true;
+    cells.depth(id); // what was set before it starts led to nothing of its own
     const stops: (() => unknown)[] = [];
     const halt = () => {
       live = false;
@@ -320,15 +325,17 @@ export function sources(
       else if (wait0 === undefined) run();
       else cancel = timers.after(wait0, run);
     };
-    /** What a source sets, while it is still the one said, heard `depth` sets of sources after what began it: past the
-     * deepest, it feeds itself and stops, and says so. */
-    const set = (path: string, value: Json, type: string, depth = 0) => {
-      if (!live) return Promise.resolve();
+    /** What a source sets, while it is still the one said, `depth` sets of sources after what began it: past the
+     * deepest, it feeds itself and stops, and says so. Whether it is done with: not where the entry says otherwise now. */
+    const set = async (path: string, value: Json, type: string, depth = 0) => {
+      if (!live) return false;
       if (depth >= DEEPEST) {
         feeds();
-        return Promise.resolve();
+        return true;
       }
-      return cells.set(path, value, type, { id, said, depth: depth + 1 }).then(() => says());
+      const is = await cells.set(path, value, type, { id, said, depth: depth + 1 });
+      if (is) says();
+      return is;
     };
     const fails = (e: Error) => says(e.message);
 
@@ -386,7 +393,8 @@ export function sources(
               "the server stopped before its answer came: it may have been charged for, and is asked again once from changes"),
           );
         if (flown) void keep(true).catch(unkept);
-        // how deep the set that last changed `from` was: one fed by what it answers stops before it posts past the deepest
+        // how deep the set that last changed `from` was, if one did: one fed by what it answers stops before it posts past
+        // the deepest
         let seen = JSON.stringify(cells.get(from));
         let deep = 0;
         let posting = false;
@@ -451,6 +459,9 @@ export function sources(
           day.posts++;
           const depth = deep;
           let flown: Flown;
+          /** Answered: where that can't be kept here, the source as it is now keeps it. */
+          const answers = (answer?: NonNullable<Flown>["answer"]) =>
+            void (flown = { asks, where, ...(answer && { answer }) });
           // kept before it is sent: one the store can't keep isn't sent, nor counted, and is let be until `from` changes
           let counted = true;
           const flight = keep(false)
@@ -461,10 +472,15 @@ export function sources(
             })
             .then(() => post_(url, credential, { body, ...(headers && { headers }) }))
             .then((value) => {
-              const type = typeof value === "string" ? TEXT : JSON_;
-              // answered: one started again since keeps the answer, which this one, stopped, can't
-              flown = { asks, where, ...(!live && { answer: { value, type, depth } }) };
-              return set(into, value, type, depth);
+              const answer = { value, type: typeof value === "string" ? TEXT : JSON_, depth };
+              answers(answer);
+              return set(into, value, answer.type, depth).then(
+                (is) => answers(is ? undefined : answer),
+                (e: Error) => {
+                  if (live) answers();
+                  throw e;
+                },
+              );
             })
             .then(() => void ([tries, failed] = [0, undefined]))
             .catch((e: Error) => {
@@ -480,24 +496,33 @@ export function sources(
             .then(() => flown);
           flights.set(id, flight);
           void flight.finally(() => {
-            if (flights.get(id) === flight) flights.delete(id);
+            if (flights.get(id) === flight && !flown?.answer) flights.delete(id);
             posting = false;
             if (live) due();
           });
         };
-        // what was answered is kept first, and then what `from` holds now is looked at: why it waits is said after
+        // what was answered is kept first, and then what `from` holds now is looked at: why it waits is said after. Changed
+        // again as it is kept, it is left for the one after this
+        const landed = () => void flights.delete(id);
         if (answered?.answer) {
           const { value, type, depth } = answered.answer;
           posting = true;
           void set(into, value, type, depth)
-            .catch(failing)
+            .then(
+              (is) => (is ? landed() : undefined),
+              (e: Error) => (landed(), failing(e)),
+            )
             .finally(() => {
               posting = false;
               due();
             });
-        } else due();
+        } else {
+          landed();
+          due();
+        }
         stops.push(
-          cells.heard((depth) => {
+          cells.heard(() => {
+            const depth = cells.depth(id, from);
             const now = JSON.stringify(cells.get(from));
             if (now !== seen) [seen, deep] = [now, depth];
             due();
@@ -517,17 +542,20 @@ export function sources(
       // read again while it is still being read, only the last is heard, as deep as the deepest of them
       let looks = 0;
       let deep = 0;
-      const look = async (depth = 0) => {
+      const look = async () => {
         const mine = ++looks;
-        deep = Math.max(deep, depth);
+        deep = Math.max(deep, cells.depth(id));
         let now: string;
+        let ofCells: boolean;
         try {
-          now = JSON.stringify(await docs.read(source.doc));
+          const { things, cells: may } = await docs.read(source.doc);
+          [now, ofCells] = [JSON.stringify(things), may];
         } catch (e) {
           return mine === looks ? void fails(e as Error) : undefined;
         }
         if (mine !== looks) return;
-        const from = deep;
+        // no set of a source's changes a doc that reads no cell
+        const from = ofCells ? deep : 0;
         deep = 0;
         if (now === written || now === writing) return;
         writing = now;
@@ -536,7 +564,7 @@ export function sources(
           .finally(() => writing === now && (writing = undefined));
       };
       void look();
-      stops.push(cells.heard((depth) => void look(depth)));
+      stops.push(cells.heard(() => void look()));
     } else {
       const { from, into, keep } = source;
       // `from`'s values as it changes, the latest last, each commit's, seen as it is made; one taken away (no value) is
@@ -544,7 +572,10 @@ export function sources(
       const had = cells.get(into);
       let kept: Json[] = (starting || asked) && Array.isArray(had) ? had.slice(-keep) : [];
       let seen = JSON.stringify(kept.at(-1));
+      /** How deep the deepest set was that changed `from` to a value still to be written. */
+      let deep = 0;
       const see = () => {
+        const depth = cells.depth(id, from);
         for (const value of cells.been(id, from)) {
           const now = JSON.stringify(value);
           if (now === seen) continue;
@@ -552,14 +583,16 @@ export function sources(
           if (value === undefined) continue;
           kept = [...kept, value].slice(-keep);
           fresh = true;
+          deep = Math.max(deep, depth);
         }
       };
       let fresh = false;
       see();
       fresh = JSON.stringify(kept) !== JSON.stringify(had);
-      const write = (depth = 0) => {
+      const write = () => {
         if (!fresh) return;
-        fresh = false;
+        const depth = deep;
+        [fresh, deep] = [false, 0];
         void set(into, kept, JSON_, depth).catch(fails);
       };
       write();

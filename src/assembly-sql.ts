@@ -335,17 +335,18 @@ export async function faults(code: Map<string, string>, compute: boolean) {
 }
 
 /** The first fault a draft brings, in its web components or its formulas: one that is live already isn't its own, but in
- * a needs file it writes again. And, in words, what its formulas read that nothing says the value of. */
+ * a needs file it writes. And, in words, what its formulas read that nothing says the value of. */
 async function brings(live: Map<string, string>, next: Map<string, string>, compute: boolean) {
-  const own = (file: string) => live.get(file) !== next.get(file);
-  const was = new Set([
-    ...(await faults(live, compute)),
-    ...workedOut(live).fails.flatMap(({ file, why }) => (own(file) ? [] : why)),
-  ]);
+  /** The first of some files that the draft writes. */
+  const own = (files: string[]) => files.find((file) => live.get(file) !== next.get(file));
+  const was = new Set([...(await faults(live, compute)), ...workedOut(live).fails.map(({ why }) => why)]);
   const { fails, unsaid } = workedOut(next);
-  const missing = new Set(unsaid.flatMap(({ file, what }) => (own(file) ? what : [])));
+  const missing = new Set(unsaid.flatMap(({ files, what }) => (own(files) ? what : [])));
+  const broken = fails.find(({ files, why }) => own(files) || !was.has(why));
   return {
-    fault: [...(await faults(next, compute)), ...fails.map(({ why }) => why)].find((f) => !was.has(f)),
+    fault:
+      (await faults(next, compute)).find((fault) => !was.has(fault)) ??
+      (broken && `${own(broken.files) ?? broken.files[0]}: ${broken.why}`),
     untried: missing.size
       ? `What reads these wasn't worked out, as nothing here says what they hold: ${[...missing].join(", ")}.`
       : "",
