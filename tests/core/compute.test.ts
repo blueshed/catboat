@@ -7,7 +7,7 @@ import { app, database } from "catboat/app";
 import { compute, FUNCTIONS, lookup } from "catboat/compute";
 import { FencedError } from "catboat/snapshot";
 
-import type { Net } from "../../src/credentials.ts";
+import { MAX_VALUE, type Net } from "../../src/credentials.ts";
 import type { Timers } from "../../src/sources.ts";
 import type { SqliteDocStore } from "../../src/store.ts";
 import { until, untilMoved } from "../until.ts";
@@ -689,7 +689,7 @@ test("what sources set together is one commit, and one refused among them is ref
       json: JSON.stringify({ kind: "fetch", url: `https://example.com/${name}`, every: 60_000, into: `~/${name}` }),
     });
   await until(() => answers.length >= 2);
-  answers[0]!(new Response("x".repeat((1 << 20) - 1)));
+  answers[0]!(new Response("x".repeat(MAX_VALUE - 1)));
   answers[1]!(new Response("y"));
   // what is refused is said in the commit after the one that refused it: until then `sources/big` reads as its entry
   const waits = () => cells(s, 1).small !== "y" || typeof cells(s, 1)["sources/big"] !== "string";
@@ -697,7 +697,7 @@ test("what sources set together is one commit, and one refused among them is ref
   expect([cells(s, 1).small, cells(s, 1).big, cells(s, 1)["sources/big"]]).toEqual([
     "y",
     undefined,
-    "a value is at most 1 MiB, as JSON",
+    "a value is at most 5 MiB, as JSON",
   ]);
 });
 
@@ -748,18 +748,18 @@ test("what a source answers once it, or its member, is taken away sets nothing; 
   answers.shift()!(new Response("words"));
   await until(() => cells(s, 1).rate === "words");
   expect(type()).toBe("text/plain");
-  expect(add(s, 1, { name: "big", json: JSON.stringify("x".repeat(1_048_577)) })).toBe(
-    "a value is at most 1 MiB, as JSON",
+  expect(add(s, 1, { name: "big", json: JSON.stringify("x".repeat(MAX_VALUE + 1)) })).toBe(
+    "a value is at most 5 MiB, as JSON",
   );
-  add(s, 1, { name: "half", json: JSON.stringify("x".repeat(600_000)) });
+  add(s, 1, { name: "half", json: JSON.stringify("x".repeat(0.6 * MAX_VALUE)) });
   add(s, 1, {
     name: "sources/halves",
     json: JSON.stringify({ kind: "bag", from: "~/half", into: "~/halves", keep: 2 }),
   });
   await until(() => cells(s, 1).halves);
-  edit(s, 1, "half", { json: JSON.stringify("y".repeat(600_000)) });
+  edit(s, 1, "half", { json: JSON.stringify("y".repeat(0.6 * MAX_VALUE)) });
   await until(() => typeof cells(s, 1)["sources/halves"] === "string");
-  expect(cells(s, 1)["sources/halves"]).toBe("a value is at most 1 MiB, as JSON");
+  expect(cells(s, 1)["sources/halves"]).toBe("a value is at most 5 MiB, as JSON");
   expect(cells(s, 1).halves).toHaveLength(1);
 });
 
@@ -1189,7 +1189,10 @@ test("a credential changed while its check is out is checked again, not told the
   const held: { header: string; answer: (r: Response) => void }[] = [];
   const net: Net = {
     lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
-    fetch: (_url, init) => new Promise((answer) => held.push({ header: Object.keys(init.headers)[0]!, answer })),
+    fetch: (_url, init) =>
+      new Promise((answer) =>
+        held.push({ header: Object.keys(init.headers).find((h) => h.startsWith("X-"))!, answer }),
+      ),
   };
   const { s } = start(database(":memory:"), { net });
   const url = "https://finnhub.io/api/v1/quote";
@@ -1250,7 +1253,10 @@ test("a member keeps a credential at their page, a fetch of theirs takes it to i
   });
   await until(() => cells(s, 1).price === 271.5);
   expect(cells(s, 1).price).toBe(271.5);
-  expect(asked[0]).toEqual({ url: "https://finnhub.io/api/v1/quote?symbol=AAPL", headers: { "X-Finnhub-Token": key } });
+  expect(asked[0]).toEqual({
+    url: "https://finnhub.io/api/v1/quote?symbol=AAPL",
+    headers: { "User-Agent": "catboat", "X-Finnhub-Token": key },
+  });
   // told by its name, host and where it goes, never its value; and not to compute's own reader
   const told = {
     kind: "a-credential",

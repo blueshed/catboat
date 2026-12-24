@@ -10,6 +10,7 @@ import {
   credentialTables,
   given,
   isPublic,
+  MAX_VALUE,
   NET,
   type Net,
   POST_WAIT,
@@ -17,6 +18,9 @@ import {
 import { seals } from "../../src/seal.ts";
 
 const KEY = "test-not-a-real-key";
+
+/** What every request says it is. */
+const AGENT = { "User-Agent": "catboat" };
 
 /** A store with its secret, and a web that answers as the test says, keeping what it was asked. */
 function kept(answer: (url: URL) => Response | Promise<Response> = () => Response.json({ c: 1 })) {
@@ -121,13 +125,16 @@ test("a fetch puts the credential where it goes, to its own host alone, and answ
   keep("1", "finnhub", { host: "finnhub.io", header: "X-Finnhub-Token", value: KEY });
   keep("1", "alpha", { host: "alphavantage.co", query: "apikey", value: KEY });
   expect(await keys.fetched("1", "https://finnhub.io/api/v1/quote?symbol=AAPL", "finnhub")).toEqual({ c: 271.5 });
-  expect(asked[0]).toEqual({ url: "https://finnhub.io/api/v1/quote?symbol=AAPL", headers: { "X-Finnhub-Token": KEY } });
+  expect(asked[0]).toEqual({
+    url: "https://finnhub.io/api/v1/quote?symbol=AAPL",
+    headers: { ...AGENT, "X-Finnhub-Token": KEY },
+  });
   body = () => new Response("plain words");
   expect(await keys.fetched("1", "https://alphavantage.co/query?symbol=AAPL", "alpha")).toBe("plain words");
   expect(asked[1]!.url).toBe(`https://alphavantage.co/query?symbol=AAPL&apikey=${KEY}`);
   // with no credential named, nothing goes with it
   await keys.fetched("1", "http://example.com/");
-  expect(asked[2]).toEqual({ url: "http://example.com/", headers: {} });
+  expect(asked[2]).toEqual({ url: "http://example.com/", headers: AGENT });
   const no = (url: string, name?: string, who = "1") => keys.fetched(who, url, name).catch((e: Error) => e.message);
   expect(await no("https://evil.example/", "finnhub")).toBe("finnhub goes only to https://finnhub.io");
   expect(await no("http://finnhub.io/", "finnhub")).toBe("finnhub goes only to https://finnhub.io");
@@ -146,7 +153,12 @@ test("a post sends its body as JSON, with the headers it says, the credential's 
   // a header is one whatever its case: the post's own, of any case, give way to the credential's and the server's
   const sent = {
     body,
-    headers: { "anthropic-version": "2026-10-21", "X-Api-Key": "not this one", "content-type": "text/plain" },
+    headers: {
+      "anthropic-version": "2026-10-21",
+      "X-Api-Key": "not this one",
+      "content-type": "text/plain",
+      "user-agent": "the harbour",
+    },
   };
   expect(await keys.fetched("1", "https://api.anthropic.com/v1/messages", "anthropic", sent)).toEqual({
     content: [{ type: "text", text: "Force 4" }],
@@ -156,7 +168,12 @@ test("a post sends its body as JSON, with the headers it says, the credential's 
       url: "https://api.anthropic.com/v1/messages",
       method: "POST",
       body,
-      headers: { "anthropic-version": "2026-10-21", "x-api-key": KEY, "Content-Type": "application/json" },
+      headers: {
+        "anthropic-version": "2026-10-21",
+        "user-agent": "the harbour",
+        "x-api-key": KEY,
+        "Content-Type": "application/json",
+      },
     },
   ]);
 });
@@ -229,10 +246,10 @@ test("a fetch reaches only a public address, and what goes wrong is said by its 
   expect(await no("https://alphavantage.co/", "alpha")).toBe("alphavantage.co couldn't be reached");
   answer = () => Promise.reject(new DOMException("timed out", "TimeoutError"));
   expect(await no("https://alphavantage.co/", "alpha")).toBe("alphavantage.co didn't answer in 10 s");
-  answer = () => new Response("x".repeat((1 << 20) + 1));
+  answer = () => new Response("x".repeat(MAX_VALUE + 1));
   expect(await no("https://alphavantage.co/")).toBe("alphavantage.co answered more than a value may hold");
-  // counted in bytes, not characters: 600,000 é are 1.2 MB
-  answer = () => new Response("é".repeat(600_000));
+  // counted in bytes, not characters: an é is two
+  answer = () => new Response("é".repeat(MAX_VALUE / 2 + 1));
   expect(await no("https://alphavantage.co/")).toBe("alphavantage.co answered more than a value may hold");
   // and stopped once it is more, not read whole first
   let pulled = 0;
@@ -242,12 +259,12 @@ test("a fetch reaches only a public address, and what goes wrong is said by its 
         pull(c) {
           pulled += 64 * 1024;
           c.enqueue(new Uint8Array(64 * 1024));
-          if (pulled >= 10 << 20) c.close();
+          if (pulled >= 2 * MAX_VALUE) c.close();
         },
       }),
     );
   expect(await no("https://alphavantage.co/")).toBe("alphavantage.co answered more than a value may hold");
-  expect(pulled).toBeLessThan((1 << 20) + 256 * 1024);
+  expect(pulled).toBeLessThan(MAX_VALUE + 256 * 1024);
   // an answer with no body is nothing, in words
   answer = () => new Response(null, { status: 200 });
   expect(await keys.fetched("1", "https://alphavantage.co/")).toBe("");
@@ -423,13 +440,13 @@ test("a public address is out on the internet: not this machine, its network, a 
     expect([out, isPublic(out)]).toEqual([out, true]);
 });
 
-test("the platform's web finds a name, and fetches", async () => {
+test("the platform's web finds a name, and fetches, saying it is catboat and not Bun, which some servers refuse", async () => {
   expect((await NET.lookup("localhost")).map((a) => a.address)).toContain("127.0.0.1");
-  const server = Bun.serve({ port: 0, fetch: () => new Response("here") });
+  const server = Bun.serve({ port: 0, fetch: (req) => new Response(req.headers.get("user-agent")) });
   try {
     const url = new URL(`http://localhost:${server.port}/`);
-    const res = await NET.fetch(url, { headers: {}, redirect: "error", signal: AbortSignal.timeout(5000) });
-    expect(await res.text()).toBe("here");
+    const res = await NET.fetch(url, { headers: AGENT, redirect: "error", signal: AbortSignal.timeout(5000) });
+    expect(await res.text()).toBe("catboat");
   } finally {
     await server.stop(true);
   }
@@ -443,7 +460,7 @@ test("a credential is checked by how its host answers, never by what it says", a
   expect(
     await keys.check("1", "finnhub", "https://finnhub.io/api/v1/quote?symbol=AAPL").catch((e: Error) => e.message),
   ).toBe("finnhub.io answered 401 Unauthorized: it refused the credential");
-  expect(asked[0]!.headers).toEqual({ "X-Finnhub-Token": KEY });
+  expect(asked[0]!.headers).toEqual({ ...AGENT, "X-Finnhub-Token": KEY });
   const no = (name: string, url: unknown) => keys.check("1", name, url).catch((e: Error) => e.message);
   // an address that isn't there says nothing of the credential, and isn't taken to
   answer = () => new Response("", { status: 404, statusText: "Not Found" });

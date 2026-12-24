@@ -41,8 +41,8 @@ begin
     and (jsonb_typeof(said -> 'json') <> 'string' or not (said ->> 'json') is json) then
     raise exception 'json is the value as JSON text, as "3" or "\"words\""' using errcode = 'P0001';
   end if;
-  if octet_length(said ->> 'json') > 1048576 then
-    raise exception 'a value is at most 1 MiB, as JSON' using errcode = 'P0001';
+  if octet_length(said ->> 'json') > 5242880 then
+    raise exception 'a value is at most 5 MiB, as JSON' using errcode = 'P0001';
   end if;
   if jsonb_typeof(said -> 'formula') not in ('string', 'null') then
     raise exception 'formula is words, as {~/guests} * 2' using errcode = 'P0001';

@@ -311,8 +311,8 @@ test("a form with a Save keeps what is written as its fields are left, until it 
       this.$("form").addEventListener("submit", (e) => {
         e.preventDefault();
         const written = Object.fromEntries(FIELDS.map((f) => [f, this.$<HTMLInputElement>(f).value.trim()]));
-        // one that waits for something first says which form it saves
-        if (waits) void waits.then(() => this.write(written, e.target as HTMLFormElement));
+        // one that waits for something first says which submit it answers
+        if (waits) void waits.then(() => this.write(written, e));
         else void this.write(written);
       });
     }
@@ -405,6 +405,26 @@ test("a form with a Save keeps what is written as its fields are left, until it 
   doc({ title: "6" });
   await drawn();
   expect(says()).toEqual(["6", "b", "two"]);
+
+  // saved again before the first has been written: each lets go of what it saved, and no more (todo 468)
+  const waiting = [Promise.withResolvers<void>(), Promise.withResolvers<void>()] as const;
+  await writes(title, "first");
+  waits = waiting[0].promise;
+  save();
+  await writes(title, "second");
+  waits = waiting[1].promise;
+  save();
+  waiting[0].resolve();
+  await until(() => answers.length === 1, "the first is written");
+  doc({ title: "first" });
+  answers.pop()!("");
+  await drawn();
+  expect(title.value).toBe("second");
+  waiting[1].resolve();
+  await until(() => answers.length === 1, "the second is written");
+  answers.pop()!("that title is taken");
+  await drawn();
+  expect(title.value).toBe("second");
   waits = undefined;
 
   // saved by Return, someone is in the field still: what they go on to write is left

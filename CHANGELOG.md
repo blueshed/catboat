@@ -37,6 +37,27 @@ What changed, and may need something of you:
 
 ### Each change
 
+- **Mend reviews 100 and 101 (`feedback/archive/100-80faebb.md`, `feedback/101-80faebb.md`; todos 466–468):**
+  - **What couldn't be told on PostgreSQL is told whole at the next tick (466; `src/catboat.ts`).** Where it failed before it
+    was known which docs were behind, a page stayed as it was until the next write.
+  - **A trial on PostgreSQL says where a doc reads every member (467; `src/members.pg.tables.sql`, `src/postgres.ts`)**, and
+    who is asking is found by an index.
+  - **A form saved again before its first save is written keeps the second's words (468; `src/thing.ts`).** A handler that
+    waits for something says which submit it answers: `this.write(fields, e)`.
+  - **An assembly that fails says all of why on its card (`src/an-assembly.ts`)**, where only the first line was there, and the
+    script that writes the examples says what a door answered (`examples/assemblies/as-code.ts`).
+  - **Left as they are**, each with nothing a person meets: what has been read is kept until the next write, 3 MB for 500
+    docs; `enable_seqscan` is set for its own transaction alone; the heading over an app with no instructions of its own;
+    and the `showModal()`, `modulepreload` and `caughtUp()` cases review 100 calls unreachable, harmless or rare.
+- **A fetch says it is catboat (`src/credentials.ts`, `src/compute.md`):** `User-Agent: catboat`, where it was Bun's own name
+  and version, which some services refuse. A post may say another in its `headers`.
+- **A cell holds 5 MiB, and so does what a source brings (`src/credentials.ts`, `src/compute.sql`,
+  `src/compute.pg.rules.sql`)**, where it was 1 MiB: a service's whole list, as a league's players, is often more.
+- **Needs sets up the optional ones together too (`src/the-needs.ts`):** once the rest are, the same button offers them.
+- **An agent is told what it had to guess (`src/compute.md`, `src/needs.md`, the `catboat` skill's `elements` and `query`):**
+  an empty list is no attribute; in a formula a field that isn't there is `undefined`, and not equal to `null`; `met` is
+  `true` or `false`; the doc `members` holds agents' links beside the people; what a doc brings into a cell looks like; and
+  the cell a source feeds isn't listed.
 - **Say in the guide that undo can give a thing a new key (`docs/guide.md`):** a removal undone, or an add redone, goes
   through the app's insert trigger with no key, so a thing whose id the database chooses can come back under a new one. The
   guide says what follows it there, and what doesn't.
@@ -59,7 +80,7 @@ What changed, and may need something of you:
   that an agent can set it up.
 - **A formula that says it is markdown is shown as markdown to its owner (`src/the-cell.ts`)**, as it was to those it is
   shared with.
-- **Mend reviews 098 and 099 (`feedback/archive/098-0ed822a.md`, `feedback/099-0ed822a.md`; todos 462, 463):**
+- **Mend reviews 098 and 099 (`feedback/archive/098-0ed822a.md`, `feedback/archive/099-0ed822a.md`; todos 462, 463):**
   - **Preview draws the page it says it shows (462; `src/an-assembly.ts`).** Where a draft and new names for its pages came
     together, it drew the page from before.
   - **A field keeps the spaces someone typed, and a form saved after a wait lets go of its fields (463; `src/thing.ts`).**

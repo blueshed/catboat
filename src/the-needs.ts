@@ -2,14 +2,15 @@
 // of its own over the page, reading and writing the member's `needs` doc (`src/needs.sql`). Each need says what it is
 // and whether it is set up; one that isn't is set up as the assembly says it, or, a cell (or the cell a source feeds)
 // another member shares, used from theirs, each by a button and only then; Set up the rest sets up, as the app says
-// them, those still to set up that aren't optional, in order. One the member has otherwise than the app now says it
-// (a later assembly changed its formula, or they did) is offered as the app says it, to take or leave; and one the app
-// needs shared with everyone, and theirs isn't, is offered to be. A source says what it does: where it reaches, with
-// which credential, and when (`src/source-says.ts`). What an app since taken away left, cells and sources nothing needs
-// now, is listed last, to be taken away together, once a dialog has asked, or kept. A credential is
-// given by the member, never set up here: its button asks for it (a bubbling `credential` event, `{ name, host, header,
-// query }`), and the page opens Credentials with all but its value filled in (`the-credentials`, `give()`). Blank opens
-// it from the avatar's panel (`the-members`, `slot="mine"`), and a page that needs some may open it too.
+// them, those still to set up that aren't optional, in order, and then offers the same for the optional. One the member
+// has otherwise than the app now says it (a later assembly changed its formula, or they did) is offered as the app says
+// it, to take or leave; and one the app needs shared with everyone, and theirs isn't, is offered to be. A source says
+// what it does: where it reaches, with which credential, and when (`src/source-says.ts`). What an app since taken away
+// left, cells and sources nothing needs now, is listed last, to be taken away together, once a dialog has asked, or
+// kept. A credential is given by the member, never set up here: its button asks for it (a bubbling `credential` event,
+// `{ name, host, header, query }`), and the page opens Credentials with all but its value filled in (`the-credentials`,
+// `give()`). Blank opens it from the avatar's panel (`the-members`, `slot="mine"`), and a page that needs some may open
+// it too.
 //
 //   <the-needs id="needs"></the-needs>
 //   <button slot="mine" onclick="needs.show()">Needs</button>
@@ -55,8 +56,13 @@ type Need = {
   unshared: boolean;
   shared: { member: number; name: string }[];
 };
-/** A need still to set up from the rest: neither set up, optional, nor a credential, which is the member's to give. */
-const rest = (n: Need) => !n.met && !n.optional && n.what !== "credential";
+/** The needs one button sets up: those still to set up that aren't optional, and with none of those, the optional. A
+ * credential is never among them: it is the member's to give. */
+const rest = (needs: Need[]) => {
+  const todo = needs.filter((n) => !n.met && n.what !== "credential");
+  const asked = todo.filter((n) => !n.optional);
+  return asked.length ? asked : todo;
+};
 
 /** What a need is, in a line: a cell's value or formula, what a source does, where a credential goes, and to post. */
 function said({ what, need }: Need): string {
@@ -114,9 +120,9 @@ export class TheNeeds extends HTMLElement {
     return [...this.#needs.values()].filter((n) => n.left);
   }
 
-  /** Set up each need still to set up, as the app says it, in order. */
+  /** Set up each need its button is for, as the app says it, in order. */
   async #rest() {
-    const todo = [...this.#needs.values()].filter(rest);
+    const todo = rest([...this.#needs.values()]);
     this.#after = todo.at(-1)?.key;
     await this.#each(todo, "mine");
   }
@@ -196,7 +202,13 @@ export class TheNeeds extends HTMLElement {
       }),
     );
     this.#$("none").hidden = needs.length > 0;
-    this.#$("add").hidden = !needs.some(rest);
+    const todo = rest(needs);
+    const isOptional = todo[0]?.optional;
+    Object.assign(this.#$("add"), {
+      hidden: !todo.length,
+      className: isOptional ? "" : "does",
+      textContent: isOptional ? "Set up the optional ones" : "Set up the rest",
+    });
     this.#$("left").hidden = this.#left().length === 0;
     // set up from here, its row is drawn again without the button that was focused: focus goes on to the next need
     // still to set up, after it and then from the top, or, with none, to Close

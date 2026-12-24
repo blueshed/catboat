@@ -254,8 +254,10 @@ export class AnAssembly extends Thing {
       ["version", this.#version()],
     ] as const)
       Object.assign(this.$(part), { textContent: words, hidden: !words });
-    // its first line is for whoever approves it; the rest is for whoever wrote it, and is with its code (`ranWords`)
-    const [did = "", ...asked] = (this.field("tested") ?? "").split("\n");
+    // its first line is for whoever approves it; the rest is for whoever wrote it, and is with its code (`ranWords`).
+    // One that fails says why, on as many lines as it takes
+    const tested = this.field("tested") ?? "";
+    const [did = "", ...asked] = this.yes("fails") ? [tested] : tested.split("\n");
     this.$("tested").textContent = did;
     this.$("asked").textContent = asked.join("\n");
     this.$("lines").textContent = names.map((name) => `── ${name}\n${code[name] || "(it is taken away)"}`).join("\n\n");

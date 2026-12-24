@@ -114,7 +114,8 @@ select a.who, 'menu', 'a-dish', d.id, json_object('name', d.name) from asks a jo
 - `approvers (member)` is who may approve changes: the owner, unless the app says otherwise. For "only I may", where your
   person is the owner, ask it. Otherwise look for `me` in the `members` doc, and use that member's id.
 - The doc `members` has an `a-member` for each: `name`, `me`, `colour` (1 to 6), `by` (who invited them), `agent` and
-  `present` (1, or `null`). Each changes their own name at the top right, in the members' panel.
+  `present` (1, or `null`). It has an `a-link` too for each of the reader's own agents: take the people by their kind, not
+  every child of the doc. Each changes their own name at the top right, in the members' panel.
 - To say more of each member there, make your own `doc_members`, from the view `members`. Inviting and renaming still work:
   `create view doc_members as select who, doc, kind, key, iif(kind = 'a-member', json_patch(fields, json_object('boats',
 (select count(*) from boat where by = key))), fields) fields from members;`

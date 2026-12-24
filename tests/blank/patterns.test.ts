@@ -583,8 +583,15 @@ test("chat's page: the rooms in the column; one joined opens beside them, and wh
   await until(() => document.querySelectorAll("#list > a-room").length === 3, "the garden");
 });
 
-test("a sample written by a link that has ended says to copy it again, and one refused says why", async () => {
+test("a sample written by a link that has ended says to copy it again, and one refused, or not answered, says why", async () => {
   for (const wrong of ["/mcp/ended", "/not/a/door", "/"])
     await expect(write(`${at}${wrong}`, "chat")).rejects.toThrow("copy your agent's link again");
   await expect(callTool(`${at}${writer}`, "read_doc", { doc: "nowhere" })).rejects.toThrow("no doc called nowhere");
+  const error = { code: -32603, message: "the database is away" };
+  const ill = Bun.serve({ port: 0, fetch: () => Response.json({ jsonrpc: "2.0", id: 1, error }, { status: 503 }) });
+  try {
+    await expect(callTool(ill.url.href, "read_doc", { doc: "notes" })).rejects.toThrow("the database is away");
+  } finally {
+    await ill.stop(true);
+  }
 });

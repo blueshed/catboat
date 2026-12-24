@@ -309,6 +309,9 @@ export async function exampleCss(raw: string) {
   return css.trim();
 }
 
+/** What a door answers a link that opens nothing with (`src/mcp.ts`). */
+const NO_LINK = -32001;
+
 /** Call one MCP tool on a door (`http://…/mcp/<link>`): what it answers, a refusal (`isError`) among them. */
 export async function call(door: string, name: string, args: object) {
   const res = await fetch(door, {
@@ -317,9 +320,13 @@ export async function call(door: string, name: string, args: object) {
   });
   // a page's address, given for an agent's link, answers with the page
   const said: unknown = res.headers.get("content-type")?.startsWith("application/json") ? await res.json() : {};
-  const { result } = said as { result?: { isError?: boolean; content: { text: string }[] } };
-  if (!result) throw new Error("that link opens nothing here: copy your agent's link again, from its page");
-  return result;
+  const { result, error } = said as {
+    result?: { isError?: boolean; content: { text: string }[] };
+    error?: { code: number; message: string };
+  };
+  if (result) return result;
+  if (error && error.code !== NO_LINK) throw new Error(error.message);
+  throw new Error("that link opens nothing here: copy your agent's link again, from its page");
 }
 
 /** Call one, and return its first text block; refused, its words are thrown (review 058, finding 5). */

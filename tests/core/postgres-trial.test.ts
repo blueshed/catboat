@@ -523,13 +523,18 @@ pgTest(
           "notes.migration.sql": `create table slow (id serial primary key, member integer, words text);
           create table quick (id serial primary key, member integer, words text);
           create index quick_member on quick (member);`,
-          "notes.sql": doc("slow") + doc("quick"),
+          "notes.sql": `${doc("slow") + doc("quick")}
+            create view doc_roster (who, doc, kind, key, fields) as
+            select '1', 'roster', 'a-person', to_jsonb(id), jsonb_build_object('name', name) from member
+            where length(name) > 0;`,
         }),
       );
       const { tested: said, fails } = await tested(b.store.schema, 1);
       expect(fails).toBe(0);
       expect(said).toContain("doc_slow: one part, no sort, reads every row of slow.");
       expect(said).toContain("doc_quick: one part, no sort.");
+      // the members too, where the doc itself reads them all, and not where it asks who is asking (todo 467)
+      expect(said).toContain("doc_roster: one part, no sort, reads every row of member.");
     } finally {
       await b.stop();
     }

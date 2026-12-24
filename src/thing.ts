@@ -164,8 +164,8 @@ export abstract class Thing extends HTMLElement {
   #given = new WeakMap<Element, string>();
   // the form being submitted, for as long as its `submit` is heard
   #submit?: Event;
-  // what each form's fields said as it was last submitted
-  #sent = new WeakMap<HTMLFormElement, (readonly [Field, string])[]>();
+  // what a form's fields said at each submit: two may be waiting, each to write its own
+  #sent = new WeakMap<Event, (readonly [Field, string])[]>();
 
   /** Its display is made once, when it is, and never again. */
   constructor(display: HTMLTemplateElement) {
@@ -178,10 +178,9 @@ export abstract class Thing extends HTMLElement {
       "submit",
       (e) => {
         this.#submit = e;
-        const form = e.target as HTMLFormElement;
         this.#sent.set(
-          form,
-          fieldsOf(form).map((field) => [field, field.value]),
+          e,
+          fieldsOf(e.target as HTMLFormElement).map((field) => [field, field.value]),
         );
       },
       { capture: true },
@@ -277,15 +276,15 @@ export abstract class Thing extends HTMLElement {
   /** Ask for some of its fields to change, or (null) to be taken away. Answers "" when it is done, or why it
    * isn't (said on it as a `no` too), as the doc it's in answers; in none, "" at once. Called as a form's `submit` is
    * heard, it saves that form, and once done its fields show what the doc says; one that waits for something first
-   * says which `form` it saves. */
-  protected write(fields: Record<string, unknown> | null, form?: HTMLFormElement) {
+   * says which `submit` it answers. */
+  protected write(fields: Record<string, unknown> | null, submit?: Event) {
     const asked: Asked = new CustomEvent("write", { detail: fields, bubbles: true });
     this.dispatchEvent(asked);
     const answered = asked.answered ?? Promise.resolve("");
     // a form saved, or found to be so already: each field says what the doc does again, but one written in since it was
-    // submitted (todo 463)
-    const saved = form ?? (this.#submit?.eventPhase ? (this.#submit.target as HTMLFormElement) : undefined);
-    const sent = saved && this.#sent.get(saved);
+    // submitted (todos 463, 468)
+    const heard = submit ?? (this.#submit?.eventPhase ? this.#submit : undefined);
+    const sent = heard && this.#sent.get(heard);
     if (sent)
       void answered.then((no) => {
         if (no && no !== "nothing changed") return;

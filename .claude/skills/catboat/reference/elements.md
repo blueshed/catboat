@@ -38,7 +38,7 @@ class ASum extends Thing {
 define("a-sum", ASum);
 ```
 
-- `display` is its shadow DOM. Name each part with `part="…"`: `this.$("words")` finds it here, and `a-sum::part(words)`
+- `display` is its shadow DOM, which is open. Name each part with `part="…"`: `this.$("words")` finds it here, and `a-sum::part(words)`
   styles it in the stylesheet. A part may have two names, `part="does more"`, and is found by either. Put no `<style>` in it. `page` lists the part names that have a look already.
 - `render()` runs when the thing is put on the page and each time its fields change. It sets everything from the fields.
 - Add listeners once, in the constructor, never in `render()`.
@@ -52,7 +52,8 @@ Each field is an attribute, `data-<field>`, in lower case. The key is the attrib
 
 - `this.field("name")` is text, or `null` where the field isn't there. `this.number("qty")` is a number or `null`.
   `this.yes("done")` is whether it says `1`. In JavaScript the text `"0"` is true, so ask `yes`.
-- A list or object of plain values is JSON text: `JSON.parse(this.field("tags") ?? "[]")`.
+- A list or object of plain values is JSON text: `JSON.parse(this.field("tags") ?? "[]")`. An empty list is no attribute at
+  all, as `null` is, so always say what to read in its place.
 - The app sets and removes every `data-*` attribute, and no other. Mark something of the page's own with a class.
 
 ## A button that writes
@@ -102,7 +103,7 @@ Never use `alert`, `confirm` or `prompt`: some browsers show nothing, and answer
   lets it be changed only where its second argument is true. Return, or leaving the field, writes it. Escape puts it back.
 - A form with a Save button. In `render()`, `this.fillIn(input, this.field("name") ?? "")` for each field shows what the doc
   says, and leaves alone what someone is typing. On `submit`, write them together: `this.write({ name: …, qty: … })`. If you
-  wait for something before that, say which form it is: `this.write(fields, form)`. A `<button type="reset">` puts back
+  wait for something before that, say which submit it answers: `this.write(fields, e)`. A `<button type="reset">` puts back
   what the doc says.
 - A form that adds a thing is the page's (`page`). `sent(doc.add("a-list", { name: input.value }), input)` empties the input
   once it is added, and keeps the words if it is refused.

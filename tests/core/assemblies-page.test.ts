@@ -402,9 +402,11 @@ Not tried yet: its page." data-fails="0" data-code='{"an-item.js":"1 + 1","old.c
   expect(shown(sams)).toEqual(["", "Sam", "", "", ""]);
   // pending row has list Approve disabled until its store trial passes (todo 258; review 056)
   expect(part<HTMLButtonElement>(sams, "approve").disabled).toBe(true);
-  sams!.setAttribute("data-tested", "It fails on a copy.");
+  // one that fails says why where whoever approves it looks, on as many lines as it takes
+  sams!.setAttribute("data-tested", "It fails on a copy: a job needs words\nsay them in `words`");
   sams!.setAttribute("data-fails", "1");
   await drawn();
+  expect(shown(sams)).toEqual(["", "Sam", "It fails on a copy: a job needs words\nsay them in `words`", "", ""]);
   expect(part<HTMLButtonElement>(sams, "approve").disabled).toBe(true);
   sams!.setAttribute("data-tested", "It runs.");
   sams!.setAttribute("data-fails", "0");

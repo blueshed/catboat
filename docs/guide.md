@@ -592,7 +592,7 @@ it may be, as they gave it or since (`posts`, a tick in Credentials): an agent m
 and what it costs are the member's, so a post by one not ticked sends and counts nothing, says so, and goes once it is.
 It goes to its own host alone, over
 https, and an address of a source's carries no name or password of its own. A fetch or a post reaches only a public
-address, follows no redirect, waits 10 s (a post, two minutes) and takes at most 1 MiB; another of the host's addresses is tried only where
+address, follows no redirect, waits 10 s (a post, two minutes) and takes at most 5 MiB; another of the host's addresses is tried only where
 one couldn't be connected to, so nothing sent is sent twice. Written with
 `check` (an address on its host), as it is given or later, by its member or their agent, the server asks that address
 and says how it answered, by its status alone, as `checked` (`{ said, fails }`), so a mistake is found before a source

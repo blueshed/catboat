@@ -539,7 +539,7 @@ function setCell(db: Database, member: number, path: string, value: Json, type: 
     .get(member, `sources/${by.id}`);
   if (!entry || JSON.stringify(parsed(entry.value)) !== by.said) return;
   const json = value === undefined ? null : JSON.stringify(value);
-  if (json !== null && Buffer.byteLength(json) > MAX_VALUE) throw new Error("a value is at most 1 MiB, as JSON");
+  if (json !== null && Buffer.byteLength(json) > MAX_VALUE) throw new Error("a value is at most 5 MiB, as JSON");
   db.run(
     `insert into catboat_cell (member, path, value, type, at) values (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%fZ'))
      on conflict (member, path) do update set value = ?3, formula = null, error = null, trouble = null,

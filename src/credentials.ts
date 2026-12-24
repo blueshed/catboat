@@ -34,7 +34,7 @@ export const NET: Net = { fetch: (url, init) => fetch(url, init), lookup: (host)
 
 /** The most a cell holds, as JSON in bytes, and so the most read of an answer (a member's own write is held to it by
  * `compute.sql`). */
-export const MAX_VALUE = 1 << 20;
+export const MAX_VALUE = 5 << 20;
 /** How long a fetch waits for its answer, and a post, whose service may think before it says anything. */
 const WAIT = 10_000;
 export const POST_WAIT = 120_000;
@@ -182,8 +182,9 @@ export function credentials(db: () => Database, net: Net = NET) {
     if (!at || (at.protocol !== "https:" && at.protocol !== "http:"))
       throw new Error("url is an http or https address");
     // what a post says beside its body, then what the server says of it: the credential's own header is the credential.
-    // A header is one by its name whatever its case, so each put replaces one said before in another
-    const headers: Record<string, string> = {};
+    // A header is one by its name whatever its case, so each put replaces one said before in another. It says it is
+    // catboat asking: some servers refuse what `fetch` says of itself (Bun's name and version)
+    const headers: Record<string, string> = { "User-Agent": "catboat" };
     const put = (name: string, value: string) => {
       for (const had of Object.keys(headers)) if (had.toLowerCase() === name.toLowerCase()) delete headers[had];
       headers[name] = value;

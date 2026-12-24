@@ -258,7 +258,7 @@ test("the panel lists each need and the ways it can be set up, sets one by a but
   expect(focused()).toBe("Give it: credentials/weather");
 });
 
-test("Set up the rest sets up each still to set up that isn't optional, in order; one refused stops it, and says why", async () => {
+test("Set up the rest sets up each still to set up that isn't optional, in order, and then offers the optional; one refused stops it, and says why", async () => {
   // set up elsewhere since the list was drawn: the server refuses it, and nothing after it is written
   db.run(`insert into catboat_cell (member, path, value, shared) values (1, 'harbour/max_wind', '7', '[]')`);
   $("add").click();
@@ -272,7 +272,8 @@ test("Set up the rest sets up each still to set up that isn't optional, in order
   $("add").click();
   await until(() => listed()["harbour/wind"] === "Set up", "the rest");
   expect(listed()).toMatchObject({ "harbour/max_wind": "Set up", "harbour/notes": "Use Ben's, Set it up" });
-  expect([$("add").hidden, focused()]).toEqual([true, "Give it: credentials/weather"]);
+  const offers = () => [$("add").hidden, $("add").className, $("add").textContent, focused()];
+  expect(offers()).toEqual([false, "", "Set up the optional ones", "Give it: credentials/weather"]);
   expect(read(1, "cells").find((c) => c.key === "harbour/wind")!.formula).toBe(HARBOUR.cells["harbour/wind"].formula);
   // one kept from everyone, where the app needs it shared, is offered to be, in words
   cell(1, "harbour/max_wind", { shared: [] });

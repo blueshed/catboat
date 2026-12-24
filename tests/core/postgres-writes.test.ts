@@ -355,16 +355,17 @@ pgTest("what a snapshot read of a view that has changed since isn't kept", async
   }
 });
 
-pgTest("what a page couldn't be told, asked twice, is told it at the next tick, not a minute later", async () => {
+pgTest("what changed is told at the next tick, not a minute later, wherever the telling of it failed", async () => {
   const { postgresApp } = await loadPg();
   let failing = 0;
+  let where = "repeatable read";
   const failed = slowed(sql, (how) => {
-    if (failing && String(how).includes("repeatable read")) {
+    if (failing && String(how).includes(where)) {
       failing--;
       throw new Error("connection closed");
     }
   });
-  const { s, stop } = await postgresApp(failed, NOTES, { schema: fresh(), root: ROOT });
+  const { s, store, stop } = await postgresApp(failed, NOTES, { schema: fresh(), root: ROOT });
   const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
   const origin = server.url.origin;
   const logged = spyOn(console, "error").mockImplementation(() => {});
@@ -380,6 +381,14 @@ pgTest("what a page couldn't be told, asked twice, is told it at the next tick, 
     failing = 2;
     await s.writeAsync(1, note("lost for a moment"));
     await until(() => heard.some((m) => m.includes("lost for a moment")), "it is told");
+    expect(logged).toHaveBeenCalledWith("what changed couldn't be told:", "connection closed");
+    // its views asked for anew, and that failing, before it was known which docs are behind (todo 466)
+    logged.mockClear();
+    where = "read only";
+    asyncHooks(store)!.invalidateParts();
+    failing = 1;
+    await store.mutate((tx) => tx.unsafe("insert into note (text) values ('lost before it was marked')"));
+    await until(() => heard.some((m) => m.includes("lost before it was marked")), "it is told too");
     expect(logged).toHaveBeenCalledWith("what changed couldn't be told:", "connection closed");
   } finally {
     logged.mockRestore();

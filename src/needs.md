@@ -35,7 +35,9 @@ rest: without it there, Needs has nothing to set up.
 
 - Name each cell under the app's own word (`harbour/wind`), as a member's cells are one list for every app. In a formula,
   `{./weather}` is the cell beside it.
-- A value is written as JSON, not as text. One that says `"optional": true` is offered, and isn't counted as still to set up.
+- A value is written as JSON, not as text. One that says `"optional": true` is offered, with a button of its own for all of
+  those, and isn't counted as still to set up, nor set up in Preview.
+- The cell a source feeds is made by the source: don't list it. Leave out `credentials` where there are none.
 - A source that says `every` runs as soon as it is set up, and then each time that passes.
 - Give each source an `example` of what it brings. No source runs in Preview: once the source is set up there, the example is
   shown in its place. Nothing checks an example against the address, so ask the address yourself first, if you can.
@@ -57,7 +59,8 @@ those who took the last.
   member does. Each is an `<a-cell key="guests" data-json="3">`, with `data-error` or `data-trouble` where it isn't up to
   date. Say then that it is the last value, and why.
 - Write one through that doc: `cells.write("a-cell", "guests", { json: "4" })`.
-- `needs` says what isn't set up (each `a-need`'s `file` and `met`). Say so on the page, with a button that opens Needs: after
+- `needs` says what isn't set up: each `a-need` has its `file`, and `met`, which is `true` or `false`
+  (`data-met="false"`, not `0`). Say so on the page, with a button that opens Needs: after
   `import "catboat/the-needs"`, `document.getElementById("needs").show()`. The page itself sets up none of them.
 - `<the-cell name="harbour/wind"></the-cell>`, after `import "catboat/the-cell"`, is one cell's card: its value, why it isn't
   up to date, and Edit to change it or its formula. With `of="2"` it is member 2's, to read.

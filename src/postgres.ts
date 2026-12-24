@@ -1740,15 +1740,15 @@ export async function openPostgresDocStore(
         const meta = await inspectView(name, tx);
         if (!meta) continue;
         const { why } = cut(`create view ${name} as ${def.replace(/;\s*$/, "")}`, pastPg);
-        // who is asking is found in these two, for every doc there is: nothing its view could say otherwise
-        const scans = meta.parts.map((p) => p.scans.filter((table) => table !== "member" && table !== "catboat_link"));
         const of = [
           meta.parts.length > 1 ? `${meta.parts.length} parts` : why ? `one part (${why})` : "one part",
           meta.sort ? "" : "no sort",
           meta.parts.some((p) => p.clock) ? "may read the clock" : "",
           meta.parts.some((p) => !p.reads) ? "asked after any write (it calls a function that isn't `immutable`)" : "",
-          ...scans.map((s, i) =>
-            s.length ? `${meta.parts.length > 1 ? `part ${i + 1} ` : ""}reads every row of ${s.join(", ")}` : "",
+          ...meta.parts.map(({ scans }, i) =>
+            scans.length
+              ? `${meta.parts.length > 1 ? `part ${i + 1} ` : ""}reads every row of ${scans.join(", ")}`
+              : "",
           ),
         ];
         said.push(`${name}: ${of.filter(Boolean).join(", ")}.`);

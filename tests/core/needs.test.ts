@@ -7,6 +7,7 @@ import { expect, test } from "bun:test";
 import { assemblies } from "catboat/assemblies";
 import { members } from "catboat/members";
 
+import { MAX_VALUE } from "../../src/credentials.ts";
 import { needed } from "../../src/needs.ts";
 import { approve, assembly, edit, makeAssemblyStore } from "./assemblies-harness.ts";
 
@@ -72,7 +73,7 @@ test("a needs file says cells, sources and credentials, each held to what a memb
   // a formula reads the member's own cells as theirs, as one they write does
   for (const formula of ["{~/guests} * 2", "((cost, rate) => cost * rate)({~/cost}, {~/rate})"])
     expect(needed(JSON.stringify({ cells: { total: { formula } } })).cells.total).toEqual({ formula });
-  expect(cell({ json: "x".repeat(1 << 20) })).toBe("harbour/x: a value is at most 1 MiB, as JSON");
+  expect(cell({ json: "x".repeat(MAX_VALUE) })).toBe("harbour/x: a value is at most 5 MiB, as JSON");
   expect(cell({ json: 1, type: "" })).toBe("harbour/x: type is a media type, as text/plain");
   for (const shared of [[2], ["*", "*"], "*"])
     expect(cell({ json: 1, shared })).toBe(
@@ -220,7 +221,7 @@ test("a source's need may say an example of what it brings, and no other's may",
   expect(why({ cells: { b: { json: 1, example: 2 } } })).toBe(
     "b: an example is a source's: what it brings, for Preview to show",
   );
-  expect(why({ cells: { "sources/b": { json: bag, example: "x".repeat(1 << 20) } } })).toBe(
-    "sources/b: a value is at most 1 MiB, as JSON",
+  expect(why({ cells: { "sources/b": { json: bag, example: "x".repeat(MAX_VALUE) } } })).toBe(
+    "sources/b: a value is at most 5 MiB, as JSON",
   );
 });

@@ -52,7 +52,7 @@ create trigger catboat_cell_add instead of insert on doc_cells when new.kind = '
   select raise(abort, 'json is the value as JSON text, as "3" or "\"words\""')
     where json_type(new.fields, '$.json') <> 'null'
       and (json_type(new.fields, '$.json') <> 'text' or not json_valid(new.fields ->> 'json'));
-  select raise(abort, 'a value is at most 1 MiB, as JSON') where length(cast(new.fields ->> 'json' as blob)) > 1048576;
+  select raise(abort, 'a value is at most 5 MiB, as JSON') where length(cast(new.fields ->> 'json' as blob)) > 5242880;
   select raise(abort, 'formula is words, as {~/guests} * 2')
     where json_type(new.fields, '$.formula') not in ('text', 'null');
   select raise(abort, 'shared is a list of members, or "*" for everyone')
@@ -84,7 +84,7 @@ create trigger catboat_cell_edit instead of update on doc_cells when old.kind = 
   select raise(abort, 'json is the value as JSON text, as "3" or "\"words\""')
     where json_type(new.fields, '$.json') <> 'null'
       and (json_type(new.fields, '$.json') <> 'text' or not json_valid(new.fields ->> 'json'));
-  select raise(abort, 'a value is at most 1 MiB, as JSON') where length(cast(new.fields ->> 'json' as blob)) > 1048576;
+  select raise(abort, 'a value is at most 5 MiB, as JSON') where length(cast(new.fields ->> 'json' as blob)) > 5242880;
   select raise(abort, 'formula is words, as {~/guests} * 2')
     where json_type(new.fields, '$.formula') not in ('text', 'null');
   select raise(abort, 'shared is a list of members, or "*" for everyone')

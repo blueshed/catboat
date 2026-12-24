@@ -1006,6 +1006,9 @@ export function catboat(
     return next;
   }
   let coalesced: Invalidation | undefined;
+  /** What changed and couldn't be told, on an async store: the next tick tells it again, all of it, as which views it
+   * leaves behind may not have been marked (todo 466). */
+  let untold: Invalidation | undefined;
   let tellPending = false;
   function mergeInv(a: Invalidation, b: Invalidation): Invalidation {
     return {
@@ -1030,7 +1033,7 @@ export function catboat(
     const next = inTurn(run);
     next.catch((e: unknown) => {
       console.error("what changed couldn't be told:", (e as Error).message);
-      owed = true;
+      untold = untold ? mergeInv(untold, opts.inv) : opts.inv;
     });
     return next;
   }
@@ -1081,13 +1084,15 @@ export function catboat(
         since?.tick();
         minute = Date.now();
       }
-      // and what couldn't be told is asked again (`owed`)
-      const due = clock || owed;
-      owed = false;
+      // and what couldn't be told is asked again (`untold`, `owed`)
       if (pg) {
-        if (due) queueTell({ whole: false, blind: false, clock, tables: [] });
+        if (clock) queueTell({ whole: false, blind: false, clock, tables: [] });
+        if (untold) queueTell(untold);
+        untold = undefined;
         return;
       }
+      const due = clock || owed;
+      owed = false;
       const run = () => {
         if (since) return (due || since.others()) && tell();
         if (due) return tell({ inv: { whole: false, blind: false, clock: true, tables: [] } });

@@ -15,7 +15,7 @@ An `a-cell` is keyed by its `name`, a path of words (`guests`, `cart/total`).
 
 | Field        | What it says                                                                                  |
 | ------------ | --------------------------------------------------------------------------------------------- |
-| `json`       | its value, as JSON text: `"3"`, `"\"words\""`. At most 1 MiB.                                 |
+| `json`       | its value, as JSON text: `"3"`, `"\"words\""`. At most 5 MiB.                                 |
 | `formula`    | how its value is worked out from other cells                                                  |
 | `type`       | what the value is, and how it shows (Types, below)                                            |
 | `shared`     | who else may read it: member ids (`[2]`), or `["*"]` for everyone                             |
@@ -57,8 +57,9 @@ tan atan atan2 hypot PI E`;
 - `error("why")`, to fail on purpose; `time(x)`, a time with its zone or a day alone, in milliseconds; `json(x)`, a value
   as JSON text.
 
-A number that isn't finite, as `1 / 0`, fails. Text is not a number: `Number({~/typed})` makes it one. A formula reaches no
-clock and no network: a source brings those in. With the time in `~/now`,
+**A field that isn't there is `undefined`, and here `undefined == null` is false**, where JavaScript says true: ask
+`(x ?? null) === null` for both. A number that isn't finite, as `1 / 0`, fails. Text is not a number:
+`Number({~/typed})` makes it one. A formula reaches no clock and no network: a source brings those in. With the time in `~/now`,
 `Math.ceil((time({~/due}) - time({~/now})) / 86400000)` is the days to go. A formula that can't be read is refused. One
 that fails says why in `error`.
 
@@ -84,9 +85,11 @@ cells to put it in. The server runs it as the member.
   `{"kind": "cron", "every": 60000, "into": "~/now"}`, `{"kind": "cron", "at": "0 9 * * 1", "into": "~/week"}`.
 - A public address's answer, JSON or text, by `every` or `at`:
   `{"kind": "fetch", "url": "https://finnhub.io/api/v1/quote?symbol=AAPL", "every": 60000, "into": "~/aapl", "credential": "finnhub"}`.
-  No redirect is followed, and an answer over 1 MiB is refused. A formula picks out what is wanted: `{~/aapl}.c`.
+  It is asked as `User-Agent: catboat`. No redirect is followed, and an answer over 5 MiB is refused. A formula picks out
+  what is wanted: `{~/aapl}.c`.
 - One of the app's docs, as the member reads it, again whenever it changes:
-  `{"kind": "doc", "doc": "list/1", "into": "~/list"}`. Its value is the doc's things.
+  `{"kind": "doc", "doc": "list/1", "into": "~/list"}`. Its value is the doc's things, as `read_doc` gives
+  them: `[{"kind": "a-song", "key": 1, "fields": {"title": "…"}}]`.
 - Another cell's last values: `{"kind": "bag", "from": "~/now", "into": "~/seen", "keep": 10}`.
 - A cell's value posted as JSON to an https address with a credential, each time it changes, and the answer kept:
   `{"kind": "post", "url": "https://api.anthropic.com/v1/messages", "from": "~/ask", "into": "~/answer", "credential": "anthropic", "headers": {"anthropic-version": "2026-10-21"}}`.

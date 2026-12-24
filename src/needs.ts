@@ -99,7 +99,7 @@ export function needed(text: string): Needs {
     }
     for (const value of [json, example])
       if (value !== undefined && new TextEncoder().encode(JSON.stringify(value)).length > MAX_VALUE)
-        throw no(name, "a value is at most 1 MiB, as JSON");
+        throw no(name, "a value is at most 5 MiB, as JSON");
     if (example !== undefined && !name.startsWith("sources/"))
       throw no(name, "an example is a source's: what it brings, for Preview to show");
     if (type !== undefined && (typeof type !== "string" || !type))

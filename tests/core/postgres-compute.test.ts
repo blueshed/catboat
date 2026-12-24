@@ -8,7 +8,7 @@ import { SQL } from "bun";
 
 import { app, database } from "../../src/app.ts";
 import type { Catboat } from "../../src/catboat.ts";
-import type { Net } from "../../src/credentials.ts";
+import { MAX_VALUE, type Net } from "../../src/credentials.ts";
 import { sealer } from "../../src/seal.ts";
 import type { Timers } from "../../src/sources.ts";
 import type { SqliteDocStore } from "../../src/store.ts";
@@ -226,7 +226,7 @@ onBoth("a cell is added, changed and taken away as its rules say, and refused in
     await add(1, { name: "a", json: "1", shared: "all" }),
     await add(1, { name: "a", json: "1", shared: ["1"] }),
     await add(1, { name: "a", json: "1", shared: null }),
-    await add(1, { name: "a", json: JSON.stringify("x".repeat(1_048_577)) }),
+    await add(1, { name: "a", json: JSON.stringify("x".repeat(MAX_VALUE + 1)) }),
     await add("compute/1", { name: "a", json: "1" }),
     await write(1, { doc: "cells/2", kind: "a-cell", fields: { name: "a", json: "1", shared: [] } }),
   ];
@@ -241,7 +241,7 @@ onBoth("a cell is added, changed and taken away as its rules say, and refused in
     `shared is a list of members, or "*" for everyone`,
     `shared is a list of members, or "*" for everyone`,
     `shared is a list of members, or "*" for everyone`,
-    "a value is at most 1 MiB, as JSON",
+    "a value is at most 5 MiB, as JSON",
     "compute is a member's",
     "a cell is added to your own cells",
   ]);
@@ -518,7 +518,7 @@ onBoth(
     });
     await add(1, { name: "price", formula: "{~/aapl}.c" });
     await until(async () => (await cells(1)).price === 271.5);
-    expect(asked[0]).toEqual({ url, headers: { "X-Token": key } });
+    expect(asked[0]).toEqual({ url, headers: { "User-Agent": "catboat", "X-Token": key } });
     const told = {
       kind: "a-credential",
       key: "finnhub",
@@ -738,7 +738,7 @@ pgTest("a bag keeps each value its from was, whichever server wrote it, and whil
     ((await sql.unsafe(`select due from "${schema}".catboat_bag_due where source = 'spare'`)) as { due: string }[])[0]
       ?.due;
   for (const letter of ["a", "b", "c"])
-    await b.edit(1, "trip/guests", { json: JSON.stringify(letter.repeat(600_000)) });
+    await b.edit(1, "trip/guests", { json: JSON.stringify(letter.repeat(0.6 * MAX_VALUE)) });
   expect((JSON.parse((await due())!) as unknown[]).length).toBe(1);
   await b.edit(1, "sources/spare", { json: bag("~/twice", "~/seen") });
   expect(await due()).toBeUndefined();

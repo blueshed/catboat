@@ -19,6 +19,10 @@ create table if not exists catboat_link (
 create index if not exists catboat_link_member on catboat_link (member);
 create index if not exists catboat_member_inviter on member (inviter);
 create unique index if not exists catboat_link_own on catboat_link (member) where label is null;
+-- who is asking, as each part of `asks` says them: looked up for every doc
+create index if not exists catboat_member_who on member ((id::text));
+create index if not exists catboat_member_compute on member (('compute/' || id::text)) where agent = 0;
+create index if not exists catboat_link_who on catboat_link (('agent/' || id::text)) where label is not null;
 
 create table if not exists catboat_account (
   issuer text not null,
