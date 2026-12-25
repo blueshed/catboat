@@ -21,7 +21,8 @@ tests run the app in `src/assemblies.md` (and `src/assemblies.pg.md`) as it is w
 ## How work is done here
 
 - **Each document has its reader.** A README is for people: what they get, and how to start. `CLAUDE.md`, `docs/` and
-  the skills are for agents. An app's page speaks to whoever uses it, and its door to an agent already in it. The
+  the skills are for agents. An app's page speaks to whoever uses it, and its door to an agent already in it: an
+  example's `README.md` is for people, and the file of its own name (`lists.md`) is what its door tells an agent. The
   `starting-on-catboat` skill is for an agent asked for an app in any folder, so it says what it needs itself; the
   template it starts is `docs/create.md`'s. A README says where an agent starts, and no more to it.
 - **Each fact is said in one place**, and everything else links to it: the words and the phases are

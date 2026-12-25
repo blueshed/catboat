@@ -100,7 +100,7 @@ The template is `~/Workshop/blank` (`blueshed/blank`). Its version is the catboa
   `bun install --frozen-lockfile`, and docs/create.md's checklist: catboat at `<n>` and no `@happy-dom` in
   `node_modules`, `bun check`, started on a port of its own (its link and door are secret: never print them),
   the door's `read_instructions` saying what this version changed, and an assembly written through it
-  (`bun run blank:pattern <name> <door>` from this repo) that is tried and waits for a person. Stop the server you
+  (`bun run blank:in <door> examples/assemblies/<name>` from this repo) that is tried and waits for a person. Stop the server you
   started.
 - Commit `Blank <n>, on catboat <n>` and nothing more (Railway shows it on every deploy made from the template), tag it `git tag -a v<n> -m "Blank <n>, on catboat <n>"`,
   and push `main` and the tag.

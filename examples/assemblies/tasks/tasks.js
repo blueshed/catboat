@@ -1,9 +1,11 @@
-import "./home-page.js";
-import { sent, text } from "catboat/thing";
+import { adds } from "catboat/thing";
+
+import { listsPage } from "./home-page.js";
 const $ = (id) => document.getElementById(id);
-// lists' page, given tasks: the column has its lists and then its tasks; beside it, the open task as the open
-// list is, or the wall. A page that isn't lists' (`/chat`, or another at `/`) has no column for them, and is let be.
-const home = document.querySelector("home-page:has(nav #lists)");
+// Lists' page, given tasks: the column has its lists and then its tasks; beside it, the open task as the open list is, or
+// the wall. At another address (`/chat`) Lists' page isn't open, and there is nothing to add to. In an app whose page at
+// `/` isn't Lists', there is no `listsPage` to import, so the trial fails and says so.
+const home = listsPage();
 if (home) beside(home);
 
 function beside(home) {
@@ -25,7 +27,6 @@ function beside(home) {
   // The one selected, and how a step is added from it: next (waits on it) or while (waits on what it waits on).
   let selected = null;
   let mode = "next";
-  let adding = false;
   const chosen = () => bricks().find((b) => key(b) === selected);
   function show() {
     const c = chosen();
@@ -49,15 +50,15 @@ function beside(home) {
     const all = bricks().sort((a, b) => key(a) - key(b));
     const by = new Map(all.map((b) => [key(b), b]));
     const course = new Map();
-    const depth = (b, seen = new Set()) => {
+    const depth = (b) => {
       if (course.has(key(b))) return course.get(key(b));
-      seen.add(key(b));
-      const on = waits(b).filter((w) => by.has(w) && !seen.has(w));
-      const d = on.length ? Math.max(...on.map((w) => depth(by.get(w), seen))) + 1 : 0;
-      course.set(key(b), d);
-      return d;
+      // the store refuses a step that would wait on itself; told of two changes in turn, a page may see it for a moment
+      course.set(key(b), 0);
+      const on = waits(b).filter((w) => by.has(w));
+      course.set(key(b), on.length ? Math.max(...on.map((w) => depth(by.get(w)))) + 1 : 0);
+      return course.get(key(b));
     };
-    all.forEach((b) => depth(b));
+    all.forEach(depth);
     const lane = new Map();
     const taken = new Map();
     const free = (c, want) => {
@@ -181,16 +182,8 @@ function beside(home) {
     show();
     $("new-step").focus();
   });
-  // a step added is selected; any step drawn again lays the wall again: drawn, a step has only what the store
-  // says of it, not its place or its ring. What laying it again writes is let go, so it is not laid a second time.
-  const watch = new MutationObserver((changes) => {
-    for (const c of changes)
-      for (const n of c.addedNodes)
-        if (adding && n.localName === "a-step") {
-          selected = key(n);
-          mode = "next";
-          adding = false;
-        }
+  // the wall is laid again each time the task is told of
+  task.addEventListener("changed", () => {
     if (fresh && task.querySelector("the-task")) {
       // how many steps it has, as the column says: its own may not all be drawn yet
       const row = $("tasks").querySelector(`a-task[key="${task.getAttribute("doc").slice(5)}"]`);
@@ -200,26 +193,23 @@ function beside(home) {
     }
     lay();
     show();
-    watch.takeRecords();
   });
-  watch.observe(task, { childList: true, attributes: true, subtree: true });
   if (globalThis.ResizeObserver) new ResizeObserver(draw).observe(task);
   addEventListener("toggle", draw, true);
   task.addEventListener("gone", (e) => {
     if (e.detail.kind === "the-task") location.hash = "";
   });
-  function adds(id, send) {
-    const input = $(id);
-    const form = input.form;
-    form.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const name = text(form, "name").trim();
-      if (name) void sent(send(name), input);
-    });
-  }
-  adds("new-task", (name) => $("tasks").add("a-task", { name }));
-  adds("new-step", (name) => {
-    adding = true;
-    return task.add("a-step", selected && chosen() ? { name, [mode]: Number(selected) } : { name });
+  adds($("new-task").form, (says) => $("tasks").add("a-task", says));
+  adds($("new-step").form, async (says) => {
+    const were = new Set(bricks().map(key));
+    const no = await task.add("a-step", chosen() ? { ...says, [mode]: Number(selected) } : says);
+    // done, it is on the wall already: it is selected, for the next to go after it
+    const added = !no && bricks().find((b) => !were.has(key(b)));
+    if (added) {
+      selected = key(added);
+      mode = "next";
+      show();
+    }
+    return no;
   });
 }

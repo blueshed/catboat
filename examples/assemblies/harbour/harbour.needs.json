@@ -21,11 +21,14 @@
     "harbour/cautious": {
       "formula": "({./aboard} ?? []).filter((c) => typeof ({./limits} ?? {})[c.id] === 'number').map((c) => ({ id: c.id, name: c.name, kn: {./limits}[c.id] })).reduce((a, c) => (a === null || c.kn < a.kn ? c : a), null)"
     },
-    "harbour/verdict": {
-      "formula": "({./aboard} ?? []).length < 2 ? { go: false, why: 'Two are needed aboard, and ' + (({./aboard} ?? []).length ? 'only one is' : 'no one is') } : typeof {./wind} !== 'number' ? { go: null, why: 'Waiting for the wind' } : !{./cautious} ? { go: null, why: \"Waiting for the crew's limits\" } : {./wind} > {./cautious}.kn ? { go: false, why: {./wind} + ' knots is over ' + {./cautious}.name + \"'s \" + {./cautious}.kn } : { go: true, why: {./wind} + ' knots, within ' + {./cautious}.name + \"'s \" + {./cautious}.kn }"
+    "harbour/unsaid": {
+      "formula": "({./aboard} ?? []).filter((c) => typeof ({./limits} ?? {})[c.id] !== 'number').map((c) => c.name)"
     },
     "harbour/next": {
-      "formula": "{./cautious} ? (({./ahead} ?? []).slice(1).find((h) => h.kn <= {./cautious}.kn)?.at ?? null) : null"
+      "formula": "{./cautious} && !({./unsaid} ?? []).length ? (({./ahead} ?? []).slice(1).find((h) => h.kn <= {./cautious}.kn)?.at ?? null) : null"
+    },
+    "harbour/verdict": {
+      "formula": "({./aboard} ?? []).length < 2 ? { go: false, why: 'Two are needed aboard, and ' + (({./aboard} ?? []).length ? 'only one is.' : 'no one is.') } : typeof {./wind} !== 'number' ? { go: null, why: 'Waiting for the wind.' } : {./cautious} && {./wind} > {./cautious}.kn ? { go: false, why: {./wind} + ' knots is over ' + {./cautious}.name + \"'s \" + {./cautious}.kn + '.' + ({./next} ? ' Fair again from ' + {./next} + '.' : '') } : ({./unsaid} ?? []).length ? { go: null, why: 'Waiting to hear the most wind ' + {./unsaid}.join(' and ') + ' will sail in.' } : { go: true, why: {./wind} + ' knots, within ' + {./cautious}.name + \"'s \" + {./cautious}.kn + '.' }"
     },
     "harbour/winds": { "json": [], "type": "application/json; shows=line" },
     "sources/harbour-weather": {

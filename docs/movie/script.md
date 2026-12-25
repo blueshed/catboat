@@ -64,10 +64,10 @@ BLANK=/tmp/catboat-movie-db/blank.sqlite FILES=/tmp/catboat-movie-db/files bun r
 # Note the printed login link (http://localhost:3433/in/foo) and MCP endpoint URL (<door>).
 # To drive deterministic, clean assembly captures without live LLM latency:
 bun run blank:lists <door>
-bun run blank:aisles <door>
+# then its aisles, as `short/stage.ts` writes them (on a Blank of its own)
 
 # Scene 5 — Showcase cuts (each on its own temp database)
-bun run blank:dungeon <door>                                       # /dungeon (on copy of blank.sqlite)
+bun run blank:in <door> examples/assemblies/dungeon                # /dungeon (on copy of blank.sqlite)
 CAFE=/tmp/catboat-movie-db/cafe.sqlite bun run cafe                # port 3450, /in/foo
 CALENDAR=/tmp/catboat-movie-db/calendar.sqlite bun run calendar    # port 3480, /in/foo
 JAPAN=/tmp/catboat-movie-db/japan.sqlite bun run japan             # port 3470, /in/foo
@@ -143,7 +143,7 @@ In local development, every example signs in as the owner at `/in/foo`.
 **Visual**
 
 1. Terminal runs `bun run blank`, printing the owner sign-in link and MCP endpoint URL. Switch to the browser showing the blank page: an empty white canvas with the avatar menu in the top right and the `claude mcp add --transport http blank <door>` command on screen. The cat walks out onto the empty page, pauses beside the command, and looks curiously across the blank space.
-2. Show a terminal connected to the MCP endpoint (`bun run blank:lists <door>` and `bun run blank:aisles <door>`), showing the real assembly files (`lists.migration.sql`, `lists.sql`, `instructions.sql`, `lists.css`, web components). Briefly overlay three clean pills showing what an assembly contains: **SQL migrations & views · Web Components & CSS · Agent instructions**.
+2. Show a terminal connected to the MCP endpoint (`bun run blank:lists <door>`, then the aisles that `short/stage.ts` writes), showing the real assembly files (`lists.migration.sql`, `lists.sql`, `instructions.sql`, `lists.css`, web components). Briefly overlay three clean pills showing what an assembly contains: **SQL migrations & views · Web Components & CSS · Agent instructions**.
 3. Back in the browser (split-screen with a second open window). A `1 assembly` badge appears at the top right after its trial passes on a copy of the database. The cat trots up to draw attention to it. Open the **Assemblies** popover and click **Preview** — the sandboxed CSP preview iframe opens over the page with live data while Window 2 stays untouched; the cat perches on the top frame of Preview as items are added and checked off, then perks its ears as the **Agent** popover opens showing the shared trial ID (`Give your agent this trial ID while Preview is open`).
 4. Close Preview and focus **Approve** in the Assemblies popover. **Signature beat:** the cat hops down beside the **Approve** button, sits back politely with its paws tucked, and looks up as the _human cursor_ glides in and clicks **Approve**. Both open browser windows transform immediately into the live `Weekly Groceries` app — no rebuild, no redeploy — then snap live into grouped **Bakery**, **Dairy**, and **Produce** grocery aisles.
 
@@ -166,7 +166,7 @@ In local development, every example signs in as the owner at `/in/foo`.
 **Visual**
 
 - Five crisp, unhurried cuts (~5 seconds each) with corner badges, linked by the cat guide:
-  1. **Dungeon** (`blank:dungeon` — Human hero & AI master): A human hero steps into the torchlit hall, then the AI agent acts live via MCP — spawning a goblin into sight and narrating in the tale (`The master: A cave goblin darts into the torchlight...`) under the same SQL rules.
+  1. **Dungeon** (`examples/assemblies/dungeon` — Human hero & AI master): A human hero steps into the torchlit hall, then the AI agent acts live via MCP — spawning a goblin into sight and narrating in the tale (`The master: A cave goblin darts into the torchlight...`) under the same SQL rules.
   2. **The Café** (`examples/cafe`): Split view of kitchen/staff screen and a guest's live order-tracking link flipping from `Preparing` to `Ready` in real time; the cat sits on the top divider looking from kitchen to guest.
   3. **Calendar** (`examples/calendar`): Live Month grid with multi-day spanning events, clicking `Winter offsite` to open the sticky Event side panel, then switching to the 7-day Week view.
   4. **Japan Travel Planner** (`examples/japan`): Switching smoothly between **Deck**, **Timeline**, and **Map** views, flashing a QR pocket link; the cat sits perched beside the view switcher / QR card.

@@ -1,4 +1,5 @@
 /* polls: how many voted under the question; a choice's bar under its words, mine in blue */
+@import "../../columns.css";
 a-poll:not([data-mine="1"])::part(drop) {
   display: none;
 }

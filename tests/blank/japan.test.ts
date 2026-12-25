@@ -1,12 +1,11 @@
 // Japan written into `blank` through the MCP door as one assembly, tried, approved, and rendered live.
 import { beforeAll, expect, spyOn, test } from "bun:test";
 
-import { write, written } from "../../examples/assemblies/japan.ts";
-import { write as pattern } from "../../examples/assemblies/patterns.ts";
 import { approve, sockets, until } from "../dom.ts";
+import { write, written } from "./japan.ts";
 import { opened, started } from "./started.ts";
 
-const { at, door, tried } = started("japan");
+const { at, door, tried, grow } = started("japan");
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 
 beforeAll(() => opened(`${at}/`));
@@ -21,9 +20,9 @@ test("Japan assembly passes trial, approves live on blank, and serves its three 
   const imports = Object.values(code).flatMap((text) => [...text.matchAll(/(?:from |import ?)"\.\/([\w-]+\.js)"/g)]);
   expect(imports.map(([, file]) => file!)).toContain("week-and-month.js");
   for (const [, file] of imports) expect(Object.keys(code)).toContain(file!);
-  // its styles come whole, with those it shares with the other examples and with Calendar
-  expect(code["japan.css"]).not.toContain("@import");
-  expect(code["japan.css"]).toContain("::part(week-head)");
+  // its styles come each by its name, with those it shares with the other examples and with Calendar
+  for (const [name, css] of Object.entries(code)) if (name.endsWith(".css")) expect(css).not.toContain("@import");
+  expect(code["week-and-month.css"]).toContain("::part(week-head)");
   expect(await tried(await write(door))).toMatchObject({
     says,
     tested: expect.stringContaining(
@@ -41,7 +40,7 @@ test("Japan assembly passes trial, approves live on blank, and serves its three 
 });
 
 test("a pattern goes in beside it, and each says its own words to an agent", async () => {
-  const written = await tried(await pattern(door, "poll"));
+  const written = await tried(await grow("poll"));
   expect([written.fails, written.tested]).toEqual([0, expect.stringContaining("No row is lost.")]);
   const told = (written.code as Record<string, string>)["instructions.sql"];
   for (const words of ["You are co-planning", "'japan'", "'poll'"]) expect(told).toContain(words);

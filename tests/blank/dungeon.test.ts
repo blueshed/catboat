@@ -4,11 +4,10 @@
 // again asked in the page's own dialog. Its rules are walked in `patterns.test.ts`.
 import { beforeAll, expect, test } from "bun:test";
 
-import { write } from "../../examples/assemblies/patterns.ts";
 import { part, states, type, until } from "../dom.ts";
 import { opened, started } from "./started.ts";
 
-const { s, at, door, approved } = started("dungeon");
+const { db, s, at, approved, grow } = started("dungeon");
 const $ = (q: string) => document.querySelector(q) as HTMLElement;
 /** My hero on the board, and where it stands. */
 const me = () => $(`#board a-piece[data-mine="1"]`);
@@ -18,8 +17,14 @@ const key = (name: string, from: EventTarget = window) =>
 /** The tale's lines, newest first. */
 const tale = () => [...document.querySelectorAll("#tale > a-line")].map((l) => l.getAttribute("data-text"));
 
+/** The highest id of the pieces the dungeon starts with. */
+const last = () => db.query<{ id: number }, []>(`select max(id) id from start_piece`).get()!.id;
+
 beforeAll(async () => {
-  await approved(await write(door, "dungeon"));
+  await approved(await grow("dungeon"));
+  // before anyone is in, the master takes away the last piece the dungeon starts with
+  const { id } = db.query<{ id: number }, []>(`select id from catboat_link where label is not null`).get()!;
+  s.write(`agent/${id}`, { doc: "dungeon", kind: "a-piece", key: last(), fields: null });
   s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Peter" } });
 
   await opened(`${at}/dungeon`);
@@ -87,4 +92,6 @@ test("beginning again is asked in the page's own dialog, and done only if so ans
   sure.close("yes");
   await until(() => tale()[0] === "The dungeon begins again.", "begun again");
   await until(() => where() === "1,1", "at the stairs");
+  // the piece taken away is back, under the id it had: no hero was given that
+  expect(db.query(`select member from piece where id = ?`).get(last())).toEqual({ member: null });
 });

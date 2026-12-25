@@ -2,11 +2,10 @@
 // `dungeon.test.ts` (`inbox`, `poll`, `board`, `bookings`, `reminders`, `search`), plus generated assembly CSS check.
 import { beforeAll, expect, test } from "bun:test";
 
-import { written as japanWritten } from "../../examples/assemblies/japan.ts";
-import { written as listsWritten } from "../../examples/assemblies/lists.ts";
-import { written as northwindWritten } from "../../examples/assemblies/northwind.ts";
-import { write } from "../../examples/assemblies/patterns.ts";
+import { lists } from "../../examples/assemblies/lists.ts";
 import { part, states, type, until } from "../dom.ts";
+import { written as japan } from "./japan.ts";
+import { written as northwind } from "./northwind.ts";
 import { opened, started } from "./started.ts";
 
 const SIX = ["inbox", "poll", "board", "bookings", "reminders", "search"] as const;
@@ -32,7 +31,7 @@ const TAGS = [
   "a-note",
 ] as const;
 
-const { db, s, at, door, approved } = started("patterns-pages");
+const { db, s, at, approved, grow } = started("patterns-pages");
 let sam = 0;
 
 /** Track `hashchange` listeners added by the active pattern page so `mountPage` removes them between routes. */
@@ -54,7 +53,7 @@ function mountPage(tag: string) {
 }
 
 beforeAll(async () => {
-  for (const name of SIX) await approved(await write(door, name));
+  for (const name of SIX) await approved(await grow(name));
   s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Peter" } });
   s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
   sam = db.query<{ id: number }, []>(`select id from member where name = 'Sam'`).get()!.id;
@@ -230,9 +229,9 @@ test("generated Blank assemblies (lists, northwind, japan) resolve all fallback-
   ]);
   const missing: string[] = [];
   for (const [name, written] of [
-    ["lists", await listsWritten()],
-    ["northwind", await northwindWritten()],
-    ["japan", await japanWritten()],
+    ["lists", await lists()],
+    ["northwind", await northwind()],
+    ["japan", await japan()],
   ] as const) {
     const styles = Object.entries(written.code).filter(([file]) => file.endsWith(".css"));
     // an assembly's stylesheets are on the page together: what one says, another may use

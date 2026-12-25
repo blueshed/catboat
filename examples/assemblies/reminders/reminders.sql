@@ -5,16 +5,19 @@ select a.who, 'reminders', 'a-reminder', r.id,
     json_object('text', r.text, 'due', r.due, 'now', r.due <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), r.due || ' ' || r.id
   from asks a join reminder r on r.member = a.member;
 
--- a moment, said any way SQLite reads one (`2027-01-04T09:00:00.000Z`), kept to the second, UTC
+-- a moment, said as a day and a time (`2027-01-04T09:00:00.000Z`), kept to the second, UTC. SQLite reads the 30th of
+-- February as the 2nd of March: a day that doesn't exist is refused
 create trigger reminded instead of insert on doc_reminders when new.kind = 'a-reminder' begin
   select raise(abort, 'a reminder is due at a moment, such as 2027-01-04T09:00:00Z')
-    where strftime('%Y-%m-%dT%H:%M:%SZ', new.fields ->> 'due') is null;
+    where strftime('%Y-%m-%dT%H:%M:%SZ', new.fields ->> 'due') is null
+      or date(substr(new.fields ->> 'due', 1, 10), '+0 days') is not substr(new.fields ->> 'due', 1, 10);
   insert into reminder (member, due, text)
     select member, strftime('%Y-%m-%dT%H:%M:%SZ', new.fields ->> 'due'), trim(new.fields ->> 'text') from asks where who = new.who;
 end;
 create trigger reminder_moved instead of update on doc_reminders when new.kind = 'a-reminder' begin
   select raise(abort, 'a reminder is due at a moment, such as 2027-01-04T09:00:00Z')
-    where strftime('%Y-%m-%dT%H:%M:%SZ', new.fields ->> 'due') is null;
+    where strftime('%Y-%m-%dT%H:%M:%SZ', new.fields ->> 'due') is null
+      or date(substr(new.fields ->> 'due', 1, 10), '+0 days') is not substr(new.fields ->> 'due', 1, 10);
   update reminder set due = strftime('%Y-%m-%dT%H:%M:%SZ', new.fields ->> 'due'), text = trim(new.fields ->> 'text')
     where id = old.key and (due is not strftime('%Y-%m-%dT%H:%M:%SZ', new.fields ->> 'due') or text is not trim(new.fields ->> 'text'));
 end;

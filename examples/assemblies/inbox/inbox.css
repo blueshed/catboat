@@ -1,4 +1,5 @@
 /* an inbox: how many are unread under its title, then the newest letter first; an unread one in bold */
+@import "../../columns.css";
 .inbox #inbox {
   flex-direction: column-reverse;
 }

@@ -1,4 +1,5 @@
 /* chat: who is in beside a room's name; what I say to the right, in blue */
+@import "../../columns.css";
 a-room:not([data-in="1"])::part(open) {
   cursor: default;
 }

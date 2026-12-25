@@ -1,4 +1,5 @@
 /* reminders: the soonest first, each with when under it; one that is due in bold, its time in red */
+@import "../../columns.css";
 #reminders > a-reminder {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

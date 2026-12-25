@@ -34,7 +34,7 @@ the-list::part(name) {
   }
 }
 /* it resets only where something is ticked; sharing it and deleting it are its maker's */
-#list:not(:has(> an-item[data-done="1"])) > the-list::part(reset),
+#list:not(:has(an-item[data-done="1"])) > the-list::part(reset),
 the-list:not([data-mine="1"])::part(share),
 the-list:not([data-mine="1"])::part(drop),
 a-share:not([data-mine="1"])::part(drop) {

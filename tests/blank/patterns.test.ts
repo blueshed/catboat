@@ -1,15 +1,16 @@
-// The eight patterns (`examples/assemblies/patterns.ts`), each written into one blank page through its door as an
+// The eight patterns (`examples/assemblies/`), each written into one blank page through its door as an
 // assembly of its own, tried, and approved by the first member, as a person approves one on their page; then each
 // one's rules, written as Peter and Sam, and what each is told; and chat's page in happy-dom, a room joined and
 // something said in it.
 import { beforeAll, expect, test } from "bun:test";
 
-import { callTool } from "../../examples/assemblies/as-code.ts";
-import { assembly, PATTERNS, write } from "../../examples/assemblies/patterns.ts";
+import { write } from "../../examples/assemblies/carry.ts";
+import { callTool, live } from "../../examples/assemblies/door.ts";
+import { mergeInstructions } from "../../examples/assemblies/instructions.ts";
 import { part, states, type, until } from "../dom.ts";
-import { opened, started } from "./started.ts";
+import { opened, PATTERNS, started, words } from "./started.ts";
 
-const { db, s, at, door, tried, approved } = started("patterns");
+const { db, s, at, door, tried, approved, grow } = started("patterns");
 let sam = 0;
 
 /** A write, as who: "" once done, or its refusal's words. */
@@ -26,7 +27,7 @@ const read = (who: number, doc: string, kind: string) => s.read(who, doc).filter
 
 beforeAll(async () => {
   for (const name of PATTERNS) {
-    const told = await write(door, name);
+    const told = await grow(name);
     expect((await tried(told)).tested).toStartWith(
       "It runs on a copy of the store, and a start after it. No row is lost.",
     );
@@ -39,24 +40,18 @@ beforeAll(async () => {
 });
 
 test("each stands beside the others, and what an agent is told has the words of all eight", async () => {
-  const live = db.query<{ name: string }, []>(`select name from catboat_assembly_live`).all();
-  for (const name of PATTERNS) expect(live.map((l) => l.name)).toContain(`${name}.sql`);
+  const names = db.query<{ name: string }, []>(`select name from catboat_assembly_live`).all();
+  for (const name of PATTERNS) expect(names.map((l) => l.name)).toContain(`${name}.sql`);
   const told = s.read(1, "instructions").map((t) => t.key);
   expect(told).toEqual([...PATTERNS]);
   // written again, a pattern's words take the place of its own, beside the rest
-  const again = await assembly(
-    "chat",
-    db
-      .query<{ code: string }, []>(
-        `select code from catboat_assembly_code c
-    join catboat_assembly_live l on l.assembly = c.assembly and l.name = c.name where c.name = 'instructions.sql'`,
-      )
-      .get()!.code,
-  );
-  expect(again.code["instructions.sql"].match(/'a-word'/g)).toHaveLength(8);
-  expect(await write(door, "calendar").catch((e: Error) => e.message)).toBe(
-    "say one of chat, inbox, poll, board, bookings, reminders, search, dungeon",
-  );
+  const again = mergeInstructions((await live(door))["instructions.sql"]!, "chat", "Chat, again");
+  expect(
+    words(again)
+      .map(([name]) => name)
+      .sort(),
+  ).toEqual([...PATTERNS].sort());
+  expect(words(again)).toContainEqual(["chat", "Chat, again"]);
 });
 
 test("chat: a room is made by naming it; who is in it says something, who isn't is told why", () => {
@@ -126,6 +121,9 @@ test("board: my own points, my place, and the top in their order", () => {
   expect(as(1, "board", "my-score", { points: 120 }, 1)).toBe("");
   expect(as(sam, "board", "my-score", { points: 340 }, sam)).toBe("");
   expect(as(1, "board", "my-score", { points: 1.5 }, 1)).toBe("points are a whole number");
+  expect(as(1, "board", "my-score", { by: 0.5 }, 1)).toBe("points are a whole number");
+  // two taps sent before either is answered are two points; and one taken off
+  for (const by of [1, 1, -2]) expect(as(1, "board", "my-score", { by }, 1)).toBe("");
   expect(read(1, "board", "my-score")[0]!.fields).toEqual({ points: 120, place: 2 });
   expect(read(1, "board", "a-player").map((p) => [p.fields!.name, p.fields!.place, p.fields!.me])).toEqual([
     ["Sam", 1, 0],
@@ -211,7 +209,6 @@ test("bookings: from one time to another, a clash said and not refused, and only
 
 test("adding a pattern preserves restricted instruction branches and refuses unsupported instructions.sql", async () => {
   const { Database } = await import("bun:sqlite");
-  const { mergeInstructions, words } = await import("../../examples/assemblies/as-code.ts");
   // what is said on either store is read back
   for (const object of ["json_object", "jsonb_build_object"] as const)
     expect(words(mergeInstructions("", "chat", "Chat's words", object))).toEqual([["chat", "Chat's words"]]);
@@ -223,7 +220,7 @@ test("adding a pattern preserves restricted instruction branches and refuses uns
     union all
     select a.who, 'instructions', 'a-word', 'public', json_object('text', 'Everyone sees this')
       from asks a;`;
-  const merged = (await assembly("chat", restricted)).code["instructions.sql"];
+  const merged = mergeInstructions(restricted, "chat", "Chat's words");
   // Verify on a live SQLite DB with two members (1 and 2) that member 2 NEVER sees the restricted branch!
   const testDb = new Database(":memory:");
   testDb.run(`create table asks (who integer, member integer); insert into asks values (1, 1), (2, 2);`);
@@ -355,18 +352,21 @@ test("adding a pattern preserves restricted instruction branches and refuses uns
 test("reminders: each their own, the soonest first, saying once it is due", () => {
   expect(as(1, "reminders", "a-reminder", { text: "Book the train", due: "2099-02-01T09:00:00.000Z" })).toBe("");
   expect(as(1, "reminders", "a-reminder", { text: "Renew passport", due: "2026-01-01T09:00:00Z" })).toBe("");
-  expect(as(1, "reminders", "a-reminder", { text: "x", due: "soon" })).toBe(
-    "a reminder is due at a moment, such as 2027-01-04T09:00:00Z",
-  );
+  // a day that doesn't exist isn't kept as the one SQLite would make of it
+  for (const due of ["soon", "2027-02-30T09:00:00Z", "2027-02-29T09:00:00.000Z"])
+    expect(as(1, "reminders", "a-reminder", { text: "x", due })).toBe(
+      "a reminder is due at a moment, such as 2027-01-04T09:00:00Z",
+    );
   expect(read(1, "reminders", "a-reminder").map((r) => [r.fields!.text, r.fields!.due, r.fields!.now])).toEqual([
     ["Renew passport", "2026-01-01T09:00:00Z", 1],
     ["Book the train", "2099-02-01T09:00:00Z", 0],
   ]);
   expect(s.read(sam, "reminders")).toEqual([]);
   const train = read(1, "reminders", "a-reminder")[1]!.key as number;
-  expect(as(1, "reminders", "a-reminder", { due: "later" }, train)).toBe(
-    "a reminder is due at a moment, such as 2027-01-04T09:00:00Z",
-  );
+  for (const due of ["later", "2027-02-30T09:00:00Z"])
+    expect(as(1, "reminders", "a-reminder", { due }, train)).toBe(
+      "a reminder is due at a moment, such as 2027-01-04T09:00:00Z",
+    );
   expect(as(1, "reminders", "a-reminder", { due: "2020-01-01T00:00:00Z" }, train)).toBe("");
   expect(read(1, "reminders", "a-reminder").map((r) => r.fields!.text)).toEqual(["Book the train", "Renew passport"]);
   expect(as(1, "reminders", "a-reminder", null, train)).toBe("");
@@ -565,7 +565,7 @@ test("chat's page: the rooms in the column; one joined opens beside them, and wh
 
 test("a sample written by a link that has ended says to copy it again, and one refused, or not answered, says why", async () => {
   for (const wrong of ["/mcp/ended", "/not/a/door", "/"])
-    await expect(write(`${at}${wrong}`, "chat")).rejects.toThrow("copy your agent's link again");
+    await expect(write(`${at}${wrong}`, "examples/assemblies/chat")).rejects.toThrow("copy your agent's link again");
   await expect(callTool(door, "read_doc", { doc: "nowhere" })).rejects.toThrow("no doc called nowhere");
   const error = { code: -32603, message: "the database is away" };
   const ill = Bun.serve({ port: 0, fetch: () => Response.json({ jsonrpc: "2.0", id: 1, error }, { status: 503 }) });

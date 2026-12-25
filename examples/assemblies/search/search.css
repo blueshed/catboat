@@ -1,4 +1,5 @@
 /* notes: the words asked at the head, the notes found under them; only mine can be taken away */
+@import "../../columns.css";
 #search > the-search {
   padding-inline: 0 var(--in);
 }

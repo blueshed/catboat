@@ -25,16 +25,12 @@ below, in [`columns.css`](columns.css). Japan, Calendar and Northwind share thei
 `bun run blank` prints your link and an agent's (`<door>`). Each of these is written through that door as an assembly, from
 [`assemblies`](assemblies), and waits for you to preview and approve it.
 
-| What                     | Write it in                                                                             | What it shows                                                                                                |
-| ------------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Lists, aisles and tasks  | `bun run blank:lists <door>`, `blank:aisles`, `blank:tasks`                             | An app grown a step at a time, each on what is there                                                         |
-| Northwind, or Japan      | `bun run blank:northwind <door>`, `blank:japan`                                         | A whole app of many pages, in one assembly                                                                   |
-| Headcount                | `bun run blank:in <door> examples/assemblies/headcount`                                 | The least of compute: a number each, and a total anyone may work out their way                               |
-| Patterns                 | `bun run blank:pattern <name> <door>`                                                   | `chat`, `inbox`, `poll`, `board`, `bookings`, `reminders` or `search`, each a page of its own                |
-| Clock                    | `bun run blank:in <door> examples/assemblies/clock`                                     | A page with no SQL                                                                                           |
-| Desktop, and words on it | `bun run blank:in <door> examples/assemblies/desktop`, then `examples/assemblies/words` | One assembly adding to another's page as it runs; it takes Blank's first page, so give it a Blank of its own |
+| What                       | Write it in                                                                            | What it shows                                                |
+| -------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Lists, and tasks beside it | `bun run blank:lists <door>`, then `bun run blank:in <door> examples/assemblies/tasks` | An app in code written into Blank, and another on its page   |
+| Any other                  | `bun run blank:in <door> examples/assemblies/<name>`                                   | [What each is, and what to read it for](assemblies/index.md) |
 
-A store's code is taken out to files, and written into another, by:
+The code of a Blank on SQLite, where none of it came with a migration, is taken out to files and written into another by:
 
 ```bash
 bun run blank:out <store> <folder>

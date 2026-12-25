@@ -57,9 +57,36 @@ What changed, and may need something of you:
 - **Blank reads `DATABASE_URL` and `S3_BUCKET`** where it is started by `catboat/blank/start`, as `bun run blank` is: with `BLANK`
   not said, a `DATABASE_URL` in its environment puts it on PostgreSQL.
 - **`fillIn` leaves a field alone that someone has written in**, until it is saved or its form is reset.
+- **`blank:pattern`, `blank:dungeon`, `blank:tasks`, `blank:aisles`, `blank:northwind` and `blank:japan` are gone.** A folder of
+  `examples/assemblies/` is written in by `bun run blank:in <door> examples/assemblies/<name>`. Northwind and Japan are run as the
+  apps they are (`bun run northwind`, `bun run japan`).
 
 ### Each change
 
+- **`examples/assemblies/` is folders someone can read whole, written in by one loader (492–495, 509, 510, 512).** Each folder is
+  one change. `examples/assemblies/index.md` says what each is and what to read it for.
+  - `blank:in` brings the stylesheet a folder shares (`@import "../../columns.css";`), and leaves the one the app has: adding
+    Poll beside Chat replaced a `columns.css` changed since.
+  - `due/` shows an app growing: a day for each of the jobs in `src/assemblies.md`, as a migration, its SQL, its component, its
+    style and its words. A date typed is written once, when it is set. Aisles and Due Dates, which rewrote Lists' code by
+    searching it, are gone. A test covers `due/` from its trial to a restart; Aisles is a test's own, as files.
+  - Lists goes into Blank with its whole `nav` and `main`: its Share dialog was cut off, and sharing threw. It keeps the words
+    other apps tell an agent. It is refused where there is a page at `/`, which it replaced.
+  - Tasks imports `listsPage` from Lists' page. On another app's page its trial fails and says why, where it was approved and
+    showed nothing.
+  - What calls a door is `door.ts`, and what joins words for an agent `instructions.ts`. `blank:to-postgres` is
+    `examples/blank/to-postgres.ts`. Northwind and Japan as assemblies are tests' (`tests/blank/`).
+- **Mended in the assemblies (496–503, 508, 511):**
+  - Dungeon's styles are for its own page: they laid out Leaderboard's. A hero is never given the id of a piece the dungeon
+    starts with, which stopped it being begun again.
+  - Two quick taps on Leaderboard's + are two points. It writes `by`, how many to add, and `points` still sets them.
+  - Harbour waits for the limit of everyone aboard, and says whose. Its formula gives the whole of why. Where the wind or the
+    formula fails, it says "Not up to date" with the reason, and flies no green flag.
+  - A step on the wall of Tasks stands below all it waits on, in whatever order the steps were made.
+  - Reminders refuses a day that doesn't exist, where 30 February was kept as 2 March.
+  - Lists has its Reset where the only ticked item is inside another element, as in an aisle.
+  - Each form that adds something is `adds()`. Inbox keeps who a letter is to after it is sent.
+  - Clock, Desktop and Words have words for an agent, who was told nothing of them.
 - **Review 106 of `examples/assemblies/` holds the release (todos 492–503).** The Lists assembly cuts off its Share
   dialog. A change to the file picker breaks both Aisles and Due Dates. The writers need to preserve the rest of the
   app as it grows. The review also records how the pages interfere with one another and where they get a wrong answer.

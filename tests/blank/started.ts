@@ -5,8 +5,21 @@ import { tmpdir } from "node:os";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { folder } from "catboat/files";
 
+import { write } from "../../examples/assemblies/carry.ts";
 import { blank, type BlankOptions } from "../../examples/blank/server.ts";
+import { columns } from "../../src/sql.ts";
 import { browser, enter, leave, loaded, until } from "../dom.ts";
+
+/** The patterns: each a page at a path of its own, and any of them beside the rest. */
+export const PATTERNS = ["chat", "inbox", "poll", "board", "bookings", "reminders", "search", "dungeon"];
+
+/** What an `instructions.sql` tells an agent: each of its words, by the name it is told as. */
+export function words(sql: string) {
+  const text = (column: number) =>
+    [...columns(sql, column)].map((said) => said.findLast(({ kind }) => kind === "string")!.value);
+  const told = text(4);
+  return text(3).map((name, i) => [name, told[i]]);
+}
 
 /** A blank app, where it is (`at`) and its agent's `door`: its store (`file`) and its files (`dir`) are in the temporary
  * folder, which `tests/tmpdir.ts` takes away, and it is stopped once the file's tests are done. */
@@ -28,12 +41,15 @@ export function started(name: string, options: Partial<BlankOptions> = {}) {
     const { key, draft, version } = await tried(told);
     app.s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approve: { draft, version } } });
   };
+  const door = at + app.writer;
+  /** A folder of `examples/assemblies/`, written in through the door as `blank:in` does: what the door said. */
+  const grow = (name: string) => write(door, `${import.meta.dir}/../../examples/assemblies/${name}`);
   afterAll(async () => {
     if (GlobalRegistrator.isRegistered) await leave();
     await app.server.stop(true);
     app.db.close();
   });
-  return { ...app, dir, file, at, door: at + app.writer, tried, approved };
+  return { ...app, dir, file, at, door, tried, approved, grow };
 }
 
 /** The page at an address, as the first member opens it: its body as the server gives it, and its script run. */

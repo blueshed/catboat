@@ -1,6 +1,6 @@
 // The page at /poll: the polls in the column, and the open one beside it, its choices and their votes.
 import { route } from "catboat/route";
-import { define, sent } from "catboat/thing";
+import { adds, define } from "catboat/thing";
 const HTML = `<nav class="column"><h1>Polls</h1><catboat-doc id="list" class="links"></catboat-doc><form id="add-poll"><input id="new-poll" name="question" placeholder="Ask something" aria-label="Ask something" required /></form></nav>
 <main id="poll" class="column"><a class="back">Polls</a><catboat-doc id="here"></catboat-doc><form id="add-choice"><input id="new-choice" name="text" placeholder="Another choice" aria-label="Another choice" required /></form></main>`;
 define(
@@ -16,16 +16,8 @@ define(
         home: "polls",
         beside: { poll: { list: "polls", row: "a-poll" } },
       });
-      $("add-poll").addEventListener("submit", (e) => {
-        e.preventDefault();
-        const question = $("new-poll").value.trim();
-        if (question) void sent($("list").add("a-poll", { question }), $("new-poll"));
-      });
-      $("add-choice").addEventListener("submit", (e) => {
-        e.preventDefault();
-        const text = $("new-choice").value.trim();
-        if (text) void sent($("here").add("a-choice", { text }), $("new-choice"));
-      });
+      adds($("add-poll"), (says) => $("list").add("a-poll", says));
+      adds($("add-choice"), (says) => $("here").add("a-choice", says));
     }
   },
 );

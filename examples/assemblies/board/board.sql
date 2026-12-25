@@ -12,7 +12,12 @@ select a.who, 'board', 'a-player', r.member,
   from asks a join ranked r join member m on m.id = r.member where r.at <= 50;
 
 -- my points, as I say them
-create trigger scored instead of update on doc_board when new.kind = 'my-score' begin
+create trigger scored instead of update on doc_board when new.kind = 'my-score' and new.fields ->> 'by' is null begin
   insert into score (member, points) select member, new.fields ->> 'points' from asks where who = new.who
     on conflict (member) do update set points = excluded.points where points is not excluded.points;
+end;
+-- or so many more than they are (`by`), or fewer: two taps, one after the other, are two points
+create trigger scored_by instead of update on doc_board when new.kind = 'my-score' and new.fields ->> 'by' is not null begin
+  insert into score (member, points) select member, new.fields ->> 'by' from asks where who = new.who
+    on conflict (member) do update set points = points + excluded.points;
 end;

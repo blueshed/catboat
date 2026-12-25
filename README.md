@@ -69,7 +69,7 @@ bun install
 | **[Northwind](examples/northwind)**            | **A whole business.** 830 orders and all they lead to; you see those taken by you, or by anyone below you, and a customer sees their own                                                  | `bun run northwind`                                             |
 | **[Blank](examples/blank)**                    | **An app grows while it is used.** An agent writes the next piece, you preview it on a copy of your data, and it is live when you approve it                                              | `bun run blank`                                                 |
 | **[The harbour](examples/assemblies/harbour)** | **It works things out from what is so now.** The wind at Cowes, who is aboard, and the most wind each will sail in make one answer: do we sail?                                           | in Blank: `bun run blank:in <door> examples/assemblies/harbour` |
-| **[The dungeon](examples/assemblies/dungeon)** | **People and an AI agent at one table.** Each person is a hero who sees as far as their light; the agent is the master, moves the monsters and tells the tale                             | in Blank: `bun run blank:dungeon <door>`                        |
+| **[The dungeon](examples/assemblies/dungeon)** | **People and an AI agent at one table.** Each person is a hero who sees as far as their light; the agent is the master, moves the monsters and tells the tale                             | in Blank: `bun run blank:in <door> examples/assemblies/dungeon` |
 
 Each prints an address. Open it, and you are the first member. For the two that run in Blank, `<door>` is the second address
 that Blank prints. [More to look at](examples/README.md).

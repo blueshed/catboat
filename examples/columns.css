@@ -1,6 +1,6 @@
 /* The look of a page made of columns: a title, rows, a field or two to add one, and what is chiefly done in blue. Lists
-   and the café have it, and so have the patterns written into Blank (`assemblies/patterns.ts` puts it in each one's), so
-   any of them stand beside the others as one app. Words stand in one line down a column: a title's, a row's and a
+   and the café have it, and so have the patterns written into Blank (`assemblies/`), each of which imports it, so any of
+   them stand beside the others as one app. Words stand in one line down a column: a title's, a row's and a
    field's are all `--in` from its edge. A page's own stylesheet says the rest. */
 .top,
 .column {

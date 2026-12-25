@@ -1,4 +1,5 @@
 /* a leaderboard: my score at its head, to change; then places and points in columns of figures, me in blue */
+@import "../../columns.css";
 .board > .rows > my-score {
   margin-block-end: 0.5rem;
   border-radius: 14px;

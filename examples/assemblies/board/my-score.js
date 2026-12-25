@@ -9,9 +9,9 @@ define(
     constructor() {
       super(display);
       this.counts(this.$("points"), "points");
-      const by = (n) => () => this.write({ points: (this.number("points") ?? 0) + n });
-      this.$("less").addEventListener("click", by(-1));
-      this.$("more").addEventListener("click", by(1));
+      // added to what the store has, not to what is shown: a second tap may come before the first is answered
+      this.$("less").addEventListener("click", () => this.write({ by: -1 }));
+      this.$("more").addEventListener("click", () => this.write({ by: 1 }));
     }
     render() {
       const place = this.field("place");

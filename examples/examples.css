@@ -1,6 +1,6 @@
 /* Shared look for the static examples (lists, cafe, northwind, japan, calendar), over catboat/page.css.
-   Copy this file beside a static example if you lift it out of the repo; examples/assemblies/ inlines this body
-   via exampleCss() when building Blank assemblies (which already load catboat/page.css). */
+   Copy this file beside a static example if you lift it out of the repo. In a Blank with Lists it is a stylesheet of its
+   own (`assemblies/lists.ts`). */
 @import "catboat/page.css";
 
 :root {

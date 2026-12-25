@@ -13,7 +13,7 @@
 
 What an assembly may hold, by name, and how each file is written is `src/assemblies.md`'s. The MCP endpoint serves it in
 `read_instructions`: call that first. What happens to one from writing to approval is `docs/spec.md`'s (The building loop).
-Shown working in `examples/assemblies/northwind.ts` and `tests/blank/northwind.test.ts`.
+Shown working in `examples/assemblies/due/` and `tests/blank/due.test.ts`.
 
 ## What blank is
 
@@ -31,7 +31,7 @@ approves one, and never clicks Approve.
   `bun examples/blank/main.ts`.
 - In a test: `blank(file, options)` (`catboat/blank`), with `port`, `root`, `secret`, `store`, `writer` (the agent's token),
   `trail`, `undo`, `max`, `signIn` and `compute`. It answers `{ db, server, s, writer }`.
-- To call the endpoint, `callTool(door, name, args)` in `examples/assemblies/as-code.ts` does it. What it sends is
+- To call the endpoint, `callTool(door, name, args)` in `examples/assemblies/door.ts` does it. What it sends is
   `docs/guide.md`'s (The MCP endpoint).
 
 ## The steps, for an assembly
@@ -52,28 +52,28 @@ SKILL.md's steps are for an app in this repository. An assembly takes them so:
 
 ## Writing one from files
 
-An app that has its own files is written by a small script. Northwind's is `examples/assemblies/northwind.ts`
-(`bun run blank:northwind <endpoint>`). Its assembly holds:
+An assembly kept as files is a folder. `examples/assemblies/due/` is one, a day for each job, on the app in `src/assemblies.md`:
 
 | Name | What it is |
 | --- | --- |
-| `northwind.migration.sql` | its tables, indexes and first rows (`insert or ignore`), run once |
-| `northwind.sql` | a view for each of its docs, and their triggers |
-| `instructions.sql` | the doc `instructions`: what an agent is told |
-| `northwind.css` | its styles, with the CSS files that it imports put in it |
-| `an-order.js`, `fields.js`, `route.js` … | its web components, and the scripts they import |
-| `home-page.js` | the page at `/`: its body, then its script |
-| `customer-page.js`, `customer.css` | the page at `/customer`, a customer's, and its look (`:root:has(customer-page) { … }`) |
+| `due.migration.sql` | a column added to `job`, run once |
+| `jobs.sql` | the app's own file of that name, whole: its view and triggers, with the day in them |
+| `a-job.js` | the app's own web component, whole, with the day to set |
+| `due.css` | where the day stands, at a desk and on a phone |
+| `due.md` | what an agent is told of it, and, in its first sentence, the person who approves it |
 
-- `examples/assemblies/as-code.ts` has what such a script needs: `page(tag, html, script)` makes a page's web component, and
-  `mergeInstructions(sql, name, words)` puts an app's words in `instructions.sql` beside those already there.
-- Others are kept as the files they hold, in `examples/assemblies/`: `aisles` and `tasks`, added to lists; `clock`, which has no
-  SQL; eight patterns, each a page at its own path (`bun run blank:pattern <name> <endpoint>`); and two that show compute,
-  `headcount`, a total over what everyone shares, and `harbour`, with sources, shared cells and a needs file.
+- It holds what changes, and nothing else of the app. A file in it takes the place of the live one of its name: where that has
+  been changed since, read it at the endpoint (`read_doc` of `code`) and change that.
+- `bun run blank:in <endpoint> <folder> [says]` writes a folder in, as one assembly. Its `.md` goes into the doc
+  `instructions`, beside what is told already. A stylesheet it imports from beside it (`@import "../../columns.css";`) goes in
+  by its own name, where the app has none of that name. Where the Blank is on PostgreSQL, a file in the folder's `postgres/`
+  goes in place of the one of its name.
+- An assembly that adds to another's page imports what that page exports (`words.js` has `register` from Desktop's, `tasks.js`
+  `listsPage` from Lists'). Where the page is another's, its trial fails and says so.
+- The others are in `examples/assemblies/index.md`, with what each is to be read for. Lists alone is written from an app in code,
+  by `examples/assemblies/lists.ts`.
 - `bun run blank:out <database> <folder>` takes what is live in a Blank out to a folder, a file for each name. A Blank with a
   migration in it is refused, as those ran once on the tables of their time.
-- `bun run blank:in <endpoint> <folder> [says]` writes a folder in, as one assembly. A `.md` in it goes into the doc
-  `instructions`. Where the Blank is on PostgreSQL, a file in the folder's `postgres/` goes in place of the one of its name.
 
 ## Its page
 

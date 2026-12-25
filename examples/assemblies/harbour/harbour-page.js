@@ -35,7 +35,7 @@ const HTML = `<main class="harbour">
 <header><h1>Do we sail?</h1><p class="place">${PLACE}</p></header>
 <harbour-scene id="scene"></harbour-scene>
 <section id="verdict" class="verdict" aria-live="polite"><p id="says" class="says">Listening for the wind…</p><p id="why" class="why"></p>
-  <p id="heard" class="heard"></p>
+  <p id="late" class="late" hidden></p><p id="heard" class="heard"></p>
   <p id="unset" class="unset" hidden><span id="unset-is"></span> <button type="button" id="set-up" hidden>Set them up</button></p></section>
 <section class="wind" aria-labelledby="wind-is"><h2 id="wind-is">The wind, before and ahead</h2>
   <svg id="chart" viewBox="0 0 640 200" role="img" aria-labelledby="chart-says"><title id="chart-says">The wind</title></svg>
@@ -111,27 +111,25 @@ define(
         const limits = read("limits") ?? {};
         const cautious = read("cautious");
         const wind = read("wind");
+        // a cell that can't be worked out, or reads one that isn't up to date, says why and keeps the answer it had. That
+        // is shown, and said to be old, and no green flag flies for it. With no wind yet, its source says why
+        const answer = cell("harbour/verdict");
+        const late = answer?.error ?? answer?.trouble ?? cell("sources/harbour-weather")?.error;
         const go = typeof verdict?.go === "boolean" ? verdict.go : null;
-        $("scene").show({ wind, gusts: read("gusts"), from: read("from"), day: read("day"), go, crew });
-        // the answer, and why; and where the wind is heard from, and when
-        $("verdict").dataset.go = go === null ? "" : String(go);
-        // with no wind yet, its source says why; where the one there is isn't up to date, it says so itself
-        const unheard = wind === undefined ? cell("sources/harbour-weather")?.error : undefined;
-        const late = wind === undefined ? undefined : cell("harbour/wind")?.trouble;
+        const flag = late && go ? null : go;
+        $("scene").show({ wind, gusts: read("gusts"), from: read("from"), day: read("day"), go: flag, crew });
+        $("verdict").dataset.go = flag === null ? "" : String(flag);
         $("says").textContent =
           go === true
             ? "We sail"
             : go === false
               ? "Stay ashore"
-              : unset && !cell("harbour/verdict")
+              : unset && !answer
                 ? "Not set up yet"
                 : "Listening for the wind…";
-        const next = read("next");
-        $("why").textContent = unheard
-          ? `The wind can't be heard: ${unheard}`
-          : verdict
-            ? `${verdict.why}.${go === false && next && read("aboard")?.length >= 2 ? ` Fair again from ${next}.` : ""}`
-            : (cell("harbour/verdict")?.error ?? "");
+        $("why").textContent = verdict?.why ?? "";
+        $("late").hidden = !late;
+        $("late").textContent = late ? `Not up to date: ${late}` : "";
         // the weather I read from another member's was heard when theirs was: a formula keeps no time, their cell does
         const weather = cell("harbour/weather");
         const from = /^\{\/(\d+)\/harbour\/weather\}$/.exec(weather?.formula ?? "");
@@ -141,13 +139,9 @@ define(
           ? [...$("theirs").children].find((c) => c.getAttribute("key") === "harbour/weather")?.dataset.at
           : weather?.at;
         const by = from && crew.find((c) => c.id === Number(from[1]))?.name;
-        const when = `${by ? `for ${by} ` : ""}at ${clock(at)}`;
-        $("heard").textContent = !at
-          ? ""
-          : late
-            ? `Not the wind now, but as it was ${when}: ${late}`
-            : `From Open-Meteo, heard ${when}, by the server, page open or not.`;
-        $("heard").dataset.late = late ? "1" : "";
+        $("heard").textContent = at
+          ? `From Open-Meteo, heard ${by ? `for ${by} ` : ""}at ${clock(at)}, by the server, page open or not.`
+          : "";
         chart(read("winds") ?? [], read("ahead") ?? [], wind, cautious?.kn);
         // the crew in their colours, each with the most wind they'll sail in; mine, mine to change
         $("sailors").innerHTML = "";

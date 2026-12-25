@@ -1,4 +1,5 @@
 /* bookings: each its hours and who; a clash in red; only mine can be taken away */
+@import "../../columns.css";
 #here > a-booking {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;

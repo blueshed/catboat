@@ -10,7 +10,7 @@ The MP4 has open captions, an original score and a British English synthetic voi
 
 The film animates the list states recorded in [take.json](take.json) from two separate browser sessions on [Blank](../../../examples/blank). The dialogue, three-week backstory, AI exchange, illustrated interface and timing are staged. The cat follows the silhouette in [the alternate emblem](../../artwork/alt-catboat.jpeg).
 
-[stage.ts](stage.ts) submits the [Lists](../../../examples/assemblies/lists.ts) and [Aisles](../../../examples/assemblies/aisles.ts) examples through the writer’s MCP endpoint. The film adds a small migration to put the six named groceries in their aisles. The stock example provides the aisle field and grouping behaviour. No model is called during capture.
+[stage.ts](stage.ts) submits the [Lists](../../../examples/assemblies/lists.ts) example and the film’s own [aisles](aisles/) through the writer’s MCP endpoint. The film’s migration makes the aisles and puts the six named groceries in them, and its view groups the list by aisle. No model is called during capture.
 
 [capture.py](capture.py) checks that Alex and Sam see the same groceries, that the proposed grouping is visible only in Preview, and that Sam can still tick Milk on the live list. It approves the proposal through Alex’s browser, checks the tick on both grouped lists, then ticks Butter on Alex’s screen and checks Sam’s screen. It uses an in-memory database and temporary file storage.
 

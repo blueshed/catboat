@@ -1,0 +1,12 @@
+/* A job's day stands beside its words, and beneath them where there isn't room for both, as on a phone. */
+a-job {
+  flex-wrap: wrap;
+}
+a-job::part(row) {
+  flex-basis: 12rem;
+}
+a-job::part(day) {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}

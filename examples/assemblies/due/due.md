@@ -1,0 +1,1 @@
+Each job may have a day it is due. It is `due` on an `a-job` in `jobs`, as `2027-01-04`: `edit_thing` a job with `{"due": "2027-01-04"}`, or with `{"due": null}` for no day. A job may be added with one.

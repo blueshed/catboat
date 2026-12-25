@@ -299,7 +299,7 @@ by whoever would write the next assembly.
 
 An assembly holds files, each by its name:
 
-- **SQL**: views and triggers (`lists.sql`), and migrations (`aisles.migration.sql`). An agent is told of the change by a thing in
+- **SQL**: views and triggers (`lists.sql`), and migrations (`due.migration.sql`). An agent is told of the change by a thing in
   the `instructions` doc (`doc_instructions`), which it reads as its member may (runtime 2).
 - **Web components** (`an-item.js`), each a script that may import another of the app's. A page is one too: the page at `/` places
   `<home-page>`, and the page at `/customer` places `<customer-page>`.

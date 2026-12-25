@@ -7,12 +7,11 @@ import { beforeAll, expect, spyOn, test } from "bun:test";
 
 import type { CatboatDoc } from "catboat/doc";
 
-import { write, written } from "../../examples/assemblies/northwind.ts";
-import { write as pattern } from "../../examples/assemblies/patterns.ts";
 import { approve, part, sockets, until } from "../dom.ts";
+import { write, written } from "./northwind.ts";
 import { opened, started } from "./started.ts";
 
-const { db, s, at, door, tried } = started("northwind");
+const { db, s, at, door, tried, grow } = started("northwind");
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 
 beforeAll(() => opened(`${at}/`));
@@ -110,7 +109,7 @@ test("an agent at the door is told whom it works for, then how Northwind is work
 });
 
 test("a pattern goes in beside it, and each says its own words to an agent", async () => {
-  const written = await tried(await pattern(door, "poll"));
+  const written = await tried(await grow("poll"));
   expect([written.fails, written.tested]).toEqual([0, expect.stringContaining("No row is lost.")]);
   const told = (written.code as Record<string, string>)["instructions.sql"];
   for (const words of ["You work at Northwind", "'northwind'", "'poll'"]) expect(told).toContain(words);

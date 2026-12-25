@@ -91,9 +91,10 @@ main.harbour .heard {
   font-size: 0.85rem;
   opacity: 0.75;
 }
-main.harbour .heard[data-late="1"] {
+main.harbour .late {
+  flex-basis: 100%;
+  margin: 0;
   font-weight: 600;
-  opacity: 1;
 }
 main.harbour .heard:empty {
   display: none;

@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 // Static, bundle, CSS-variable, dialog-policy, and CLI checks across `src/` and `examples/`.
 import { Glob } from "bun";
 
-import { PATTERNS } from "../../examples/assemblies/patterns.ts";
+import { stylesheets } from "../../examples/assemblies/carry.ts";
 
 const ROOT = new URL("../..", import.meta.url).pathname;
 const transpiler = new Bun.Transpiler({ loader: "ts" });
@@ -44,16 +44,12 @@ test("every example and assembly CSS file resolves all fallback-free var(--*) cu
     Bun.file(`${ROOT}examples/blank/blank.css`).text(),
   ]);
   const blankBase = new Set([...cssDefs(pageCss), ...cssDefs(blankCss)]);
-  const shared = cssDefs(await Bun.file(`${ROOT}examples/columns.css`).text());
-  const sharing = [...PATTERNS.filter((name) => name !== "dungeon"), "aisles", "tasks"];
   const missing: string[] = [];
 
   for (const rel of [...new Glob("examples/assemblies/**/*.css").scanSync(ROOT)].sort()) {
-    const css = await Bun.file(`${ROOT}${rel}`).text();
+    // what a folder's stylesheet imports goes in with it (`carry.ts`)
+    const css = Object.values(await stylesheets(`${ROOT}${rel}`)).join("\n");
     const defs = cssDefs(css);
-    // what the patterns share goes in with each but the dungeon (`patterns.ts`), and with the lists that aisles and
-    // tasks are put beside (`lists.ts`)
-    if (sharing.some((name) => rel.startsWith(`examples/assemblies/${name}/`))) for (const v of shared) defs.add(v);
     for (const v of bareCssRefs(css)) if (!blankBase.has(v) && !defs.has(v)) missing.push(`${rel}: ${v}`);
   }
   for (const rel of [...new Glob("examples/*/*.css").scanSync(ROOT)].sort()) {
@@ -118,18 +114,19 @@ test("no source or example script calls browser confirm(), alert(), or prompt()"
   expect(hits).toEqual([]);
 });
 
-test("assemblies write CLI validates missing arguments cleanly across all subcommands", () => {
+test("Blank's commands, short of an argument, say what they need", () => {
+  const write = "examples/assemblies/write.ts";
+  const toPostgres = "examples/blank/to-postgres.ts";
   const cases: [string[], string][] = [
-    [[], "say the door: bun run blank:lists"],
-    [["aisles"], "say the door: bun run blank:aisles"],
-    [["pattern", "chat"], "say the pattern and the door: bun run blank:pattern"],
-    [["out", "blank.sqlite"], "say the store and the folder: bun run blank:out"],
-    [["in", "http://localhost:3433/mcp/tok"], "say the door and the folder: bun run blank:in"],
-    [["to-postgres"], "say the store, and where PostgreSQL is in DATABASE_URL: bun run blank:to-postgres"],
-    [["to-postgres", "blank.sqlite", "--schema"], "--schema"],
+    [[write], "say in, lists or out: bun run blank:in, blank:lists or blank:out"],
+    [[write, "lists"], "say the door: bun run blank:lists"],
+    [[write, "out", "blank.sqlite"], "say the store and the folder: bun run blank:out"],
+    [[write, "in", "http://localhost:3433/mcp/tok"], "say the door and the folder: bun run blank:in"],
+    [[toPostgres], "say the store, and where PostgreSQL is in DATABASE_URL: bun run blank:to-postgres"],
+    [[toPostgres, "blank.sqlite", "--schema"], "--schema"],
   ];
   for (const [args, expected] of cases) {
-    const proc = Bun.spawnSync([process.execPath, `${ROOT}examples/assemblies/write.ts`, ...args], {
+    const proc = Bun.spawnSync([process.execPath, ...args], {
       cwd: ROOT,
       stdout: "pipe",
       stderr: "pipe",

@@ -1,44 +1,48 @@
-// Lists, as one assembly: its migration, views and triggers (with its words for an agent, the `instructions` doc), its
-// web components (its page among them, `home-page.js`) and styles, from lists' own files, made what a store keeps (a
-// script is a module, run once what it imports from has run). `write(door)` writes it through an agent's link, as an
-// agent would: an assembly, its writer's member's alone until approved.
-import { exampleCss, instructions, module, page, parted, propose } from "./as-code.ts";
+// Lists, as one assembly: the app in code (`examples/lists/`), as an app that is grown holds it. It is where Tasks goes
+// (`tasks/`), and shows that an app in code can go into Blank. An app that starts there needs none of this: its assembly
+// is the files themselves, as `board/` is.
+import { drawn, module, page, parted } from "./as-code.ts";
+import { stylesheets } from "./carry.ts";
+import { live, propose } from "./door.ts";
+import { mergeInstructions } from "./instructions.ts";
 
-const from = (path: string) => Bun.file(new URL(`../lists/${path}`, import.meta.url)).text();
-/** A script of lists', as an assembly holds it: its imports kept, from catboat and from each other. */
-const js = async (path: string) => module(await from(path));
+const at = (path: string) => new URL(`../lists/${path}`, import.meta.url).pathname;
+const text = (path: string) => Bun.file(at(path)).text();
 
-/** Lists: what is kept, what is said and what a write means; what an agent is told; its look; and what it runs, its
- * page among it. */
-export async function written() {
-  const html = await from("index.html");
-  const [tables, sql] = parted(await from("lists.migration.sql"));
-  // who's in is the blank page's own (`catboat/the-members`): lists is lists, and items
-  const kinds = ["a-list", "the-list", "an-item", "a-share"];
+/** The assembly, for an app where `now` is live: its words for an agent go beside those told already, and a stylesheet it
+ * shares is left as it is there. */
+export async function lists(now: Record<string, string> = {}) {
+  const [migration, sql] = parted(await text("lists.migration.sql"));
+  const sheets = await stylesheets(at("lists.css"), now);
   const code: Record<string, string> = {
-    "lists.migration.sql": tables,
+    "lists.migration.sql": migration,
     "lists.sql": sql,
-    "instructions.sql": instructions([["lists", (await from("lists.md")).trim()]]),
-    // what the patterns share too, in its own file as theirs is, so a store keeps it once
-    "columns.css": await from("../columns.css"),
-    "lists.css": await exampleCss((await from("lists.css")).replace(/^@import "\.\.\/columns\.css";\n/m, "")),
+    "instructions.sql": mergeInstructions(now["instructions.sql"] ?? "", "lists", (await text("lists.md")).trim()),
+    ...sheets,
   };
-  for (const kind of kinds) code[`${kind}.js`] = await js(`components/${kind}.ts`);
-  // the page at `/`: what lists' page holds under its head, which the blank page has its own of (undo and who's in), so
-  // its title goes to the head of its column
-  code["home-page.js"] = page(
+  for (const kind of ["a-list", "the-list", "an-item", "a-share"])
+    code[`${kind}.js`] = module(await text(`components/${kind}.ts`));
+  // Blank's page has a header of its own, so Lists' title goes at the head of its column. An assembly that adds to this page
+  // imports `listsPage`, so its trial fails where the app's page is another's
+  code["home-page.js"] = `${page(
     "home-page",
-    html
-      .slice(html.indexOf("<nav"), html.indexOf("<p id="))
-      .replace(/<nav[^>]*>/, "$&\n      <h1>Lists</h1>")
-      .trim(),
-    await js("page.ts"),
-  );
+    drawn(await text("index.html"), "\n      <h1>Lists</h1>"),
+    module(await text("page.ts")),
+  )}
+/** Lists' page, where it is the one that is open. */
+export const listsPage = () => document.querySelector("home-page");`;
   return {
-    says: "Lists, shared by their maker: what is kept, what an agent is told, the page, how it looks, and what it runs.",
+    says: "Lists to make, share with whoever is in, and tick off together.",
     code,
+    places: Object.keys(sheets),
   };
 }
 
-/** Write it through a door (`http://…/mcp/<link>`), in one call; answers what the door said. */
-export const write = async (door: string) => propose(door, await written());
+/** Write it through a door (`http://…/mcp/<link>`). Answers what the door said. An app that has a page at `/` keeps it: this
+ * is refused there. */
+export async function write(door: string) {
+  const now = await live(door);
+  if (now["home-page.js"])
+    throw new Error("there is a page at / already, and Lists would replace it: write Lists into a Blank without one");
+  return propose(door, await lists(now));
+}

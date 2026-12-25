@@ -4,11 +4,10 @@
 // kept up again once its socket is back.
 import { beforeAll, expect, test } from "bun:test";
 
-import { write } from "../../examples/assemblies/carry.ts";
 import { browser, sockets, states, until } from "../dom.ts";
 import { opened, started } from "./started.ts";
 
-const { db, s, at, door, approved } = started("headcount");
+const { db, s, at, approved, grow } = started("headcount");
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 /** A part of the total's card. */
 const card = <T extends HTMLElement>(part: string) =>
@@ -31,13 +30,13 @@ function work(formula: string) {
 }
 
 beforeAll(async () => {
-  await approved(await write(door, new URL("../../examples/assemblies/headcount", import.meta.url).pathname));
+  await approved(await grow("headcount"));
   await opened(`${at}/headcount`);
 });
 
 test("an agent is told of it, in the words beside its files", () => {
   const told = s.read(1, "instructions").map((t) => [t.key, String(t.fields!.text).slice(0, 27)]);
-  expect(told).toEqual([["headcount", "A headcount, at /headcount,"]]);
+  expect(told).toEqual([["headcount", "A headcount at /headcount: "]]);
 });
 
 test("not set up yet, it says so, and Set it up opens Needs, where it is set up as the headcount says it", async () => {

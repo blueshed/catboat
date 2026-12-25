@@ -1,14 +1,12 @@
 import { expect, spyOn, test } from "bun:test";
 
-import { write } from "../../examples/assemblies/carry.ts";
 import { until } from "../dom.ts";
 import { opened, reopened, started } from "./started.ts";
 
-const { at, door, approved } = started("desktop");
+const { at, approved, grow } = started("desktop");
 
 test("I gain Count words while writing a note and find it once when I return", async () => {
-  const install = async (name: string) =>
-    approved(await write(door, `${import.meta.dir}/../../examples/assemblies/${name}`));
+  const install = async (name: string) => approved(await grow(name));
   const note = () => document.querySelector<HTMLTextAreaElement>("home-page textarea")!;
   const buttons = () => document.querySelectorAll<HTMLButtonElement>("home-page button");
   async function count(expected: string) {

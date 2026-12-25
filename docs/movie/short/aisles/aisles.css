@@ -1,0 +1,12 @@
+/* an aisle: its name over the items it holds */
+#list > an-aisle {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+}
+an-aisle::part(name) {
+  margin: 0;
+  font-size: inherit;
+  padding: 1rem var(--in) 0.25rem;
+}

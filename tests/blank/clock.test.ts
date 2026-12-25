@@ -3,11 +3,10 @@
 // its attribute says, and sends and hears nothing on the page's socket as it ticks.
 import { beforeAll, expect, jest, test } from "bun:test";
 
-import { write } from "../../examples/assemblies/carry.ts";
 import { drawn, sockets, states, until } from "../dom.ts";
 import { opened, started } from "./started.ts";
 
-const { at, door, tried, approved } = started("clock");
+const { at, s, tried, approved, grow } = started("clock");
 const clock = () => document.querySelector("a-clock")!;
 const face = (it = clock()) => it.shadowRoot!.querySelector("svg")!;
 const said = () => face().querySelector("title")?.textContent;
@@ -15,7 +14,7 @@ const said = () => face().querySelector("title")?.textContent;
 const second = (it = clock()) => [...face(it).querySelectorAll("line")].at(-1)!.outerHTML;
 
 beforeAll(async () => {
-  const told = await write(door, new URL("../../examples/assemblies/clock", import.meta.url).pathname);
+  const told = await grow("clock");
   // its trial says the clock's own doc, and none of compute's, which are blank's, not the assembly's
   const { tested } = await tried(told);
   for (const doc of ["doc_cells:", "doc_credentials:", "doc_needs:"]) expect(tested).not.toContain(doc);
@@ -28,7 +27,12 @@ beforeAll(async () => {
   await until(() => document.querySelector('#members > a-member[data-present="1"]'), "present");
 });
 
-test("at /clock, a Swiss railway clock, telling Zurich's time", () => {
+test("at /clock, a Swiss railway clock, telling Zurich's time; and an agent is told where to change that", () => {
+  const [told] = s.read(1, "instructions");
+  expect([told!.key, told!.fields!.text]).toEqual([
+    "clock",
+    expect.stringContaining("change `data-zone` in `clock-page.js`"),
+  ]);
   expect(clock().getAttribute("data-zone")).toBe("Europe/Zurich");
   const now = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/Zurich",

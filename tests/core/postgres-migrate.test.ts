@@ -567,7 +567,7 @@ pgTest(
       expect(existsSync(join(outDirEmpty, "MIGRATE.md"))).toBe(true);
       expect(await Bun.file(join(outDirEmpty, "MIGRATE.md")).text()).toContain("Unset `BLANK`");
 
-      // CLI subprocess end-to-end test (`bun examples/assemblies/write.ts to-postgres ...`).
+      // CLI subprocess end-to-end test (`bun examples/blank/to-postgres.ts ...`).
       const schemaCli = `cb_mig_cli_${process.pid}_${Date.now()}`;
       createdSchemas.push(schemaCli);
       const cliOut = mkTmp("cli-out");
@@ -575,8 +575,7 @@ pgTest(
       const proc = Bun.spawnSync(
         [
           process.execPath,
-          `${ROOT}examples/assemblies/write.ts`,
-          "to-postgres",
+          `${ROOT}examples/blank/to-postgres.ts`,
           edgePath,
           cliOut,
           "--schema",
@@ -601,21 +600,18 @@ pgTest(
 
       // CLI error when `--files-from` is passed without `--files-to` or `S3_BUCKET`.
       const badProc = Bun.spawnSync(
-        [process.execPath, `${ROOT}examples/assemblies/write.ts`, "to-postgres", minPath, "--files-from", srcFiles],
+        [process.execPath, `${ROOT}examples/blank/to-postgres.ts`, minPath, "--files-from", srcFiles],
         { cwd: ROOT, env: { ...process.env, S3_BUCKET: "" }, stdout: "pipe", stderr: "pipe" },
       );
       expect(badProc.exitCode).not.toBe(0);
       expect(badProc.stderr.toString()).toContain("set S3_BUCKET");
 
       // the address is no argument: any program on the machine can read those
-      const said = Bun.spawnSync(
-        [process.execPath, `${ROOT}examples/assemblies/write.ts`, "to-postgres", minPath, POSTGRES_URL!],
-        {
-          cwd: ROOT,
-          stdout: "pipe",
-          stderr: "pipe",
-        },
-      );
+      const said = Bun.spawnSync([process.execPath, `${ROOT}examples/blank/to-postgres.ts`, minPath, POSTGRES_URL!], {
+        cwd: ROOT,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
       expect(said.exitCode).not.toBe(0);
       expect(said.stderr.toString()).toContain("DATABASE_URL");
     } finally {

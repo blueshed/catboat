@@ -69,15 +69,13 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="424" y="175">5 · The web component</text>
 <text class="xf" x="424" y="197">Thing shadow DOM + ::part()</text>
 <text class="xf" x="424" y="212">data-* &amp; &lt;slot&gt; → UI</text>
-<rect class="todo-bg" x="368.75" y="230" width="110.5" height="18" rx="9"/>
-<text class="todo-t" x="424" y="239">todos 496 · 498</text>
+<text class="slug" x="424" y="239">component</text>
 </g>
 <g class="ls"><rect x="576" y="154" width="208" height="108" rx="9"/>
 <text class="h" x="680" y="175">6 · The write</text>
 <text class="xf" x="680" y="197">write event / &lt;form&gt; submit</text>
 <text class="xf" x="680" y="212">→ { doc, kind, key, fields, mark }</text>
-<rect class="todo-bg" x="624.75" y="230" width="110.5" height="18" rx="9"/>
-<text class="todo-t" x="680" y="239">todos 500 · 503</text>
+<text class="slug" x="680" y="239">write</text>
 </g>
 <g class="ls"><rect x="832" y="154" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="175">11 · The DOM change</text>
@@ -89,8 +87,7 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="1192" y="175">12 · The web component, again</text>
 <text class="xf" x="1192" y="197">shared MutationObserver batch</text>
 <text class="xf" x="1192" y="212">→ render(), leaves active input</text>
-<rect class="todo-bg" x="1136.75" y="230" width="110.5" height="18" rx="9"/>
-<text class="todo-t" x="1192" y="239">todos 499 · 501</text>
+<text class="slug" x="1192" y="239">component-again</text>
 </g>
 <g class="app"><rect x="64" y="358" width="208" height="108" rx="9"/>
 <text class="h" x="168" y="379">2 · The query</text>
@@ -138,8 +135,7 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="680" y="527">8 · The triggers</text>
 <text class="xf" x="680" y="549">DocStore tx + INSTEAD OF</text>
 <text class="xf" x="680" y="564">triggers &amp; CHECK → touched</text>
-<rect class="todo-bg" x="624.75" y="582" width="110.5" height="18" rx="9"/>
-<text class="todo-t" x="680" y="591">todos 497 · 502</text>
+<text class="slug" x="680" y="591">triggers</text>
 </g>
 <g class="ls"><rect x="832" y="506" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="527">9 · The delta</text>
@@ -205,15 +201,14 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="168" y="781">1 · The app as it stands</text>
 <text class="xf" x="168" y="803">live DB tables + doc_code</text>
 <text class="xf" x="168" y="818">a-plan · /code/v/&lt;v&gt; ES modules</text>
-<rect class="todo-bg" x="134.8" y="836" width="66.4" height="18" rx="9"/>
-<text class="todo-t" x="168" y="845">todo 495</text>
+<text class="slug" x="168" y="845">stands</text>
 </g>
 <g class="app"><rect x="320" y="760" width="208" height="108" rx="9"/>
 <text class="h" x="424" y="781">2 · The assembly</text>
 <text class="xf" x="424" y="803">SQL migrations, views, JS, CSS</text>
 <text class="xf" x="424" y="818">+ instructions → doc_assemblies</text>
 <rect class="todo-bg" x="368.75" y="836" width="110.5" height="18" rx="9"/>
-<text class="todo-t" x="424" y="845">todos 492 · 493</text>
+<text class="todo-t" x="424" y="845">todos 513 · 518</text>
 </g>
 <g class="ls"><rect x="576" y="760" width="208" height="108" rx="9"/>
 <text class="h" x="680" y="781">3 · The trial</text>
@@ -238,8 +233,7 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="424" y="971">6 · The app, again</text>
 <text class="xf" x="424" y="993">publish doc_code + MCP docs</text>
 <text class="xf" x="424" y="1008">append→hot-import · edit→reload</text>
-<rect class="todo-bg" x="390.8" y="1026" width="66.4" height="18" rx="9"/>
-<text class="todo-t" x="424" y="1035">todo 494</text>
+<text class="slug" x="424" y="1035">app-again</text>
 </g>
 <g class="human"><rect x="832" y="950" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="971">5 · The approval</text>

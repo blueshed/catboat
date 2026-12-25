@@ -9,11 +9,11 @@ import { join } from "node:path";
 
 import { folder } from "catboat/files";
 
-import { write as aisles } from "../../examples/assemblies/aisles.ts";
 import { kept, out, places, read, write as carried } from "../../examples/assemblies/carry.ts";
 import { write } from "../../examples/assemblies/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
 import { until } from "../until.ts";
+import { write as aisles } from "./aisles.ts";
 import { started } from "./started.ts";
 
 const dir = `${tmpdir()}/carry`;

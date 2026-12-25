@@ -1,7 +1,7 @@
 // The page at /inbox: the letters sent to me, the newest first; and who to write to (who's in) and what.
-import { define, sent } from "catboat/thing";
+import { adds, define } from "catboat/thing";
 const HTML = `<main class="inbox column one"><h1>Inbox</h1><catboat-doc id="inbox" doc="inbox" class="rows"></catboat-doc>
-<form id="send"><input id="to" list="people" placeholder="To" aria-label="To" required /><datalist id="people"></datalist><input id="text" placeholder="Write to them" aria-label="What to write" required /><button>Send</button></form></main>`;
+<form id="send"><input id="to" name="to" list="people" placeholder="To" aria-label="To" required /><datalist id="people"></datalist><input id="text" name="text" placeholder="Write to them" aria-label="What to write" required /><button>Send</button></form></main>`;
 define(
   "inbox-page",
   class extends HTMLElement {
@@ -18,9 +18,10 @@ define(
           ),
         ),
       );
-      $("send").addEventListener("submit", (e) => {
-        e.preventDefault();
-        void sent($("inbox").add("a-letter", { to: $("to").value.trim(), text: $("text").value.trim() }), $("text"));
+      adds($("send"), (says) => {
+        // the form is emptied as it is sent: who to is put back, for the next to them
+        queueMicrotask(() => ($("to").value = says.to));
+        return $("inbox").add("a-letter", says);
       });
     }
   },

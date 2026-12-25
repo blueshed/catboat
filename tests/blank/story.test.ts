@@ -6,16 +6,15 @@ import { beforeAll, expect, spyOn, test } from "bun:test";
 import type { CatboatDoc } from "catboat/doc";
 import { folder } from "catboat/files";
 
-import { write as aisles } from "../../examples/assemblies/aisles.ts";
-import { words as said } from "../../examples/assemblies/as-code.ts";
-import { write, written } from "../../examples/assemblies/lists.ts";
-import { tasks as assembly, write as tasks } from "../../examples/assemblies/tasks.ts";
+import { live } from "../../examples/assemblies/door.ts";
+import { lists, write } from "../../examples/assemblies/lists.ts";
 import { blank, defaultDir, defaultStore } from "../../examples/blank/server.ts";
 import words from "../../examples/lists/lists.md" with { type: "text" };
 import { approve, part, sockets, spread, type, until } from "../dom.ts";
-import { opened, reopened, started } from "./started.ts";
+import { write as aisles } from "./aisles.ts";
+import { opened, reopened, started, words as said } from "./started.ts";
 
-const { dir, file, db, server, s, writer, at, door } = started("story");
+const { dir, file, db, server, s, writer, at, door, grow } = started("story");
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 const all = (q: string) => [...document.querySelectorAll(q)];
 const mine = (me: number, doc: string) => {
@@ -92,15 +91,12 @@ test("the page is blank: nothing of lists is in it, and a refusal is said", asyn
 });
 
 test("lists is written through the door in one call, and is on nobody's page until it is approved", async () => {
-  // aisles before lists has nothing to go in, and says so
-  await expect(aisles(door)).rejects.toThrow("there are no lists to put aisles in");
-  // and tasks before lists have nothing to stand beside
-  await expect(tasks(door)).rejects.toThrow("there are no lists to put tasks beside");
-  const { says, code } = await written();
+  const { says, code } = await lists();
   expect(Object.keys(code)).toEqual([
     "lists.migration.sql",
     "lists.sql",
     "instructions.sql",
+    "examples.css",
     "columns.css",
     "lists.css",
     "a-list.js",
@@ -114,7 +110,7 @@ test("lists is written through the door in one call, and is on nobody's page unt
   expect(code["home-page.js"]).not.toContain("new-link");
   // what an agent is told of lists is all of lists' own words, its quoted names and examples with it: its
   // instructions doc
-  expect(said(code["instructions.sql"])).toEqual([["lists", words.trim()]]);
+  expect(said(code["instructions.sql"]!)).toEqual([["lists", words.trim()]]);
   expect(JSON.parse(await write(door))).toMatchObject([
     { kind: "an-assembly", fields: { says, by: "Root", via: "Writer" } },
   ]);
@@ -174,7 +170,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   await until(() => !$("#assemblies > an-assembly") && $("#new-list"), "the assembly, approved, and drawn");
   // and the way in is gone: the page is lists'
   expect($("#start").hidden).toBe(true);
-  expect(theirs(2).length).toBe(9);
+  expect(theirs(2).length).toBe(10);
   // and what it says it does is said on the page, as a notice, at its top
   const says = db.query<{ says: string }, []>(`select says from catboat_assembly where id = 1`).get()!.says;
   expect($("#said").textContent).toBe(says);
@@ -195,7 +191,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
 });
 
 test("aisles: an aisle holds its items, in one assembly; an item is put in one, and told where it stands", async () => {
-  // as `bun run blank:aisles <door>` writes it: lists' SQL read from the store, and aisles beside it
+  // lists' SQL read from the store, but for the view that says a list's doc, which aisles says in its place
   expect(await tried(await aisles(door))).toStartWith(
     "It runs on a copy of the store, and a start after it. No row is lost. New tables: aisle.\n",
   );
@@ -250,48 +246,54 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
       .filter((v) => v.kind !== "a-table")
       .map((v) => v.key),
   ).toContain("an-aisle.js");
-  // lists written again takes aisles off the page, and aisles written again puts them back: its step ran once,
-  // and isn't in it again; milk is still in its aisle
-  // each replaces what ran, so the page is loaded again
-  const approved = async (told: string, what: string) => {
-    expect(await tried(told)).toStartWith("It runs on a copy of the store");
-    const reload = spyOn(location, "reload").mockImplementation(() => {});
-    await approve();
-    await until(() => !$("#assemblies > an-assembly") && reload.mock.calls.length, what);
-    reload.mockRestore();
-    await again();
-    await until(() => $("#assemblies-btn"), "the page, loaded again");
-  };
-  await approved(await write(door), "lists, again");
-  expect(JSON.stringify(mine(1, "list/1"))).not.toContain("an-aisle");
-  await approved(await aisles(door), "aisles, again");
-  const back = mine(1, "list/1").find((t) => t.kind === "an-aisle")!.fields!;
-  expect([back.name, (back.items as { fields: { text: string } }[])[0]!.fields.text]).toEqual(["Chilled", "oat milk"]);
+  // an aisle's name is one of its list's: another isn't given it, and ticking an item leaves it where it is
+  s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "bread" } });
+  s.write(1, { doc: "list/1", kind: "an-item", key: 2, fields: { aisle: "Bakery" } });
+  expect(() => s.write(1, { doc: "list/1", kind: "an-aisle", key: 2, fields: { name: "Chilled" } })).toThrow(
+    "this list has an aisle of that name",
+  );
+  s.write(1, { doc: "list/1", kind: "an-item", key: 2, fields: { done: 1 } });
+  const aisleOf = (key: number) =>
+    mine(1, "list/1")
+      .filter((t) => t.kind === "an-aisle")
+      .find((t) => (t.fields!.items as { key: number }[]).some((i) => i.key === key))?.fields!.name;
+  expect([aisleOf(1), aisleOf(2)]).toEqual(["Chilled", "Bakery"]);
+  // named nothing, it is in none
+  s.write(1, { doc: "list/1", kind: "an-item", key: 2, fields: { aisle: null } });
+  expect(aisleOf(2)).toBeUndefined();
+  s.write(1, { doc: "list/1", kind: "an-item", key: 2, fields: null });
+  // lists written again would take all of this off the page: it is refused, and nothing is written
+  await expect(write(door)).rejects.toThrow("there is a page at / already, and Lists would replace it");
+  expect(mine(1, "assemblies")).toEqual([]);
   // aisles updates agent instructions for grouping & ungrouping while preserving lists' instructions
   const afterAisles = await agent("read_instructions", {});
   expect(afterAisles).toContain("Aisles group items inside a list");
-  expect(afterAisles).toContain("ungroup it");
+  expect(afterAisles).toContain("to take it out");
   expect(afterAisles).toContain("Lists, shared by their maker.");
 });
 
 test("tasks: a wall of steps; next waits on the one selected, while on what it waits on; a join waits on two", async () => {
-  expect(await tried(await tasks(door))).toStartWith(
+  expect(await tried(await grow("tasks"))).toStartWith(
     "It runs on a copy of the store, and a start after it. No row is lost. New tables: brick, task, waits.\n",
   );
   await approve();
   await until(() => !$("#assemblies > an-assembly"), "tasks, approved");
   // tasks say their own docs: lists' SQL is not touched
-  const kept = JSON.parse(await agent("read_doc", { doc: "code" })) as { key: string; fields: { code: string } }[];
-  const code = (id: string) => kept.find((v) => v.key === id)!.fields.code;
-  const rewritten = (await assembly(code("instructions.sql"))).code;
-  expect(rewritten).not.toHaveProperty("lists.sql");
-  // nor lists' page: tasks' own script puts its places beside it; and written again, the instructions doc has tasks'
-  // words once
-  expect(rewritten).not.toHaveProperty("home-page.js");
-  expect(said(rewritten["instructions.sql"]).map(([name]) => name)).toEqual(["lists", "aisles", "tasks"]);
+  const wrote = db
+    .query<{ name: string }, []>(
+      `select name from catboat_assembly_code where assembly = (select max(id) from catboat_assembly)`,
+    )
+    .all()
+    .map(({ name }) => name);
+  expect(wrote).toContain("tasks.sql");
+  expect(wrote).not.toContain("lists.sql");
+  // nor lists' page: tasks' own script puts its places beside it
+  expect(wrote).not.toContain("home-page.js");
+  const now = await live(door);
+  expect(said(now["instructions.sql"]!).map(([name]) => name)).toEqual(["lists", "aisles", "tasks"]);
   // an open task leads back to the wall at any width: the column has each task, but not the wall, and
   // page.css shows a place's way back only on a narrow page
-  expect(rewritten["tasks.css"]).toContain("#task > .back {\n  display: flex;\n}");
+  expect(now["tasks.css"]).toContain("#task > .back {\n  display: flex;\n}");
   // the page's tasks run once approved: then the open task says nothing is open
   await until(
     () => !$("#assemblies > an-assembly") && $("#the-task") && !$("#the-task").hasAttribute("doc"),

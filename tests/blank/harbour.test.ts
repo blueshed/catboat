@@ -5,7 +5,6 @@
 // each worked out by the cells, not the page; and a cell taken away staying away, said.
 import { beforeAll, expect, test } from "bun:test";
 
-import { write } from "../../examples/assemblies/carry.ts";
 import type { Net } from "../../src/credentials.ts";
 import { until } from "../dom.ts";
 import { opened, reopened, started } from "./started.ts";
@@ -45,7 +44,7 @@ const timers = {
   after: (_: number, run: () => void) => (due.add(run), () => void due.delete(run)),
 };
 
-const { db, s, at, door, approved } = started("harbour", { compute: { net, timers } });
+const { db, s, at, approved, grow } = started("harbour", { compute: { net, timers } });
 const $ = <T extends Element = HTMLElement>(q: string) => document.querySelector(q) as T;
 const says = () => $("#says")?.textContent;
 const why = () => $("#why")?.textContent;
@@ -58,21 +57,21 @@ const mine = (path: string) =>
     .get(path);
 
 beforeAll(async () => {
-  await approved(await write(door, new URL("../../examples/assemblies/harbour", import.meta.url).pathname));
+  await approved(await grow("harbour"));
   s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Peter" } });
   db.run(`insert into member (id, name, inviter) values (2, 'Ben', 1)`);
   await opened(`${at}/harbour`);
 });
 
 test("opened for the first time, it says my cells aren't set up, and opens Needs to set them up", async () => {
-  await until(() => document.querySelectorAll("#rows tr:not(.group)").length === 15, "the needs");
+  await until(() => document.querySelectorAll("#rows tr:not(.group)").length === 16, "the needs");
   expect([says(), $("#unset").hidden, $("#unset-is").textContent, $("#set-up").hidden]).toEqual([
     "Not set up yet",
     false,
     "The harbour is worked out by cells of yours, not set up yet: in Needs, at your avatar.",
     false,
   ]);
-  expect(document.querySelectorAll("#rows tr.unset")).toHaveLength(15);
+  expect(document.querySelectorAll("#rows tr.unset")).toHaveLength(16);
   expect(mine("harbour/max_wind")).toBeNull();
   // Set them up opens Needs, where Set up the rest sets up each as the harbour says it, cells before sources
   $("#set-up").click();
@@ -106,7 +105,7 @@ test("set up, with no one aboard, we stay ashore", async () => {
   // the bag keeps the wind in the commit after the wind's own
   await until(() => $("#before-is").textContent === "Heard, every ten minutes: one reading so far", "one reading");
   // every cell worked out, by its kind, none in error
-  expect(document.querySelectorAll("#rows tr:not(.group)")).toHaveLength(15);
+  expect(document.querySelectorAll("#rows tr:not(.group)")).toHaveLength(16);
   expect([...document.querySelectorAll("#rows .group")].map((g) => g.textContent?.split(":")[0])).toEqual([
     "Sources",
     "Yours, shared with everyone",
@@ -131,13 +130,20 @@ test("the crew coming aboard, two of us, the wind under my limit: we sail", asyn
   $("#aboard").dispatchEvent(new Event("change", { bubbles: true }));
   await until(() => why() === "Two are needed aboard, and only one is.", "me aboard");
   expect($("#scene .aboard .person.me")).not.toBeNull();
-  // Ben, on his own page: his limit set up from Needs, aboard, and he'll sail in more than I will. Mine is mine
-  // alone: he isn't offered it in place of his own
+  // Ben aboard, and not a word of how much wind he'll sail in: mine alone doesn't answer for both
+  s.write(2, { doc: "crew", kind: "a-sailor", key: 2, fields: { aboard: 1 } });
+  await until(() => why() === "Waiting to hear the most wind Ben will sail in.", "Ben's limit, asked for");
+  expect([says(), $("#verdict").dataset.go, $("#scene .flag").getAttribute("class")]).toEqual([
+    "Listening for the wind…",
+    "",
+    "flag none",
+  ]);
+  // on his own page, his limit set up from Needs: he'll sail in more than I will. Mine is mine alone: he isn't offered it
+  // in place of his own
   expect(s.open(2, "needs").find((n) => n.key === "harbour/max_wind")!.fields!.shared).toEqual([]);
   s.close(2, ["needs"]);
   s.write(2, { doc: "needs", kind: "a-need", key: "harbour/max_wind", fields: { use: "mine" } });
   s.write(2, { doc: "cells", kind: "a-cell", key: "harbour/max_wind", fields: { json: "22" } });
-  s.write(2, { doc: "crew", kind: "a-sailor", key: 2, fields: { aboard: 1 } });
   await until(() => says() === "We sail", "we sail");
   expect(why()).toBe("12 knots, within Peter's 18.");
   expect($("#verdict").dataset.go).toBe("true");
@@ -171,25 +177,46 @@ test("the wind rising, fetched again: what was heard is kept, and drawn before n
   await until(() => /^M\S+ \S+ L/.test($("#chart .before").getAttribute("d") ?? ""), "the line heard");
 });
 
-test("the wind not heard again: the answer and why stay, and it says they go by the last heard, until it is", async () => {
+test("the wind not heard again: the answer and why stay, said to be old, with no green flag, until it is", async () => {
   const again = () => {
     for (const run of [...due]) {
       due.delete(run);
       run();
     }
   };
+  const limit = (json: string) =>
+    s.write(1, { doc: "cells", kind: "a-cell", key: "harbour/max_wind", fields: { json } });
+  const flag = () => $("#scene .flag").getAttribute("class");
+  limit("30");
+  s.write(2, { doc: "cells", kind: "a-cell", key: "harbour/max_wind", fields: { json: "30" } });
+  await until(() => flag() === "flag go", "we sail");
   const [answer, reason] = [says(), why()];
   down = true;
   again();
-  await until(() => $("#heard").dataset.late === "1", "not heard");
-  expect($("#heard").textContent).toMatch(
-    /^Not the wind now, but as it was at \S+( [AP]M)?: sources\/harbour-weather: api\.open-meteo\.com answered 500$/,
-  );
-  expect([says(), why()]).toEqual([answer, reason]);
+  await until(() => !$("#late").hidden, "not heard");
+  expect($("#late").textContent).toBe("Not up to date: sources/harbour-weather: api.open-meteo.com answered 500");
+  expect($("#heard").textContent).toStartWith("From Open-Meteo, heard at ");
+  expect([says(), why(), flag(), $("#verdict").dataset.go]).toEqual([answer, reason, "flag none", ""]);
   down = false;
   again();
-  await until(() => $("#heard").dataset.late === "", "heard again");
-  expect($("#heard").textContent).toStartWith("From Open-Meteo, heard at ");
+  await until(() => $("#late").hidden, "heard again");
+  expect([flag(), $("#verdict").dataset.go]).toEqual(["flag go", "true"]);
+  // nor for a formula of mine that can't be worked out, which keeps the answer it had
+  const verdict = (formula: string) =>
+    s.write(1, { doc: "cells", kind: "a-cell", key: "harbour/verdict", fields: { formula } });
+  const { formula } = db
+    .query<{ formula: string }, []>(`select formula from catboat_cell where member = 1 and path = 'harbour/verdict'`)
+    .get()!;
+  verdict("({./wind}).bogus()");
+  await until(() => !$("#late").hidden, "an error, said");
+  expect([says(), flag()]).toEqual([answer, "flag none"]);
+  // and what a formula says is all that is said: the page adds nothing of its own
+  verdict("{ go: false, why: 'Wait for daylight.' }");
+  await until(() => why() === "Wait for daylight.", "my own rule");
+  expect([says(), flag()]).toEqual(["Stay ashore", "flag stay"]);
+  verdict(formula);
+  limit("10");
+  await until(() => why() === "24 knots is over Peter's 10. Fair again from 23:00.", "as it was");
 });
 
 test("at night the night is drawn; and the page opened again keeps what I made mine", async () => {

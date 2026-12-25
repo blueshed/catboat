@@ -60,7 +60,8 @@ select a.who, 'tale', 'a-line', l.id,
     and (a.agent or l.to_member = a.member or (l.to_master and l.by = a.member)
       or (l.to_member is null and not l.to_master));
 
--- A person steps in, as the calling they choose: a hero of their own, at the stairs.
+-- A person steps in, as the calling they choose: a hero of their own, at the stairs. A hero's id is above every piece's,
+-- and above those the dungeon starts with, which are put back beside the heroes when it begins again.
 create trigger step_in instead of insert on doc_hero when new.kind = 'a-hero' begin
   select raise(abort, 'an agent is the game''s master, with no hero of its own')
     where (select agent from asks where who = new.who);
@@ -70,8 +71,8 @@ create trigger step_in instead of insert on doc_hero when new.kind = 'a-hero' be
     where not exists (select 1 from calling where sprite = new.fields ->> 'sprite');
   select raise(abort, 'the stairs are crowded: wait for someone to move on')
     where not exists (select 1 from hall h where not exists (select 1 from piece p where p.x = h.x and p.y = h.y));
-  insert into piece (what, name, sprite, member, x, y, hp, max_hp, atk, vision)
-  select 'hero', m.name || ' the ' || upper(substr(c.sprite, 1, 1)) || substr(c.sprite, 2), c.sprite, m.id, h.x, h.y,
+  insert into piece (id, what, name, sprite, member, x, y, hp, max_hp, atk, vision)
+  select (select max(id) + 1 from (select id from piece union all select id from start_piece)), 'hero', m.name || ' the ' || upper(substr(c.sprite, 1, 1)) || substr(c.sprite, 2), c.sprite, m.id, h.x, h.y,
       c.hp, c.hp, c.atk, c.vision
     from asks a join member m on m.id = a.member join calling c on c.sprite = new.fields ->> 'sprite'
     join (select x, y from hall h where not exists (select 1 from piece p where p.x = h.x and p.y = h.y)

@@ -1,5 +1,5 @@
 // The page at /dungeon: me, the board, a pad to move by, and the tale, with what to say at its foot.
-import { define, sent } from "catboat/thing";
+import { adds, define } from "catboat/thing";
 
 import { spriteUrl } from "./dungeon-art.js";
 const HTML = `<main class="dungeon">
@@ -91,11 +91,7 @@ define(
         if (roll) tale.add("a-roll", {});
         else go(...to);
       });
-      $("say-form").addEventListener("submit", (e) => {
-        e.preventDefault();
-        const text = $("say").value.trim();
-        if (text) void sent(tale.add("a-line", $("whisper").checked ? { text, whisper: 1 } : { text }), $("say"));
-      });
+      adds($("say-form"), (says) => tale.add("a-line", $("whisper").checked ? { ...says, whisper: 1 } : says));
       $("roll").addEventListener("click", () => tale.add("a-roll", {}));
       $("again").addEventListener("click", () => $("sure").showModal());
       $("sure").addEventListener("close", () => {
