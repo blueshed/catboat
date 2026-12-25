@@ -1,21 +1,22 @@
 -- `needs`: what the live assemblies need of the member's compute (`*.needs.json`, `src/needs.ts`), made again at each
 -- start after compute's rules where the store has assemblies too (`computeSql`). Each `a-need`, keyed by its name (a
--- cell's, `sources/<id>`, or `credentials/<name>`), says `what` it is (`cell`, `source` or `credential`), the `need`
--- as its file says it, the `file`, whether it is `optional`, whether it is `met` (the member has the cell, the source
--- or, for a source, the cell it feeds as a formula, read from another member's; or a credential by that name for that
--- host, which may post where one is needed to), whether it `differs` (a formula the member has otherwise than the need says it, or a source's entry, not read
--- from another member's: a later assembly changed it, or they did), whether it is `unshared` (an app needs it shared with
--- everyone, and the member's isn't), and `shared`: the members who share the cell it is
--- (or, for a source, the cell it feeds) with the member, each `{ member, name }`, so one may be used in place of
--- setting it up. A cell the need itself shares (with everyone) is each member's own, and offers no other's; one it
--- shares with no one (`[]`) is as one it says nothing of. Cells come before
--- sources, so a source feeds a cell already made with its type, and credentials last. A need said by two assemblies is
--- said once, by the first file by name (one said to be something else fails its trial), shared, or to post, where any
--- says so. An agent's compute reads none.
---
--- And what an app taken away left: a cell or a source of the member's, still as some file once live said it (its
--- formula, its source's entry, or a value by its name), that nothing live needs. It is `left`, by the `file` that last said it, and is taken
--- away only when asked. A need's `example` (what its source brings, for Preview) is the file's alone, and isn't said.
+-- cell's, `sources/<id>`, or `credentials/<name>`), says:
+--   `what`      it is: a `cell`, a `source` or a `credential`
+--   `need`      as its file says it, but for its `example`, which is for Preview alone
+--   `file`      that says it: the first by name, where two do, shared, or to post, where any says so
+--   `optional`  whether the member may do without it
+--   `met`       whether the member has the cell, or the source, or the cell it feeds as a formula, read from another
+--               member's; or a credential by that name for that host, which may post where one is needed to
+--   `differs`   whether the member's formula, or source's entry, is otherwise than the need says it, and isn't read from
+--               another member's: a later assembly changed it, or they did
+--   `unshared`  whether an app needs it shared with everyone, and the member's isn't
+--   `shared`    the members who share the cell it is, or the cell the source feeds, with the member, each
+--               `{ member, name }`, so one may be used in place of setting it up; none for a cell the need itself shares
+--               with everyone, as each member has their own
+--   `left`      whether nothing live needs it: a cell or a source of the member's, still as some file once live said it
+--               (its formula, its source's entry, or a value by its name), by the `file` that last said it
+-- Cells come before sources, so a source feeds a cell already made with its type, and credentials last. An agent's compute
+-- reads none.
 create view doc_needs (who, doc, kind, key, fields, sort) as
 with live as (
   select l.name file, c.code from catboat_assembly_live l
@@ -87,14 +88,14 @@ from (select a.who, n.*, row_number() over (partition by a.who, n.key order by n
     else c.formula is null end)
 where nth = 1;
 
--- A need is set up by the member, or their agent, one at a time and only when asked: `{ "use": "mine" }` adds the
--- cell, or the source, as the need says it; `{ "use": <member> }` makes the cell, or the cell the source feeds, a
--- formula reading that member's, which they share with the member: the one the member keeps, or one added. One that
--- `differs` is set up again by `{ "use": "mine" }`: its formula, or its source's entry, made what the need says, and
--- nothing else of it changed. One that is `unshared` is shared with everyone by `{ "use": "everyone" }`, which says so.
--- Each is written as the member's own write of it is (`doc_cells`), and held to its rules. A credential is given at
--- the member's own page, in Credentials. One `left` by an app taken away is taken away by `{ "use": "none" }`, a source
--- with the cell it fed, where nothing live needs that.
+-- A need is set up by the member, or their agent, one at a time and only when asked, by `use`:
+--   "mine"      the cell, or the source, is added as the need says it; or, where it `differs`, its formula, or its entry,
+--               is made what the need says, and nothing else of it changed
+--   <member>    the cell, or the cell the source feeds, is made a formula reading that member's, which they share
+--   "everyone"  one that is `unshared` is shared with everyone
+--   "none"      one `left` is taken away, a source with the cell it fed, where nothing live needs that
+-- Each is written as the member's own write of it is (`doc_cells`), and held to its rules. A credential is given at the
+-- member's own page, in Credentials.
 create trigger catboat_need_use instead of update on doc_needs when old.kind = 'a-need' begin
   select raise(abort, 'a credential is given at your own page, in Credentials')
     where old.fields ->> 'what' = 'credential';

@@ -70,21 +70,21 @@
       </section>
       <dialog id="new-order" closedby="any" aria-labelledby="new-order-title">
         <h2 id="new-order-title">New order</h2>
-        <form>
+        <form id="add-order">
           <label>
             <span>Customer</span>
             <input name="customer" required autofocus list="customers" placeholder="Start typing their name" />
           </label>
-          <p class="why" role="alert"></p>
-          <div class="dialog-actions">
-            <button type="button" data-cancel>Cancel</button>
-            <button class="primary" type="submit">Take the order</button>
-          </div>
+        </form>
+        <p role="alert"></p>
+        <form method="dialog" class="dialog-actions">
+          <button>Cancel</button>
+          <button class="primary" form="add-order">Take the order</button>
         </form>
       </dialog>
       <dialog id="new-customer" closedby="any" aria-labelledby="new-customer-title">
         <h2 id="new-customer-title">New customer</h2>
-        <form>
+        <form id="add-customer">
           <label>
             <span>Company</span>
             <input name="name" required autofocus />
@@ -99,16 +99,16 @@
               <input name="country" />
             </label>
           </div>
-          <p class="why" role="alert"></p>
-          <div class="dialog-actions">
-            <button type="button" data-cancel>Cancel</button>
-            <button class="primary" type="submit">Add customer</button>
-          </div>
+        </form>
+        <p role="alert"></p>
+        <form method="dialog" class="dialog-actions">
+          <button>Cancel</button>
+          <button class="primary" form="add-customer">Add customer</button>
         </form>
       </dialog>
       <dialog id="new-product" closedby="any" aria-labelledby="new-product-title">
         <h2 id="new-product-title">New product</h2>
-        <form>
+        <form id="add-product">
           <label>
             <span>Name</span>
             <input name="name" required autofocus />
@@ -117,16 +117,16 @@
             <span>Category</span>
             <select id="categories" name="category" required></select>
           </label>
-          <p class="why" role="alert"></p>
-          <div class="dialog-actions">
-            <button type="button" data-cancel>Cancel</button>
-            <button class="primary" type="submit">Add product</button>
-          </div>
+        </form>
+        <p role="alert"></p>
+        <form method="dialog" class="dialog-actions">
+          <button>Cancel</button>
+          <button class="primary" form="add-product">Add product</button>
         </form>
       </dialog>
       <dialog id="new-supplier" closedby="any" aria-labelledby="new-supplier-title">
         <h2 id="new-supplier-title">New supplier</h2>
-        <form>
+        <form id="add-supplier">
           <label>
             <span>Company</span>
             <input name="name" required autofocus />
@@ -135,11 +135,11 @@
             <span>Country</span>
             <input name="country" />
           </label>
-          <p class="why" role="alert"></p>
-          <div class="dialog-actions">
-            <button type="button" data-cancel>Cancel</button>
-            <button class="primary" type="submit">Add supplier</button>
-          </div>
+        </form>
+        <p role="alert"></p>
+        <form method="dialog" class="dialog-actions">
+          <button>Cancel</button>
+          <button class="primary" form="add-supplier">Add supplier</button>
         </form>
       </dialog>
       <p id="as" hidden><span></span> <button type="button">Back to yours</button></p>

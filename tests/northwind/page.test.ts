@@ -23,7 +23,7 @@ const adding = (what: string) => {
   expect(dialog.open).toBe(true);
   return dialog;
 };
-const why = (dialog: Element) => dialog.querySelector(".why")!.textContent;
+const why = (dialog: Element) => dialog.querySelector("[role=alert]")!.textContent;
 /** The rows of the list that are shown. */
 const shown = (kind: string) => [...document.querySelectorAll<HTMLElement>(`#list ${kind}:not([hidden])`)];
 const search = (words: string) => {
@@ -208,7 +208,7 @@ test("an order is taken for a customer chosen by name; it goes to the top, and i
   await until(() => why(dialog) === "no such customer", "refused, where it was asked for");
   expect($("#no").textContent).toBe("");
   expect(dialog.open).toBe(true);
-  dialog.querySelector<HTMLElement>("[data-cancel]")!.click();
+  dialog.querySelector<HTMLElement>("form[method=dialog] button")!.click();
   expect([dialog.open, why(dialog), dialog.querySelector("input")!.value]).toEqual([false, "", ""]);
 
   dialog = adding("order");
@@ -430,7 +430,7 @@ test("products: in their categories; one added, priced, stocked and discontinued
     "nobody yet",
     false,
   ]);
-  // and is given one where it stands, from those the doc says (todo 69); and none again
+  // and is given one where it stands, from those the doc says; and none again
   const choose = it.shadowRoot!.querySelector("select")!;
   expect([choose.closest("label")!.hidden, choose.value, choose.options[0]!.text]).toEqual([false, "", "Nobody yet"]);
   choose.value = "5";

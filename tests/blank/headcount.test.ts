@@ -2,19 +2,13 @@
 // approved, and opened at /headcount in happy-dom against the real server: set up from Needs, as its needs file says;
 // what the member brings, who else brings how many, everyone's together worked out by the member's own formula, and
 // kept up again once its socket is back.
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-
-import { folder } from "catboat/files";
+import { beforeAll, expect, test } from "bun:test";
 
 import { write } from "../../examples/assemblies/carry.ts";
-import { blank } from "../../examples/blank/server.ts";
-import { browser, enter, leave, sockets, states, until } from "../dom.ts";
+import { browser, sockets, states, until } from "../dom.ts";
+import { opened, started } from "./started.ts";
 
-const dir = `${tmpdir()}/catboat-blank-headcount-${process.pid}`;
-const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
-const at = `http://localhost:${server.port}`;
+const { db, s, at, door, approved } = started("headcount");
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 /** A part of the total's card. */
 const card = <T extends HTMLElement>(part: string) =>
@@ -37,26 +31,11 @@ function work(formula: string) {
 }
 
 beforeAll(async () => {
-  const told = await write(`${at}${writer}`, new URL("../../examples/assemblies/headcount", import.meta.url).pathname);
-  const { key } = (JSON.parse(told) as { key: number }[])[0]!;
-  await until(() => db.query(`select 1 from catboat_assembly where id = ? and tested is not null`).get(key), "tested");
-  s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approve: { draft: 1, version: 0 } } });
-  s.close(1, ["assemblies"]);
-  browser.link = "foo";
-  enter(`${at}/headcount`);
-  const html = await (await fetch(`${at}/headcount`, { headers: { cookie: "link=foo" } })).text();
-  document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("</body>"));
-  await import("../../examples/blank/page.ts");
-});
-afterAll(async () => {
-  await leave();
-  await server.stop(true);
-  db.close();
-  rmSync(dir, { recursive: true, force: true });
-  for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
+  await approved(await write(door, new URL("../../examples/assemblies/headcount", import.meta.url).pathname));
+  await opened(`${at}/headcount`);
 });
 
-test("an agent is told of it, in the words beside its files (review 096, finding 24)", () => {
+test("an agent is told of it, in the words beside its files", () => {
   const told = s.read(1, "instructions").map((t) => [t.key, String(t.fields!.text).slice(0, 27)]);
   expect(told).toEqual([["headcount", "A headcount, at /headcount,"]]);
 });

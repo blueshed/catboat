@@ -197,7 +197,7 @@ pgTest(
       expect((await Bun.file(join(outDir, "sqlite-sql", "tables.sql")).text()).toLowerCase()).toContain(
         "create table note",
       );
-      expect(await Bun.file(join(outDir, "MIGRATE.md")).text()).toContain("Translate each file in `sqlite-sql/*.sql`");
+      expect(await Bun.file(join(outDir, "MIGRATE.md")).text()).toContain("Write each file of `sqlite-sql/`");
       expect(await Bun.file(join(outDir, "places.json")).json()).toEqual(["a-note.js", "notes.css", "notes.sql"]);
 
       // Verify translated named check constraints are active on PostgreSQL!
@@ -316,7 +316,7 @@ pgTest(
 );
 
 pgTest("a check's pattern and trim are said as PostgreSQL says them, and its other words are left", async () => {
-  const { extractNamedChecks, globToRegex } = await import("../../src/postgres.ts");
+  const { extractNamedChecks, globToRegex } = await import("../../src/postgres-migrate.ts");
   expect(globToRegex("file:*?.txt[0-9][a\\b]+(x)")).toBe("^file:.*.\\.txt[0-9][a\\\\b]\\+\\(x\\)$");
   const expr = (check: string) =>
     extractNamedChecks(`create table t (a text constraint "a's check" check (${check}))`).map((c) => c.expr);
@@ -535,7 +535,9 @@ pgTest(
       expect(res.filesCopied).toBe(1);
       expect(res.exported.code).toEqual(["clock.js"]);
       expect(res.exported.sql).toEqual([]);
-      expect(await Bun.file(join(outDirJsOnly, "MIGRATE.md")).text()).toContain("Push the exported UI files directly");
+      expect(await Bun.file(join(outDirJsOnly, "MIGRATE.md")).text()).toContain(
+        "1. Unset `BLANK`, and start Blank with `DATABASE_URL`",
+      );
       expect(res.warnings.some((w) => w.includes("skipped virtual table fts_docs"))).toBe(true);
       expect(res.warnings.some((w) => w.includes("skipped partial or expression index child_a_partial"))).toBe(true);
       expect(res.warnings.some((w) => w.includes("skipped default"))).toBe(true);

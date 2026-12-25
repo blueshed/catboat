@@ -313,10 +313,10 @@ a-dish::part(price):focus-visible {
   border-radius: 0.25rem;
 }
 /* what is new to it: its name has a line, and its two figures share the next with the button */
-#add-dish #dish-name {
+#add-dish [name="name"] {
   flex: 1 0 100%;
 }
-#add-dish :is(#dish-price, #dish-count) {
+#add-dish :is([name="price"], [name="count"]) {
   flex: 1 1 5rem;
 }
 /* While an order takes dishes, each dish is a button, the whole of it, that puts one on */
@@ -385,7 +385,7 @@ the-members::part(invite-row) {
   gap: 0.5rem 1rem;
   margin-block-start: 0.75rem;
 }
-#invite #new-member {
+#invite [name="name"] {
   flex: 1 0 100%;
   padding: 0.45rem 0.65rem;
   background: none;
@@ -454,7 +454,7 @@ the-members::part(invite-row) {
   body:has(#order[doc]):not(:has(the-order:is([data-status="open"], [data-status="in"]))) > #menu-pane {
     display: none;
   }
-  /* what is done next keeps to the foot of the screen, under the thumb (todo 31) */
+  /* what is done next keeps to the foot of the screen, under the thumb */
   body:has(the-order[data-path]:is([data-status="open"], [data-status="up"], [data-status="run"])) {
     padding-block-end: calc(4.5rem + env(safe-area-inset-bottom, 0px));
   }

@@ -1,6 +1,6 @@
 // Japan, as one assembly for `blank`: its migration (tables and seeded Kyoto & Osaka decks), views, triggers
 // and agent instructions, its web components (including `home-page.js` and `deck-page.js`), and styles.
-import { apart, callTool, exampleCss, module, page } from "./as-code.ts";
+import { apart, exampleCss, module, page, parted, propose } from "./as-code.ts";
 
 const from = (path: string) => Bun.file(new URL(`../japan/${path}`, import.meta.url)).text();
 const js = async (path: string) => module(await from(path));
@@ -8,7 +8,7 @@ const body = (html: string, start: string) => html.slice(html.indexOf(start), ht
 
 /** Japan card decks, timeline and map as one assembly. */
 export async function written() {
-  const [tables, sql] = await Promise.all([from("japan.tables.sql"), from("japan.sql")]);
+  const [tables, sql] = parted(await from("japan.migration.sql"));
   const { sql: own, instructions } = apart(sql, "japan", await from("japan.md"));
   const code: Record<string, string> = {
     "japan.migration.sql": [tables, (await from("data.sql")).replace(/^insert into /gm, "insert or ignore into ")].join(
@@ -19,6 +19,8 @@ export async function written() {
     "home-page.js": page("home-page", body(await from("index.html"), "<nav>"), await js("page.ts")),
     "deck-page.js": page("deck-page", body(await from("deck.html"), "<main>"), await js("deck.ts")),
     "week-and-month.js": await js("../week-and-month.ts"),
+    "dragging.js": await js("../dragging.ts"),
+    "days.js": await js("../days.ts"),
     "japan.css": await exampleCss(await from("japan.css")),
     "pocket.css": `:root:has(deck-page) {\n  body { --page: 56rem; }\n  #shell-members { display: none; }\n}`,
   };
@@ -33,6 +35,4 @@ export async function written() {
 }
 
 /** Write it through a door (`http://…/mcp/<link>`), in one call; answers what the door said. */
-export async function write(door: string) {
-  return callTool(door, "add_thing", { doc: "assemblies", kind: "an-assembly", fields: await written() });
-}
+export const write = async (door: string) => propose(door, await written());

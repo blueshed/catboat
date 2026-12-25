@@ -1,5 +1,32 @@
--- Lists: views and triggers remade at every start (its tables are created once from lists.tables.sql).
+-- Lists, as one migration: its tables, who sees what (the views), and what a write means (the triggers). It is run once on
+-- a store and never changed: a change is another migration, after it.
 -- Who's in, and their links, are catboat's (`members`): `member`, `asks` and `members` are its.
+
+-- A rule a row must keep is on its table, named in the words a refusal says.
+-- A column that holds an id says so (integer): joined to an id, only then can its index be used.
+create table list (
+  id integer primary key,
+  name constraint "a list needs a name" check (name is not null and trim(name) <> ''),
+  maker integer references member
+);
+create table share (
+  list integer references list,
+  member integer references member,
+  primary key (list, member)
+);
+create table item (
+  id integer primary key,
+  list integer references list,
+  text constraint "an item needs words" check (text is not null and trim(text) <> ''),
+  done integer default 0 constraint "an item is done or it isn't" check (done is not null and done in (0, 1)),
+  -- a file it holds, by its name: kept by catboat's `files` in `catboat_file`, and let out through the list
+  file references catboat_file (name)
+);
+
+-- What the view joins by: a doc is asked for one person at a time, and these keep that to what is theirs.
+create index list_maker on list (maker);
+create index share_member on share (member);
+create index item_list on item (list);
 
 -- A list is seen by its maker and by those it's shared with. (A view of its own, not a `with` inside the
 -- next: asked for one person, a view is read for that person alone; a `with` used twice is built whole.)
@@ -16,7 +43,7 @@ create view doc_lists (who, doc, kind, key, fields) as
 select a.who, 'lists', 'a-list', l.id, l.fields from asks a join a_list l on l.who = a.member;
 
 -- among my lists it is a list to open; in its own doc it is the list itself, to name; then who it's shared with,
--- and its items: in the order they are drawn, so the keyboard goes as the eye does (todo 11)
+-- and its items: in the order they are drawn, so the keyboard goes as the eye does
 create view doc_list (who, doc, kind, key, fields) as
 select a.who, 'list/' || l.id, 'the-list', l.id, l.fields from asks a join a_list l on l.who = a.member
 union all
@@ -91,13 +118,13 @@ create trigger share_list instead of insert on doc_list when new.kind = 'a-share
     where not exists (select 1 from doc_list where who = new.who and doc = new.doc and kind = 'the-list' and fields ->> 'mine');
   select raise(abort, 'it is shared with them already')
     from share h join member m on m.id = h.member
-    where m.name = trim(new.fields ->> 'name') and h.list = cast(substr(new.doc, instr(new.doc, '/') + 1) as integer);
+    where m.name = trim(new.fields ->> 'name') and 'list/' || h.list = new.doc;
   insert into share (list, member)
-    select cast(substr(new.doc, instr(new.doc, '/') + 1) as integer), id from member
-    where name = trim(new.fields ->> 'name') and id is not (select member from asks where who = new.who);
+    select l.id, m.id from list l join member m
+    where 'list/' || l.id = new.doc and m.name = trim(new.fields ->> 'name') and m.id <> l.maker;
 end;
 
 create trigger unshare_list instead of delete on doc_list when old.kind = 'a-share' begin
   select raise(abort, 'only its maker stops sharing a list') where not old.fields ->> 'mine';
-  delete from share where member = old.key and list = cast(substr(old.doc, instr(old.doc, '/') + 1) as integer);
+  delete from share where member = old.key and 'list/' || list = old.doc;
 end;

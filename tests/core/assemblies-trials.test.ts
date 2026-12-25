@@ -12,7 +12,7 @@ import { approve, assembly, edit, makeAssemblyStore, no, RUNS, settled } from ".
 
 const sql = "";
 
-test("review 016: on a sealed store, a copy's links are sealed too, and open to the copy's own; nothing else", async () => {
+test("on a sealed store, a copy's links are sealed too, and open to the copy's own; nothing else", async () => {
   const on = new Database(":memory:");
   const w = assemblies(on, "");
   const made = members(on, w.sql, { root: "foo", secret: "a key" });
@@ -61,21 +61,21 @@ test("one that fails on a copy says how, and isn't approved until it is written 
     "It fails on a copy of the store: x.js imports from nowhere.js, and there is no such web component",
   );
   expect(await fails({ "x.js": `import { a } from "./y.js";`, "y.js": "export const a = 1;" })).not.toContain("fails");
-  // nor a name it doesn't export, nor in a circle, where none would ever run (review 019)
+  // nor a name it doesn't export, nor in a circle, where none would ever run
   expect(
     await fails({ "x.js": `import { b } from "./y.js";`, "y.js": "const a = 1;\nexport { a as b, a };" }),
   ).not.toContain("fails");
   expect(await fails({ "x.js": `import { b } from "./y.js";`, "y.js": "export const a = 1;" })).toBe(
     `It fails on a copy of the store: x.js: No matching export in "y.js" for import "b"`,
   );
-  // missing or retired catboat/* library exports are also caught on the copy (review 056, finding 10)
+  // missing or retired catboat/* library exports are also caught on the copy
   expect(await fails({ "x.js": `import { missing } from "catboat/thing";\nvoid missing;` })).toBe(
     `It fails on a copy of the store: x.js: No matching export in "catboat/thing" for import "missing"`,
   );
   expect(await fails({ "x.js": `import { typed } from "catboat/thing";\nvoid typed;` })).toBe(
     `It fails on a copy of the store: x.js: No matching export in "catboat/thing" for import "typed"`,
   );
-  // default imports/exports, namespace imports, re-exports, and `import` inside template literals all work (todo 248)
+  // default imports/exports, namespace imports, re-exports, and `import` inside template literals all work
   expect(
     await fails({
       "x.js": `import def from "./y.js";\nimport * as all from "./z.js";\nexport { def };\nexport const s = \`import nope from "../bad.js"\`;\nvoid all;`,
@@ -92,13 +92,13 @@ test("one that fails on a copy says how, and isn't approved until it is written 
   expect(await fails({ "x.migration.sql": "alter table nope add column y" })).toBe(
     "It fails on a copy of the store: x.migration.sql: no such table: nope",
   );
-  // a rename checks every view, on a Mac as on Linux, where it runs (review 024)
+  // a rename checks every view, on a Mac as on Linux, where it runs
   db.run(`create table ra (x); create table rb (x); create view rab as select * from ra join rb using (x)`);
   expect(await fails({ "x.migration.sql": "drop table rb; alter table ra rename to ra_old" })).toBe(
     "It fails on a copy of the store: x.migration.sql: error in view rab: no such table: main.rb",
   );
   db.run(`drop view rab; drop table ra; drop table rb`);
-  // live *.sql holds only persistent views and triggers; tables/indexes/DML belong in *.migration.sql (todo 265)
+  // live *.sql holds only persistent views and triggers; tables/indexes/DML belong in *.migration.sql
   expect(await fails({ "x.sql": "create table twice (x)" })).toBe(
     "It fails on a copy of the store: its SQL: x.sql: only views and triggers run at every start, not `create table`: put tables, indexes and seeds in a run-once migration",
   );
@@ -110,9 +110,9 @@ test("one that fails on a copy says how, and isn't approved until it is written 
   expect(await fails({ "x.sql": "drop table note" })).toBe(
     "It fails on a copy of the store: its SQL: x.sql: only views and triggers run at every start, not `drop table`: put tables, indexes and seeds in a run-once migration",
   );
-  // trial worker enforces the same reserved-prefix check as approval (review 052, finding 5)
-  expect(await fails({ "x.migration.sql": "create table catboat_bad (x);" })).toBe(
-    `It fails on a copy of the store: its SQL: "catboat_bad" uses the reserved catboat_ prefix`,
+  // one that would let nobody in fails on the copy, before anyone can approve it
+  expect(await fails({ "x.sql": "create view link (token, who) as select token, who from member_links;" })).toBe(
+    `It fails on a copy of the store: its SQL: "link" does not have the columns catboat expects (token, who, agent)`,
   );
   s.write(AGENT, assembly({ "x.js": "let (" }));
   // while it is tried, it isn't approved; tried and failed, it isn't either
@@ -182,7 +182,6 @@ test("an assembly's SQL writes no file behind a parameter, whose brackets SQLite
   );
   await wait();
   expect(last().tested).toStartWith(RUNS);
-  rmSync(dir, { recursive: true });
   db.close();
 });
 
@@ -210,7 +209,7 @@ test("an assembly's SQL reaches no file but the store it is run on, tried or app
     ["x.migration.sql", `end; ${attach}; ${change}; begin`, "end"],
     ["x.migration.sql", `vacuum into '${dir}/copy.sqlite'`, "vacuum"],
     ["x.migration.sql", `${mine}; begin`, "begin"],
-    // ended, what was written before is kept whatever comes after (review 034, finding 1)
+    // ended, what was written before is kept whatever comes after
     ["x.migration.sql", `${mine}; end; savepoint s`, "end"],
     ["x.migration.sql", `${mine}; end`, "end"],
     [
@@ -221,7 +220,7 @@ test("an assembly's SQL reaches no file but the store it is run on, tried or app
     ["x.migration.sql", `create table trigger (x); end; savepoint s; ${mine}`, "end"],
     ["x.migration.sql", `savepoint s; ${mine}; release s`, "savepoint"],
     ["x.migration.sql", `release s`, "release"],
-    // a pragma may set the server's SQLite, for the live store too (finding 2)
+    // a pragma may set the server's SQLite, for the live store too
     ["x.sql", `pragma soft_heap_limit = 1024`, "pragma"],
     ["x.sql", `select 1; /* a word */ -- and another\n \ufeffAtTaCh '${dir}/live.sqlite' as live; ${change}`, "attach"],
     // a comment isn't closed by the star that opened it
@@ -255,7 +254,7 @@ test("an assembly's SQL reaches no file but the store it is run on, tried or app
     "It fails on a copy of the store: its SQL: a comment `/*` is never closed by `*/`",
   );
   s.write(1, edit(s.read(1, "assemblies").at(-1)!.key as number, null));
-  // and a comment left open would take in what is run after it, the assemblies' own rules (finding 3)
+  // and a comment left open would take in what is run after it, the assemblies' own rules
   s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
@@ -286,7 +285,6 @@ test("an assembly's SQL reaches no file but the store it is run on, tried or app
   expect(live.query(`select note from log`).get()).toEqual({ note: "; attach " });
   await settled(live);
   live.close();
-  rmSync(dir, { recursive: true });
 });
 
 test("nothing approved, there is nothing to take back", async () => {
@@ -325,7 +323,7 @@ test("an assembly is tried for what it breaks of the web components there, not w
   await settled(on);
   t.write(1, edit(1, approve(1, 0)));
   await settled(on);
-  // what another imports from is taken away, or no longer exports what it imports (review 019)
+  // what another imports from is taken away, or no longer exports what it imports
   t.write(1, assembly({ "fields.js": "" }));
   await settled(on);
   expect(tested()).toBe(
@@ -344,7 +342,7 @@ test("an assembly is tried for what it breaks of the web components there, not w
   t.write(1, assembly({ "new.css": "p{}" }));
   await settled(on);
   expect(tested()).toStartWith(RUNS);
-  // and a circle there already hides no new one through the same web component (review 020)
+  // and a circle there already hides no new one through the same web component
   on.run(`insert into catboat_assembly_code (assembly, name, code) values (1, 'a.js', 'import "./b.js";'), (1, 'b.js', 'import "./a.js";');
     insert into catboat_assembly_live (name, assembly) values ('a.js', 1), ('b.js', 1)`);
   t.write(1, assembly({ "a.js": 'import "./b.js";\nimport "./c.js";', "c.js": 'import "./a.js";' }));
@@ -355,7 +353,7 @@ test("an assembly is tried for what it breaks of the web components there, not w
   on.close();
 });
 
-test("review 010: on a store whose links are sealed, an assembly's migrations read them on the copy", async () => {
+test("on a store whose links are sealed, an assembly's migrations read them on the copy", async () => {
   const sealed = new Database(":memory:");
   const w = assemblies(sealed, sql);
   const r = members(sealed, w.sql, { root: "foo", secret: "a long key, said once" });
@@ -367,7 +365,7 @@ test("review 010: on a store whose links are sealed, an assembly's migrations re
   sealed.close();
 });
 
-test("review 052 finding 7: assembly migrations with encrypt() defaults stay plain SQLite on an unencrypted store", async () => {
+test("assembly migrations with encrypt() defaults stay plain SQLite on an unencrypted store", async () => {
   const on = new Database(":memory:");
   const w = assemblies(on, sql);
   const r = members(on, w.sql, { root: "foo" });

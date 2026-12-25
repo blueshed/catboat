@@ -2,10 +2,11 @@
 // in the store and drawn as they are told (`catboat/code`); the assemblies waiting wait behind a button at the
 // top, to be tried and approved (`an-assembly`); who's in is an avatar beside it (`the-members`), until the app
 // places its own; a refusal is said, and a notice (the last assembly approved), until the app says them its own way;
-// and until anything is approved, the way in for an agent. The member's compute, their cells (`the-cells`), their
-// credentials, for their fetch sources (`the-credentials`), and what the app needs of them (`the-needs`), open from the
-// avatar's panel, each by its icon and name, its code loaded the first time it is opened; a credential the app needs
-// is asked for in Credentials, filled in. A server without compute leaves them out of the page (`data-compute`).
+// until anything is approved, the way in for an agent; and at an address the app has no page for, links to those it
+// has. The member's compute, their cells (`the-cells`), their credentials, for their fetch sources
+// (`the-credentials`), and what the app needs of them (`the-needs`), open from the avatar's panel, each by its icon and
+// name, its code loaded the first time it is opened; a credential the app needs is asked for in Credentials, filled in. A server without compute leaves them out of the page (`data-compute`).
+import type * as Code from "catboat/code";
 import type * as Said from "catboat/said";
 import type { TheCredentials } from "catboat/the-credentials";
 import type { CredentialAsked } from "catboat/the-needs";
@@ -17,10 +18,11 @@ const load = (name: string): Promise<unknown> => import(new URL(`/_catboat/${nam
 
 // what says a notice listens before the code that may say one runs: each is run as it comes
 const said = (await load("said")) as typeof Said;
-const [things] = (await Promise.all([
+const [things, code] = (await Promise.all([
   load("thing"),
-  ...["doc", "code", "an-assembly", "a-write", "the-members", "the-undo"].map(load),
-])) as [typeof Things];
+  load("code"),
+  ...["doc", "an-assembly", "a-write", "the-members", "the-undo"].map(load),
+])) as [typeof Things, typeof Code];
 const { notice, say } = said;
 const { CREDENTIAL, FORMULA, icon, NEEDS } = things;
 
@@ -82,6 +84,19 @@ const start = () => {
 };
 for (const doc of ["code", "members"]) $(doc).addEventListener("changed", start);
 start();
+
+// where the app has no page, whoever opens this one is shown those it has
+const pages = () => {
+  const at = code.pagesIn(
+    [...document.querySelectorAll("#code > a-component")].map((made) => made.getAttribute("key") ?? ""),
+  );
+  $("start-pages").hidden = at.length === 0 || at.includes(location.pathname);
+  $("start-pages-links").replaceChildren(
+    ...at.map((href) => Object.assign(document.createElement("a"), { href, textContent: href })),
+  );
+};
+$("code").addEventListener("changed", pages);
+pages();
 $("start-copy").addEventListener("click", () => {
   void (navigator.clipboard?.writeText($("start-add").textContent) ?? Promise.reject(new Error("no clipboard"))).then(
     () => notice("Copied: paste it where you run Claude"),

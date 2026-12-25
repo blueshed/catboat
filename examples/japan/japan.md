@@ -4,10 +4,10 @@
 - `deck/<id>`: the deck header (`the-deck`) and its cards (`a-card`: `seq`, `name`, `mode`, `day`, `start`, `end`, `mins`, `lat`, `lng`, `area`, `notes`, `photo`, `credit`, `url`, `file`, `opt`, `done`).
   - `mode` is one of `see`, `bike`, `walk`, `ferry`, `train`, `eat`, `stay`.
   - `day` is `YYYY-MM-DD`, `start` is `HH:MM` (24-hour), `mins` is a whole number >= 5 (`end` is computed by SQL).
-  - `lat` and `lng` are decimal GPS coordinates — include them so the stop appears on the live Map view and adds to the deck's route `km`.
+  - `lat` and `lng` are decimal GPS coordinates — give them, and the stop is on the map and counts in the deck's `km`.
   - `opt` is `0` (in the day's plan, numbered `seq`, shown on Timeline and route line) or `1` (backup option, easily swapped in with `edit_thing`).
   - `photo` is an optional `https://` image URL (with `credit`), or upload a file via `file_path` and set `file`.
-- `calendar`: chronological overview of all planned stops (`a-plan`, `opt = 0`) across every deck; move a stop's `day`/`start` or resize its `mins` directly with `edit_thing` (and drag-to-move/resize on the page).
+- `calendar`: every planned stop (`a-plan`, `opt` 0) of every deck, in order of time. Change a stop's `day`, `start` or `mins` here with `edit_thing`.
 - `members`: travel companions and agent links.
 
 ## Worked calls

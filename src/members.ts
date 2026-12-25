@@ -4,12 +4,12 @@
 // are made after (members.rules.sql). Then `docs` is made of every doc's own view, `doc_…`.
 import type { Database } from "bun:sqlite";
 
-import { forward, has } from "./forward.ts";
 import rules from "./members.rules.sql" with { type: "text" };
 import views from "./members.sql" with { type: "text" };
 import tables from "./members.tables.sql" with { type: "text" };
-import { plain, SEALED_BUT_NO_KEY, sealedWithAnother, seals } from "./seal.ts";
-import { remade } from "./sql.ts";
+import { has, migrations } from "./migrations.ts";
+import { checkLink, plain, SEALED_BUT_NO_KEY, sealedWithAnother, seals } from "./seal.ts";
+import { leaves } from "./sql.ts";
 
 export type Options = {
   /** What links are encrypted with, if they are (`LINK_KEY`): as `catboat(db, secret)` is told. */
@@ -18,175 +18,21 @@ export type Options = {
   root: string;
   /** Initial JSON fields stored in `member.said` for the first member (e.g. `{ front: 1 }`). */
   owner?: object;
+  /** The app's migrations: what they make is made once, and stays. */
+  migrations?: Migrations;
 };
 
-/** `catboat_*` tables owned by the library, and the columns each has had since it was first made. One added since isn't
- * here: a store has it once the part it belongs to is on, and this is asked before that. */
-const OWNED_TABLES: Record<string, string[]> = {
-  catboat_forward: ["name", "at"],
-  catboat_link: ["id", "token", "member", "label", "until"],
-  catboat_account: ["issuer", "subject", "member"],
-  catboat_session: ["token", "member", "made", "used", "sid"],
-  catboat_auth: ["mode", "at", "max_age", "idle"],
-  catboat_present: ["who"],
-  catboat_assembly: [
-    "id",
-    "says",
-    "by",
-    "via",
-    "at",
-    "draft",
-    "tested",
-    "fails",
-    "approved",
-    "approver",
-    "version",
-    "against",
-    "places",
-  ],
-  catboat_assembly_code: ["assembly", "name", "code", "since"],
-  catboat_assembly_live: ["name", "assembly", "since"],
-  catboat_assembly_seen: ["member", "assembly", "draft", "version"],
-  catboat_trail: ["id", "at", "who", "by", "by_name", "via", "op", "doc", "kind", "key", "fields"],
-  catboat_trail_limit: ["id", "n"],
-  catboat_undo: ["id", "at", "who", "doc", "kind", "key", "op", "undo_data", "redo_data", "undone"],
-  catboat_file: ["name", "who", "size", "at", "unheld"],
-  catboat_sweeping: ["name"],
-  catboat_cell: ["member", "path", "value", "formula", "type", "error", "shared", "at"],
-  catboat_cell_input: ["member", "path", "ref_member", "ref_path"],
-  catboat_cell_dirty: ["member", "path"],
-  catboat_source_set: ["member", "source", "at"],
-  catboat_source_posts: ["member", "source", "last"],
-  catboat_credential_posts: ["member", "credential", "day", "posts"],
-  catboat_compute_left: ["member", "times"],
-  catboat_compute_credential: ["who", "name", "host", "header", "query", "value", "checking", "checked"],
-};
+/** An app's SQL, each part by its name, in the order it was written: its tables, views and triggers. Each is run once on
+ * a store (`catboat/migrations`) and never changed: a change is another, after it. */
+export type Migrations = Record<string, string>;
 
-/** Non-table `catboat_*` objects owned by the library and their exact SQLite kind. */
-const OWNED_OTHER: Record<string, "view" | "trigger" | "index"> = {
-  catboat_member_colour: "view",
-  catboat_agent_name: "view",
-  catboat_assembly_place: "view",
-  catboat_revert_restoring: "view",
-  catboat_member_gone: "trigger",
-  catboat_invite: "trigger",
-  catboat_name_member: "trigger",
-  catboat_replace_member_link: "trigger",
-  catboat_rebind_member: "trigger",
-  catboat_remove_member: "trigger",
-  catboat_drop_session: "trigger",
-  catboat_agent_link: "trigger",
-  catboat_name_link: "trigger",
-  catboat_end_link: "trigger",
-  catboat_replace_link: "trigger",
-  catboat_drop_link: "trigger",
-  catboat_write_assembly: "trigger",
-  catboat_write_assembly_again: "trigger",
-  catboat_approve_assembly: "trigger",
-  catboat_revert_assembly: "trigger",
-  catboat_drop_assembly: "trigger",
-  catboat_assembly_member_leaves: "trigger",
-  catboat_link_member: "index",
-  catboat_member_inviter: "index",
-  catboat_link_own: "index",
-  catboat_link_agent: "index",
-  catboat_member_compute: "index",
-  catboat_session_member: "index",
-  catboat_assembly_by: "index",
-  catboat_assembly_live_assembly: "index",
-  catboat_trail_doc: "index",
-  catboat_trail_who: "index",
-  catboat_undo_next: "view",
-  catboat_undo_in: "trigger",
-  catboat_undo_up: "trigger",
-  catboat_undo_link_gone: "trigger",
-  catboat_undo_member_gone: "trigger",
-  catboat_undo_who: "index",
-  catboat_file_who: "index",
-  catboat_cell_input_ref: "index",
-  catboat_cell_input_of: "index",
-  catboat_cell_add: "trigger",
-  catboat_cell_edit: "trigger",
-  catboat_cell_remove: "trigger",
-  catboat_cell_added: "trigger",
-  catboat_cell_changed: "trigger",
-  catboat_cell_gone: "trigger",
-  catboat_source_said: "trigger",
-  catboat_compute_member_gone: "trigger",
-  catboat_credential_add: "trigger",
-  catboat_credential_edit: "trigger",
-  catboat_credential_forget: "trigger",
-  catboat_need_use: "trigger",
-};
-
-/** Required shared objects and their expected columns when `members()` runs. */
-export const SHARED: [string, "table" | "any", string[]][] = [
-  ["member", "table", ["id", "name", "inviter", "agent", "said"]],
-  ["asks", "any", ["who", "member", "agent"]],
-  ["member_links", "any", ["token", "who", "agent"]],
-  ["link", "any", ["token", "who", "agent"]],
-  ["members", "any", ["who", "doc", "kind", "key", "fields"]],
-];
-
-/** Optional shared views validated whenever present in the store. */
-export const OPTIONAL_SHARED: [string, string[]][] = [
-  ["approvers", ["member"]],
-  ["auditors", ["member"]],
-  ["trail", ["who", "doc", "kind", "key", "fields", "sort"]],
-];
-
-export const misshapen = (name: string, cols: string[]) =>
-  new Error(`"${name}" does not have the columns catboat expects (${cols.join(", ")})`);
-
-const colsOf = (on: Database, name: string) =>
-  new Set(
-    on
-      .query<{ name: string }, [string]>(`select name from pragma_table_info(?)`)
-      .all(name)
-      .map((c) => c.name.toLowerCase()),
-  );
-
-/** Drop every view and trigger in `main`: used before strict table renames and at each remake. */
-export function dropViews(on: Database) {
+/** Drop the views and triggers in `main`, but those that `stay`: used before strict table renames and at each remake. */
+export function dropViews(on: Database, stay = new Set<string>()) {
   const made = on.query<{ type: string; name: string }, []>(
     `select type, name from sqlite_master where type in ('view', 'trigger') and name not glob 'sqlite_*'`,
   );
-  for (const { type, name } of made.all()) on.run(`drop ${type} if exists "${name.replaceAll('"', '""')}"`);
-}
-
-/** Check that no app SQL defined an unknown or malformed `catboat_*` object and that shared objects keep their shape. */
-export function checkNames(on: Database) {
-  for (const { type, name } of on
-    .query<{ type: string; name: string }, []>(
-      `select type, name from sqlite_master where lower(name) glob 'catboat_*' order by name`,
-    )
-    .all()) {
-    const key = name.toLowerCase();
-    const cols = OWNED_TABLES[key];
-    if (cols) {
-      if (type !== "table" || cols.some((c) => !colsOf(on, name).has(c)))
-        throw new Error(`"${name}" uses the reserved catboat_ prefix`);
-    } else if (OWNED_OTHER[key] !== type) {
-      throw new Error(`"${name}" uses the reserved catboat_ prefix`);
-    }
-  }
-  for (const [name, kind, cols] of SHARED) {
-    const row = on
-      .query<{ type: string; name: string }, [string]>(
-        `select type, name from sqlite_master where lower(name) = ? and type in ('table', 'view')`,
-      )
-      .get(name);
-    if (!row || (kind === "table" && row.type !== "table") || cols.some((c) => !colsOf(on, row.name).has(c)))
-      throw misshapen(name, cols);
-  }
-  for (const [name, cols] of OPTIONAL_SHARED) {
-    const row = on
-      .query<{ name: string }, [string]>(
-        `select name from sqlite_master where lower(name) = ? and type in ('table', 'view')`,
-      )
-      .get(name);
-    if (row && cols.some((c) => !colsOf(on, row.name).has(c))) throw misshapen(name, cols);
-  }
+  for (const { type, name } of made.all())
+    if (!stay.has(name.toLowerCase())) on.run(`drop ${type} if exists "${name.replaceAll('"', '""')}"`);
 }
 
 /** Every real table read by the `link` view that carries a `token` column (never `catboat_session`). */
@@ -298,15 +144,14 @@ export type SQL = string | ((on: Database) => string);
 
 /** Puts the trust network around the app's SQL, and answers what makes what is said, and what a write means,
  * again: on this store, or on a copy of it (`catboat/assemblies` tries an assembly so). */
-export function members(db: Database, sql: SQL, { secret, root, owner = {} }: Options) {
+export function members(db: Database, sql: SQL, { secret, root, owner = {}, migrations: once = {} }: Options) {
   if (!root) throw new Error("ROOT_TOKEN isn't set: it is the first member's link");
   const { sealed } = seals(db, secret ?? "");
-  // Refuse a missing or wrong LINK_KEY before any step renames tables, remakes views, or encrypts plaintext rows
-  // (review 072, finding 1).
+  // Refuse a missing or wrong LINK_KEY before any step renames tables, remakes views, or encrypts plaintext rows.
   checkSealed(db, sealed);
   // with no secret said the SQL is as it reads without `encrypt` and `decrypt`: plain SQLite
   const said_ = (text: string) => (sealed ? text : plain(text));
-  const step = forward(db);
+  const step = migrations(db);
   step("links are kept in member_link", () => {
     // a store from before agents had a who of their own kept them in a table called `link`
     if (has(db, "link", "id") && !has(db, "catboat_link")) db.run(`alter table link rename to member_link`);
@@ -393,33 +238,37 @@ export function members(db: Database, sql: SQL, { secret, root, owner = {} }: Op
   const shared = computed ? views : views.replace(/^.*-- compute's$/m, "");
   // its who, as `asks` says it, found without reading every member (as `catboat_link_agent` finds an agent's)
   if (computed) db.run(`create index if not exists catboat_member_compute on member ('compute/' || id)`);
+  // Run as written, `encrypt` and `decrypt` in it, as a secret may be said later. The first is made on a clear store: one
+  // whose SQL was run at every start has these views and triggers already.
+  for (const [i, [name, text]] of Object.entries(once).entries())
+    step(name, () => {
+      if (!i) dropViews(db);
+      db.run(text);
+    });
+  const stay = leaves(Object.values(once));
   const app = typeof sql === "string" ? () => sql : sql;
-  const appSql = (on: Database) => remade(said_(app(on)));
+  const appSql = (on: Database) => said_(app(on));
   const remake = Object.assign(
     (on: Database) =>
       on.transaction(() => {
-        // every view and trigger is made again by the SQL that says it, so one no longer said (an assembly taken
-        // back) is gone, and nothing it made is left behind (todo 57). Tables are never dropped: what they hold
-        // stays. Then the members' own, the app's, the members' rules (including default `link` and `doc_members`),
-        // `docs` of every doc's view, name/shape checks, and encryption guards where encrypted
-        dropViews(on);
-        on.run(remade(said_(shared), "members.sql"));
+        // every view and trigger but a migration's is made again by the SQL that says it, so one no longer said (an
+        // assembly taken back) is gone, and nothing it made is left behind. Tables are never dropped: what they
+        // hold stays. Then the members' own, the app's, the members' rules (including default `link` and
+        // `doc_members`), `docs` of every doc's view, and encryption guards where encrypted
+        dropViews(on, stay);
+        on.run(said_(shared));
         const own = appSql(on);
         // an app may have no doc of its own: who's in, and what else is said around it, are enough
         if (own.trim()) on.run(own);
-        on.run(remade(said_(rules), "members.rules.sql"));
+        on.run(said_(rules));
         docs(on);
-        checkNames(on);
+        checkLink(on);
         enforceEncrypted(on);
       })(),
     // a copy of the store encrypts links as the store does, by a secret of its own: it opens none of the store's
     {
       ready: (on: Database) => void seals(on, secret && COPY),
-      parts: (on: Database) => [
-        remade(said_(shared), "members.sql"),
-        appSql(on),
-        remade(said_(rules), "members.rules.sql"),
-      ],
+      parts: (on: Database) => [said_(shared), appSql(on), said_(rules)],
       seal: secret ? COPY : undefined,
     },
   );

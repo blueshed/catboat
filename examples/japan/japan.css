@@ -24,8 +24,8 @@ body[data-route="deck"] main {
   grid-template-columns: minmax(17rem, 23rem) minmax(0, 1fr);
 }
 body:is([data-route="decks"], [data-route="calendar"]) #open,
-body:is([data-route="deck"], [data-route="calendar"]) .head,
-body:is([data-route="decks"], [data-route="deck"]) :is(#calendar, .hint),
+body:not([data-route="decks"]) #lists > .head,
+body:not([data-route="calendar"]) #calendar,
 body[data-route="calendar"] #list {
   display: none;
 }
@@ -89,51 +89,6 @@ a-deck::part(summary) {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-
-/* Whole-trip calendar rows */
-a-plan::part(open) {
-  display: grid;
-  grid-template-columns: 6.5rem 7.5rem 4rem minmax(0, 1fr) auto;
-  gap: 0.75rem;
-  align-items: center;
-  padding: 0.65rem 0.85rem;
-  border: 1px solid var(--line);
-  border-radius: 0.6rem;
-  background: var(--surface);
-  text-decoration: none;
-  color: inherit;
-}
-a-plan[data-done="1"]::part(words) {
-  text-decoration: line-through;
-  opacity: 0.6;
-}
-a-plan::part(day) {
-  font-weight: 600;
-  font-size: 0.85rem;
-}
-a-plan::part(time) {
-  font-variant-numeric: tabular-nums;
-  font-size: 0.85rem;
-  opacity: 0.75;
-}
-a-plan::part(mode) {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: #fff;
-  background: var(--mode, #4f46e5);
-  border-radius: 999px;
-  padding: 0.15rem 0.5rem;
-  text-align: center;
-}
-a-plan::part(whose) {
-  font-size: 0.8rem;
-  opacity: 0.68;
-}
-@media (max-width: 44rem) {
-  a-plan::part(open) {
-    grid-template-columns: 1fr auto;
-  }
 }
 
 /* An open deck: how it is looked at, and what is added to it */
@@ -241,7 +196,7 @@ the-deck::part(qr-hint) {
 }
 
 /* --- VIEW 1: DECK (responsive photo card grid) --- */
-#open:not([data-view="map"]) #map {
+#open:not([data-view="map"]) japan-map {
   display: none;
 }
 
@@ -498,7 +453,6 @@ japan-map {
 }
 japan-map::part(frame) {
   position: relative;
-  inline-size: 100%;
   aspect-ratio: 16 / 9;
   border-radius: 0.85rem;
   overflow: hidden;
@@ -549,8 +503,11 @@ japan-map::part(pin) {
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.35);
   display: grid;
   place-items: center;
+  z-index: 1;
 }
+/* beneath what is planned, where they are close */
 japan-map::part(opt) {
+  z-index: 0;
   background: #fff;
   color: var(--mode, #4f46e5);
   border: 2.5px dashed var(--mode, #4f46e5);
@@ -598,11 +555,6 @@ japan-map::part(caption) {
 }
 japan-map::part(attrib) {
   opacity: 0.6;
-}
-
-/* The trip's calendar (`japan-calendar`): what is looked at, and how, in its head */
-japan-calendar {
-  display: block;
 }
 
 /* a stop that is an option is said beside its box */

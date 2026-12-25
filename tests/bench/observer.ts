@@ -1,5 +1,5 @@
 // Reproducible headless Chrome benchmark comparing attributeChangedCallback (#due microtask) against a single
-// shared MutationObserver on 1,000 and 5,000 custom elements applying a 1,000-element × 3-field delta (todo 251).
+// shared MutationObserver on 1,000 and 5,000 custom elements applying a 1,000-element × 3-field delta.
 // Run: `bun tests/bench/observer.ts`
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 

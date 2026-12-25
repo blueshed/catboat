@@ -6,8 +6,7 @@ description: Reviews catboat's code, specs and examples through five lenses (spe
 # Reviewing catboat
 
 A review asks one kind of question at a time: a lens. Name one (`spec`, `approach`, `diff`, `size`, `delete`), or
-pick by when it's run. Any reviewer reads this, Claude or Gemini or another; it is a plain file at
-`.claude/skills/reviewing-catboat/SKILL.md`.
+pick by when it's run. Any reviewer reads this, Claude or Gemini or another.
 
 **The principles behind the lenses:** keep it simple; build nothing for an imagined future; share code on its
 second real use, not before; use what Bun, SQLite/PostgreSQL, HTML, CSS and the browser already do; leave nothing that

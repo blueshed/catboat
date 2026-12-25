@@ -10,7 +10,7 @@ import "./components/a-ticket-line.ts";
 import "catboat/the-members";
 import type { CatboatDoc } from "catboat/doc";
 import { route } from "catboat/route";
-import { sent } from "catboat/thing";
+import { adds } from "catboat/thing";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const orders = $<CatboatDoc>("orders");
@@ -31,26 +31,10 @@ menu.addEventListener("add-dish", (e) => {
   void order.add("an-order-line", { dish: (e as CustomEvent<{ dish: number }>).detail.dish, qty: 1 });
 });
 
-$<HTMLFormElement>("open-order").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const input = $<HTMLInputElement>("new-order");
-  void sent(orders.add("an-order", { label: input.value.trim() }), input);
-});
-
-$<HTMLFormElement>("add-dish").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const name = $<HTMLInputElement>("dish-name");
-  const price = $<HTMLInputElement>("dish-price");
-  const count = $<HTMLInputElement>("dish-count");
-  const dish = { name: name.value.trim(), price: Number(price.value || 0), count: Number(count.value || 0) };
-  void sent(menu.add("a-dish", dish), name, price, count);
-});
-
-$<HTMLFormElement>("invite").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const name = $<HTMLInputElement>("new-member");
-  const front = $<HTMLInputElement>("role-front");
-  const kitchen = $<HTMLInputElement>("role-kitchen");
-  const member = { name: name.value.trim(), front: front.checked ? 1 : 0, kitchen: kitchen.checked ? 1 : 0 };
-  if (member.name) void sent(members.add("a-member", member), name);
-});
+adds($("open-order"), (says) => orders.add("an-order", says));
+adds($("add-dish"), ({ name, price, count }) =>
+  menu.add("a-dish", { name, price: Number(price), count: Number(count) }),
+);
+adds($("invite"), ({ name, front, kitchen }) =>
+  members.add("a-member", { name, front: front ? 1 : 0, kitchen: kitchen ? 1 : 0 }),
+);

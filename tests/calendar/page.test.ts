@@ -1,22 +1,8 @@
 // Calendar page in happy-dom against the real server: per-tab window creation, Month/Week/Agenda switching,
-// Prev/Today/Next navigation, calendar and search filters, agenda keyset cursor paging (Next/Previous),
+// Prev/Today/Next navigation, calendar and search filters, the agenda's pages,
 // creating an event, editing across Jan 31 -> Feb 1, deleting via <dialog>, and calendar/share management.
 import { afterAll, beforeAll, expect, jest, setSystemTime, test } from "bun:test";
 
-import {
-  addDays,
-  diffDays,
-  fromMinutes,
-  hourLabel,
-  isMultiDay,
-  packDay,
-  packWeekSpans,
-  resizeEventEnd,
-  resizeEventEndDay,
-  shiftEvent,
-  shiftEventByDays,
-  toMinutes,
-} from "../../examples/calendar/components/format.ts";
 import { calendar } from "../../examples/calendar/server.ts";
 import { browser, drawn, enter, leave, part, until } from "../dom.ts";
 
@@ -47,7 +33,7 @@ beforeAll(async () => {
       $("#win > the-window") &&
       all("#cals > a-calendar").length === 3 &&
       all("#win > an-event").length > 50 &&
-      $("#grid").shadowRoot?.querySelector(`[part~="m-pill"]`),
+      $("week-and-month").shadowRoot?.querySelector(`[part~="m-pill"]`),
     "calendar initial window loaded",
   );
   await drawn();
@@ -92,9 +78,9 @@ function rect(el: Element, left: number, top: number, width: number, height: num
   });
 }
 
-test("month grid, week time grid, navigation, search/calendar filter, and agenda keyset paging", async () => {
+test("month grid, week time grid, navigation, search/calendar filter, and the agenda's pages", async () => {
   const win = () => $("#win > the-window");
-  const grid = $("#grid");
+  const grid = $("week-and-month");
   expect(part(win(), "heading").textContent).toBe("January 2027");
   const monthCells = grid.shadowRoot!.querySelectorAll(`[part~="m-cell"]`);
   expect(monthCells.length).toBeGreaterThanOrEqual(35);
@@ -139,6 +125,13 @@ test("month grid, week time grid, navigation, search/calendar filter, and agenda
   await until(() => win().getAttribute("data-anchor")?.startsWith("2027-02") === true, "february month");
   part(win(), "prev").click();
   await until(() => win().getAttribute("data-anchor")?.startsWith("2027-01") === true, "january month");
+  await drawn();
+  // A day's number opens its week.
+  grid.shadowRoot!.querySelector<HTMLElement>(`[data-day="2027-01-22"] [part~="m-num"]`)!.click();
+  await until(() => win().getAttribute("data-anchor") === "2027-01-22", "that day's week");
+  expect(win().getAttribute("data-mode")).toBe("week");
+  part(win(), "prev").click();
+  await until(() => win().getAttribute("data-anchor") === "2027-01-15", "the week before it");
 
   // Filter by calendar and search query.
   const choose = (id: string) =>
@@ -171,97 +164,45 @@ test("month grid, week time grid, navigation, search/calendar filter, and agenda
   qInput.dispatchEvent(new Event("input"));
   await until(() => !win().getAttribute("data-q"), "clear search");
 
-  // Switch to Agenda and page forward/backward with keyset cursor state.
+  // Switch to Agenda and turn its page, and back.
   modeBtns[2]!.click();
   await until(
-    () => win().getAttribute("data-mode") === "agenda" && grid.hidden && all("#win > an-event").length === 25,
+    () => win().getAttribute("data-mode") === "agenda" && all("#win > an-event").length === 25,
     "agenda mode",
   );
   await drawn();
-  expect(grid.hidden).toBe(true);
-  expect(part(win(), "cursor").textContent).toBe("First page");
+  expect($("#window-pane").dataset.mode).toBe("agenda");
+  // a day is named once, by its first event
+  const days = all("#win > an-event").map((el) => el.dataset.starts!.slice(0, 10));
+  expect(all("#win > an-event[new-day]").length).toBe(new Set(days).size);
+  expect(part(win(), "from").textContent).toBe("First page");
   expect(part<HTMLButtonElement>(win(), "page-prev").disabled).toBe(true);
   const firstIds = all("#win > an-event").map((el) => el.getAttribute("key"));
   expect(firstIds.length).toBe(25);
 
+  // the pager is at the foot, and the page it leads to is read from its top
+  scrollTo(0, 900);
   part(win(), "page-next").click();
-  await until(() => Boolean(win().getAttribute("data-cursor_starts")), "page 2 cursor");
+  await until(() => Boolean(win().getAttribute("data-page")), "page 2");
   await until(() => all("#win > an-event")[0]?.getAttribute("key") !== firstIds[0], "page 2 events");
   await drawn();
-  expect(part(win(), "cursor").textContent).toStartWith("After ");
+  expect(part(win(), "from").textContent).toStartWith("From ");
+  expect(scrollY).toBe(0);
   expect(part<HTMLButtonElement>(win(), "page-prev").disabled).toBe(false);
 
   part(win(), "page-prev").click();
-  await until(() => !win().getAttribute("data-cursor_starts"), "back to page 1");
+  await until(() => !win().getAttribute("data-page"), "back to page 1");
   await until(() => all("#win > an-event")[0]?.getAttribute("key") === firstIds[0], "page 1 events restored");
 });
 
 test("adding via quick-create dialog, drag-to-move, week resize, editing, deleting, and managing calendars & shares", async () => {
-  // Pure timed layout helper checks.
-  expect(hourLabel(9)).toBe("09:00");
-  expect(toMinutes("2027-01-15T09:30")).toBe(570);
-  expect(fromMinutes("2027-01-15", 1500)).toBe("2027-01-15T23:59");
-  expect(shiftEvent("2027-01-15T09:00", "2027-01-15T10:30", "2027-01-16")).toEqual({
-    starts: "2027-01-16T09:00",
-    ends: "2027-01-16T10:30",
-  });
-  expect(shiftEvent("2027-01-15T22:00", "2027-01-16T02:00", "2027-01-17", 23 * 60 + 30)).toEqual({
-    starts: "2027-01-17T22:59",
-    ends: "2027-01-17T23:59",
-  });
-  expect(resizeEventEnd("2027-01-15T09:00", 545)).toEqual({ starts: "2027-01-15T09:00", ends: "2027-01-15T09:15" });
-  expect(addDays("2027-01-31", 2)).toBe("2027-02-02");
-  expect(diffDays("2027-01-29", "2027-02-02")).toBe(4);
-  expect(isMultiDay("2027-01-29T09:00", "2027-02-02T17:00")).toBe(true);
-  expect(shiftEventByDays("2027-01-29T09:00", "2027-02-02T17:00", 2)).toEqual({
-    starts: "2027-01-31T09:00",
-    ends: "2027-02-04T17:00",
-  });
-  expect(resizeEventEndDay("2027-01-29T15:00", "2027-02-02T10:00", "2027-01-28")).toEqual({
-    starts: "2027-01-29T15:00",
-    ends: "2027-01-29T16:00",
-  });
-  expect(resizeEventEndDay("2027-01-29T09:00", "2027-01-29T10:00", "2027-01-31")).toEqual({
-    starts: "2027-01-29T09:00",
-    ends: "2027-01-31T10:00",
-  });
-  const mk = (s: string, e: string) => {
-    const el = document.createElement("span");
-    el.setAttribute("data-starts", s);
-    el.setAttribute("data-ends", e);
-    return el;
-  };
-  const packed = packDay([
-    mk("2027-01-15T09:00", "2027-01-15T10:00"),
-    mk("2027-01-15T09:30", "2027-01-15T10:30"),
-    mk("2027-01-15T12:00", "2027-01-16T01:00"),
-  ]);
-  expect(packed.map((p) => [p.col, p.cols])).toEqual([
-    [0, 2],
-    [1, 2],
-    [0, 1],
-  ]);
-  const spans = packWeekSpans("2027-01-25", [
-    mk("2027-01-24T09:00", "2027-01-26T17:00"),
-    mk("2027-01-26T09:00", "2027-02-02T17:00"),
-    mk("2027-01-26T10:00", "2027-01-26T11:00"),
-    mk("2027-01-20T09:00", "2027-01-21T10:00"),
-  ]);
-  expect(spans.map((s) => [s.startCol, s.endCol, s.contLeft, s.contRight, s.lane])).toEqual([
-    [1, 2, true, false, 0],
-    [2, 7, false, true, 1],
-    [2, 2, false, false, 2],
-  ]);
-
   // Switch back to Month view (anchor on 2027-01-15) so 2027-01-31 is in the window.
   const win = () => $("#win > the-window");
-  const grid = $("#grid");
+  const grid = $("week-and-month");
   $(`.tabs > [data-mode="month"]`).click();
   await until(
     () =>
-      win().getAttribute("data-mode") === "month" &&
-      !grid.hidden &&
-      Boolean(grid.shadowRoot!.querySelector('[data-day="2027-01-31"]')),
+      win().getAttribute("data-mode") === "month" && Boolean(grid.shadowRoot!.querySelector('[data-day="2027-01-31"]')),
     "back to month mode",
   );
   await drawn();
@@ -270,7 +211,7 @@ test("adding via quick-create dialog, drag-to-move, week resize, editing, deleti
   const dialog = $<HTMLDialogElement>("#new-event-dialog");
   $("#new-event-btn").click();
   expect(dialog.open).toBe(true);
-  $("#new-event-cancel").click();
+  dialog.querySelector<HTMLButtonElement>("form[method=dialog] button")!.click();
   expect(dialog.open).toBe(false);
 
   const jan31Cell = grid.shadowRoot!.querySelector<HTMLElement>(`[data-day="2027-01-31"]`)!;
@@ -284,7 +225,7 @@ test("adding via quick-create dialog, drag-to-move, week resize, editing, deleti
   // refused, the form says why, and the page's foot doesn't as well
   form.querySelector<HTMLInputElement>('input[name="ends"]')!.value = "2027-01-31T14:00";
   submit(form);
-  const why = form.querySelector(".why")!;
+  const why = dialog.querySelector("[role=alert]")!;
   await until(() => why.textContent === "an event can't end before it starts", "refused, in the form");
   expect([dialog.open, $("#no").textContent]).toEqual([true, ""]);
   form.querySelector<HTMLInputElement>('input[name="ends"]')!.value = "2027-01-31T16:00";
@@ -318,11 +259,10 @@ test("adding via quick-create dialog, drag-to-move, week resize, editing, deleti
   pointer(chip, "pointerdown", 220, 110);
   pointer(document, "pointermove", 120, 120);
   expect(chip.getAttribute("part")).toContain("dragging");
-  $("#win").setAttribute("data-mid-drag", "1");
+  $("#win").setAttribute("rev", "~mid-drag");
   await drawn();
   expect(chip.getAttribute("part")).toContain("dragging");
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  $("#win").removeAttribute("data-mid-drag");
   expect(chip.getAttribute("part")).not.toContain("dragging");
   expect(row.getAttribute("data-starts")).toBe("2027-01-31T15:00");
   // Browser pointercancel (e.g. OS gesture interruption) also cancels drag cleanly without writing.
@@ -412,7 +352,7 @@ test("adding via quick-create dialog, drag-to-move, week resize, editing, deleti
   lane29.dispatchEvent(new MouseEvent("click", { bubbles: true, clientY: 168 }));
   expect(dialog.open).toBe(true);
   expect(form.querySelector<HTMLInputElement>('input[name="starts"]')!.value).toBe("2027-01-29T09:00");
-  $("#new-event-cancel").click();
+  dialog.querySelector<HTMLButtonElement>("form[method=dialog] button")!.click();
 
   const evRow = () => $(`#win > an-event[key="${eventId}"]`);
   const block = grid.shadowRoot!.querySelector<HTMLElement>(`[part~="event"][data-key="${eventId}"]`)!;
@@ -448,7 +388,7 @@ test("adding via quick-create dialog, drag-to-move, week resize, editing, deleti
   jest.useFakeTimers();
   try {
     downHandle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
-    expect(live.textContent).toContain("Resized Launch prep");
+    expect(live.textContent).toBe("Launch prep is 16:00–17:30");
     jest.advanceTimersByTime(1000);
     expect(live.textContent).toBe("");
   } finally {
@@ -466,7 +406,7 @@ test("adding via quick-create dialog, drag-to-move, week resize, editing, deleti
   expect($("#event-backdrop").hidden).toBe(false);
   const ev = $("#ev > the-event");
   // Pressing Escape closes the panel, and clicking the backdrop also closes it (ignored while delete confirm is open).
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await until(() => $("#event-pane").hidden && document.body.dataset.route === "window", "Escape closed panel");
   location.hash = `#/event/${eventId}`;
   window.dispatchEvent(new Event("hashchange"));
@@ -488,10 +428,13 @@ test("adding via quick-create dialog, drag-to-move, week resize, editing, deleti
 
   // Opening delete <dialog> guards Escape so dismissing the dialog doesn't close the panel underneath.
   part(ev, "drop").click();
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   expect($("#event-pane").hidden).toBe(false);
   part(ev, "sure").click();
-  await until(() => !$("#ev > the-event"), "event deleted");
+  await until(
+    () => $("#event-pane").hidden && !all("#win > an-event").some((el) => el.dataset.title!.startsWith("Launch")),
+    "event deleted, and its panel closed",
+  );
 
   // Open `#/calendars`, add a calendar, rename/recolour it, share with Sam, toggle role, remove share, delete calendar.
   location.hash = "#/calendars";

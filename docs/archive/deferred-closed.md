@@ -20,6 +20,10 @@ each had. What is said of the code was so when it was written.
 - **162, who is here:** whether a member has a page open is built (`present`, on `members`). Where in a doc they are is
   still deferred (K).
 - **208 to 213, signing in for families and small groups:** built. What an organisation needs is still deferred (L).
+- **39, a link's end told at the next write, not at its moment:** no longer so. The `members` doc reads the clock, so an open
+  page is asked again each minute, and strikes the link through.
+- **474, words typed before a save is answered join the words saved:** built. `sent` (`src/thing.ts`) empties a field as it is
+  sent, and gives it its words back where the write is refused.
 
 ## Calendar's windows, measured
 

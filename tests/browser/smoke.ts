@@ -452,7 +452,7 @@ async function testPreviewOnPostgres(view: Bun.WebView, consoleErrors: string[],
 
 /** A draft that draws two pages is previewed on each, and again once another assembly is approved: Preview is drawn over, and
  * stays open. Chrome says a frame emptied, then filled, has loaded twice, as it does where a draft goes elsewhere (review
- * 097, finding 5). Approved, a note moved in its doc by another keeps the keys of whoever is writing in it (todo 447). */
+ * 097, finding 5). Approved, a note moved in its doc by another keeps the keys of whoever is writing in it. */
 async function testPreviewAgainAndMoved(view: Bun.WebView, dir: string) {
   const srv = blank(":memory:", { port: 0, root: "foo", store: folder(`${dir}/blank-again`) });
   const write = (doc: string, kind: string, key: number | null, fields: Record<string, unknown>) =>
@@ -537,8 +537,7 @@ async function testPreviewAgainAndMoved(view: Bun.WebView, dir: string) {
   }
 }
 
-/** A field of a thing's form written in, and its Save pressed, by a pointer and keys: what was typed is what is kept
- * (review 096, finding 2). A script's `click()` moves nobody out of the field, so it doesn't see one emptied as it is left. */
+/** A field of a thing's form written in, and its Save pressed, by a pointer and keys: what was typed is what is kept. A script's `click()` moves nobody out of the field, so it doesn't see one emptied as it is left. */
 async function savesWhatIsTyped(view: Bun.WebView, thing: string, field: string, name: string, save: string) {
   for (const width of [375, 1280]) {
     await view.resize(width, 800);
@@ -582,6 +581,28 @@ async function savesWhatIsTyped(view: Bun.WebView, thing: string, field: string,
   );
 }
 
+/** A dialog that adds a thing, opened by its button: Esc and Cancel close it, and a name typed and Enter adds it. */
+async function addsInDialog(view: Bun.WebView, button: string, dialog: string, name: string, thing: string) {
+  const says = (now: string) => view.evaluate<boolean>(`document.querySelector("${dialog}").matches("${now}")`);
+  const opens = async () => {
+    await view.click(button);
+    await waitFor(() => says("[open]"), `${dialog} to open`);
+    assert(await says(":has([autofocus]:focus)"), `${dialog} is ready to be typed in`);
+  };
+  const closed = (by: string) => waitFor(() => says(":not([open])"), `${dialog} to close by ${by}`);
+  await opens();
+  await view.press("Escape");
+  await closed("Esc");
+  await opens();
+  await view.click(`${dialog} .dialog-actions button:not(.primary)`);
+  await closed("Cancel");
+  await opens();
+  await view.type(name);
+  await view.press("Enter");
+  await closed("Enter");
+  await waitFor(() => view.evaluate(`Boolean(document.querySelector('${thing}'))`), `${thing}, added in ${dialog}`);
+}
+
 /** The app on a phone touched by a finger: each word of its bar is in the middle of what is pressed, and no field's
  * letters are so small that an iPhone zooms in on it (under 16px). Then `more`, by finger. */
 async function byFinger(view: Bun.WebView, name: string, more?: (view: Bun.WebView) => Promise<void>) {
@@ -621,7 +642,7 @@ async function byFinger(view: Bun.WebView, name: string, more?: (view: Bun.WebVi
 }
 
 /** An event of the week held by a finger, then dragged down an hour: the doc has it an hour later. */
-async function dragsByFinger(view: Bun.WebView, grid: string, thing: string, starts: string) {
+async function dragsByFinger(view: Bun.WebView, thing: string, starts: string) {
   const all = () =>
     view.evaluate<string>(
       `[...document.querySelectorAll("${thing}")].map((el) => el.getAttribute("data-${starts}")).join()`,
@@ -629,13 +650,13 @@ async function dragsByFinger(view: Bun.WebView, grid: string, thing: string, sta
   const [x, y] = await waitFor(
     () =>
       view.evaluate<[number, number] | null>(`(() => {
-        const el = [...(document.querySelector("${grid}")?.shadowRoot?.querySelectorAll('[part~="col"] [data-key]') ?? [])]
+        const el = [...(document.querySelector("week-and-month")?.shadowRoot?.querySelectorAll('[part~="col"] [data-key]') ?? [])]
           .find((el) => el.getBoundingClientRect().width > 0);
         el?.scrollIntoView({ block: "center", inline: "center" });
         const box = el?.getBoundingClientRect();
         return box ? [box.x + box.width / 2, box.y + 12] : null;
       })()`),
-    `an event in ${grid}'s week`,
+    `a week with an ${thing}`,
   );
   const was = await all();
   const touch = (type: string, at: number[][]) =>
@@ -647,7 +668,7 @@ async function dragsByFinger(view: Bun.WebView, grid: string, thing: string, sta
     await Bun.sleep(20);
   }
   await touch("touchEnd", []);
-  await waitFor(async () => (await all()) !== was, `${grid}'s event dragged by a finger`, 3_000);
+  await waitFor(async () => (await all()) !== was, `an ${thing} dragged by a finger`, 3_000);
 }
 
 async function smokeApp(
@@ -747,7 +768,7 @@ async function main() {
       () => lists(":memory:", 0, "foo", "", folder(`${dir}/lists`)),
       async (v) => {
         await v.evaluate(`(() => {
-          const input = document.getElementById("new-list");
+          const input = document.querySelector("#new-list input");
           input.value = "Phone check";
           input.form.requestSubmit();
         })()`);
@@ -783,7 +804,7 @@ async function main() {
           await v.evaluate(`document.querySelector("main the-list").getBoundingClientRect().top`),
         );
         await v.evaluate(`(() => {
-          const input = document.getElementById("new-item");
+          const input = document.querySelector("#new-item input");
           input.value = "Milk";
           input.form.requestSubmit();
         })()`);
@@ -833,7 +854,7 @@ async function main() {
       () => cafe(":memory:", 0, "foo", ""),
       async (v) => {
         await v.evaluate(`(() => {
-          const input = document.getElementById("new-order");
+          const input = document.querySelector("#open-order input");
           input.value = "Table 1";
           input.form.requestSubmit();
         })()`);
@@ -898,15 +919,21 @@ async function main() {
           );
         }
         await v.resize(1280, 800);
+        await addsInDialog(v, "#new-deck", "#new-deck-dialog", "Day in Nara", 'a-deck[data-name="Day in Nara"]');
         await v.evaluate(`location.hash = "#/deck/1"`);
         const card = `document.querySelector("#here > a-card")`;
         await waitFor(async () => Boolean(await v.evaluate(`Boolean(${card}?.shadowRoot)`)), "japan's deck rendered");
+        await addsInDialog(v, "#new-stop", "#new-stop-dialog", "Tea", 'a-card[data-name="Tea"]');
         await v.evaluate(`${card}.shadowRoot.querySelector('[part~="toggle-edit"]').click()`);
         await savesWhatIsTyped(v, "#here > a-card", "f-notes", "notes", "save");
+        // its pocket page comes with its cards in it: they are on its map from the start
+        await v.evaluate(`location.href = document.querySelector("the-deck").dataset.path`);
+        const pins = `document.querySelector("japan-map")?.shadowRoot?.querySelectorAll('[part~="pin"]').length`;
+        await waitFor(async () => Boolean(await v.evaluate(pins)), "the pocket map's pins");
       },
       async (v) => {
-        await v.evaluate(`location.hash = "#/calendar"`);
-        await dragsByFinger(v, "japan-calendar", "a-plan", "start");
+        await v.evaluate(`location.href = "/#/calendar"`);
+        await dragsByFinger(v, "a-plan", "start");
       },
     );
     await smokeApp(
@@ -915,17 +942,7 @@ async function main() {
       "calendar",
       () => calendar(":memory:", 0, "foo", ""),
       async (v) => {
-        await v.evaluate(`document.getElementById("new-event-btn").click()`);
-        const dlg = await v.evaluate<{ open: boolean; backdrop: string }>(`(() => {
-          const d = document.getElementById("new-event-dialog");
-          return { open: d.open, backdrop: getComputedStyle(d, "::backdrop").backgroundColor };
-        })()`);
-        assert(dlg.open === true, "Calendar #new-event-dialog did not open");
-        assert(
-          dlg.backdrop !== "rgba(0, 0, 0, 0)" && dlg.backdrop !== "transparent",
-          `Calendar dialog::backdrop should be non-transparent, got ${dlg.backdrop}`,
-        );
-        await v.evaluate(`document.getElementById("new-event-dialog").close()`);
+        await addsInDialog(v, "#new-event-btn", "#new-event-dialog", "Tea", 'an-event[data-title="Tea"]');
 
         const checkView = async (stage: string) => {
           for (const [label, w, h] of [
@@ -1029,7 +1046,7 @@ async function main() {
       },
       async (v) => {
         await v.evaluate(`document.querySelector('.tabs > [data-mode="week"]').click()`);
-        await dragsByFinger(v, "calendar-grid", "an-event", "starts");
+        await dragsByFinger(v, "an-event", "starts");
       },
     );
     // blank's store, written to as an agent of its member's would

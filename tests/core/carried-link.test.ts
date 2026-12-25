@@ -11,15 +11,13 @@ import type { CatboatDoc } from "catboat/doc";
 import { files, fileTables, folder } from "catboat/files";
 import { members } from "catboat/members";
 
-import sql from "../../examples/lists/lists.sql" with { type: "text" };
-import tables from "../../examples/lists/lists.tables.sql" with { type: "text" };
+import sql from "../../examples/lists/lists.migration.sql" with { type: "text" };
 import { browser, enter, leave, states, until } from "../dom.ts";
 
 const db = new Database(":memory:");
 db.run(`pragma foreign_keys = on`);
 fileTables(db);
-db.run(tables);
-members(db, sql, { secret: "a key", root: "foo" });
+members(db, "", { migrations: { lists: sql }, secret: "a key", root: "foo" });
 db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
 db.run(`insert into catboat_link (token, member) values (encrypt('sam-token'), 2)`);
 db.run(`insert into list (id, name, maker) values (1, 'Root list', 1), (2, 'Sam list', 2)`);
@@ -74,7 +72,7 @@ test("what a page has for something the app hasn't is left out of it, and the re
   await less.stop(true);
 });
 
-test("a page whose shell isn't given once asks for it again, and doesn't keep it failed (review 024)", async () => {
+test("a page whose shell isn't given once asks for it again, and doesn't keep it failed", async () => {
   let asked = 0;
   const once = () => (asked++ ? shell() : new Response("a build half done", { status: 503 }));
   const flaky = Bun.serve({ port: 0, routes: { ...s.page("/", once), ...s.routes }, websocket: s.websocket });
@@ -120,7 +118,7 @@ test("a normal page ignores ?link=, while a carried page uses ?link= alone with 
   expect(html).toContain(`name="Sam list"`);
   expect(html).not.toContain(`name="Root list"`);
   expect(html).toContain(`guest=""`);
-  // even a <catboat-doc> without an initial `doc` attribute gets `guest` on a guest page (todo 179)
+  // even a <catboat-doc> without an initial `doc` attribute gets `guest` on a guest page
   expect(html).toContain(`<catboat-doc id="later" guest="">`);
 
   // A link in the address that opens nothing opens nothing, whatever the cookie

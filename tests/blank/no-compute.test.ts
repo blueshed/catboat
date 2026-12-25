@@ -2,14 +2,14 @@
 // too, as one made before compute may, starts as it did, and its page has nothing of compute's; so does one told
 // `compute: false`, whose Preview still opens where the store had compute before. Either way an agent is told so, and an
 // assembly that needs compute is refused.
-import { afterAll, expect, spyOn, test } from "bun:test";
-import { rmSync } from "node:fs";
+import { expect, spyOn, test } from "bun:test";
 import { tmpdir } from "node:os";
 
 import { folder } from "catboat/files";
 
 import { blank } from "../../examples/blank/server.ts";
-import { enter, leave, until } from "../dom.ts";
+import { leave, until } from "../dom.ts";
+import { opened } from "./started.ts";
 
 const dir = `${tmpdir()}/catboat-no-compute-${process.pid}`;
 const file = `${dir}.sqlite`;
@@ -22,11 +22,6 @@ const stop = async (b: ReturnType<typeof blank>) => {
   b.db.close();
 };
 const PARTS = ["compute-btn", "credentials-btn", "needs-btn", "cells", "credentials", "needs"];
-
-afterAll(() => {
-  rmSync(dir, { recursive: true, force: true });
-  for (const end of ["", "-wal", "-shm"]) rmSync(`${file}${end}`, { force: true });
-});
 
 test("an app with a doc called cells keeps it: Blank starts without compute, says why, and its page has none of it", async () => {
   // approved while compute was off, as by a catboat that had none
@@ -52,10 +47,7 @@ test("an app with a doc called cells keeps it: Blank starts without compute, say
     for (const id of PARTS) expect(page).not.toContain(`id="${id}"`);
   }
   // the page's own code runs on it as it is
-  enter(String(b.server.url));
-  const page = await html(b);
-  document.body.innerHTML = page.slice(page.indexOf(">", page.indexOf("<body")) + 1, page.indexOf("</body>"));
-  await import("../../examples/blank/page.ts");
+  await opened(String(b.server.url));
   expect(document.getElementById("assemblies-btn")!.hidden).toBe(true);
   await leave();
 

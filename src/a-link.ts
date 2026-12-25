@@ -15,14 +15,10 @@ export class ALink extends Thing {
   constructor() {
     super(display);
     this.$("words").addEventListener("click", () => this.copy());
-    this.$("replace").addEventListener("click", () => {
-      void this.write({ replace: 1 });
-    });
+    this.$("replace").addEventListener("click", () => void this.write({ replace: 1 }));
     // it ends as that day does, by the world's clock; cleared, it doesn't end
     const until = this.$<HTMLInputElement>("until");
-    until.addEventListener("change", () => {
-      void this.write({ until: until.value ? `${until.value}T23:59:59Z` : null });
-    });
+    until.addEventListener("change", () => void this.write({ until: until.value ? `${until.value}T23:59:59Z` : null }));
   }
   render() {
     this.$("words").textContent = this.field("name");

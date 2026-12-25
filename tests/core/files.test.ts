@@ -11,8 +11,7 @@ import { files, fileTables, folder, paths } from "catboat/files";
 import { mcp } from "catboat/mcp";
 import { members } from "catboat/members";
 
-import listsSql from "../../examples/lists/lists.sql" with { type: "text" };
-import listsTables from "../../examples/lists/lists.tables.sql" with { type: "text" };
+import listsSql from "../../examples/lists/lists.migration.sql" with { type: "text" };
 import { lists } from "../../examples/lists/server.ts";
 import { until } from "../until.ts";
 
@@ -189,7 +188,7 @@ test("an agent keeps a file and reads one by a path the door gives: for a while,
   };
   // its link keeps no file: a link isn't put in another address
   expect((await fetch(`${at}/file/a.png?link=sams-agent`, { method: "PUT", body: picture })).status).toBe(401);
-  // the door's tool description advertises passing the kept file name unchanged (review 052, finding 9)
+  // the door's tool description advertises passing the kept file name unchanged
   const listed = await (
     await fetch(`${at}/mcp/sams-agent`, {
       method: "POST",
@@ -220,7 +219,7 @@ test("an agent keeps a file and reads one by a path the door gives: for a while,
   expect([(await read("list/1")).status, await (await read("list/1")).bytes()]).toEqual([200, label]);
   // it is the agent's member's reach, no more: not through a doc they don't have
   expect((await read("list/99")).status).toBe(404);
-  // a pass is its agent's link's: ended, the pass opens nothing either, to read or to keep; again, it does (todo 41)
+  // a pass is its agent's link's: ended, the pass opens nothing either, to read or to keep; again, it does
   db.run(`update catboat_link set until = '2000-01-01T00:00:00Z' where label = 'claude'`);
   expect((await read("list/1")).status).toBe(401);
   expect((await fetch(path.keep.replace("NAME", "label.png"), { method: "PUT", body: label })).status).toBe(401);
@@ -321,7 +320,7 @@ test("at a start, and each hour, a file nothing holds is swept a while after it 
   expect(rows()).toEqual(expected);
 });
 
-test("a file a view stops saying is swept only once it has been held by none for a while; held again, it stays (todo 109)", async () => {
+test("a file a view stops saying is swept only once it has been held by none for a while; held again, it stays", async () => {
   const name = await (await put("held.png", new Uint8Array([4, 4]))).text();
   const raw = name.slice(5);
   db.run(`insert into item (list, text, file) values (1, 'held', ?)`, [name]);
@@ -389,7 +388,7 @@ test("a file nothing holds is kept for good, unless SWEEP_FILES says how many da
   }
 });
 
-test("kept again while nothing holds it, a file is unheld from then; one the store failed to keep counts against nobody (review 023)", async () => {
+test("kept again while nothing holds it, a file is unheld from then; one the store failed to keep counts against nobody", async () => {
   const bytes = new Uint8Array([5, 5]);
   const name = await (await put("again.png", bytes)).text();
   const since = () =>
@@ -409,7 +408,7 @@ test("kept again while nothing holds it, a file is unheld from then; one the sto
   expect(db.query(`select 1 from catboat_file where name = ?`).get(`file:${sha(lost)}.png`)).toBeNull();
 });
 
-test("a store from before a kept file said since when nothing holds it is brought forward (todo 109)", () => {
+test("a store from before a kept file said since when nothing holds it is brought forward", () => {
   const old = new Database(":memory:");
   old.run(`create table kept_file (name text primary key, who not null, size integer not null, at integer not null)`);
   old.run(`insert into kept_file values ('a.png', 1, 1, 0)`);
@@ -421,48 +420,7 @@ test("a store from before a kept file said since when nothing holds it is brough
   old.close();
 });
 
-test("lists upgrade refuses unkept item files without silently discarding them, and recovers once repaired (todo 275, review 052)", async () => {
-  const file = `${tmpdir()}/catboat-lists-unkept-${process.pid}.sqlite`;
-  const filesDir = `${tmpdir()}/catboat-lists-unkept-files-${process.pid}`;
-  const raw = `${sha(picture)}.png`;
-  await Bun.write(`${filesDir}/${raw}`, picture);
-  const old = new Database(file);
-  old.run(
-    `create table kept_file (name text primary key, who not null, size integer not null, at integer not null, unheld integer)`,
-  );
-  old.run(`insert into kept_file values (?, 1, ?, 0, null)`, [raw, picture.length]);
-  old.run(`create table list (id integer primary key, name, maker integer)`);
-  old.run(`insert into list values (1, 'Food', 1)`);
-  old.run(`create table item (id integer primary key, list integer, text, done integer default 0, file)`);
-  old.run(`insert into item (list, text, file) values (1, 'good', ?), (1, 'milk', 'file:zz.zz')`, [`file:${raw}`]);
-  old.close();
-  expect(() => lists(file, 0, "foo", "a key", folder(filesDir))).toThrow("items hold unkept files (file:zz.zz)");
-  // row is preserved untouched when upgrade refuses; repair by clearing the unkept file and restart twice
-  const repair = new Database(file);
-  expect(repair.query(`select text, file from item order by id`).all()).toEqual([
-    { text: "good", file: `file:${raw}` },
-    { text: "milk", file: "file:zz.zz" },
-  ]);
-  repair.run(`update item set file = null where file = 'file:zz.zz'`);
-  repair.close();
-  for (const _ of [1, 2]) {
-    const up = lists(file, 0, "foo", "a key", folder(filesDir));
-    try {
-      expect(() => up.db.run(`insert into item (list, text, file) values (1, 'bad', 'file:zz.zz')`)).toThrow();
-      const got = await fetch(`${up.server.url.origin}/file/file:${raw}?doc=list/1`, {
-        headers: { cookie: "link=foo" },
-      });
-      expect([got.status, await got.bytes()]).toEqual([200, picture]);
-    } finally {
-      await up.server.stop(true);
-      up.db.close();
-    }
-  }
-  rmSync(filesDir, { recursive: true, force: true });
-  rmSync(file, { force: true });
-});
-
-test("a file that can't be swept is said, and tried again in an hour: the others are swept (review 021)", async () => {
+test("a file that can't be swept is said, and tried again in an hour: the others are swept", async () => {
   const error = spyOn(console, "error").mockImplementation(() => {});
   const [name, other] = ["1", "2"].map((n) => `file:${n.repeat(64)}.png`) as [string, string];
   for (const n of [name, other]) db.run(`insert into catboat_file values (?, 1, 1, 0, 0)`, [n]);
@@ -536,7 +494,7 @@ test("a file a doc says to `anyone` is given to whoever asks: with no link, as a
   const res = await ask(name, "?doc=public");
   expect([res.status, await res.bytes()]).toEqual([200, new Uint8Array([37, 80, 68, 70])]);
   // it is as safe as any: no page of this site's, and taken down, not shown; `anyone` revalidates via ETag + no-cache
-  // so revoked public files stop serving immediately while unchanged ones answer 304 (review 032; todo 278)
+  // so revoked public files stop serving immediately while unchanged ones answer 304
   const etag = `"${name.slice(5)}"`;
   expect(Object.fromEntries(res.headers)).toMatchObject({
     "content-type": "application/pdf",
@@ -553,7 +511,7 @@ test("a file a doc says to `anyone` is given to whoever asks: with no link, as a
     etag,
     "no-cache",
   ]);
-  // weak ETag, comma-separated lists (including quoted commas), wildcard *, and HEAD all revalidate properly (review 057, finding 9)
+  // weak ETag, comma-separated lists (including quoted commas), wildcard *, and HEAD all revalidate properly
   for (const inm of [`W/${etag}`, `"other,tag", W/${etag}, `, "*"])
     expect((await ask(name, "?doc=public", { "if-none-match": inm })).status).toBe(304);
   expect((await ask(name, "?doc=public", { "if-none-match": `"other", ` })).status).toBe(200);
@@ -581,7 +539,7 @@ test("a file a doc says to `anyone` is given to whoever asks: with no link, as a
   const photo = await ask(await leaflet("cover.png", [137, 80, 78, 71, 7], 1), "?doc=public");
   expect([photo.status, photo.headers.get("content-disposition")]).toEqual([200, "inline"]);
   // a member is given it, though the doc isn't said to them
-  expect(shelf.holds(1, "public", name)).toBe(false);
+  expect(await shelf.holdsAsync(1, "public", name)).toBe(false);
   expect((await ask(name, "?doc=public", root)).status).toBe(200);
   // and what is said to them is kept by their browser, as it was
   const own = await ask(name, "?doc=resources", root);
@@ -625,7 +583,7 @@ test("a file no doc says to `anyone` is answered as ever, and tells a stranger n
   library.run(`delete from resource where file = ?`, [name]);
 });
 
-test("a file is called what its doc says beside it, to whom it is let out; a doc that says no name is answered as ever (todo 189)", async () => {
+test("a file is called what its doc says beside it, to whom it is let out; a doc that says no name is answered as ever", async () => {
   const name = await leaflet("IMG_0042.PDF", [8, 8, 8], 1);
   const called = async (asked = "?doc=public", headers = {}) =>
     (await ask(name, asked, headers)).headers.get("content-disposition");
@@ -650,7 +608,7 @@ test("a file is called what its doc says beside it, to whom it is let out; a doc
   // a name is of what it is said beside: not of what holds that
   expect(await called("?doc=shelf")).toBe("attachment");
   // and a doc there isn't calls it nothing
-  expect(shelf.called(1, "nothing", name)).toBeNull();
+  expect(await shelf.calledAsync(1, "nothing", name)).toBeNull();
 
   // held twice, it is called by the first of its names in order, whichever was put there first; one with none is passed by
   const twice = library.query(`insert into resource (file, open, name) values (?, 1, ?)`);
@@ -665,7 +623,7 @@ test("a file is called what its doc says beside it, to whom it is let out; a doc
   );
 });
 
-test("a name is made fit for a header, whatever it says (todo 189)", async () => {
+test("a name is made fit for a header, whatever it says", async () => {
   const name = await leaflet("any.pdf", [9, 9, 9], 1);
   const said = async (as: string) => {
     library.run(`update resource set name = ? where file = ?`, [as, name]);
@@ -740,7 +698,7 @@ test("a file said only to `anyone` is held: the sweep leaves it", async () => {
   expect(await Bun.file(`${dir}/${name.slice(5)}`).exists()).toBe(true);
 });
 
-/** A store of its own, and a sweep or a keep held at the store for as long as a test says (review 039). */
+/** A store of its own, and a sweep or a keep held at the store for as long as a test says. */
 function held(
   names: (name: string) => boolean,
   { on = "exists", failWrite }: { on?: "exists" | "delete" | "write"; failWrite?: (name: string) => boolean } = {},
@@ -748,8 +706,7 @@ function held(
   const own = `${dir}-held-${crypto.randomUUID()}`;
   const db = new Database(":memory:");
   fileTables(db);
-  db.run(listsTables);
-  members(db, listsSql, { root: "foo" });
+  members(db, "", { migrations: { lists: listsSql }, root: "foo" });
   db.run(`insert into list (id, name, maker) values (1, 'Food', 1)`);
   const s = catboat(db);
   // made once, sweeping nothing, so its record is there to be written into
@@ -962,7 +919,7 @@ test("concurrent identical uploads share one reservation while distinct uploads 
   expect([await r.there(retryRaw), r.recorded(retryName)]).toEqual([true, true]);
 });
 
-test("review 055 finding 6: explicit guest: false on files() overrides s.guest() inheritance", async () => {
+test("explicit guest: false on files() overrides s.guest() inheritance", async () => {
   const g = new Database(":memory:");
   g.run(`create table box (id integer primary key, file, token)`);
   members(

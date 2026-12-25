@@ -1,7 +1,8 @@
 // A schedule said as cron says it, in five fields, minute hour day-of-the-month month day-of-the-week, in UTC: what a
 // member's cron source waits for (`src/sources.ts`). A field is `*`, a number, a range `a-b`, a step `*/n` or `a-b/n`,
 // or a list of these; a day of the week is 0 to 7, both 0 and 7 Sunday. Restrict both days and either may match, as
-// cron has it. Anything else, or a number out of its field, is refused with why. After pips' `src/server/cron.ts`.
+// cron has it. Anything else, or a number out of its field, is refused, saying which field is wrong, which
+// `Bun.cron.parse` doesn't.
 
 const FIELDS = [
   ["minute", 0, 59],
@@ -46,7 +47,6 @@ export function next({ fields: [minutes, hours, dates, months, days], anyDate, a
   d.setUTCSeconds(0, 0);
   d.setUTCMinutes(d.getUTCMinutes() + 1);
   const until = after.getTime() + 5 * 366 * 86_400_000;
-  // restrict both days and either may match; leave one as * and only the other is asked
   const day = (t: Date) =>
     anyDate
       ? days!.has(t.getUTCDay())

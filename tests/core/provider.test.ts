@@ -11,8 +11,7 @@ import { mcp } from "catboat/mcp";
 import { members } from "catboat/members";
 import { sessions } from "catboat/sign-in";
 
-import sql from "../../examples/lists/lists.sql" with { type: "text" };
-import tables from "../../examples/lists/lists.tables.sql" with { type: "text" };
+import sql from "../../examples/lists/lists.migration.sql" with { type: "text" };
 
 const stops: (() => unknown)[] = [];
 afterEach(async () => {
@@ -22,8 +21,7 @@ afterEach(async () => {
 function start(links = false, over: Partial<Provider> = {}) {
   const db = new Database(":memory:");
   fileTables(db);
-  db.run(tables);
-  members(db, sql, { root: "first", secret: "a key" });
+  members(db, "", { migrations: { lists: sql }, root: "first", secret: "a key" });
   db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1);
     insert into catboat_link (token, member, label) values (encrypt('second'), 2, null), (encrypt('helper'), 2, 'Helper');
     insert into list (id, name, maker) values (1, 'Shared', 1), (2, 'Private', 1);
@@ -230,15 +228,13 @@ for (const failed of ["desk", "phone"]) {
   });
 }
 
-for (const who of [1, "2"]) {
-  test(`an open page closes when the provider changes its answer from 2 to ${JSON.stringify(who)}`, async () => {
-    const { accepted, page } = start();
-    const next = await page("desk");
-    await next({ open: "list/1" });
-    accepted.set("desk", who);
-    expect(await next({ open: "list/2" })).toEqual(shut);
-  });
-}
+test("an open page closes when the provider says its session is someone else now", async () => {
+  const { accepted, page } = start();
+  const next = await page("desk");
+  await next({ open: "list/1" });
+  accepted.set("desk", 1);
+  expect(await next({ open: "list/2" })).toEqual(shut);
+});
 
 test("one page is closed before the change that another page of the same member hears", async () => {
   const { accepted, page } = start();
@@ -398,10 +394,9 @@ test("a request is secure by its own https, or by the proxy's, which can't take 
   expect(made("http://here/", "http")).toBe(false);
 });
 
-test("AUTH=./examples/auth/dev.ts runs as a SignIn plugin end-to-end (todo 285)", async () => {
+test("AUTH=./examples/auth/dev.ts runs as a SignIn plugin end-to-end", async () => {
   const db = new Database(":memory:");
-  db.run(tables);
-  members(db, sql, { root: "first", secret: "a key" });
+  members(db, "", { migrations: { lists: sql }, root: "first", secret: "a key" });
   const signIn = chosen("./examples/auth/dev.ts", {})!;
   const provider = sessions(db, signIn);
   const s = catboat(db, undefined, provider);

@@ -1,10 +1,12 @@
-// An app's start, in the order it must be: `database(file)` opens its store as catboat keeps one; the app's own
-// steps bring a store from before forward (`catboat/forward`); then `app(db, sql)` puts the members around its
-// SQL and catboat on them, links sealed with the same secret by both. Unless a test says otherwise, they are told
-// the process's settings: ROOT_TOKEN, LINK_KEY and NODE_ENV (`.env.example`).
+// An app's start, in the order it must be: `database(file)` opens its store as catboat keeps one; then `app` runs the
+// app's migrations, each once, and puts the members around them and catboat on them, links sealed with the same secret by
+// both. Unless a test says otherwise, they are told the process's settings: ROOT_TOKEN, LINK_KEY and NODE_ENV
+// (`.env.example`).
 //
 //   const db = database(file);
-//   const { s } = app(db, sql);
+//   const { s } = app(db, { lists: migration });
+//
+// SQL given as a string, or as a function of the store, is run at every start: Blank's is, as an assembly may change it.
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
@@ -13,10 +15,10 @@ import { type Catboat, catboat, refuseLinkModeOnAccountStore } from "./catboat.t
 import { besides, compute as makeCompute, type ComputeOptions } from "./compute.ts";
 import { files as makeFiles, type FilesOptions, fileTables, paths, type Store } from "./files.ts";
 import { type Briefing, briefing, mcp as makeMcp, type Preview } from "./mcp.ts";
-import { members, type Options, type SQL } from "./members.ts";
+import { members, type Migrations, type Options, type SQL } from "./members.ts";
 import { sessionLimits, type SessionOptions, sessions, type SignIn } from "./sign-in.ts";
 import { type ObjectStore, openSnapshotStore, type SnapshotOptions } from "./snapshot.ts";
-import { markAccountsIn, snapshotDocStore, sqliteDocStore } from "./store.ts";
+import { markAccountsIn, snapshotDocStore, sqliteDocStore } from "./sqlite.ts";
 import { trail as makeTrail, type TrailOptions } from "./trail.ts";
 import { undo as makeUndo, type UndoOptions } from "./undo.ts";
 
@@ -92,19 +94,26 @@ export type AppOptions = Partial<Options> & {
   session?: SessionOptions;
 };
 
-/** The members around the app's SQL, and catboat on them, encrypting links with the same secret. `remake` makes
- * its docs and rules again, on the store or a copy (`catboat/assemblies` takes it). `signIn` is how someone signs
- * in with a browser in place of a link, as AUTH says unless it is given: its routes are in `s.routes`, and the
- * sessions it starts are kept in the store (`catboat/sign-in`). Optional `trail`, `files`, and `mcp` are wired in one
- * place (`s.routes` includes `/file/:name` and `/mcp/:token`, and `trail` records every write automatically; todo 267). */
+/** The app's SQL with what goes round it, in the order it must be: compute, the trail, undo, and the members last. */
+function surround(
+  db: Database,
+  sql: SQL | Migrations,
+  { root = ROOT, secret, owner, trail, undo, compute: asked }: AppOptions,
+) {
+  const [every, migrations] = typeof sql === "object" ? ["", sql] : [sql, {}];
+  const { sql: own, compute } = besides(db, every, migrations, asked);
+  const audited = trail ? makeTrail(db, own, trail === true ? {} : trail) : undefined;
+  const undone = undo ? makeUndo(db, audited?.sql ?? own, undo === true ? {} : undo) : undefined;
+  const remake = members(db, undone?.sql ?? audited?.sql ?? own, { root, secret, owner, migrations });
+  return { audited, undone, compute, remake };
+}
+
+/** What an app asks for besides, put on its server: `s.routes` has `/file/:name` and `/mcp/:token` with `files` and
+ * `mcp`, and `trail` and `undo` are told of every write. */
 function wire(
   s: Catboat,
-  audited: ReturnType<typeof makeTrail> | undefined,
-  undone: ReturnType<typeof makeUndo> | undefined,
-  files: AppOptions["files"],
-  mcp: AppOptions["mcp"],
-  preview: Preview | undefined,
-  compute: ComputeOptions | undefined,
+  { audited, undone, compute }: Omit<ReturnType<typeof surround>, "remake">,
+  { files, mcp, preview }: AppOptions,
 ) {
   audited?.serve(s);
   if (compute) makeCompute(s, compute);
@@ -122,70 +131,43 @@ function wire(
   }
 }
 
-export function app(
-  db: Database,
-  sql: SQL,
-  {
-    root = ROOT,
-    secret = SECRET,
-    owner,
-    signIn = chosen(),
-    trail,
-    undo,
-    files,
-    mcp,
-    compute: asked,
-    preview,
-    guestLinks,
-    publicFiles,
-    session,
-  }: AppOptions = {},
-) {
+/** An app on its store: its migrations run, each once, the members round them, and catboat on both, sealing links with one
+ * secret. `s` reads and writes, with the routes and the websocket for `Bun.serve`. `remake` makes its docs and rules
+ * again, on the store or a copy (`catboat/assemblies` takes it). `signIn` is how someone signs in with a browser in place
+ * of a link, as AUTH says unless it is given: its sessions are kept in the store (`catboat/sign-in`). */
+export function app(db: Database, sql: SQL | Migrations, options: AppOptions = {}) {
+  const { secret = SECRET, signIn = chosen(), session, guestLinks, publicFiles } = options;
   refuseLinkModeOnAccountStore(db, !!signIn);
-  const { sql: own, compute } = besides(db, sql, asked);
-  const audited = trail ? makeTrail(db, own, trail === true ? {} : trail) : undefined;
-  const undone = undo ? makeUndo(db, audited ? audited.sql : own, undo === true ? {} : undo) : undefined;
-  const remake = members(db, undone ? undone.sql : audited ? audited.sql : own, { root, secret, owner });
+  const parts = surround(db, sql, { ...options, secret });
   const store = sqliteDocStore(db, { secret });
   const s = catboat(store, secret, signIn && sessions(store, signIn, session), undefined, { guestLinks, publicFiles });
-  wire(s, audited, undone, files, mcp, preview, compute);
-  return { s, remake, compute: !!compute, ...(audited && { trail: audited }), ...(undone && { undo: undone }) };
+  wire(s, parts, options);
+  return { s, ...answers(parts) };
 }
+
+/** What an app's start answers besides its server. */
+const answers = ({ remake, compute, audited, undone }: ReturnType<typeof surround>) => ({
+  remake,
+  compute: !!compute,
+  ...(audited && { trail: audited }),
+  ...(undone && { undo: undone }),
+});
 
 export type SnapshotAppOptions = AppOptions & {
   /** Snapshot store options (`storeKey`, `leaseKey`, `leaseTtlMs`, `onFence`, etc.). */
   snapshot?: SnapshotOptions;
-  /** Optional `forward()` / table creation step run inside the startup commit before readiness flips on. */
+  /** Optional `migrations()` / table creation step run inside the startup commit before readiness flips on. */
   prepare?: (db: Database) => void;
   /** Register `SIGTERM`/`SIGINT` handlers to drain, close sockets (`1001`), and release the lease (default: `true`). */
   signals?: boolean;
 };
 
-/** Start an app backed by a fenced remote snapshot store (`catboat/snapshot`, todo 297): completes `prepare()`,
+/** Start an app backed by a fenced remote snapshot store (`catboat/snapshot`): completes `prepare()`,
  * `fileTables()`, `trail()`, and `members()` in one durable commit before readiness flips on, serves `503` and closes
  * sockets with `1001` on `onFence`, and drains + closes sockets before `release()` on `stop()` / `SIGTERM`. */
-export async function snapshotApp(
-  objects: ObjectStore,
-  sql: SQL,
-  {
-    root = ROOT,
-    secret = SECRET,
-    owner,
-    signIn = chosen(),
-    trail,
-    undo,
-    files,
-    mcp,
-    compute: asked,
-    preview,
-    guestLinks,
-    publicFiles,
-    session,
-    snapshot: snapshotOpts,
-    prepare,
-    signals = true,
-  }: SnapshotAppOptions = {},
-) {
+export async function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, options: SnapshotAppOptions = {}) {
+  const { secret = SECRET, signIn = chosen(), session, guestLinks, publicFiles, files, prepare } = options;
+  const { snapshot: snapshotOpts, signals = true } = options;
   let ready = false;
   let draining = false;
   const holder: { server?: Catboat } = {};
@@ -203,28 +185,19 @@ export async function snapshotApp(
     },
   });
   const store = snapshotDocStore(snap, { secret });
-  let audited: ReturnType<typeof makeTrail> | undefined;
-  let undone: ReturnType<typeof makeUndo> | undefined;
-  let compute: ComputeOptions | undefined;
-  let remake!: ReturnType<typeof members>;
+  let parts!: ReturnType<typeof surround>;
   try {
     await store.mutate((db) => {
       refuseLinkModeOnAccountStore(db, !!signIn);
       prepare?.(db);
       if (files) fileTables(db);
-      const beside = besides(db, sql, asked);
-      const own = beside.sql;
-      compute = beside.compute;
-      audited = trail ? makeTrail(db, own, trail === true ? {} : trail) : undefined;
-      undone = undo ? makeUndo(db, audited ? audited.sql : own, undo === true ? {} : undo) : undefined;
-      remake = members(db, undone ? undone.sql : audited ? audited.sql : own, { root, secret, owner });
+      parts = surround(db, sql, { ...options, secret });
       if (db.query(`select 1 from sqlite_master where type = 'table' and name = 'catboat_present'`).get())
         db.run(`delete from catboat_present`);
       if (signIn) {
         const { maxAgeMs, idleMs } = sessionLimits(session);
         markAccountsIn(db, Date.now(), maxAgeMs, idleMs);
       }
-      return undefined as never;
     });
     const s = catboat(store, secret, signIn && sessions(store, signIn, session), undefined, {
       guestLinks,
@@ -233,7 +206,7 @@ export async function snapshotApp(
     });
     holder.server = s;
     ready = true;
-    wire(s, audited, undone, files, mcp, preview, compute);
+    wire(s, parts, options);
   } catch (e) {
     ready = false;
     await snap.release();
@@ -258,13 +231,10 @@ export async function snapshotApp(
     })());
   return {
     s,
-    compute: !!compute,
     store,
     snapshot: snap,
-    remake,
     stop,
-    ...(audited && { trail: audited }),
-    ...(undone && { undo: undone }),
+    ...answers(parts),
   };
 }
 
@@ -280,7 +250,7 @@ function held(file: string) {
   const mine = `${process.pid} ${hostname()}\n`;
   writeFileSync(at, mine);
   holding.set(at, mine);
-  // a process that ends takes its own away, so none is left for a process given its number later (review 024), and
+  // a process that ends takes its own away, so none is left for a process given its number later, and
   // one told to stop does too: each listened for once, however many stores it holds
   if (!process.listeners("exit").includes(letGo)) process.on("exit", letGo);
   for (const signal of SIGNALS) if (!process.listeners(signal).includes(stopped)) process.on(signal, stopped);
@@ -297,9 +267,9 @@ function letGo() {
   holding.clear();
 }
 /** A process told to stop is ended by Bun without exiting, and nothing it would do as it exits is done: so it lets
- * its stores go as it is told (todo 246). What follows is the app's, if it listens too: it may have its own to finish,
+ * its stores go as it is told. What follows is the app's, if it listens too: it may have its own to finish,
  * and exits when it has. If it doesn't, the signal is given again, unheard, and ends the process as it would have: as
- * one a signal ends, not one that exited well (review 050, finding 6). */
+ * one a signal ends, not one that exited well. */
 function stopped(signal: NodeJS.Signals) {
   letGo();
   if (process.listenerCount(signal) > 1) return;

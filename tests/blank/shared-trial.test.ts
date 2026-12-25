@@ -1,19 +1,14 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, expect, test } from "bun:test";
 
 import { app, database } from "catboat/app";
 import type { CatboatDoc } from "catboat/doc";
-import { folder } from "catboat/files";
 import { mcp } from "catboat/mcp";
 
 import { write } from "../../examples/assemblies/lists.ts";
-import { blank } from "../../examples/blank/server.ts";
-import { browser, enter, leave, part, sockets, spread, until } from "../dom.ts";
+import { part, sockets, spread, until } from "../dom.ts";
+import { opened, started } from "./started.ts";
 
-const dir = `${tmpdir()}/catboat-shared-trial-${process.pid}`;
-const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
-const door = `http://localhost:${server.port}${writer}`;
+const { db, s, at, door, tried } = started("shared-trial");
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 
 async function rpc(endpoint: string, method: string, params: object = {}) {
@@ -34,37 +29,12 @@ async function call(endpoint: string, name: string, args: object = {}) {
   };
 }
 
-async function tried(told: string) {
-  type Said = { key: number; fields: { tested: string | null } };
-  const [written] = JSON.parse(told) as [Said];
-  return until(async () => {
-    const got = (JSON.parse((await call(door, "read_doc", { doc: "assemblies" })).text) as Said[]).find(
-      (a) => a.key === written.key,
-    )?.fields.tested;
-    return got != null ? got : undefined;
-  }, "the assembly, tried");
-}
-
-beforeAll(async () => {
-  enter(`http://localhost:${server.port}/`);
-  const html = await Bun.file(new URL("../../examples/blank/index.html", import.meta.url)).text();
-  document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.lastIndexOf("<script"));
-  browser.link = "foo";
-  await import("../../examples/blank/page.ts");
-});
-
-afterAll(async () => {
-  await leave();
-  await server.stop(true);
-  db.close();
-  rmSync(dir, { recursive: true, force: true });
-  for (const end of ["", "-wal", "-shm", ".pid"]) rmSync(`${dir}.sqlite${end}`, { force: true });
-});
+beforeAll(() => opened(`${at}/`));
 
 test("CB-02: preview frame and agent share one private trial copy with consistent rules and lifecycle", async () => {
   await until(() => sockets.at(-1)?.readyState === WebSocket.OPEN, "socket");
   const proposal = await write(door);
-  expect(await tried(proposal)).toStartWith("It runs");
+  expect((await tried(proposal)).tested).toStartWith("It runs");
   const [{ key }] = JSON.parse(proposal);
 
   // Add Sam and look up Sam's key and agent link by name (never assume numeric keys).
@@ -73,7 +43,7 @@ test("CB-02: preview frame and agent share one private trial copy with consisten
   s.write(samId, { doc: "members", kind: "a-link", fields: { name: "Sam agent" } });
   const samLink = s.read(samId, "members").find((t) => t.kind === "a-link" && t.fields?.name === "Sam agent")!.fields!
     .path as string;
-  const samDoor = `http://localhost:${server.port}${samLink}`;
+  const samDoor = `${at}${samLink}`;
 
   // tools/list advertises trial when preview is enabled, and unknown tool names still report accurately.
   const listed = (await rpc(door, "tools/list")).result.tools as {
@@ -113,7 +83,7 @@ test("CB-02: preview frame and agent share one private trial copy with consisten
 
   // Upload a real file so we can verify trial read_doc never reads live image bytes from store.
   const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-  const putRes = await fetch(`http://localhost:${server.port}/file/dot.png`, {
+  const putRes = await fetch(`${at}/file/dot.png`, {
     method: "PUT",
     headers: { cookie: "link=foo" },
     body: png,
@@ -228,7 +198,7 @@ test("CB-02: preview frame and agent share one private trial copy with consisten
     s.write(1, { doc: "members", kind: "a-link", key: writerRow.key, fields: { replace: 1 } });
     const newPath = s.read(1, "members").find((t) => t.kind === "a-link" && t.key === writerRow.key)!.fields!
       .path as string;
-    const newDoor = `http://localhost:${server.port}${newPath}`;
+    const newDoor = `${at}${newPath}`;
     expect((await call(door, "list_docs", { trial: afterEdit })).isError).toBe(true);
     expect((await call(newDoor, "list_docs", { trial: afterEdit })).isError).toBe(false);
 

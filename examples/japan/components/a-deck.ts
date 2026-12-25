@@ -1,6 +1,6 @@
 import { define, template, Thing } from "catboat/thing";
 
-import { dayLabel, duration, to } from "./format.ts";
+import { deckDay, dotted, sums, to } from "./format.ts";
 
 const display = template(
   `<a part="open row"><div part="thumb"><img part="pic" alt="" loading="lazy" hidden /></div>` +
@@ -8,43 +8,22 @@ const display = template(
     `<p part="summary"></p><div part="meta"></div></div></a>`,
 );
 
-/** One travel deck in the `decks` list: cover thumbnail, title, date, summary and live stop/time/km pills. */
+/** A deck in the list of them: its picture, name, place and day, and what it comes to. */
 export class ADeck extends Thing {
   constructor() {
     super(display);
   }
   render() {
-    const key = this.getAttribute("key") ?? "";
-    this.$<HTMLAnchorElement>("open").href = to(`deck/${key}`);
-    this.$("words").textContent = this.field("name") ?? "";
-    const place = this.field("place") ?? "";
-    const day = dayLabel(this.field("day"));
-    this.$("day").textContent = [place, day].filter(Boolean).join(" · ");
-    const summary = this.field("summary") ?? "";
-    const sumEl = this.$("summary");
-    sumEl.textContent = summary;
-    sumEl.hidden = !summary;
-
-    const stops = Number(this.field("stops") ?? 0);
-    const opts = Number(this.field("options") ?? 0);
-    const visited = Number(this.field("visited") ?? 0);
-    const mins = duration(this.field("mins"));
-    const km = Number(this.field("km") ?? 0);
-    const bits = [
-      `${stops} ${stops === 1 ? "stop" : "stops"}`,
-      visited ? `${visited} done` : "",
-      mins,
-      km > 0 ? `${km} km` : "",
-      opts ? `+${opts} opt` : "",
-    ].filter(Boolean);
-    this.$("meta").textContent = bits.join(" · ");
-
+    this.$<HTMLAnchorElement>("open").href = to(`deck/${this.getAttribute("key")}`);
+    this.$("words").textContent = this.field("name");
+    this.$("day").textContent = dotted(this.field("place"), deckDay(this.dataset));
+    this.$("summary").textContent = this.field("summary");
+    this.$("meta").textContent = sums(this.dataset);
     const file = this.field("file");
     const cover = file ? this.doc.href(file) : this.field("cover");
-    const img = this.$<HTMLImageElement>("pic");
-    img.hidden = !cover;
-    if (cover) img.src = cover;
-    else img.removeAttribute("src");
+    const pic = this.$<HTMLImageElement>("pic");
+    pic.hidden = !cover;
+    if (cover) pic.src = cover;
   }
 }
 define("a-deck", ADeck);

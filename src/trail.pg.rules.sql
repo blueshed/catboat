@@ -34,7 +34,7 @@ cross join (
   select * from catboat_trail order by id desc limit (select n from catboat_trail_limit where id = 1)
 ) e
 left join catboat_member_colour c on c.member = e.by
-where m.agent = 0 and m.id in (select member from auditors);
+where m.agent = 0 and m.id in (select auditors.member from auditors);
 
 do $$
 begin

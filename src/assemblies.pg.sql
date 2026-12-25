@@ -50,38 +50,6 @@ from (
   where c.code <> '' and c.name not like '%.migration.sql'
 ) sub;
 
--- What reverting the latest approved assembly would restore.
-create or replace view catboat_revert_restoring (name, code, since, from_id) as
-select
-  c.name,
-  coalesce(
-    (
-      select p.code
-      from catboat_assembly_code p
-      join catboat_assembly d on d.id = p.assembly
-      where p.name = c.name and d.version < l.version
-      order by d.version desc
-      limit 1
-    ),
-    ''
-  ),
-  c.since,
-  (
-    select d.id
-    from catboat_assembly_code p
-    join catboat_assembly d on d.id = p.assembly
-    where p.name = c.name and d.version < l.version
-    order by d.version desc
-    limit 1
-  )
-from (
-  select id, version
-  from catboat_assembly
-  where version = (select max(version) from catboat_assembly)
-) l
-join catboat_assembly_code c
-  on c.assembly = l.id and c.name not like '%.migration.sql';
-
 -- Create `doc_code` and `doc_assemblies` only if not already created (so a broken assembly overriding them is caught by guards).
 do $$
 begin
@@ -226,7 +194,7 @@ begin
           'fails', d.fails,
           'mine', case when d.by = a.member then 1 else 0 end,
           'colour', c.colour,
-          'approves', case when a.agent = 0 and a.member in (select member from approvers) then 1 else 0 end,
+          'approves', case when a.agent = 0 and a.member in (select approvers.member from approvers) then 1 else 0 end,
           'code', coalesce(
             (select jsonb_object_agg(name, code order by name) from catboat_assembly_code where assembly = d.id),
             '{}'::jsonb

@@ -73,9 +73,8 @@ if (first === "out") {
   await said(door, pattern(door, name));
 } else {
   const writers = { lists, aisles, tasks, northwind, japan };
-  type Named = "aisles" | "tasks" | "northwind" | "japan";
-  const named = ["aisles", "tasks", "northwind", "japan"].includes(first ?? "");
-  const [what, door] = named ? [first as Named, rest[0]] : ["lists" as const, first];
-  if (!door) throw new Error(`say the door: bun run blank:${what} http://localhost:3433/mcp/<link>`);
-  await said(door, writers[what](door));
+  const named = first && Object.hasOwn(writers, first) ? (first as keyof typeof writers) : undefined;
+  const door = named ? rest[0] : first;
+  if (!door) throw new Error(`say the door: bun run blank:${named ?? "lists"} http://localhost:3433/mcp/<link>`);
+  await said(door, writers[named ?? "lists"](door));
 }

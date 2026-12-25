@@ -19,8 +19,7 @@ export type Pattern = {
   writes: { name: string; by: (db: Database, people: number, i: number) => [number, Write] }[];
 };
 
-const listsTables = await Bun.file(new URL("../../examples/lists/lists.tables.sql", import.meta.url)).text();
-const lists = await Bun.file(new URL("../../examples/lists/lists.sql", import.meta.url)).text();
+const lists = await Bun.file(new URL("../../examples/lists/lists.migration.sql", import.meta.url)).text();
 /** A pattern's SQL as blank is given it: its assembly's (`examples/assemblies/<name>/`), so what is measured is what
  * is grown. */
 const grown = async (name: string): Promise<[string, string]> => [
@@ -55,7 +54,7 @@ const all = (n: number, doc: (p: number) => string): [number, string][] =>
 const sharedList: Pattern = {
   name: "a list shared with everyone",
   is: "lists.sql: one list of 10 items, shared with every member, open on everyone's page",
-  tables: listsTables,
+  tables: "",
   sql: lists,
   seed(db, n) {
     people(db, n);
@@ -96,7 +95,7 @@ const sharedList: Pattern = {
 const ownLists = (open: "all" | number): Pattern => ({
   name: open === "all" ? "a list each, all open" : `a list each, ${open} open`,
   is: `lists.sql: every member has a list of 20 items; ${open === "all" ? "everyone has theirs" : `${open} people have theirs`} open`,
-  tables: listsTables,
+  tables: "",
   sql: lists,
   seed(db, n) {
     people(db, n);

@@ -1,8 +1,6 @@
-// How a cell is written (`the-cells`): an element for each type, named `edit-<type>`, as `show-<way>` draws one
-// (`src/shows.ts`). Each draws its own field, fit for what is written there (a number's on one line, with the keypad for
-// numbers, JSON's and code's in a fixed width, words' checked for spelling), and reads what is written as its type
-// alone, never guessed at: given a value, it writes it there; asked for its value, it reads it, or says why it can't.
-// A source is written by a field for each part of its kind (`src/sources.ts`), its cells named as they are called.
+// How a cell is written (`src/the-cell.ts`): an element for each type, named `edit-<type>`, as `show-<way>` draws one
+// (`src/shows.ts`). Each draws its own field, fit for what is written there, and reads what is written as its type alone,
+// never guessed at: given a value, it writes it there; asked for its value, it reads it, or says why it can't.
 import { define } from "./thing.ts";
 
 /** A way to write a cell: its field (`control`, the first where it has more), and its value, written there and read
@@ -17,7 +15,6 @@ const NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/;
 /** A value as words: words as they are, nothing as nothing, anything else as JSON. */
 export const shownAs = (value: unknown) =>
   typeof value === "string" ? value : value == null ? "" : (JSON.stringify(value) ?? "");
-const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 abstract class Edit extends HTMLElement {
   readonly control: HTMLInputElement | HTMLTextAreaElement;
@@ -35,11 +32,19 @@ abstract class Edit extends HTMLElement {
   connectedCallback() {
     if (this.control.parentNode !== this) this.append(this.control);
   }
+  /** What is written, as its type: one that isn't it is refused, thrown, with why. */
+  protected read(words: string): unknown {
+    return words;
+  }
+  /** A value, as it is written. */
+  protected written(value: unknown) {
+    return shownAs(value);
+  }
   get value(): unknown {
-    return this.control.value;
+    return this.read(this.control.value);
   }
   set value(value: unknown) {
-    this.control.value = shownAs(value);
+    this.control.value = this.written(value);
   }
 }
 
@@ -62,14 +67,11 @@ class EditNumber extends Edit {
   constructor() {
     super(`<input inputmode="decimal" />`, "60");
   }
-  override get value(): unknown {
-    const number = this.control.value.trim();
+  protected override read(words: string) {
+    const number = words.trim();
     if (!NUMBER.test(number) || !Number.isFinite(Number(number)))
       throw new Error(`a number is written as 60, 2.5 or -3, and ${JSON.stringify(number)} isn't one: keep it as text`);
     return Number(number);
-  }
-  override set value(value: unknown) {
-    super.value = value;
   }
 }
 
@@ -78,15 +80,15 @@ class EditJson extends Edit {
   constructor() {
     super(`<textarea rows="6" class="fixed"></textarea>`, '{ "base": "GBP" }');
   }
-  override get value(): unknown {
+  protected override read(words: string): unknown {
     try {
-      return JSON.parse(this.control.value) as unknown;
+      return JSON.parse(words);
     } catch (e) {
-      throw new Error(`that isn't JSON: ${why(e)}`, { cause: e });
+      throw new Error(`that isn't JSON: ${(e as Error).message}`, { cause: e });
     }
   }
-  override set value(value: unknown) {
-    super.value = JSON.stringify(value, null, 2) ?? "";
+  protected override written(value: unknown) {
+    return JSON.stringify(value, null, 2) ?? "";
   }
 }
 
@@ -95,16 +97,12 @@ class EditFormula extends Edit {
   constructor() {
     super(`<textarea rows="3" class="fixed"></textarea>`, "((guests) => guests * 2)({~/guests})");
   }
-  override get value(): unknown {
-    return this.control.value.replace(/^\s*=/, "").trim();
-  }
-  override set value(value: unknown) {
-    super.value = value;
+  protected override read(words: string) {
+    return words.replace(/^\s*=/, "").trim();
   }
 }
 
-/** Code, a generator's body that yields numbers, kept as written: the panel draws what it yields, run apart from the
- * page (`src/series.ts`), and nothing else runs it. */
+/** Code, a generator's body that yields numbers, kept as written: only `src/series.ts` runs it, apart from the page. */
 class EditCode extends Edit {
   constructor() {
     super(`<textarea rows="6" class="fixed"></textarea>`, "for (let i = 0; i < 50; i++) yield Math.sin(i / 5);");
@@ -188,7 +186,7 @@ ${field("into", "Into the cell", line("into", "weather"))}`;
         try {
           if (said("headers")) entry.headers = JSON.parse(said("headers")) as unknown;
         } catch (e) {
-          throw new Error(`headers aren't JSON: ${why(e)}`, { cause: e });
+          throw new Error(`headers aren't JSON: ${(e as Error).message}`, { cause: e });
         }
       } else if (said(part)) entry[part] = said(part);
     return entry;
@@ -198,8 +196,10 @@ ${field("into", "Into the cell", line("into", "weather"))}`;
     for (const [name, part] of Object.entries(said))
       if (this.#fields[name]) this.#fields[name].value = shownAs(part).replace(/^~\//, "");
     if (headers !== undefined) this.#fields.headers!.value = JSON.stringify(headers, null, 2);
-    if (at !== undefined) Object.assign(this.#fields.unit!, { value: "schedule" });
-    if (typeof at === "string") this.#fields.when!.value = at;
+    if (typeof at === "string") {
+      this.#fields.unit!.value = "schedule";
+      this.#fields.when!.value = at;
+    }
     if (typeof every === "number") {
       const [unit, ms] = Object.entries(UNITS).findLast(([, ms]) => every % ms === 0) ?? ["seconds", 1000];
       this.#fields.unit!.value = unit;

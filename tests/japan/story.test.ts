@@ -90,6 +90,9 @@ test("calendar moves and resizes planned stops live across deck and decks, prese
   const inheritedId = Number(inherited.key);
   expect(() => write(1, "calendar", "a-plan", inheritedId, { mins: 60 })).toThrow("nothing changed");
   write(1, "calendar", "a-plan", inheritedId, { mins: 75 });
+  // ticked in its deck, or its form saved with the day it shows, it has none of its own still
+  write(1, "deck/1", "a-card", inheritedId, { done: 1 });
+  write(1, "deck/1", "a-card", inheritedId, { day: "2026-11-14", notes: "Bring cash" });
   expect(
     db.query<{ day: string | null }, [number]>(`select day from card where id = ?`).get(inheritedId)!.day,
   ).toBeNull();

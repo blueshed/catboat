@@ -349,19 +349,6 @@ test("what a member keeps is in the store, and there again after a restart", () 
   expect(cells(s, 1)).toEqual({ count: 2, invites: ["Dan", "Eve"] });
 });
 
-test("a store with compute's first trial in it isn't brought forward, and keeps it; one with it empty is", () => {
-  const kept = database(":memory:");
-  kept.run(`create table catboat_compute_snapshot (who text primary key, n integer not null, json text not null);
-    create table catboat_compute_change (who text not null, n integer not null, json text not null);
-    insert into catboat_compute_snapshot values ('1', 0, '{}')`);
-  expect(() => start(kept)).toThrow("this store holds compute's cells as its first trial kept them");
-  expect(kept.query(`select count(*) n from catboat_compute_snapshot`).get()).toEqual({ n: 1 });
-  const empty = database(":memory:");
-  empty.run(`create table catboat_compute_snapshot (who text primary key, n integer not null, json text not null)`);
-  start(empty);
-  expect(empty.query(`select 1 from sqlite_master where name = 'catboat_compute_snapshot'`).get()).toBeNull();
-});
-
 test("an app with a doc of its own that compute has too is refused before its store is changed, and starts once it's renamed", () => {
   const db = database(":memory:");
   db.run(`create table note (id integer primary key, words text)`);
@@ -391,6 +378,13 @@ test("an app with a doc of its own that compute has too is refused before its st
   const other = app(notes, spoken, { root: "alice", compute: true });
   stops.push(() => other.s.drain());
   expect(other.s.read(1, "cells")).toEqual([]);
+  // made by a migration, it clashes too, until another migration drops it
+  const once = { notes: "create table note (id, words); " + view("cells") };
+  expect(() => app(database(":memory:"), once, { root: "alice", compute: true })).toThrow("called cells");
+  const renamed = { ...once, renamed: "drop view doc_cells; " + view("sheet") };
+  const sheet = app(database(":memory:"), renamed, { root: "alice", compute: true });
+  stops.push(() => sheet.s.drain());
+  expect(sheet.s.read(1, "cells")).toEqual([]);
   // as SQL run against the store, a function: credentials clashes too; needs only where the store holds assemblies
   expect(() => app(db, () => view("Credentials"), { compute: true })).toThrow("called credentials");
   const needs = () => app(db, view("needs"), { root: "alice", compute: true });
@@ -565,30 +559,6 @@ test("the trail keeps that a cell was written, what it is called and who it is s
   const kept = JSON.stringify(s.read(1, "trail"));
   for (const word of ["31000", "32000", "1.1"]) expect(kept).not.toContain(word);
   for (const word of ["salary", "raise"]) expect(kept).toContain(word);
-});
-
-test("a store whose cells were kept before trouble was gains it, and what each post last sent", () => {
-  const db = database(":memory:");
-  db.run(`create table catboat_cell (member integer not null, path text not null, value text, formula text, type text,
-      error text, shared text not null default '[]', at text, primary key (member, path)) without rowid;
-    create table catboat_source_posts (member integer not null, source text not null, last text not null,
-      day text not null, posts integer not null, primary key (member, source)) without rowid;
-    insert into catboat_source_posts
-      select 1, value ->> 0, '2026-12-21T00:00:00Z', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', value ->> 1), value ->> 2
-      from json_each('[["p", "-2 hours", 5], ["q", "-1 hours", 7], ["r", "-3 days", 90], ["gone", "-1 hours", 9]]');
-    insert into catboat_cell (member, path, value) values (1, 'guests', '3');
-    insert into catboat_cell (member, path, value) select 1, 'sources/' || value, json_object('credential', 'a')
-      from json_each('["p", "q", "r"]')`);
-  const day = db.query<{ day: string }, []>(`select day from catboat_source_posts where source = 'q'`).get()!.day;
-  const { s } = start(db);
-  expect(cells(s, 1).guests).toBe(3);
-  expect(db.query(`select * from catboat_source_posts where source = 'p'`).all()).toEqual([
-    { member: 1, source: "p", last: "2026-12-21T00:00:00Z", sent: null, done: null, next: null, tries: 0 },
-  ]);
-  // a day's posts were counted for each source: those of the last day are its credential's, together
-  expect(db.query(`select * from catboat_credential_posts`).all()).toEqual([
-    { member: 1, credential: "a", day, posts: 12 },
-  ]);
 });
 
 test("a member's sources run from when the server starts, with no page open, and stop with it", async () => {
@@ -1520,6 +1490,29 @@ test("a wildcard reads each member's path as one member's is read: a cell, the c
   expect(cells(s, 3).apples).toEqual({ 1: 4, 2: 6, 3: 9 });
 });
 
+test("the cells below a path are read as an object of the reader's own, whatever they are called", () => {
+  const { s, db } = start();
+  db.run(`insert or ignore into member (id, name, inviter) values (3, 'Cara', 1)`);
+  // Alice's cart is everyone's, and one cell below it Cara's alone: read in one write, neither is given the other's
+  add(s, 1, { name: "shop/cart", json: '{"eggs":1}', shared: ["*"] });
+  add(s, 1, { name: "shop/cart/gift", json: '"for Cara"', shared: [3] });
+  for (const who of [2, 3]) add(s, who, { name: "seen", formula: "{/*/shop}" });
+  edit(s, 1, "shop/cart", { json: '{"eggs":2}' });
+  expect([2, 3].map((who) => cells(s, who).seen)).toEqual([
+    { 1: { cart: { eggs: 2 } } },
+    { 1: { cart: { eggs: 2, gift: "for Cara" } } },
+  ]);
+  // a list stays one, though a cell is kept below it
+  add(s, 1, { name: "shelf/prices", json: "[1,2]" });
+  add(s, 1, { name: "shelf/prices/of", json: '"eggs"' });
+  add(s, 1, { name: "dear", formula: "{~/shelf}.prices.map((p) => p * 2)" });
+  expect(cells(s, 1).dear).toEqual([2, 4]);
+  // a name is a name: it reaches nothing of the server's
+  add(s, 1, { name: "a/__proto__/reached", json: "1" });
+  add(s, 1, { name: "b", formula: "Object.keys({~/a})" });
+  expect([cells(s, 1).b, ({} as any).reached]).toEqual([["__proto__"], undefined]);
+});
+
 test("a member's cells are undone and redone as they were, and another's cell of the same name spends none of it", () => {
   const { s } = start(database(":memory:"), { undo: true });
   const step = (who: number, which: "undo" | "redo") =>
@@ -1737,7 +1730,7 @@ test("a store closed as a write is heard is asked no more, and what else fails t
     at.told([]);
     await Bun.sleep(5);
     expect(at.asked).toBe(asked);
-    // closed before what was heard is looked at, too (review 098, finding 3)
+    // closed before what was heard is looked at, too
     at.fails = "";
     const next = compute(on);
     at.fails = "Cannot use a closed database";

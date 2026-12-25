@@ -178,7 +178,6 @@ test("works without members (bare catboat with its own link view)", () => {
   expect(entries(db).map((e) => [e.who, e.by, e.by_name, e.via, e.op, e.fields])).toEqual([
     ["a1", null, null, null, "add", '{"name":"tea"}'],
   ]);
-  expect(t.sweep()).toBe(0);
   db.close();
 });
 
@@ -280,11 +279,27 @@ test("maxFields truncation, custom redact, limit, custom auditors, and retention
   // limit: 2 bounds doc_trail to the 2 newest rows
   expect(s.read(bob, "trail").length).toBe(2);
 
-  // age one row beyond 30 days, then sweep: removes old row + trims to 3 rows
-  db.run(`update catboat_trail set at = '2020-01-01T00:00:00Z' where id = ?`, [all[0]!.id]);
+  // one is past 30 days: the next start takes it, and of the rest keeps the last 3
+  db.run(`update catboat_trail set at = '2020-01-01T00:00:00Z' where id = ?`, [all[3]!.id]);
   s.write(1, { doc: "notes", kind: "a-note", fields: { text: "fresh" } });
-  expect(t.sweep()).toBe(2);
-  expect(entries(db).length).toBe(3);
+  t.serve(app(db, t.sql, { root: "foo" }).s);
+  expect(entries(db).map((e) => e.fields)).toEqual([all[1]!.fields, null, '{"text":"fresh"}']);
+  db.close();
+});
+
+test("a cell written by a patch, as undo writes one, is kept by how many changes it was, never what it holds", async () => {
+  const db = database(":memory:");
+  const { s } = app(db, "", { root: "foo", compute: true, trail: true, undo: true });
+  s.write(1, { doc: "cells", kind: "a-cell", fields: { name: "pin", json: "4321", shared: [] } });
+  s.write(1, { doc: "cells", kind: "a-cell", key: "pin", fields: { json: "8765" } });
+  s.write(1, { doc: "undo", kind: "the-undo", fields: { step: "undo" } });
+  expect(s.read(1, "cells").find((t) => t.key === "pin")!.fields!.json).toBe("4321");
+  expect(entries(db).map((e) => [e.op, JSON.parse(e.fields!)])).toEqual([
+    ["add", { name: "pin", shared: [] }],
+    ["edit", {}],
+    ["edit", { ops: expect.any(Number) }],
+  ]);
+  await s.drain();
   db.close();
 });
 

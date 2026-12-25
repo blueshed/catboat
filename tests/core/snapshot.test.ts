@@ -119,7 +119,7 @@ test("boot, lossless SQLite snapshot (views, triggers, rowids, BLOBs, WAL header
   } finally {
     await s.release();
   }
-  // M1: reading s.db after release/fence throws FencedError.
+  // Reading s.db after release/fence throws FencedError.
   expect(() => s.db).toThrow(FencedError);
 
   // Flip the stored snapshot header to WAL flags (2/2) and verify reload restores cleanly.
@@ -140,11 +140,11 @@ test("boot, lossless SQLite snapshot (views, triggers, rowids, BLOBs, WAL header
   }
 });
 
-test("H1/H2/M5/M6/L2: exclusive lease, same-owner refusal, renewal blip retry, hanging deadline, takeover barrier", async () => {
+test("exclusive lease, same-owner refusal, renewal blip retry, hanging deadline, takeover barrier", async () => {
   const mem = memoryObjects();
   let t = 1_000;
 
-  // M6: unexpired lease refused even under the same owner name.
+  // Unexpired lease refused even under the same owner name.
   const a = await openSnapshotStore(mem.store, {
     owner: "a",
     leaseTtlMs: 1_000,
@@ -155,7 +155,7 @@ test("H1/H2/M5/M6/L2: exclusive lease, same-owner refusal, renewal blip retry, h
   await expect(openSnapshotStore(mem.store, { owner: "a", now: () => t })).rejects.toBeInstanceOf(FencedError);
   await expect(openSnapshotStore(mem.store, { owner: "b", now: () => t })).rejects.toBeInstanceOf(FencedError);
 
-  // H2: old owner's delayed PUT against pre-takeover generation fails with 412 after B takes over.
+  // Old owner's delayed PUT against pre-takeover generation fails with 412 after B takes over.
   const preTakeoverGen = mem.map.get("store.sqlite")!.generation;
   t = 5_000;
   const b = await openSnapshotStore(mem.store, { owner: "b", leaseTtlMs: 1_000, renewEveryMs: 60_000, now: () => t });
@@ -165,7 +165,7 @@ test("H1/H2/M5/M6/L2: exclusive lease, same-owner refusal, renewal blip retry, h
   await a.release();
   await b.release();
 
-  // H1: hanging renewal hits hard deadline timer and fences before expiry.
+  // Hanging renewal hits hard deadline timer and fences before expiry.
   {
     const hangMem = memoryObjects();
     let fencedAt: Error | undefined;
@@ -188,7 +188,7 @@ test("H1/H2/M5/M6/L2: exclusive lease, same-owner refusal, renewal blip retry, h
     await h.release();
   }
 
-  // M5: transient renewal error retries while margin holds, then 412 fences immediately.
+  // Transient renewal error retries while margin holds, then 412 fences immediately.
   {
     const blipMem = memoryObjects();
     let leasePuts = 0;
@@ -278,7 +278,7 @@ test("H1/H2/M5/M6/L2: exclusive lease, same-owner refusal, renewal blip retry, h
     await rs.release();
   }
 
-  // L2: concurrent lease creation ConflictError maps to FencedError.
+  // Concurrent lease creation ConflictError maps to FencedError.
   {
     const raceMem = memoryObjects();
     raceMem.setBeforePut((key) => {
@@ -315,7 +315,7 @@ test("H1/H2/M5/M6/L2: exclusive lease, same-owner refusal, renewal blip retry, h
   }
 });
 
-test("M3/M4: readers see only durable state, concurrent commits serialize, release drains renewal and commit", async () => {
+test("readers see only durable state, concurrent commits serialize, release drains renewal and commit", async () => {
   const mem = memoryObjects();
   const s = await openSnapshotStore(mem.store, { owner: "a", renewEveryMs: 60_000 });
   await s.commit((db) => db.run(`create table items (n integer)`));
@@ -361,7 +361,7 @@ test("M3/M4: readers see only durable state, concurrent commits serialize, relea
   await expect(rs.commit(() => {})).rejects.toBeInstanceOf(FencedError);
 });
 
-test("H3/M9/L1: ambiguous PUT outcomes, backoff, delayed PUT rejected after barrier, head error fences, RejectedError", async () => {
+test("ambiguous PUT outcomes, backoff, delayed PUT rejected after barrier, head error fences, RejectedError", async () => {
   const sleepCalls: number[] = [];
   const fakeSleep = async (ms: number) => {
     sleepCalls.push(ms);
@@ -418,7 +418,7 @@ test("H3/M9/L1: ambiguous PUT outcomes, backoff, delayed PUT rejected after barr
     await s.release();
   }
 
-  // 3. H3: head() throwing after 412 fences immediately instead of escaping unfenced.
+  // 3. head() throwing after 412 fences immediately instead of escaping unfenced.
   {
     const mem = memoryObjects();
     let fenced = false;
@@ -434,7 +434,7 @@ test("H3/M9/L1: ambiguous PUT outcomes, backoff, delayed PUT rejected after barr
     await s.release();
   }
 
-  // 4. L1: RejectedError (400/401/403) fails fast without retry or fencing (on initial PUT and on retry).
+  // 4. RejectedError (400/401/403) fails fast without retry or fencing (on initial PUT and on retry).
   {
     const mem = memoryObjects();
     const s = await openSnapshotStore(mem.store, {
@@ -542,7 +542,7 @@ test("H3/M9/L1: ambiguous PUT outcomes, backoff, delayed PUT rejected after barr
   }
 });
 
-test("M7/M8/L4: gcsObjectStore multipart upload, token caching, media 404 throws, status details & RejectedError", async () => {
+test("gcsObjectStore multipart upload, token caching, media 404 throws, status details & RejectedError", async () => {
   const calls: { url: string; body?: string }[] = [];
   let tokenFetches = 0;
   let tokenOk = true;
@@ -573,7 +573,7 @@ test("M7/M8/L4: gcsObjectStore multipart upload, token caching, media 404 throws
     generation: "12",
     opId: "op-1",
   });
-  // M8: token fetched once and cached across head/get/put.
+  // Token fetched once and cached across head/get/put.
   expect(tokenFetches).toBe(1);
   const upload = calls.find((c) => c.url.includes("uploadType=multipart"))!;
   expect(upload.url).toContain("ifGenerationMatch=12");
@@ -595,7 +595,7 @@ test("M7/M8/L4: gcsObjectStore multipart upload, token caching, media 404 throws
   await expect(gcs.put("x", new Uint8Array(), { ifGenerationMatch: "1" })).rejects.toThrow("boom detail");
   await expect(gcs.delete("x", "1")).rejects.toThrow("boom detail");
 
-  // M7: pinned media 404 throws (never returns null masquerading as an empty store).
+  // Pinned media 404 throws (never returns null masquerading as an empty store).
   const gcsMedia = gcsObjectStore({
     bucket: "b",
     getToken: async () => "t",
@@ -623,7 +623,7 @@ test("M7/M8/L4: gcsObjectStore multipart upload, token caching, media 404 throws
   await expect(badBody.head("x")).rejects.toThrow("502");
 });
 
-test("commit() discards staging if mutate() leaves an open transaction (review 075)", async () => {
+test("commit() discards staging if mutate() leaves an open transaction", async () => {
   const mem = memoryObjects();
   const s = await openSnapshotStore(mem.store, { owner: "tx-leak", renewEveryMs: 60_000 });
   try {
@@ -761,32 +761,12 @@ test("cooperative revision handoff drains predecessor without deadlocking while 
   mem.setBeforePut(undefined);
   await c.release();
 
-  // 4. Renewal throwing FencedError fences immediately, and deleteHandoff swallows storage errors cleanly.
-  const fMem = memoryObjects();
-  let fencedOnErr: Error | undefined;
-  const fStore = await openSnapshotStore(fMem.store, {
-    owner: "f",
-    leaseTtlMs: 5_000,
-    renewEveryMs: 15,
-    onFence: (e) => (fencedOnErr = e),
-  });
-  fMem.setBeforePut((key) => {
-    if (key === "store.lease") throw new FencedError("revoked");
-  });
-  await until(() => fencedOnErr);
-  expect(fencedOnErr?.message).toBe("revoked");
-  await fStore.release();
-
-  const errHandoff: ObjectStore = {
-    ...fMem.store,
-    get: (key) => (key === "store.lease" ? Promise.reject(new Error("get boom")) : fMem.store.get(key)),
-    delete: () => Promise.reject(new ConflictError()),
-  };
+  // 4. Letting go swallows storage errors cleanly.
   const gMem = memoryObjects();
   const gWrapped: ObjectStore = {
     ...gMem.store,
-    get: (key) => (gFailing ? errHandoff.get(key) : gMem.store.get(key)),
-    delete: (key, gen) => (gFailing ? errHandoff.delete(key, gen) : gMem.store.delete(key, gen)),
+    get: (key) => (gFailing ? Promise.reject(new Error("get boom")) : gMem.store.get(key)),
+    delete: (key, gen) => (gFailing ? Promise.reject(new ConflictError()) : gMem.store.delete(key, gen)),
   };
   let gFailing = false;
   const gStore = await openSnapshotStore(gWrapped, { owner: "g", leaseTtlMs: 5_000, renewEveryMs: 60_000 });

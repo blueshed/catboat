@@ -1,4 +1,4 @@
-// A page closed while checking who may hear a change can itself change who's present (review 035, finding 4).
+// A page closed while checking who may hear a change can itself change who's present.
 import { Database } from "bun:sqlite";
 import { afterEach, expect, spyOn, test } from "bun:test";
 
@@ -180,7 +180,7 @@ for (const stay of [true, false]) {
   });
 }
 
-test("a delayed turn checks each page once, however many views it tells (todo 206)", async () => {
+test("a delayed turn checks each page once, however many views it tells", async () => {
   let checks = 0;
   const { page, s, db } = start((link) => (checks++, Number(link)));
   for (let id = 4; id <= 20; id++) db.run(`insert into member (id, name, inviter) values (?, ?, 1)`, [id, `p${id}`]);

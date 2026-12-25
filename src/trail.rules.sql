@@ -12,7 +12,7 @@ select m.id, 'trail', 'a-write', e.id, json_object(
   from member m
   join (select * from catboat_trail order by id desc limit (select n from catboat_trail_limit where id = 1)) e
   left join catboat_member_colour c on c.member = e.by
-  where not m.agent and m.id in (select member from auditors);
+  where not m.agent and m.id in (select auditors.member from auditors);
 
 -- The `trail` doc: as `trail` says it, unless the app says its own `doc_trail` (for per-doc rules, or to let agents read).
 create view if not exists doc_trail (who, doc, kind, key, fields, sort) as select * from trail;

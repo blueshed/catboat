@@ -1,40 +1,40 @@
-// Fenced remote snapshot persistence for in-memory SQLite on remote object storage (Cloud Run / GCS, no volume).
+// A store kept as one object in a bucket (Google Cloud Storage), for an app with no disk of its own (Cloud Run): SQLite
+// in memory, loaded as it starts and put back whole at each commit.
 //
-// Two invariants keep an in-memory store safe on remote object storage without external dependencies:
-//   1. Exclusive writer ownership via a conditional lease object (`store.lease`) renewed periodically, paired with
-//      a one-shot deadline timer (`leaseExpiresAt - leaseMarginMs`) and a takeover barrier PUT on `store.sqlite` so
-//      delayed writes from a previous owner always fail with 412. Losing the lease or hitting the deadline fences
-//      the instance immediately (`db` throws `FencedError`, `onFence` fires to close all WebSockets).
-//   2. Serialized commit-before-visibility: each mutation runs synchronously on a deserialized staging copy while
-//      `handle.db` serves the last durable snapshot. Always read `handle.db` per operation rather than caching the
-//      `Database` handle across commits (each durable commit atomically swaps `handle.db` and closes the old one).
-//      Ambiguous network errors never claim rollback unless an abort barrier lands on the original generation.
+// Two things keep it safe:
+// - One process at a time has it. Whoever has it says so in a second object, the lease, and renews it. Every write to
+//   either object names the generation it replaces, so a late one of a process before this can't land. A process that
+//   loses the lease, or can't renew it in time, is fenced: it serves and writes no more.
+// - A commit is seen only once it is kept. A write is made on a copy, the copy is uploaded, and only then read from. An
+//   upload whose outcome isn't known is never said to have failed, unless one of what was before has taken its place.
+//
+// So read `store.db` afresh each time: a commit puts another in its place and closes the last.
 import { Database } from "bun:sqlite";
-import { createSign } from "node:crypto";
+import { sign } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 import type { Store } from "./files.ts";
 
-/** Versioned object metadata returned by `ObjectStore.head` / `get`. */
+/** Which generation of an object it is, and the write that made it. */
 export type ObjectMeta = { generation: string; opId?: string };
 
-/** Minimal conditional object-store interface (GCS JSON API or test fake). */
+/** A bucket, as a snapshot store needs it: a write or a delete names the generation it replaces, and throws
+ * `ConflictError` where another is there. */
 export interface ObjectStore {
   head(key: string): Promise<ObjectMeta | null>;
   get(key: string): Promise<(ObjectMeta & { bytes: Uint8Array }) | null>;
-  /** Conditional write: `ifGenerationMatch: "0"` creates only if absent; else requires the exact generation. */
+  /** `ifGenerationMatch: "0"` writes only where there is no object yet. */
   put(
     key: string,
     bytes: Uint8Array,
     opts: { ifGenerationMatch: string; contentType?: string; opId?: string },
   ): Promise<ObjectMeta>;
-  /** Conditional delete used to release a lease cleanly on shutdown. */
   delete(key: string, ifGenerationMatch: string): Promise<void>;
 }
 
-/** Error signalling a confirmed precondition mismatch (`412`). */
+/** Another generation is there than the one a write named (`412`). */
 export class ConflictError extends Error {
   constructor(message = "precondition failed") {
     super(message);
@@ -42,7 +42,7 @@ export class ConflictError extends Error {
   }
 }
 
-/** Error signalling a confirmed pre-acceptance rejection (400/401/403 — the write was never accepted). */
+/** The bucket refused a request outright (`400`, `401`, `403`): a write it carried was never taken. */
 export class RejectedError extends Error {
   constructor(
     message: string,
@@ -53,7 +53,7 @@ export class RejectedError extends Error {
   }
 }
 
-/** Error signalling this instance lost exclusive ownership (or outcome is unknown) and must stop serving. */
+/** The store is another process's now, or may be: this one serves and writes no more. */
 export class FencedError extends Error {
   constructor(message = "snapshot store is fenced") {
     super(message);
@@ -61,12 +61,12 @@ export class FencedError extends Error {
   }
 }
 
-/** Whether an error says the store is no longer there for what asked: another instance has it, or it was closed (its server
- * stopped). A timer's error is nobody's to catch and would end the process, so one that meets this asks no more (todo 244). */
+/** Whether an error says the store is no longer there for what asked: another process has it, or it was closed. A
+ * timer's error is nobody's to catch and would end the process, so one that meets this asks no more. */
 export const isStoreGone = (e: unknown) =>
   e instanceof FencedError || /closed database|database has closed/i.test(String(e));
 
-/** Error signalling a mutation was durably aborted via a barrier snapshot (safe to report rollback). */
+/** A commit that was not kept, and can't be any more: what was before it stands. */
 export class AbortedError extends Error {
   constructor(message = "snapshot commit aborted before acceptance") {
     super(message);
@@ -75,45 +75,56 @@ export class AbortedError extends Error {
 }
 
 export type SnapshotOptions = {
-  /** Key for the binary SQLite snapshot object (default: `"store.sqlite"`). */
+  /** The store's object (default: `"store.sqlite"`). */
   storeKey?: string;
-  /** Key for the exclusive writer lease object (default: `"store.lease"`). */
+  /** The lease's object (default: `"store.lease"`). */
   leaseKey?: string;
-  /** Unique identifier for this process (never share across Cloud Run instances; default: `crypto.randomUUID()`). */
+  /** This process's name, no other's (default: a random one). */
   owner?: string;
-  /** Lease duration in ms (default: 30_000). */
+  /** How long a lease lasts, in ms (default: 30_000). */
   leaseTtlMs?: number;
-  /** Renewal interval in ms (default: `leaseTtlMs / 3`). */
+  /** How often it is renewed, in ms (default: a third of `leaseTtlMs`). */
   renewEveryMs?: number;
-  /** Minimum remaining lease margin before starting/retrying a commit or fencing on deadline (default: 5_000). */
+  /** What must be left of the lease to write under it; with less, the store is fenced (default: 5_000 ms, or a third of
+   * `leaseTtlMs` where that is less). */
   leaseMarginMs?: number;
-  /** Max retries of the identical candidate snapshot on ambiguous errors before attempting an abort barrier. */
+  /** How many times more an upload is tried whose outcome isn't known (default: 2). */
   maxRetries?: number;
-  /** Initial retry backoff in ms (doubled per attempt; default: 100). */
+  /** The wait before the first of those, in ms, doubled each time (default: 100). */
   retryDelayMs?: number;
-  /** Called immediately when ownership is lost (close all WebSockets and fail readiness checks). */
+  /** Called once, as the store is lost: close the sockets, and say the app isn't ready. */
   onFence?: (reason: Error) => void;
-  /** Optional clock override for deterministic tests. */
+  /** Another clock, for a test. */
   now?: () => number;
-  /** Optional sleep override for deterministic tests. */
+  /** Another wait, for a test. */
   sleep?: (ms: number) => Promise<void>;
-  /** Optional SQLite setup run on every freshly opened/deserialized `Database` (e.g. `pragma foreign_keys = on`). */
+  /** Sets up each database as it is opened (`pragma foreign_keys = on`). */
   configure?: (db: Database) => void;
-  /** Revision identifier (e.g. Cloud Run's `K_REVISION`). A different revision cooperatively requests lease handoff
-   * instead of failing immediately against a warm predecessor, while same-revision overshoot stays fenced. */
+  /** Which version of the app this is (Cloud Run's `K_REVISION`). One that starts while another version has the lease asks
+   * for it and waits; one of the same version is refused. */
   revision?: string;
-  /** Max time in ms a newer revision waits for cooperative lease handoff on startup (default: `leaseTtlMs + 5_000`). */
+  /** How long it waits, in ms (default: `leaseTtlMs + 5_000`). */
   handoffTimeoutMs?: number;
-  /** Poll interval in ms while waiting for cooperative lease handoff (default: 250). */
+  /** How often it looks meanwhile, in ms (default: 250). */
   handoffPollMs?: number;
 };
 
-type LeaseDoc = { owner: string; leaseGen: number; expiresAt: number; revision?: string; handoffTo?: string };
+/** Who has the store, until when, and who asks for it. */
+type Lease = { owner: string; expiresAt: number; revision?: string; handoffTo?: string };
 
-const decoder = new TextDecoder();
-const encoder = new TextEncoder();
+/** A lease as it was kept: one that can't be read is nobody's. */
+function leaseIn(bytes: Uint8Array): Lease | null {
+  try {
+    const lease = JSON.parse(new TextDecoder().decode(bytes)) as Lease;
+    return typeof lease.owner === "string" && typeof lease.expiresAt === "number" ? lease : null;
+  } catch {
+    return null;
+  }
+}
 
-function prepare(db: Database, configure?: (db: Database) => void): Database {
+/** A database of `bytes`, or an empty one, set up. */
+function opened(bytes: Uint8Array | undefined, configure?: (db: Database) => void): Database {
+  const db = bytes ? Database.deserialize(bytes) : new Database(":memory:");
   try {
     configure?.(db);
     return db;
@@ -123,354 +134,219 @@ function prepare(db: Database, configure?: (db: Database) => void): Database {
   }
 }
 
-function restore(bytes: Uint8Array, configure?: (db: Database) => void): Database {
-  const copy = new Uint8Array(bytes);
-  // A snapshot taken from a WAL-mode file carries journal flags 2/2, which SQLite rejects in memory.
-  if (copy.length >= 20 && (copy[18] === 2 || copy[19] === 2)) copy[18] = copy[19] = 1;
-  return prepare(Database.deserialize(copy), configure);
-}
-
-function emptyDb(configure?: (db: Database) => void): Database {
-  return prepare(new Database(":memory:"), configure);
-}
-
-function parseLease(bytes: Uint8Array): LeaseDoc | null {
-  try {
-    const parsed = JSON.parse(decoder.decode(bytes)) as Partial<LeaseDoc>;
-    if (typeof parsed.owner === "string" && typeof parsed.expiresAt === "number") {
-      return {
-        owner: parsed.owner,
-        leaseGen: typeof parsed.leaseGen === "number" ? parsed.leaseGen : 0,
-        expiresAt: parsed.expiresAt,
-        ...(typeof parsed.revision === "string" ? { revision: parsed.revision } : {}),
-        ...(typeof parsed.handoffTo === "string" ? { handoffTo: parsed.handoffTo } : {}),
-      };
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function encodeLease(doc: LeaseDoc): Uint8Array {
-  return encoder.encode(JSON.stringify(doc));
-}
-
 export type SnapshotStore = {
-  /** Currently committed in-memory database (throws `FencedError` once fenced). Always read per operation. */
+  /** The database as last committed; throws `FencedError` once the store is lost. Read it afresh each time. */
   readonly db: Database;
-  /** Whether this instance has lost exclusive ownership (or been released) and must stop serving. */
+  /** Whether the store is lost, or was let go. */
   readonly fenced: boolean;
-  /** Run synchronous `mutate` on a staging copy, upload durably before swapping `db`, and serialize all commits. */
+  /** Make a change, all at once, on a copy; it resolves once the copy is uploaded and is `db`. One waits for another. */
   commit<T>(mutate: (db: Database) => T): Promise<T>;
-  /** Stop accepting new commits, drain in-flight commit and renewal, release the lease, and close `db`. */
+  /** Take no more commits, wait for the one under way, and let the lease go. */
   release(): Promise<void>;
 };
 
-/** Acquire an exclusive lease, barrier-fence `store.sqlite`, renew with a hard deadline, and commit durably. */
+/** Take the lease, load the store, and keep both. */
 export async function openSnapshotStore(objects: ObjectStore, opts: SnapshotOptions = {}): Promise<SnapshotStore> {
-  const storeKey = opts.storeKey ?? "store.sqlite";
-  const leaseKey = opts.leaseKey ?? "store.lease";
-  const owner = opts.owner ?? crypto.randomUUID();
-  const leaseTtlMs = opts.leaseTtlMs ?? 30_000;
-  const renewEveryMs = opts.renewEveryMs ?? Math.max(50, Math.floor(leaseTtlMs / 3));
-  const leaseMarginMs = opts.leaseMarginMs ?? Math.min(5_000, Math.floor(leaseTtlMs / 3));
-  const maxRetries = opts.maxRetries ?? 2;
-  const retryDelayMs = opts.retryDelayMs ?? 100;
-  const now = opts.now ?? Date.now;
-  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const configure = opts.configure;
-  const revision = opts.revision || undefined;
-  const handoffTimeoutMs = opts.handoffTimeoutMs ?? leaseTtlMs + 5_000;
-  const handoffPollMs = opts.handoffPollMs ?? 250;
-  const handoffDeadline = now() + handoffTimeoutMs;
+  const {
+    storeKey = "store.sqlite",
+    leaseKey = "store.lease",
+    owner = crypto.randomUUID(),
+    leaseTtlMs = 30_000,
+    renewEveryMs = Math.max(50, Math.floor(leaseTtlMs / 3)),
+    leaseMarginMs = Math.min(5_000, Math.floor(leaseTtlMs / 3)),
+    maxRetries = 2,
+    retryDelayMs = 100,
+    now = Date.now,
+    sleep = Bun.sleep,
+    configure,
+    revision,
+    handoffTimeoutMs = leaseTtlMs + 5_000,
+    handoffPollMs = 250,
+  } = opts;
 
-  // 1. Acquire exclusive lease before loading or serving anything (never take over an unexpired same-revision lease;
-  //    a different revision cooperatively requests handoff so rolling deploys drain cleanly without deadlock).
-  let currentLease: (ObjectMeta & { bytes: Uint8Array }) | null;
-  let nextLeaseGen = 1;
-  for (;;) {
-    currentLease = await objects.get(leaseKey);
-    nextLeaseGen = 1;
-    if (!currentLease) break;
-    const doc = parseLease(currentLease.bytes);
-    if (!doc) break;
-    nextLeaseGen = doc.leaseGen + 1;
-    if (doc.expiresAt <= now()) break;
-    if (!revision || !doc.revision || doc.revision === revision) {
-      throw new FencedError(`store lease held by ${doc.owner} until ${doc.expiresAt}`);
-    }
-    if (now() >= handoffDeadline) {
-      throw new FencedError(`timed out waiting for lease handoff from ${doc.owner}`);
-    }
-    if (doc.handoffTo !== owner) {
-      try {
-        await objects.put(leaseKey, encodeLease({ ...doc, handoffTo: owner }), {
-          ifGenerationMatch: currentLease.generation,
-          contentType: "application/json",
-        });
-      } catch (e) {
-        if (e instanceof ConflictError) continue;
-        throw e;
-      }
-    }
-    await sleep(handoffPollMs);
-  }
-  let leaseExpiresAt = now() + leaseTtlMs;
-  let leaseGen: string;
-  try {
-    leaseGen = (
-      await objects.put(
-        leaseKey,
-        encodeLease({ owner, leaseGen: nextLeaseGen, expiresAt: leaseExpiresAt, ...(revision && { revision }) }),
-        {
-          ifGenerationMatch: currentLease?.generation ?? "0",
-          contentType: "application/json",
-        },
-      )
-    ).generation;
-  } catch (e) {
-    if (e instanceof ConflictError) throw new FencedError("store lease acquired concurrently by another instance");
-    throw e;
-  }
-
-  // 2. Load snapshot and land a takeover barrier PUT on `store.sqlite` so delayed writes from an old owner fail (412).
-  let active: Database;
-  let expectedGen: string;
-  try {
-    const loaded = await objects.get(storeKey);
-    active = loaded ? restore(loaded.bytes, configure) : emptyDb(configure);
-    try {
-      const barrier = await objects.put(storeKey, loaded ? loaded.bytes : active.serialize(), {
-        ifGenerationMatch: loaded?.generation ?? "0",
-        contentType: "application/x-sqlite3",
-        opId: `acquire-${owner}-${crypto.randomUUID()}`,
-      });
-      expectedGen = barrier.generation;
-    } catch (e) {
-      active.close();
-      if (e instanceof ConflictError) throw new FencedError("snapshot modified during takeover");
-      throw e;
-    }
-  } catch (e) {
-    await objects.delete(leaseKey, leaseGen).catch(() => {});
-    throw e;
-  }
-
+  let leaseGen = "0";
+  let leaseExpiresAt = 0;
+  let storeGen = "0";
   let fenced = false;
   let closing = false;
-  let seq = 0;
+  /** The last commit asked for, and the renewal under way: letting go waits for both. */
   let tail: Promise<unknown> = Promise.resolve();
   let renewal: Promise<void> | undefined;
-  let deadlineTimer: Timer | undefined;
 
-  const stopTimers = () => {
-    clearInterval(timer);
-    if (deadlineTimer) {
-      clearTimeout(deadlineTimer);
-      deadlineTimer = undefined;
+  const putLease = (lease: Lease, ifGenerationMatch: string) =>
+    objects.put(leaseKey, Buffer.from(JSON.stringify(lease)), { ifGenerationMatch, contentType: "application/json" });
+
+  /** Say the lease is this process's from now on, where `generation` of it is still there. */
+  const hold = async (generation: string) => {
+    const expiresAt = now() + leaseTtlMs;
+    leaseGen = (await putLease({ owner, expiresAt, revision }, generation)).generation;
+    leaseExpiresAt = expiresAt;
+  };
+
+  /** Take the lease where nobody has it, or its time is over. From a process of another version it is asked for, and
+   * waited for: it finishes its commit, and lets go. */
+  const acquire = async () => {
+    const giveUpAt = now() + handoffTimeoutMs;
+    for (;;) {
+      const kept = await objects.get(leaseKey);
+      const lease = kept && leaseIn(kept.bytes);
+      if (!lease || lease.expiresAt <= now())
+        return hold(kept?.generation ?? "0").catch((e) => {
+          throw e instanceof ConflictError
+            ? new FencedError("store lease acquired concurrently by another instance")
+            : e;
+        });
+      if (!revision || !lease.revision || lease.revision === revision)
+        throw new FencedError(`store lease held by ${lease.owner} until ${lease.expiresAt}`);
+      if (now() >= giveUpAt) throw new FencedError(`timed out waiting for lease handoff from ${lease.owner}`);
+      if (lease.handoffTo !== owner)
+        await putLease({ ...lease, handoffTo: owner }, kept.generation).catch((e) => {
+          if (!(e instanceof ConflictError)) throw e; // renewed meanwhile: asked again at the next look
+        });
+      await sleep(handoffPollMs);
     }
   };
 
-  const fence = (reason: Error) => {
-    if (fenced) return;
-    fenced = true;
-    stopTimers();
-    opts.onFence?.(reason);
+  /** Let go of a lease another has asked for: asking made another generation of it than the one held here. */
+  const handOver = async () => {
+    try {
+      const kept = await objects.get(leaseKey);
+      const lease = kept && leaseIn(kept.bytes);
+      if (lease?.owner === owner && lease.handoffTo) await objects.delete(leaseKey, kept!.generation);
+    } catch {
+      // it lapses by itself, a little later
+    }
   };
 
-  // Hard one-shot deadline: even if renewal hangs forever, fence before the lease expires.
+  const putStore = async (bytes: Uint8Array, opId: string) => {
+    const put = { ifGenerationMatch: storeGen, contentType: "application/x-sqlite3", opId };
+    storeGen = (await objects.put(storeKey, bytes, put)).generation;
+  };
+
+  /** Load the store, and put it back as it was: a write of the process before this one that is still on its way now
+   * finds another generation than it names. */
+  const load = async () => {
+    const kept = await objects.get(storeKey);
+    // a file in WAL mode says so in its header, which SQLite refuses in memory
+    kept?.bytes.fill(1, 18, 20);
+    storeGen = kept?.generation ?? "0";
+    const db = opened(kept?.bytes, configure);
+    try {
+      await putStore(kept?.bytes ?? db.serialize(), `acquire-${owner}-${crypto.randomUUID()}`);
+      return db;
+    } catch (e) {
+      db.close();
+      throw e instanceof ConflictError ? new FencedError("snapshot modified during takeover") : e;
+    }
+  };
+
+  await acquire();
+  let active = await load().catch(async (e) => {
+    await objects.delete(leaseKey, leaseGen).catch(() => {});
+    throw e;
+  });
+
+  let deadline: Timer | undefined;
+  const stopTimers = () => {
+    clearInterval(renewing);
+    clearTimeout(deadline);
+  };
+
+  /** Lose the store, and give the error that says why. */
+  const fence = (why: string) => {
+    const reason = new FencedError(why);
+    if (!fenced) {
+      fenced = true;
+      stopTimers();
+      opts.onFence?.(reason);
+    }
+    return reason;
+  };
+
+  /** Fence before the lease is over, though a renewal never answers. */
   const armDeadline = () => {
-    if (deadlineTimer) clearTimeout(deadlineTimer);
-    const wait = Math.max(0, leaseExpiresAt - leaseMarginMs - now());
-    deadlineTimer = setTimeout(() => {
-      if (!fenced && !closing) fence(new FencedError("lease renewal missed deadline"));
-    }, wait);
-    deadlineTimer.unref?.();
+    clearTimeout(deadline);
+    const left = Math.max(0, leaseExpiresAt - leaseMarginMs - now());
+    deadline = setTimeout(() => fence("lease renewal missed deadline"), left);
+    deadline.unref();
   };
 
   const hasMargin = () => !fenced && leaseExpiresAt - now() > leaseMarginMs;
 
-  const deleteHandoff = async () => {
-    try {
-      const cur = await objects.get(leaseKey);
-      const parsed = cur ? parseLease(cur.bytes) : null;
-      if (cur && parsed?.owner === owner && parsed.handoffTo) {
-        await objects.delete(leaseKey, cur.generation);
-      }
-    } catch {
-      // Best effort: if the lease vanished or storage is unreachable, TTL expiry still bounds handoff.
-    }
-  };
-
+  /** One that fails is tried again at the next, until the deadline; one that finds another generation has lost the lease,
+   * or is asked for it. */
   const renew = async () => {
-    if (fenced || closing || renewal) return;
-    const run = (async () => {
-      try {
-        const nextExpiry = now() + leaseTtlMs;
-        const body = encodeLease({
-          owner,
-          leaseGen: nextLeaseGen,
-          expiresAt: nextExpiry,
-          ...(revision && { revision }),
-        });
-        const meta = await objects.put(leaseKey, body, {
-          ifGenerationMatch: leaseGen,
-          contentType: "application/json",
-        });
-        leaseGen = meta.generation;
-        if (fenced || closing) return;
-        leaseExpiresAt = nextExpiry;
-        armDeadline();
-      } catch (e) {
-        if (fenced || closing) return;
-        // 412 or exhausted margin fences immediately; cooperative handoff drains any in-flight commit and deletes the lease.
-        if (e instanceof ConflictError) {
-          fence(new FencedError(`lease renewal failed: ${e.message}`));
-          await tail;
-          await deleteHandoff();
-        } else if (e instanceof FencedError || !hasMargin()) {
-          fence(e instanceof FencedError ? e : new FencedError(`lease renewal failed: ${(e as Error).message}`));
-        }
-      }
-    })();
-    renewal = run;
     try {
-      await run;
-    } finally {
-      if (renewal === run) renewal = undefined;
+      await hold(leaseGen);
+      if (!fenced && !closing) armDeadline();
+    } catch (e) {
+      if (fenced || closing || !(e instanceof ConflictError)) return;
+      fence(`lease renewal failed: ${e.message}`);
+      await tail;
+      await handOver();
     }
   };
-
-  const timer = setInterval(() => void renew(), renewEveryMs);
-  timer.unref?.();
+  const renewing = setInterval(() => {
+    renewal ??= renew().finally(() => (renewal = undefined));
+  }, renewEveryMs);
+  renewing.unref();
   armDeadline();
 
-  async function checkHeadAfterConflict(opId: string, context: string): Promise<ObjectMeta> {
-    let head: ObjectMeta | null;
-    try {
-      head = await objects.head(storeKey);
-    } catch (e) {
-      const err = new FencedError(`snapshot outcome unknown during ${context}: ${(e as Error).message}`);
-      fence(err);
-      throw err;
-    }
-    if (head?.opId === opId) return head;
-    const err = new FencedError(`snapshot updated by another writer during ${context}`);
-    fence(err);
-    throw err;
-  }
+  /** Whether the store there now is of the write `opId`, whose answer was lost: where it isn't, another has it. */
+  const landed = async (opId: string) => {
+    const head = await objects.head(storeKey).catch((e: Error) => {
+      throw fence(`snapshot outcome unknown: ${e.message}`);
+    });
+    if (head?.opId !== opId) throw fence("snapshot updated by another writer");
+    storeGen = head.generation;
+  };
 
-  async function settleOutcome(
-    beforeBytes: Uint8Array,
-    afterBytes: Uint8Array,
-    opId: string,
-    attemptsLeft: number,
-    delay: number,
-  ): Promise<ObjectMeta> {
-    // Never claim rollback while an earlier PUT against expectedGen may still land.
-    if (attemptsLeft > 0 && hasMargin()) {
-      await sleep(delay);
-      if (!hasMargin()) {
-        const err = new FencedError("lease margin exhausted while snapshot outcome was unknown");
-        fence(err);
-        throw err;
-      }
+  /** Upload `after` in place of `before`. */
+  const keep = async (before: Uint8Array, after: Uint8Array) => {
+    const opId = `${owner}-${crypto.randomUUID()}`;
+    for (let retries = 0; retries <= maxRetries; retries++) {
+      if (retries) await sleep(retryDelayMs * 2 ** (retries - 1));
+      if (!hasMargin()) break;
       try {
-        return await objects.put(storeKey, afterBytes, {
-          ifGenerationMatch: expectedGen,
-          contentType: "application/x-sqlite3",
-          opId,
-        });
+        return await putStore(after, opId);
       } catch (e) {
-        if (e instanceof RejectedError) return settleAbort(beforeBytes, opId);
-        if (e instanceof ConflictError) return checkHeadAfterConflict(opId, "retry");
-        return settleOutcome(beforeBytes, afterBytes, opId, attemptsLeft - 1, delay * 2);
-      }
-    }
-    return settleAbort(beforeBytes, opId);
-  }
-
-  async function settleAbort(beforeBytes: Uint8Array, opId: string): Promise<ObjectMeta> {
-    if (!hasMargin()) {
-      const err = new FencedError("lease margin exhausted while snapshot outcome was unknown");
-      fence(err);
-      throw err;
-    }
-    // Fence-out abort barrier: landing pre-write bytes on expectedGen guarantees any delayed PUT fails with 412.
-    try {
-      const barrier = await objects.put(storeKey, beforeBytes, {
-        ifGenerationMatch: expectedGen,
-        contentType: "application/x-sqlite3",
-        opId: `abort-${opId}`,
-      });
-      expectedGen = barrier.generation;
-      throw new AbortedError();
-    } catch (e) {
-      if (e instanceof AbortedError) throw e;
-      if (e instanceof ConflictError) return checkHeadAfterConflict(opId, "abort");
-      const err = new FencedError(`snapshot outcome unknown: ${(e as Error).message}`);
-      fence(err);
-      throw err;
-    }
-  }
-
-  async function runCommit<T>(mutate: (db: Database) => T): Promise<T> {
-    if (fenced) throw new FencedError();
-    if (!hasMargin()) {
-      const err = new FencedError("insufficient lease margin to start commit");
-      fence(err);
-      throw err;
-    }
-    const beforeBytes = active.serialize();
-    const staging = restore(beforeBytes, configure);
-    let result: T;
-    let afterBytes: Uint8Array;
-    try {
-      result = mutate(staging);
-      if (result != null && typeof (result as { then?: unknown }).then === "function") {
-        throw new Error("snapshot commit mutate() must be synchronous");
-      }
-      if (staging.inTransaction) throw new Error("snapshot commit mutate() left an open transaction");
-      afterBytes = staging.serialize();
-    } catch (e) {
-      staging.close();
-      throw e;
-    }
-    // Skip upload when bytes did not change (catches no-op writes/updates while keeping `pragma user_version` etc.).
-    if (Buffer.compare(beforeBytes, afterBytes) === 0) {
-      staging.close();
-      return result;
-    }
-
-    const opId = `${owner}-${++seq}-${crypto.randomUUID()}`;
-    let committed: ObjectMeta;
-    try {
-      committed = await objects.put(storeKey, afterBytes, {
-        ifGenerationMatch: expectedGen,
-        contentType: "application/x-sqlite3",
-        opId,
-      });
-    } catch (e) {
-      try {
+        if (e instanceof ConflictError) return landed(opId);
         if (e instanceof RejectedError) {
-          staging.close();
-          throw e;
+          if (!retries) throw e;
+          break; // this one was refused, but one before it may still land
         }
-        if (e instanceof ConflictError) committed = await checkHeadAfterConflict(opId, "commit");
-        else committed = await settleOutcome(beforeBytes, afterBytes, opId, maxRetries, retryDelayMs);
-      } catch (settleErr) {
-        staging.close();
-        throw settleErr;
       }
     }
+    if (!hasMargin()) throw fence("lease margin exhausted while snapshot outcome was unknown");
+    // what was before, put again: whatever is still on its way then finds another generation than it names
+    try {
+      await putStore(before, `abort-${opId}`);
+    } catch (e) {
+      if (e instanceof ConflictError) return landed(opId);
+      throw fence(`snapshot outcome unknown: ${(e as Error).message}`);
+    }
+    throw new AbortedError();
+  };
 
-    expectedGen = committed.generation;
-    const old = active;
-    active = staging;
-    old.close();
-    return result;
-  }
+  const change = async <T>(mutate: (db: Database) => T): Promise<T> => {
+    if (!hasMargin()) throw fence("insufficient lease margin to start commit");
+    const before = active.serialize();
+    let copy = opened(before, configure);
+    try {
+      const result = mutate(copy);
+      if (typeof (result as { then?: unknown } | null | undefined)?.then === "function")
+        throw new Error("snapshot commit mutate() must be synchronous");
+      if (copy.inTransaction) throw new Error("snapshot commit mutate() left an open transaction");
+      const after = copy.serialize();
+      if (!before.equals(after)) {
+        await keep(before, after);
+        [active, copy] = [copy, active]; // so what is closed is what was before
+      }
+      return result;
+    } finally {
+      copy.close();
+    }
+  };
 
   return {
     get db() {
@@ -482,7 +358,7 @@ export async function openSnapshotStore(objects: ObjectStore, opts: SnapshotOpti
     },
     commit<T>(mutate: (db: Database) => T): Promise<T> {
       if (closing || fenced) return Promise.reject(new FencedError());
-      const next = tail.then(() => runCommit(mutate));
+      const next = tail.then(() => change(mutate));
       tail = next.catch(() => {});
       return next;
     },
@@ -490,16 +366,12 @@ export async function openSnapshotStore(objects: ObjectStore, opts: SnapshotOpti
       if (closing) return;
       closing = true;
       stopTimers();
-      // Drain in-flight commit and renewal before yielding the lease or closing `active`.
       await tail;
       await renewal;
-      const shouldDelete = !fenced;
+      const held = !fenced;
       fenced = true;
-      if (shouldDelete) {
-        await objects.delete(leaseKey, leaseGen).catch(async (e) => {
-          if (e instanceof ConflictError) await deleteHandoff();
-        });
-      }
+      if (held)
+        await objects.delete(leaseKey, leaseGen).catch((e) => (e instanceof ConflictError ? handOver() : undefined));
       active.close();
     },
   };
@@ -511,257 +383,186 @@ export type GcsCredentials =
 
 export type GcsOptions = {
   bucket: string;
-  /** Optional prefix (e.g. `"catboat/"`). */
+  /** What each object's name begins with (`"catboat/"`). */
   prefix?: string;
-  /** OAuth2 bearer token supplier (overrides local ADC and Cloud Run metadata server). */
+  /** Gives a bearer token, in place of what `credentials` finds. */
   getToken?: () => Promise<string>;
-  /** Local ADC credential file path or parsed object, or `null` to skip local ADC lookup and use metadata server only. */
+  /** Google's credentials, or the path of their file. Unsaid, they are looked for: `GOOGLE_APPLICATION_CREDENTIALS`, then
+   * `gcloud`'s own. With none, or `null`, a token comes from the machine it runs on (Cloud Run's). */
   credentials?: string | GcsCredentials | null;
-  /** API endpoint base URL (defaults to `STORAGE_EMULATOR_HOST` when set, else `"https://storage.googleapis.com"`). */
+  /** Where the API is (default: `STORAGE_EMULATOR_HOST`, asked with no token, or Google's). */
   endpoint?: string;
-  /** Per-request timeout in ms (default: 10_000). */
+  /** How long a request may take, in ms (default: 10_000). */
   timeoutMs?: number;
-  /** Custom fetch override for tests. */
+  /** Another `fetch`, for a test. */
   fetch?: typeof globalThis.fetch;
 };
 
 const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
-const GCS_SCOPE = "https://www.googleapis.com/auth/devstorage.read_write";
+const METADATA_TOKEN_URL = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token";
 
-function normalizeEndpoint(raw: string) {
-  const trimmed = raw.replace(/\/$/, "");
-  return /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
-}
-
-function loadCredentials(opt: GcsOptions["credentials"]): GcsCredentials | null {
-  if (opt === null) return null;
-  if (opt && typeof opt === "object") return opt;
-  if (typeof opt === "string") return JSON.parse(readFileSync(opt, "utf8")) as GcsCredentials;
-  if (process.env.K_SERVICE) return null;
+function credentialsOf(given: GcsOptions["credentials"]): GcsCredentials | null {
+  if (typeof given === "object") return given;
+  if (given === undefined && process.env.K_SERVICE) return null;
   const path =
-    process.env.GOOGLE_APPLICATION_CREDENTIALS ||
-    join(homedir(), ".config", "gcloud", "application_default_credentials.json");
-  if (!existsSync(path)) return null;
+    given ??
+    (process.env.GOOGLE_APPLICATION_CREDENTIALS ||
+      join(homedir(), ".config", "gcloud", "application_default_credentials.json"));
+  if (given === undefined && !existsSync(path)) return null;
   return JSON.parse(readFileSync(path, "utf8")) as GcsCredentials;
 }
 
-function signServiceAccountJwt(sa: Extract<GcsCredentials, { type: "service_account" }>, tokenUri: string): string {
+/** What a service account signs to ask for a token. */
+function assertionOf(account: Extract<GcsCredentials, { type: "service_account" }>, aud: string): string {
   const iat = Math.floor(Date.now() / 1000);
-  const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
-  const payload = Buffer.from(
-    JSON.stringify({ iss: sa.client_email, scope: GCS_SCOPE, aud: tokenUri, iat, exp: iat + 3600 }),
-  ).toString("base64url");
-  const input = `${header}.${payload}`;
-  const sig = createSign("RSA-SHA256").update(input).sign(sa.private_key).toString("base64url");
-  return `${input}.${sig}`;
+  const scope = "https://www.googleapis.com/auth/devstorage.read_write";
+  const said = [
+    { alg: "RS256", typ: "JWT" },
+    { iss: account.client_email, scope, aud, iat, exp: iat + 3600 },
+  ]
+    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+    .join(".");
+  return `${said}.${sign("sha256", Buffer.from(said), account.private_key).toString("base64url")}`;
 }
 
-function gcsClient(opts: GcsOptions) {
-  const emulator = !opts.endpoint && process.env.STORAGE_EMULATOR_HOST ? process.env.STORAGE_EMULATOR_HOST : undefined;
-  const endpoint = normalizeEndpoint(opts.endpoint ?? emulator ?? "https://storage.googleapis.com");
-  const prefix = opts.prefix ?? "";
-  const timeoutMs = opts.timeoutMs ?? 10_000;
-  const doFetch = opts.fetch ?? globalThis.fetch;
-  const creds = opts.getToken || emulator ? null : loadCredentials(opts.credentials);
+/** How a token is asked for: what it is called where that fails, and the request. */
+function tokenRequest(creds: GcsCredentials | null): [what: string, url: string, init: RequestInit] {
+  if (!creds) return ["metadata token request", METADATA_TOKEN_URL, { headers: { "Metadata-Flavor": "Google" } }];
+  const post = (form: Record<string, string>) => ({ method: "POST", body: new URLSearchParams(form) });
+  if (creds.type === "authorized_user") {
+    const { client_id, client_secret, refresh_token } = creds;
+    const form = { grant_type: "refresh_token", client_id, client_secret, refresh_token };
+    return ["ADC refresh token request", OAUTH_TOKEN_URL, post(form)];
+  }
+  if (creds.type === "service_account") {
+    const url = creds.token_uri || OAUTH_TOKEN_URL;
+    const form = { grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: assertionOf(creds, url) };
+    return ["service account token request", url, post(form)];
+  }
+  throw new Error(`unsupported GCS credentials type: ${String((creds as { type?: unknown }).type)}`);
+}
 
-  let cachedToken: { value: string; expiresAt: number } | undefined;
-  const fetchToken = async (): Promise<string> => {
-    if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
-    let res: Response;
-    let label: string;
-    if (creds?.type === "authorized_user") {
-      label = "ADC refresh token";
-      res = await doFetch(OAUTH_TOKEN_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          grant_type: "refresh_token",
-          client_id: creds.client_id,
-          client_secret: creds.client_secret,
-          refresh_token: creds.refresh_token,
-        }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-    } else if (creds?.type === "service_account") {
-      label = "service account token";
-      const tokenUri = creds.token_uri || OAUTH_TOKEN_URL;
-      res = await doFetch(tokenUri, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-          assertion: signServiceAccountJwt(creds, tokenUri),
-        }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-    } else if (creds) {
-      throw new Error(`unsupported GCS credentials type: ${String((creds as { type?: unknown }).type)}`);
-    } else {
-      label = "metadata token";
-      res = await doFetch(
-        "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
-        { headers: { "Metadata-Flavor": "Google" }, signal: AbortSignal.timeout(timeoutMs) },
-      );
-    }
-    if (!res.ok) throw new Error(`${label} request failed (${res.status}): ${await res.text()}`);
-    const json = (await res.json()) as { access_token: string; expires_in?: number };
-    cachedToken = { value: json.access_token, expiresAt: Date.now() + (json.expires_in ?? 300) * 1000 };
-    return json.access_token;
-  };
-  const getToken = opts.getToken ?? fetchToken;
+/** The bucket, asked by Google's JSON API. */
+function bucketOf({ bucket, prefix = "", timeoutMs = 10_000, fetch = globalThis.fetch, ...opts }: GcsOptions) {
+  const emulator = opts.endpoint ? undefined : process.env.STORAGE_EMULATOR_HOST;
+  const said = (opts.endpoint ?? (emulator || "https://storage.googleapis.com")).replace(/\/$/, "");
+  const endpoint = /^https?:\/\//i.test(said) ? said : `http://${said}`;
+  const creds = opts.getToken || emulator ? null : credentialsOf(opts.credentials);
 
-  const objectUrl = (key: string) =>
-    `${endpoint}/storage/v1/b/${encodeURIComponent(opts.bucket)}/o/${encodeURIComponent(prefix + key)}`;
-  const uploadUrl = (ifGenerationMatch: string) =>
-    `${endpoint}/upload/storage/v1/b/${encodeURIComponent(opts.bucket)}/o?uploadType=multipart&ifGenerationMatch=${encodeURIComponent(ifGenerationMatch)}`;
-  const mediaUploadUrl = (key: string) =>
-    `${endpoint}/upload/storage/v1/b/${encodeURIComponent(opts.bucket)}/o?uploadType=media&name=${encodeURIComponent(prefix + key)}`;
-
-  const authHeaders = async (): Promise<Record<string, string>> =>
-    emulator && !opts.getToken ? {} : { Authorization: `Bearer ${await getToken()}` };
-  const failStatus = async (label: string, res: Response) => {
+  const send = (url: string, init: RequestInit) => fetch(url, { signal: AbortSignal.timeout(timeoutMs), ...init });
+  const checked = async (what: string, res: Response) => {
+    if (res.ok) return res;
+    if (res.status === 412) throw new ConflictError();
     const detail = await res.text().catch(() => "");
-    return new Error(`${label} failed (${res.status})${detail ? `: ${detail}` : ""}`);
+    const message = `${what} failed (${res.status})${detail && `: ${detail}`}`;
+    throw [400, 401, 403].includes(res.status) ? new RejectedError(message, res.status) : new Error(message);
   };
 
-  return { prefix, timeoutMs, doFetch, objectUrl, uploadUrl, mediaUploadUrl, authHeaders, failStatus };
-}
+  let token = { value: "", expiresAt: 0 };
+  const newToken = async () => {
+    if (token.expiresAt <= Date.now() + 60_000) {
+      const [what, url, init] = tokenRequest(creds);
+      const res = await checked(what, await send(url, init));
+      const { access_token, expires_in = 300 } = (await res.json()) as { access_token: string; expires_in?: number };
+      token = { value: access_token, expiresAt: Date.now() + expires_in * 1000 };
+    }
+    return token.value;
+  };
+  const getToken = opts.getToken ?? (emulator ? undefined : newToken);
 
-/** Google Cloud Storage JSON API implementation of `ObjectStore` using `uploadType=multipart` and `ifGenerationMatch`. */
-export function gcsObjectStore(opts: GcsOptions): ObjectStore {
-  const { prefix, timeoutMs, doFetch, objectUrl, uploadUrl, authHeaders, failStatus } = gcsClient(opts);
-  const metaOf = (json: { generation: string; metadata?: Record<string, string> }): ObjectMeta => ({
-    generation: json.generation,
-    ...(json.metadata?.opId ? { opId: json.metadata.opId } : {}),
-  });
-
+  const request = async (url: string, { headers, ...init }: Asked = {}) =>
+    send(url, { ...init, headers: { ...headers, ...(getToken && { Authorization: `Bearer ${await getToken()}` }) } });
+  const within = `storage/v1/b/${encodeURIComponent(bucket)}/o`;
   return {
-    async head(key) {
-      const res = await doFetch(objectUrl(key), {
-        headers: await authHeaders(),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (res.status === 404) return null;
-      if (!res.ok) throw await failStatus("GCS head", res);
-      return metaOf((await res.json()) as { generation: string; metadata?: Record<string, string> });
+    /** What the bucket calls `key`. */
+    nameOf: (key: string) => prefix + key,
+    objectUrl: (key: string) => `${endpoint}/${within}/${encodeURIComponent(prefix + key)}`,
+    uploadUrl: `${endpoint}/upload/${within}`,
+    ask: async (what: string, url: string, init?: Asked) => checked(what, await request(url, init)),
+    /** As `ask`, for what may not be there: `null` then. */
+    find: async (what: string, url: string, init?: Asked) => {
+      const res = await request(url, init);
+      return res.status === 404 ? null : checked(what, res);
     },
+  };
+}
+type Asked = Omit<RequestInit, "headers"> & { headers?: Record<string, string> };
+
+type GcsObject = { generation: string; metadata?: { opId?: string } };
+const metaOf = async (res: Response): Promise<ObjectMeta> => {
+  const { generation, metadata } = (await res.json()) as GcsObject;
+  return { generation, opId: metadata?.opId };
+};
+
+/** A bucket of Google Cloud Storage, for `openSnapshotStore` or `snapshotApp`. */
+export function gcsObjectStore(opts: GcsOptions): ObjectStore {
+  const { nameOf, objectUrl, uploadUrl, ask, find } = bucketOf(opts);
+  const head = async (key: string) => {
+    const res = await find("GCS head", objectUrl(key));
+    return res && metaOf(res);
+  };
+  return {
+    head,
     async get(key) {
-      const headers = await authHeaders();
-      const metaRes = await doFetch(objectUrl(key), { headers, signal: AbortSignal.timeout(timeoutMs) });
-      if (metaRes.status === 404) return null;
-      if (!metaRes.ok) throw await failStatus("GCS metadata get", metaRes);
-      const meta = metaOf((await metaRes.json()) as { generation: string; metadata?: Record<string, string> });
-      const dataRes = await doFetch(`${objectUrl(key)}?alt=media&generation=${encodeURIComponent(meta.generation)}`, {
-        headers,
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      // A 404 on a pinned generation we just read means the object moved on; never masquerade as an empty store.
-      if (!dataRes.ok) throw await failStatus("GCS media get", dataRes);
-      return { ...meta, bytes: new Uint8Array(await dataRes.arrayBuffer()) };
+      const meta = await head(key);
+      if (!meta) return null;
+      // asked for by its generation: where that has gone, another took its place, and the store isn't empty
+      const res = await ask("GCS get", `${objectUrl(key)}?alt=media&generation=${encodeURIComponent(meta.generation)}`);
+      return { ...meta, bytes: await res.bytes() };
     },
     async put(key, bytes, { ifGenerationMatch, contentType = "application/octet-stream", opId }) {
       const boundary = `catboat-${crypto.randomUUID()}`;
-      const metaPart = JSON.stringify({
-        name: prefix + key,
-        contentType,
-        ...(opId ? { metadata: { opId } } : {}),
-      });
-      const head = encoder.encode(
-        `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metaPart}\r\n` +
-          `--${boundary}\r\nContent-Type: ${contentType}\r\n\r\n`,
-      );
-      const tail = encoder.encode(`\r\n--${boundary}--`);
-      const body = new Uint8Array(head.length + bytes.length + tail.length);
-      body.set(head, 0);
-      body.set(bytes, head.length);
-      body.set(tail, head.length + bytes.length);
-      const res = await doFetch(uploadUrl(ifGenerationMatch), {
-        method: "POST",
-        headers: {
-          ...(await authHeaders()),
-          "Content-Type": `multipart/related; boundary=${boundary}`,
-        },
-        body,
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (res.status === 412) throw new ConflictError();
-      if (res.status === 400 || res.status === 401 || res.status === 403) {
-        throw new RejectedError((await failStatus("GCS put", res)).message, res.status);
-      }
-      if (!res.ok) throw await failStatus("GCS put", res);
-      return metaOf((await res.json()) as { generation: string; metadata?: Record<string, string> });
+      const about = JSON.stringify({ name: nameOf(key), contentType, metadata: { opId } });
+      const body = Buffer.concat([
+        Buffer.from(
+          `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${about}\r\n` +
+            `--${boundary}\r\nContent-Type: ${contentType}\r\n\r\n`,
+        ),
+        bytes,
+        Buffer.from(`\r\n--${boundary}--`),
+      ]);
+      const url = `${uploadUrl}?uploadType=multipart&ifGenerationMatch=${encodeURIComponent(ifGenerationMatch)}`;
+      const headers = { "Content-Type": `multipart/related; boundary=${boundary}` };
+      return metaOf(await ask("GCS put", url, { method: "POST", headers, body }));
     },
     async delete(key, ifGenerationMatch) {
-      const res = await doFetch(`${objectUrl(key)}?ifGenerationMatch=${encodeURIComponent(ifGenerationMatch)}`, {
-        method: "DELETE",
-        headers: await authHeaders(),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (res.status === 404) return;
-      if (res.status === 412) throw new ConflictError();
-      if (!res.ok) throw await failStatus("GCS delete", res);
+      const url = `${objectUrl(key)}?ifGenerationMatch=${encodeURIComponent(ifGenerationMatch)}`;
+      await find("GCS delete", url, { method: "DELETE" });
     },
   };
 }
 
-/** Google Cloud Storage JSON API `Store` adapter for `catboat/files` (shares keyless auth with `gcsObjectStore`). */
+/** A bucket of Google Cloud Storage, to keep files in (`files({ store })`). */
 export function gcsFileStore(opts: GcsOptions): Store {
-  const { timeoutMs, doFetch, objectUrl, mediaUploadUrl, authHeaders, failStatus } = gcsClient(opts);
+  const { nameOf, objectUrl, uploadUrl, ask, find } = bucketOf(opts);
   return {
-    file(name: string) {
-      return {
-        async exists() {
-          const res = await doFetch(objectUrl(name), {
-            headers: await authHeaders(),
-            signal: AbortSignal.timeout(timeoutMs),
-          });
-          if (res.status === 404) return false;
-          if (!res.ok) throw await failStatus("GCS file exists", res);
-          return true;
-        },
-        async write(data: Uint8Array, options?: { type?: string }) {
-          const res = await doFetch(mediaUploadUrl(name), {
-            method: "POST",
-            headers: { ...(await authHeaders()), "Content-Type": options?.type || "application/octet-stream" },
-            body: new Uint8Array(data),
-            signal: AbortSignal.timeout(timeoutMs),
-          });
-          if (!res.ok) throw await failStatus("GCS file write", res);
-          return data.byteLength;
-        },
-        stream() {
-          const ac = new AbortController();
-          let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-          return new ReadableStream<Uint8Array>({
-            async pull(controller) {
-              if (!reader) {
-                const res = await doFetch(`${objectUrl(name)}?alt=media`, {
-                  headers: await authHeaders(),
-                  signal: ac.signal,
-                });
-                if (!res.ok || !res.body) throw await failStatus("GCS file get", res);
-                reader = res.body.getReader();
-              }
-              const { done, value } = await reader.read();
-              if (done) controller.close();
-              else controller.enqueue(value);
-            },
-            cancel() {
-              ac.abort();
-              return reader?.cancel();
-            },
-          });
-        },
-        async delete() {
-          const res = await doFetch(objectUrl(name), {
-            method: "DELETE",
-            headers: await authHeaders(),
-            signal: AbortSignal.timeout(timeoutMs),
-          });
-          if (res.status === 404) return;
-          if (!res.ok) throw await failStatus("GCS file delete", res);
-        },
-      };
-    },
+    file: (name) => ({
+      exists: async () => (await find("GCS file exists", objectUrl(name))) !== null,
+      async write(data: Uint8Array<ArrayBuffer>, options?: { type?: string }) {
+        const url = `${uploadUrl}?uploadType=media&name=${encodeURIComponent(nameOf(name))}`;
+        const headers = { "Content-Type": options?.type || "application/octet-stream" };
+        await ask("GCS file write", url, { method: "POST", headers, body: data });
+        return data.byteLength;
+      },
+      stream() {
+        // no timeout: a large file is read for as long as whoever asked for it reads
+        const stop = new AbortController();
+        let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+        return new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            reader ??= (
+              await ask("GCS file get", `${objectUrl(name)}?alt=media`, { signal: stop.signal })
+            ).body!.getReader();
+            const { done, value } = await reader.read();
+            if (done) controller.close();
+            else controller.enqueue(value);
+          },
+          cancel: () => stop.abort(),
+        });
+      },
+      async delete() {
+        await find("GCS file delete", objectUrl(name), { method: "DELETE" });
+      },
+    }),
   };
 }

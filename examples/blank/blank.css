@@ -111,12 +111,15 @@ body:has(the-members:not(#shell-members)) #shell-members {
 @media (pointer: coarse) {
   #assemblies-btn,
   #trail-btn,
-  #start-copy {
+  #start-copy,
+  #start-pages-links a {
     min-block-size: 44px;
   }
 }
-/* nothing approved yet: the way in for an agent, mid-page, its command taken whole with one click */
-#start {
+/* nothing approved yet: the way in for an agent, mid-page, its command taken whole with one click; and at an address
+   the app has no page for, links to those it has */
+#start,
+#start-pages {
   grid-column: 1 / -1;
   box-sizing: border-box;
   inline-size: 100%;
@@ -124,12 +127,26 @@ body:has(the-members:not(#shell-members)) #shell-members {
   margin: 15dvh auto 0;
   padding-inline: 1rem;
 }
-#start[hidden] {
+#start[hidden],
+#start-pages[hidden] {
   display: none;
 }
-#start-title {
+#start-title,
+#start-pages-title {
   margin: 0 0 0.5rem;
   font-size: 1.25rem;
+}
+#start-pages-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+}
+#start-pages-links a {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--target);
+  color: inherit;
+  text-decoration: underline;
 }
 #start-add {
   display: block;

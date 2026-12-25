@@ -1,17 +1,14 @@
-// A member's credentials, and what their fetch sources reach with them. A credential is what a service asks for (an
-// API key, a bearer token), kept by its name for the member who gave it: the host it goes to, and where it goes there
-// (a header, or a query parameter), with its value sealed as sign-in tokens are (`src/seal.ts`: encrypted with the
-// store's secret, kept as given without one). It is given at the member's own page and never said again, to a page, a
-// cell or an agent: what is told of one is its name, its host and where it goes. Where it goes is changed with its
-// value left out, which keeps the one given, for the same host. A fetch source names it, and the server puts it in the
-// request, to that host alone and over https. A post source sends what a cell holds, and may be charged for, so it
-// takes a credential only where the member said, as they gave it, that it may post (`posts`).
-// A fetch reaches only a public address: never the server's own, or its network's; and the address it found public,
-// not one its name answers when asked again.
+// A member's credentials, and what their sources reach with them. A credential is what a service asks for (an API key, a
+// bearer token), kept by its name for the member who gave it: the host it goes to, and where it goes there (a header, or a
+// query parameter), with its value sealed (`src/seal.ts`) and never said again, to a page, a cell or an agent. The server
+// puts it in what a source asks, to that host alone and over https; and in what one posts only where the member said, as
+// they gave it, that it may (`posts`), as a post sends what a cell holds, and may be charged for.
+//
+// A source reaches only a public address: never the server's own, or its network's; and the address it found public, not
+// one its name answers when asked again.
 import type { Database } from "bun:sqlite";
 
 import { readBounded } from "./files.ts";
-import { forward, has } from "./forward.ts";
 import type { Json } from "./shinko/formula.ts";
 import type { Sent } from "./sources.ts";
 
@@ -32,8 +29,7 @@ export type Net = {
 };
 export const NET: Net = { fetch: (url, init) => fetch(url, init), lookup: (host) => Bun.dns.lookup(host) };
 
-/** The most a cell holds, as JSON in bytes, and so the most read of an answer (a member's own write is held to it by
- * `compute.sql`). */
+/** The most a cell holds, as JSON in bytes (as `src/compute.sql` has it), and so the most read of an answer. */
 export const MAX_VALUE = 5 << 20;
 /** How long a fetch waits for its answer, and a post, whose service may think before it says anything. */
 const WAIT = 10_000;
@@ -52,7 +48,7 @@ export class Again extends Error {
   }
 }
 /** What is said where a service wouldn't take the credential itself, and the statuses it says so by: a source that says it
- * is asked again once its credential is changed (`src/compute.ts`). */
+ * is run again once its credential is changed (`credentialWritten`). */
 export const REFUSED = "it refused the credential";
 const REFUSES = new Set([401, 403]);
 /** What Bun says of an address it couldn't connect to, before anything was sent: another of the host's is tried. */
@@ -69,23 +65,15 @@ export type Told = { name: string; host: string; header?: string; query?: string
 
 /** The credentials' table: each kept by its member and name, and an address it is asked to be checked at (`checking`)
  * and how one last answered it (`checked`). */
-export function credentialTables(db: Database, step = forward(db)) {
+export const credentialTables = (db: Database) =>
   db.run(`create table if not exists catboat_compute_credential (who text not null, name text not null,
     host text not null, header text, query text, value text not null, checking text, checked text,
     posts integer not null default 0, primary key (who, name))`);
-  step("compute's credentials are checked, and may post", () => {
-    if (!has(db, "catboat_compute_credential", "checked"))
-      db.run(`alter table catboat_compute_credential add column checking text;
-        alter table catboat_compute_credential add column checked text`);
-    if (!has(db, "catboat_compute_credential", "posts"))
-      db.run(`alter table catboat_compute_credential add column posts integer not null default 0`);
-  });
-}
 
 const NAME = /^[\w-]{1,40}$/;
 const HEADER = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-/** Headers the server says itself, of what it sends and to whom: no credential goes in one. */
-const SERVER_SAYS = /^(host|content-type|content-length|connection|transfer-encoding)$/i;
+/** Headers the server says itself, of what it sends and to whom: no credential goes in one, and no post says one. */
+export const SERVER_SAYS = /^(host|content-type|content-length|connection|transfer-encoding)$/i;
 
 type Kept = {
   name: string;
@@ -134,8 +122,8 @@ export function given(name: unknown, said: unknown, was?: (name: string) => Kept
   return { ...place, value };
 }
 
-/** A member's credentials: tell what they have, open one, fetch or post with one, and check one. (One is kept, changed and
- * forgotten through the `credentials` doc, `src/compute.sql`.) */
+/** A member's credentials: tell what they have, open one, fetch or post with one, and check one. They are kept, changed and
+ * forgotten through the `credentials` doc (`src/compute.sql`). */
 export function credentials(db: () => Database, net: Net = NET) {
   const told = (who: string): Told[] =>
     db()
@@ -161,7 +149,6 @@ export function credentials(db: () => Database, net: Net = NET) {
     return kept && { ...kept, posts: !!kept.posts };
   };
 
-  /** A credential of `who`'s, by its name, its value opened. */
   function opened(who: string, name: string): Kept {
     const kept = keptAs(who, name);
     if (!kept) throw new Error(none(name));
@@ -174,17 +161,14 @@ export function credentials(db: () => Database, net: Net = NET) {
     return kept ? heldBack(kept) : none(name);
   }
 
-  /** What `url` answers, asked with a credential where one is given, or posted `sent`: to a public address alone, its
-   * credential to its own host over https, and what goes wrong said by its host alone (the address may carry the
-   * credential). */
+  /** Ask `url`, with a credential where one is given, which goes to its own host alone, over https; or post it `sent`. */
   async function asked(url: unknown, kept?: Kept, sent?: Sent) {
     const at = typeof url === "string" && URL.canParse(url) ? new URL(url) : undefined;
     if (!at || (at.protocol !== "https:" && at.protocol !== "http:"))
       throw new Error("url is an http or https address");
-    // what a post says beside its body, then what the server says of it: the credential's own header is the credential.
-    // A header is one by its name whatever its case, so each put replaces one said before in another. It says it is
-    // catboat asking: some servers refuse what `fetch` says of itself (Bun's name and version)
+    // some servers refuse what `fetch` says of itself (Bun's name and version)
     const headers: Record<string, string> = { "User-Agent": "catboat" };
+    // a header is one by its name whatever its case: what is put later stands, and the credential's is the credential
     const put = (name: string, value: string) => {
       for (const had of Object.keys(headers)) if (had.toLowerCase() === name.toLowerCase()) delete headers[had];
       headers[name] = value;
@@ -202,40 +186,50 @@ export function credentials(db: () => Database, net: Net = NET) {
       else at.searchParams.set(kept.query!, kept.value);
     }
     const host = at.hostname.replace(/^\[|\]$/g, "");
-    const addresses = isIP(host) ? [host] : (await net.lookup(host).catch(() => [])).map((a) => a.address);
+    const named = !isIP(host);
+    const addresses = named ? (await net.lookup(host).catch(() => [])).map((a) => a.address) : [host];
     if (!addresses.length) throw new Again(`${at.hostname} can't be found`);
     if (!addresses.every(isPublic)) throw new Error(`${at.hostname} is not a public address`);
-    // the address checked is the one reached: a name looked up again could answer another, private one. Its name goes
-    // as the Host, and is what the certificate is checked against. Each address is tried in turn until one is reached
-    // (a host may say an IPv6 address first that this machine can't reach), all within the one wait
-    const tls = isIP(host) ? undefined : { serverName: host };
-    if (tls) put("Host", at.host);
-    const wait = sent ? POST_WAIT : WAIT;
-    const signal = AbortSignal.timeout(wait);
+    if (named) put("Host", at.host);
     // a post that was sent and not answered may have been done: it is never one to ask again unsaid
     const had = sent ? ": it may have had what was posted, and charged for it" : "";
-    for (let n = 0; ; n++) {
+    return {
+      at,
+      had,
+      answer: await reached(at, addresses, { headers, had, body: sent?.body, name: named ? host : undefined }),
+    };
+  }
+
+  /** What `at` answers at the first of its `addresses` that is reached (a host may say an IPv6 one first that this machine
+   * can't reach), all within one wait. The address asked is one of those checked, as a name looked up again could answer a
+   * private one: its `name` is what the certificate is checked against. What goes wrong is said by its host alone, as an
+   * error may say the address, and that the credential. */
+  async function reached(
+    at: URL,
+    addresses: string[],
+    { headers, had, body, name }: { headers: Record<string, string>; had: string; body?: string; name?: string },
+  ) {
+    const wait = body === undefined ? WAIT : POST_WAIT;
+    const signal = AbortSignal.timeout(wait);
+    for (const address of addresses) {
       const to = new URL(at);
-      const address = addresses[n]!;
-      if (tls) to.hostname = address.includes(":") ? `[${address}]` : address;
-      // what went wrong is said by its host alone: the error may say the address, and the address the credential
+      if (name) to.hostname = address.includes(":") ? `[${address}]` : address;
       const answer = await net
         .fetch(to, {
-          ...(sent && { method: "POST" as const, body: sent.body }),
+          ...(body !== undefined && { method: "POST" as const, body }),
           headers,
-          ...(tls && { tls }),
+          ...(name && { tls: { serverName: name } }),
           redirect: "error",
           signal,
         })
-        .catch((e: Error) => e);
-      if (!(answer instanceof Error)) return { at, answer, had };
+        .catch((e: Error & { code?: string }) => e);
+      if (!(answer instanceof Error)) return answer;
       if (answer.name === "TimeoutError") throw new Error(`${at.host} didn't answer in ${wait / 1000} s${had}`);
-      // the next address is tried only where this one couldn't be connected to: one that was may have had what was
-      // sent (a post, once an address), and answered otherwise than yes (a redirect, a certificate)
-      const unconnected = UNCONNECTED.has((answer as Error & { code?: string }).code ?? "");
-      if (!unconnected) throw new Error(`${at.host} couldn't be reached${had}`);
-      if (n === addresses.length - 1) throw new Again(`${at.host} couldn't be reached`);
+      // the next is tried only where this one couldn't be connected to: one that was may have had what was sent (a post,
+      // once an address), and answered otherwise than yes (a redirect, a certificate)
+      if (!UNCONNECTED.has(answer.code ?? "")) throw new Error(`${at.host} couldn't be reached${had}`);
     }
+    throw new Again(`${at.host} couldn't be reached`);
   }
 
   /** What `url` answers, as JSON (or its text), fetched for `who`, or posted `sent`, with their credential `name` if
@@ -248,7 +242,7 @@ export function credentials(db: () => Database, net: Net = NET) {
       if (!BUSY.has(answer.status)) throw new Error(said);
       throw new Again(said, waitOf(answer.headers.get("Retry-After")));
     }
-    // read as it comes, and stopped once it is more than a value may hold, counted in bytes
+    // read as it comes, and stopped once it is more than a value may hold
     const bytes = answer.body
       ? await readBounded(answer.body, MAX_VALUE).catch(() => {
           throw new Error(`${at.host} stopped as it answered${had}`);
@@ -263,13 +257,11 @@ export function credentials(db: () => Database, net: Net = NET) {
     }
   }
 
-  /** How `url` answers a credential kept by its name, to find a mistake before a source runs on it: its status
-   * alone, never what it says, which may say the credential again. */
+  /** How `url` answers a credential, so a mistake is found before a source runs on it: its status alone, never what it
+   * says, which may say the credential again. */
   async function check(who: string, name: string, url: unknown) {
     const { at, answer } = await asked(url, opened(who, name));
     await answer.body?.cancel();
-    // answered otherwise than yes, it didn't work, and is said as a refusal is, as a fetch's is: of the credential, or
-    // of the address alone (a page that isn't there), which says nothing of the credential
     const said = `${at.host} answered ${answer.status}${answer.statusText ? ` ${answer.statusText}` : ""}`;
     if (answer.ok) return said;
     if (REFUSES.has(answer.status)) throw new Error(`${said}: ${REFUSED}`);

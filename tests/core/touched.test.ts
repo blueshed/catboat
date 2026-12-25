@@ -10,16 +10,14 @@ import { catboat, Unchanged } from "catboat";
 import { fileTables } from "catboat/files";
 import { members } from "catboat/members";
 
-import sql from "../../examples/lists/lists.sql" with { type: "text" };
-import tables from "../../examples/lists/lists.tables.sql" with { type: "text" };
+import sql from "../../examples/lists/lists.migration.sql" with { type: "text" };
 import { hash, name, rev } from "../../src/delta.ts";
 import { health } from "../../src/touched.ts";
 
 function start() {
   const db = new Database(":memory:");
   fileTables(db);
-  db.run(tables);
-  members(db, sql, { root: "foo" });
+  members(db, "", { migrations: { lists: sql }, root: "foo" });
   db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
   db.run(`insert into list (id, name, maker) values (1, 'Food', 1), (2, 'Tools', 2)`);
   db.run(`insert into share (list, member) values (1, 2)`);
@@ -137,8 +135,7 @@ test("a write by another connection to the store asks every open doc again, as n
     const db = new Database(file);
     db.run(`pragma journal_mode = wal`);
     fileTables(db);
-    db.run(tables);
-    members(db, sql, { root: "foo" });
+    members(db, "", { migrations: { lists: sql }, root: "foo" });
     db.run(`insert into list (id, name, maker) values (1, 'Food', 1)`);
     const s = catboat(db);
     s.open(1, "lists");
@@ -151,7 +148,7 @@ test("a write by another connection to the store asks every open doc again, as n
     expect(behind(db, s)).toEqual([]);
     // and then only what this connection writes
     expect(asked(db, () => s.changed())).toEqual([]);
-    // once a write is told, another hand's write is still seen, and a write here still taken (todo 155)
+    // once a write is told, another hand's write is still seen, and a write here still taken
     s.write(1, { doc: "list/1", kind: "the-list", key: 1, fields: { name: "Food" } });
     const again = new Database(file);
     again.run(`update list set name = 'Food again' where id = 1`);
@@ -195,7 +192,7 @@ test("a view made again while its doc is open: each thing is told by what it say
   expect(behind(db, s)).toEqual([]);
 });
 
-test("a write finds its thing by its key's index: the number its words say plainly, or the words (todo 159)", () => {
+test("a write finds its thing by its key's index: the number its words say plainly, or the words", () => {
   const db = new Database(":memory:");
   db.run(`create table tag (id primary key, text)`);
   const rule = `create trigger tag_text instead of update on doc_tags begin
@@ -268,7 +265,7 @@ test("the health of a store's doc views, as the trial says it: parts, places, th
     "doc_g: one part, no sort.",
     "doc_h: one part, no sort, reads every row of keyed.",
     "doc_i: one part, no sort, reads every row of empty.",
-    // a date of a column alone reads no clock; one asked of 'now' does (review 025)
+    // a date of a column alone reads no clock; one asked of 'now' does
     "doc_j: one part, no sort.",
     "doc_k: one part, no sort, may read the clock.",
     "doc_l: one part, no sort, reads every row of firm.",
@@ -286,14 +283,14 @@ test("the health of a store's doc views, as the trial says it: parts, places, th
   expect(health(db)).toEndWith("A part reads what no trigger notes, and is asked again at every write.");
 });
 
-test("a who said as a number or as its words is one who: opened, read, listed and written alike (todo 165)", () => {
+test("a who said as a number or as its words is one who: opened, read, listed and written alike", async () => {
   const { db, s } = start();
   const id = (db.query(`select id from item where text = 'milk'`).get() as { id: number }).id;
   // Sam, 2 in the view, said as words: one doc open, told as Root's write is
   expect(s.open("2", "list/1")).toEqual(s.read(2, "list/1"));
   expect(s.heard().find((h) => h.who === 2 && h.doc === "list/1")?.n).toBe(2);
   expect(s.list("2")).toEqual(s.list(2));
-  expect(s.holds("2", "list/1", "milk")).toBe(true);
+  expect(await s.holdsAsync("2", "list/1", "milk")).toBe(true);
   expect(
     s.write("1", { doc: "list/1", kind: "an-item", key: String(id), fields: { text: "oat milk" } }),
   ).toContainEqual(
@@ -309,7 +306,7 @@ test("a who said as a number or as its words is one who: opened, read, listed an
   expect([typeof agent, s.read(agent, "list/1")]).toEqual(["string", s.read(1, "list/1")]);
 });
 
-test("staged no-op writes throw Unchanged without firing recorders; staged real writes and deleting the last row succeed (todo 184)", () => {
+test("staged no-op writes throw Unchanged without firing recorders; staged real writes and deleting the last row succeed", () => {
   const db = new Database(":memory:");
   db.run(`create table piece (id integer primary key, x integer not null);
     create table stride (piece integer not null, x integer);`);
@@ -387,7 +384,7 @@ test("staged no-op writes throw Unchanged without firing recorders; staged real 
   expect(() => s.write(1, { doc: "scratch", kind: "an-item", key: 1, fields: { v: "a" } })).toThrow(Unchanged);
   expect(asked(db, () => s.changed())).toEqual(["doc_board", "doc_members"]);
 
-  // writing to an FTS5 virtual table (no temp trigger fires, changes() > 0) counts as real, both directly and staged (todo 188)
+  // writing to an FTS5 virtual table (no temp trigger fires, changes() > 0) counts as real, both directly and staged
   db.run(`create virtual table fts using fts5 (text);
     create table ask_fts (text);
     create view doc_fts (who, doc, kind, key, fields) as
@@ -407,7 +404,7 @@ test("staged no-op writes throw Unchanged without firing recorders; staged real 
   s.open(1, "fts");
   s.open(1, "scratch");
   s.open(1, "members");
-  // writing to FTS5 re-asks only blind parts (`reads == null`), not unrelated `doc_scratch` or `doc_members` (todo 310)
+  // writing to FTS5 re-asks only blind parts (`reads == null`), not unrelated `doc_scratch` or `doc_members`
   const askedFts = asked(db, () => {
     const added = s.write(1, { doc: "fts", kind: "a-word", fields: { text: "hello" } });
     expect(added).toContainEqual(expect.objectContaining({ doc: "fts", kind: "a-word", fields: { text: "hello" } }));

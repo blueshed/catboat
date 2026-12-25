@@ -1,21 +1,15 @@
-// The eight patterns (`examples/assemblies/patterns/`), each written into one blank page through its door as an
+// The eight patterns (`examples/assemblies/patterns.ts`), each written into one blank page through its door as an
 // assembly of its own, tried, and approved by the first member, as a person approves one on their page; then each
 // one's rules, written as Peter and Sam, and what each is told; and chat's page in happy-dom, a room joined and
 // something said in it.
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-
-import { folder } from "catboat/files";
+import { beforeAll, expect, test } from "bun:test";
 
 import { callTool } from "../../examples/assemblies/as-code.ts";
 import { assembly, PATTERNS, write } from "../../examples/assemblies/patterns.ts";
-import { blank } from "../../examples/blank/server.ts";
-import { browser, enter, leave, part, states, type, until } from "../dom.ts";
+import { part, states, type, until } from "../dom.ts";
+import { opened, started } from "./started.ts";
 
-const dir = `${tmpdir()}/catboat-blank-patterns-${process.pid}`;
-const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
-const at = `http://localhost:${server.port}`;
+const { db, s, at, door, tried, approved } = started("patterns");
 let sam = 0;
 
 /** A write, as who: "" once done, or its refusal's words. */
@@ -29,29 +23,19 @@ const as = (who: number, doc: string, kind: string, fields: object | null, key?:
 };
 /** A doc's things of a kind, as who reads it. */
 const read = (who: number, doc: string, kind: string) => s.read(who, doc).filter((t) => t.kind === kind);
-const tested = (key: number) =>
-  db.query<{ tested: string }, [number]>(`select tested from catboat_assembly where id = ?`).get(key);
 
 beforeAll(async () => {
   for (const name of PATTERNS) {
-    const { key } = (JSON.parse(await write(`${at}${writer}`, name)) as { key: number }[])[0]!;
-    await until(() => tested(key)?.tested, `${name} tested`);
-    expect(tested(key)!.tested).toStartWith("It runs on a copy of the store, and a start after it. No row is lost.");
+    const told = await write(door, name);
+    expect((await tried(told)).tested).toStartWith(
+      "It runs on a copy of the store, and a start after it. No row is lost.",
+    );
     // each written and approved in turn, on the app as it is
-    const { version } = s.read(1, "assemblies").find((t) => t.key === key)!.fields as { version: number };
-    s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approve: { draft: 1, version } } });
+    await approved(told);
   }
-  s.close(1, ["assemblies"]);
   s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Peter" } });
   s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
   sam = db.query<{ id: number }, []>(`select id from member where name = 'Sam'`).get()!.id;
-});
-afterAll(async () => {
-  await leave();
-  await server.stop(true);
-  db.close();
-  rmSync(dir, { recursive: true, force: true });
-  for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
 });
 
 test("each stands beside the others, and what an agent is told has the words of all eight", async () => {
@@ -70,7 +54,7 @@ test("each stands beside the others, and what an agent is told has the words of 
       .get()!.code,
   );
   expect(again.code["instructions.sql"].match(/'a-word'/g)).toHaveLength(8);
-  expect(await write(`${at}${writer}`, "calendar").catch((e: Error) => e.message)).toBe(
+  expect(await write(door, "calendar").catch((e: Error) => e.message)).toBe(
     "say one of chat, inbox, poll, board, bookings, reminders, search, dungeon",
   );
 });
@@ -83,7 +67,7 @@ test("chat: a room is made by naming it; who is in it says something, who isn't 
   expect(as(sam, "room/1", "a-message", { text: "hello" })).toBe("only who is in a room says something in it");
   expect(read(sam, "room/1", "a-message")).toEqual([]);
   expect(as(sam, "rooms", "a-room", { in: 1 }, 1)).toBe("");
-  // a room is named whole: `room/1foo` is no room of theirs (review 025)
+  // a room is named whole: `room/1foo` is no room of theirs
   expect(as(sam, "room/1foo", "a-message", { text: "hi" })).toBe("only who is in a room says something in it");
   expect(as(sam, "room/1", "a-message", { text: "Me, curry" })).toBe("");
   expect(read(1, "room/1", "a-message").map((m) => m.fields)).toEqual([
@@ -113,7 +97,7 @@ test("inbox: a letter goes to someone by name, unread until they read it; to nob
 test("poll: a vote each, moved by choosing another, none by choosing it again; only who asked takes it away", () => {
   expect(as(1, "polls", "a-poll", { question: "Where for dinner?" })).toBe("");
   for (const text of ["Curry", "Noodles"]) expect(as(1, "poll/1", "a-choice", { text })).toBe("");
-  // a poll named that isn't there is said so, in words (review 025)
+  // a poll named that isn't there is said so, in words
   expect(as(1, "poll/999", "a-choice", { text: "Pizza" })).toBe("there is no such poll");
   expect(as(1, "poll/1foo", "a-choice", { text: "Pizza" })).toBe("there is no such poll");
   expect(as(1, "poll/1", "a-choice", { mine: 1 }, 1)).toBe("");
@@ -124,7 +108,7 @@ test("poll: a vote each, moved by choosing another, none by choosing it again; o
     ["Curry", 1, 1],
     ["Noodles", 1, 0],
   ]);
-  // each choice says the votes in all, so its bar is drawn again when another choice is voted for (review 025)
+  // each choice says the votes in all, so its bar is drawn again when another choice is voted for
   expect(read(1, "poll/1", "a-choice").map((c) => c.fields!.of)).toEqual([2, 2]);
   expect(read(sam, "poll/1", "the-poll")[0]!.fields).toMatchObject({ votes: 2, voted: 1 });
   expect(as(1, "poll/1", "a-choice", { mine: 0 }, 1)).toBe("");
@@ -165,7 +149,7 @@ test("bookings: from one time to another, a clash said and not refused, and only
   expect(as(sam, "space/1", "a-booking", { starts: "monday", ends: "2027-01-04T13:00" })).toBe(
     "a booking starts at a day and a time",
   );
-  // impossible calendar dates and invalid wall times (including 24:00, 24:30, seconds, empty, null/omitted) are refused on insert and update (todo 291, review 057)
+  // impossible calendar dates and invalid wall times (including 24:00, 24:30, seconds, empty, null/omitted) are refused on insert and update
   for (const [fields, expected] of [
     [{ starts: "2026-02-30T10:00", ends: "2026-03-01T11:00" }, "a booking starts at a day and a time"],
     [{ starts: "2026-02-29T10:00", ends: "2026-03-01T11:00" }, "a booking starts at a day and a time"],
@@ -225,7 +209,7 @@ test("bookings: from one time to another, a clash said and not refused, and only
   expect(read(1, "spaces", "a-space")[0]!.fields).toEqual({ name: "Meeting room", bookings: 2 });
 });
 
-test("Stage 9 (todo 290): adding a pattern preserves restricted instruction branches and refuses unsupported instructions.sql", async () => {
+test("adding a pattern preserves restricted instruction branches and refuses unsupported instructions.sql", async () => {
   const { Database } = await import("bun:sqlite");
   const { mergeInstructions, words } = await import("../../examples/assemblies/as-code.ts");
   // what is said on either store is read back
@@ -267,7 +251,7 @@ test("Stage 9 (todo 290): adding a pattern preserves restricted instruction bran
       .map((r) => r.key),
   ).toEqual(["public", "chat"]);
 
-  // Review 057 finding 1: comments around a WHERE clause without trailing semicolon never swallow the restriction
+  // comments around a WHERE clause without trailing semicolon never swallow the restriction
   const commented = `
     create view doc_instructions (who, doc, kind, key, fields) as
     select who, 'instructions', 'a-word', 'private', '{}'
@@ -285,7 +269,7 @@ test("Stage 9 (todo 290): adding a pattern preserves restricted instruction bran
       .map((r) => r.key),
   ]).toEqual([["private", "chat"], ["chat"]]);
 
-  // Review 057 finding 3: computed key `'chat' || '-private'` is NOT misidentified as `chat` and stays intact
+  // computed key `'chat' || '-private'` is NOT misidentified as `chat` and stays intact
   const computed = `
     create view doc_instructions (who, doc, kind, key, fields) as
     select a.who, 'instructions', 'a-word', 'chat' || '-private', json_object('text', 'staff')
@@ -304,7 +288,7 @@ test("Stage 9 (todo 290): adding a pattern preserves restricted instruction bran
   ]).toEqual([["chat-private", "chat"], ["chat"]]);
   testDb.close();
 
-  // Review 057 finding 3 & Review 060 finding 2 (Astra + Opus): same-name restricted/custom branches are refused in every SQL shape
+  // same-name restricted/custom branches are refused in every SQL shape
   for (const shape of [
     `select a.who, 'instructions', 'a-word', 'chat', json_object('text', 'Staff chat') from asks a where a.who = 1
      union all
@@ -514,7 +498,7 @@ test("dungeon: a hero each, who sees what is near and steps a square at a time; 
   expect(String(read(oskar, "tale", "a-line")[0]!.fields!.text)).toMatch(
     /^Oskar rolls a d20: (\d+\.|20, a natural 20!|1, a fumble!)$/,
   );
-  // what the master writes is checked as a person's is, and refused in words (review 026)
+  // what the master writes is checked as a person's is, and refused in words
   expect(as(master, "dungeon", "a-hand", { at: mine(oskar).key })).toBe(
     "the master heals a hero by writing their hp, not with a hand",
   );
@@ -550,11 +534,7 @@ test("dungeon: a hero each, who sees what is near and steps a square at a time; 
 
 test("chat's page: the rooms in the column; one joined opens beside them, and what is said is in it", async () => {
   as(1, "rooms", "a-room", { name: "Trip" });
-  browser.link = "foo";
-  enter(`${at}/chat`);
-  const html = await (await fetch(`${at}/chat`, { headers: { cookie: "link=foo" } })).text();
-  document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("</body>"));
-  await import("../../examples/blank/page.ts");
+  await opened(`${at}/chat`);
   const $ = (q: string) => document.querySelector(q) as HTMLElement;
   await until(() => document.querySelectorAll("#list > a-room").length === 2, "the rooms");
   await until(() => [...document.querySelectorAll("catboat-doc")].every((d) => states.get(d)?.has("in")), "its docs");
@@ -586,7 +566,7 @@ test("chat's page: the rooms in the column; one joined opens beside them, and wh
 test("a sample written by a link that has ended says to copy it again, and one refused, or not answered, says why", async () => {
   for (const wrong of ["/mcp/ended", "/not/a/door", "/"])
     await expect(write(`${at}${wrong}`, "chat")).rejects.toThrow("copy your agent's link again");
-  await expect(callTool(`${at}${writer}`, "read_doc", { doc: "nowhere" })).rejects.toThrow("no doc called nowhere");
+  await expect(callTool(door, "read_doc", { doc: "nowhere" })).rejects.toThrow("no doc called nowhere");
   const error = { code: -32603, message: "the database is away" };
   const ill = Bun.serve({ port: 0, fetch: () => Response.json({ jsonrpc: "2.0", id: 1, error }, { status: 503 }) });
   try {

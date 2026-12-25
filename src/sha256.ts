@@ -1,7 +1,7 @@
 // SHA-256, worked out in JavaScript (FIPS 180-4), as base64: what a Content-Security-Policy's `'sha256-…'` names. The
 // page hashes with it, not with `crypto.subtle`, which a browser gives only a secure context: a server reached at a
-// plain http address on its network (`http://192.168.1.50:3433`) has none (review 056, finding 8; review 087,
-// finding 3). Preview hashes its import map with it (`an-assembly`), and a code cell its runner (`series`).
+// plain http address on its network (`http://192.168.1.50:3433`) has none. Preview hashes its import map with it
+// (`an-assembly`), and a code cell its runner (`series`).
 const K256 = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98,
   0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
@@ -16,53 +16,42 @@ const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n));
 
 export function sha256Base64(text: string): string {
   const bytes = new TextEncoder().encode(text);
-  const bitLen = bytes.length * 8;
-  const total = Math.ceil((bytes.length + 9) / 64) * 64;
-  const buf = new Uint8Array(total);
-  buf.set(bytes);
-  buf[bytes.length] = 0x80;
-  const view = new DataView(buf.buffer);
-  view.setUint32(total - 8, Math.floor(bitLen / 0x100000000), false);
-  view.setUint32(total - 4, bitLen >>> 0, false);
-  let [h0, h1, h2, h3, h4, h5, h6, h7] = [
-    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
-  ];
+  // filled out to whole blocks of 64 bytes: a 1 bit after it, and at the end how many bits it is
+  const filled = new Uint8Array(Math.ceil((bytes.length + 9) / 64) * 64);
+  filled.set(bytes);
+  filled[bytes.length] = 0x80;
+  const view = new DataView(filled.buffer);
+  view.setBigUint64(filled.length - 8, BigInt(bytes.length * 8));
+  // kept in 32 bits each, as every sum put in them is
+  const hash = Uint32Array.of(
+    0x6a09e667,
+    0xbb67ae85,
+    0x3c6ef372,
+    0xa54ff53a,
+    0x510e527f,
+    0x9b05688c,
+    0x1f83d9ab,
+    0x5be0cd19,
+  );
   const w = new Uint32Array(64);
-  for (let off = 0; off < total; off += 64) {
-    for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
+  for (let block = 0; block < filled.length; block += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(block + i * 4);
     for (let i = 16; i < 64; i++) {
       const s0 = rotr(w[i - 15]!, 7) ^ rotr(w[i - 15]!, 18) ^ (w[i - 15]! >>> 3);
       const s1 = rotr(w[i - 2]!, 17) ^ rotr(w[i - 2]!, 19) ^ (w[i - 2]! >>> 10);
-      w[i] = (w[i - 16]! + s0 + w[i - 7]! + s1) >>> 0;
+      w[i] = w[i - 16]! + s0 + w[i - 7]! + s1;
     }
-    let [a, b, c, d, e, f, g, h] = [h0, h1, h2, h3, h4, h5, h6, h7];
+    let [a, b, c, d, e, f, g, h] = [...hash] as [number, number, number, number, number, number, number, number];
     for (let i = 0; i < 64; i++) {
-      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
-      const ch = (e & f) ^ (~e & g);
-      const t1 = (h + S1 + ch + K256[i]! + w[i]!) >>> 0;
-      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
-      const maj = (a & b) ^ (a & c) ^ (b & c);
-      const t2 = (S0 + maj) >>> 0;
-      h = g;
-      g = f;
-      f = e;
-      e = (d + t1) >>> 0;
-      d = c;
-      c = b;
-      b = a;
-      a = (t1 + t2) >>> 0;
+      const s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const t1 = h + s1 + ((e & f) ^ (~e & g)) + K256[i]! + w[i]!;
+      const s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const t2 = s0 + ((a & b) ^ (a & c) ^ (b & c));
+      [a, b, c, d, e, f, g, h] = [(t1 + t2) >>> 0, a, b, c, (d + t1) >>> 0, e, f, g];
     }
-    h0 = (h0 + a) >>> 0;
-    h1 = (h1 + b) >>> 0;
-    h2 = (h2 + c) >>> 0;
-    h3 = (h3 + d) >>> 0;
-    h4 = (h4 + e) >>> 0;
-    h5 = (h5 + f) >>> 0;
-    h6 = (h6 + g) >>> 0;
-    h7 = (h7 + h) >>> 0;
+    [a, b, c, d, e, f, g, h].forEach((v, i) => (hash[i]! += v));
   }
-  const out = new Uint8Array(32);
-  const dv = new DataView(out.buffer);
-  [h0, h1, h2, h3, h4, h5, h6, h7].forEach((v, i) => dv.setUint32(i * 4, v, false));
-  return btoa(String.fromCharCode(...out));
+  const out = new DataView(new ArrayBuffer(32));
+  hash.forEach((v, i) => out.setUint32(i * 4, v));
+  return btoa(String.fromCharCode(...new Uint8Array(out.buffer)));
 }

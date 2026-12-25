@@ -3,7 +3,7 @@
 // an agent is told of the app is the `instructions` doc, each assembly's words a thing of it, written so that
 // another assembly can read it back and put its own beside it, as tasks does beside lists.
 
-import { past } from "../../src/sql.ts";
+import { columns, past, statements, type Token, tokens } from "../../src/sql.ts";
 
 /** Leading ES module import statements (including multi-line named/default/namespace imports) to hoist above `page()`. */
 const IMPORT = /^[ \t]*import(?:\s+[\s\S]*?\s+from\s*|\s*)["'][^"']+["'];?[ \t]*(?:\/\/[^\n]*)?$/gm;
@@ -44,224 +44,81 @@ export function page(tag: string, html: string, js = "") {
 
 const quote = (text: string) => `'${text.replaceAll("'", "''")}'`;
 
-/** Strip only leading and trailing whitespace/comments using a forward quote-aware scan (`past()`) so internal
- * comments (e.g. `from asks /* staff *\/ where who = 1 /* end *\/`) never swallow intervening SQL (review 057, 058). */
-function trimSql(sql: string): string {
-  let first = -1;
-  let last = 0;
-  for (let i = 0; i < sql.length;) {
-    const ch = sql[i]!;
-    if (/\s/.test(ch)) {
-      i++;
-      continue;
-    }
-    if ((ch === "-" && sql[i + 1] === "-") || (ch === "/" && sql[i + 1] === "*")) {
-      i = past(sql, i);
-      continue;
-    }
-    if (first === -1) first = i;
-    const next = past(sql, i);
-    i = next > i ? next : i + 1;
-    last = i;
-  }
-  return first === -1 ? "" : sql.slice(first, last);
+/** SQL without the comments and spaces around it: those inside it stay. */
+function bare(sql: string) {
+  const said = [...tokens(sql)];
+  return sql.slice(said[0]?.from ?? 0, said.at(-1)?.to ?? 0);
 }
 
-const GENERATED =
-  /^select\s+(?:([a-z_]\w*)\.)?who\s*,\s*'instructions'\s*,\s*'a-word'\s*,\s*'((?:[^']|'')*)'\s*,\s*(?:json_object|jsonb_build_object)\s*\(\s*'text'\s*,\s*'(?:[^']|'')*'\s*\)\s+from\s+asks(?:\s+(?:as\s+)?([a-z_]\w*))?$/i;
-const SELECT_END = new Set(["from", "where", "union", "except", "intersect", "order", "limit", "group", "having"]);
+/** Words said to whoever asks, as `mergeInstructions` writes them. */
+const TO_EVERYONE =
+  /^select\s+(?:[a-z_]\w*\.)?who\s*,\s*'instructions'\s*,\s*'a-word'\s*,\s*'(?:[^']|'')*'\s*,\s*(?:json_object|jsonb_build_object)\s*\(\s*'text'\s*,\s*'(?:[^']|'')*'\s*\)\s+from\s+asks(?:\s+(?:as\s+)?[a-z_]\w*)?$/i;
 
-/** Extract a static string-literal 4th (`key`) column from a `SELECT` branch, handling comments, parenthesized
- * expressions with commas (`coalesce(a.who, 0)`), `distinct`/`all`, aliases (`as key`, `as 'key'`, `key`, `[key]`),
- * parenthesized literals (`('chat')`), `collate`, `cast('chat' as text)`, and SQLite double-quoted literals (`"chat"`).
- * Returns `null` for computed keys such as `'chat' || '-private'` (review 060, finding 2). */
-function staticInstructionKey(core: string): string | null {
-  const m = /^select\b/i.exec(core);
-  if (!m) throw new Error("instructions.sql contains an unsupported branch — merge it by hand");
-  type ColTok = { kind: "str" | "qstr" | "id" | "sym"; value: string };
-  const cols: ColTok[][] = [[]];
-  let depth = 0;
-  let i = m[0].length;
-  const skipTrivia = () => {
-    while (i < core.length) {
-      if (/\s/.test(core[i]!)) {
-        i++;
-        continue;
-      }
-      if ((core[i] === "-" && core[i + 1] === "-") || (core[i] === "/" && core[i + 1] === "*")) {
-        i = past(core, i);
-        continue;
-      }
-      break;
-    }
-  };
-  skipTrivia();
-  const mod = /^(?:distinct|all)\b/i.exec(core.slice(i));
-  if (mod) i += mod[0].length;
-  for (; i < core.length;) {
-    skipTrivia();
-    if (i >= core.length) break;
-    const ch = core[i]!;
-    const end = past(core, i);
-    if (end > i) {
-      cols[cols.length - 1]!.push(
-        ch === "'"
-          ? { kind: "str", value: core.slice(i + 1, end - 1).replaceAll("''", "'") }
-          : ch === '"'
-            ? { kind: "qstr", value: core.slice(i + 1, end - 1).replaceAll('""', '"') }
-            : { kind: "id", value: core.slice(i, end) },
-      );
-      i = end;
-      continue;
-    }
-    if (ch === "(") {
-      depth++;
-      cols[cols.length - 1]!.push({ kind: "sym", value: "(" });
-      i++;
-      continue;
-    }
-    if (ch === ")") {
-      depth--;
-      cols[cols.length - 1]!.push({ kind: "sym", value: ")" });
-      i++;
-      continue;
-    }
-    if (depth === 0 && ch === ",") {
-      cols.push([]);
-      i++;
-      continue;
-    }
-    if (/[A-Za-z_]/.test(ch)) {
-      const w = /^[A-Za-z_][A-Za-z0-9_]*/.exec(core.slice(i))![0];
-      if (depth === 0 && SELECT_END.has(w.toLowerCase())) break;
-      cols[cols.length - 1]!.push({ kind: "id", value: w.toLowerCase() });
-      i += w.length;
-      continue;
-    }
-    cols[cols.length - 1]!.push({ kind: "sym", value: ch });
-    i++;
-  }
-  const col = cols[3];
-  if (!col?.length) return null;
-  const isAlias = (t: ColTok) => t.kind === "id" || t.kind === "str" || t.kind === "qstr";
-  const unwrap = (tokens: ColTok[]): ColTok[] => {
-    let e = tokens.slice();
-    // strip trailing `as <alias>` or bare trailing `<alias>` (not `collate <name>`)
-    if (e.length >= 3 && e[e.length - 2]!.kind === "id" && e[e.length - 2]!.value === "as" && isAlias(e[e.length - 1]!))
-      e = e.slice(0, -2);
-    else if (
-      e.length >= 2 &&
-      isAlias(e[e.length - 1]!) &&
-      e[e.length - 2]!.value !== "collate" &&
-      (e[e.length - 2]!.kind === "str" || e[e.length - 2]!.kind === "qstr" || e[e.length - 2]!.value === ")")
-    )
-      e = e.slice(0, -1);
-    // strip trailing `collate <name>`
-    if (e.length >= 3 && e[e.length - 2]!.kind === "id" && e[e.length - 2]!.value === "collate") e = e.slice(0, -2);
-    // unwrap matching outer parentheses `((...))`
-    while (e.length >= 3 && e[0]!.value === "(" && e[e.length - 1]!.value === ")") {
-      let d = 0;
-      let wrapsAll = true;
-      for (let k = 0; k < e.length - 1; k++) {
-        if (e[k]!.value === "(") d++;
-        else if (e[k]!.value === ")") d--;
-        if (d === 0) {
-          wrapsAll = false;
-          break;
-        }
-      }
-      if (!wrapsAll) break;
-      e = e.slice(1, -1);
-    }
-    // unwrap `cast(<expr> as text)`
-    if (
-      e.length >= 6 &&
-      e[0]!.kind === "id" &&
-      e[0]!.value === "cast" &&
-      e[1]!.value === "(" &&
-      e[e.length - 1]!.value === ")" &&
-      e[e.length - 3]!.kind === "id" &&
-      e[e.length - 3]!.value === "as" &&
-      e[e.length - 2]!.kind === "id" &&
-      e[e.length - 2]!.value === "text"
-    )
-      return unwrap(e.slice(2, -3));
-    return e.length < tokens.length ? unwrap(e) : e;
-  };
-  const expr = unwrap(col);
-  return expr.length === 1 && (expr[0]!.kind === "str" || expr[0]!.kind === "qstr") ? expr[0]!.value : null;
-}
+/** Whether a branch says `name` as its thing's key: its fourth column, however that is written (`('chat')`,
+ * `cast('chat' as text)`, `"chat" as key`), but where the name is only part of a longer one (`'chat' || '-private'`). */
+const says = (branch: string, name: string) =>
+  [...columns(branch, 3)].some(
+    (key) => key.some((t) => t.kind !== "word" && t.value === name) && !key.some((t) => t.value === "|"),
+  );
 
-/** Split the body of `create view doc_instructions (...) as ...;` into its top-level `union all` SELECT branches,
- * preserving every `from`, `join`, and `where` clause verbatim so restricted instructions are never widened to
- * everyone (todo 290, review 057, review 060). Throws if non-empty SQL is not a supported `doc_instructions` view. */
-function instructionBranches(sql: string): { generated: boolean; key: string | null; branch: string }[] {
-  const trimmed = trimSql(sql);
-  if (!trimmed) return [];
-  const noSemi = trimmed.endsWith(";") ? trimSql(trimmed.slice(0, -1)) : trimmed;
-  const head = /^create\s+view\s+doc_instructions\s*\([^)]*\)\s+as\s+([\s\S]+)$/i.exec(noSemi);
-  if (!head)
+/** The `select`s an `instructions` view joins by `union all`, each word for word, its `where` with it: what is said to
+ * some is never said to everyone. SQL that is anything but that view is refused. */
+function branches(sql: string) {
+  const byHand = "merge it by hand so restricted branches stay intact";
+  const [view, another] = statements(sql);
+  if (!view) return [];
+  if (another) throw new Error(`instructions.sql contains multiple statements — ${byHand}`);
+  const body = /^create\s+view\s+doc_instructions\s*\([^)]*\)\s+as\s+([\s\S]+?);?$/i.exec(bare(view.text))?.[1];
+  if (!body)
     throw new Error(
-      "instructions.sql is not a single `create view doc_instructions (...) as ...` statement — merge it by hand so restricted branches stay intact",
+      `instructions.sql is not a single \`create view doc_instructions (...) as ...\` statement — ${byHand}`,
     );
-  const body = head[1]!.trim();
-  const branches: string[] = [];
-  let start = 0;
+  const found: string[] = [];
   let depth = 0;
-  for (let i = 0; i < body.length;) {
-    const next = past(body, i);
-    if (next > i) {
-      i = next;
-      continue;
+  let from = 0;
+  let before: Token | undefined;
+  for (const t of tokens(body)) {
+    if (t.kind === "mark") depth += t.value === "(" ? 1 : t.value === ")" ? -1 : 0;
+    if (depth === 0 && t.kind === "word" && t.value === "all" && before?.kind === "word" && before.value === "union") {
+      found.push(body.slice(from, before.from).trim());
+      from = t.to;
     }
-    const ch = body[i]!;
-    if (ch === "(") depth++;
-    else if (ch === ")") depth--;
-    else if (depth === 0 && ch === ";")
-      throw new Error(
-        "instructions.sql contains multiple statements — merge it by hand so restricted branches stay intact",
-      );
-    else if (depth === 0) {
-      const u = /^\bunion\s+all\b/i.exec(body.slice(i));
-      if (u && (i === 0 || /\s/.test(body[i - 1]!))) {
-        branches.push(body.slice(start, i).trim());
-        i += u[0].length;
-        start = i;
-        continue;
-      }
-    }
-    i++;
+    before = t;
   }
-  branches.push(body.slice(start).trim());
-  return branches.map((branch) => {
-    const core = trimSql(branch);
-    const g = GENERATED.exec(core);
-    if (g && (!g[1] || g[1] === g[3])) return { generated: true, key: g[2]!.replaceAll("''", "'"), branch };
-    return { generated: false, key: staticInstructionKey(core), branch };
-  });
+  found.push(body.slice(from).trim());
+  if (found.some((branch) => !/^select\b/i.test(bare(branch))))
+    throw new Error("instructions.sql contains an unsupported branch — merge it by hand");
+  return found;
 }
 
-/** Merge a single `(name, text)` instruction branch into an existing `instructions.sql`, replacing only an unconditional
- * generated branch for `name` and refusing to overwrite custom/restricted branches with the same key (todo 290,
- * review 057). `object` is what makes a thing's fields in the store's SQL: PostgreSQL's is `jsonb_build_object`. */
-export function mergeInstructions(existingSql: string, name: string, text: string, object = "json_object") {
-  const kept: string[] = [];
-  for (const b of instructionBranches(existingSql)) {
-    if (b.key === name) {
-      if (!b.generated)
-        throw new Error(
-          `instructions.sql has a custom or restricted branch for ${name} — merge it by hand so its audience stays intact`,
-        );
-      continue;
-    }
-    kept.push(b.branch);
-  }
+/** An `instructions.sql` with `text` said as `name`, in place of what it said to everyone as that name, and after the
+ * rest. Where it says that name in a way of its own (to some, say) it is refused: who reads it would change. `object`
+ * is what makes a thing's fields in the store's SQL: PostgreSQL's is `jsonb_build_object`. */
+export function mergeInstructions(existing: string, name: string, text: string, object = "json_object") {
+  const kept = branches(existing).filter((branch) => {
+    if (!says(branch, name)) return true;
+    if (TO_EVERYONE.test(bare(branch))) return false;
+    throw new Error(
+      `instructions.sql has a custom or restricted branch for ${name} — merge it by hand so its audience stays intact`,
+    );
+  });
   const added = `select a.who, 'instructions', 'a-word', ${quote(name)}, ${object}('text', ${quote(text)}) from asks a`;
   return [
     "-- instructions: what an agent at the door is told of the app, after the door's own words: each assembly's, in order",
     "create view doc_instructions (who, doc, kind, key, fields) as",
     [...kept, added].join("\nunion all\n") + ";",
   ].join("\n");
+}
+
+/** The `instructions` doc, as SQL says it: each name's words, in order, to whoever asks. */
+export const instructions = (words: [string, string][]) =>
+  words.reduce((sql, [name, text]) => mergeInstructions(sql, name, text), "");
+
+/** An app's SQL as an assembly keeps it: its tables, a migration, run each time one that holds it is approved, so it leaves
+ * those that are there; and what comes from its first view on, run at every start. */
+export function parted(sql: string): [string, string] {
+  const at = sql.search(/^(?:--.*\n)*create view /m);
+  return [sql.slice(0, at).replace(/^create (table|index) /gm, "create $1 if not exists "), sql.slice(at)];
 }
 
 /** An example's SQL, and apart from it the view of what an agent is told, with `md`, the app's words for everyone, after
@@ -277,21 +134,7 @@ export function apart(sql: string, name: string, md: string) {
   };
 }
 
-/** The `instructions` doc, as SQL says it: each name's words, in order, to whoever asks. */
-export function instructions(words: [string, string][]) {
-  return [
-    "-- instructions: what an agent at the door is told of the app, after the door's own words: each assembly's, in order",
-    "create view doc_instructions (who, doc, kind, key, fields) as",
-    words
-      .map(
-        ([name, text]) =>
-          `select a.who, 'instructions', 'a-word', ${quote(name)}, json_object('text', ${quote(text)}) from asks a`,
-      )
-      .join("\nunion all\n") + ";",
-  ].join("\n");
-}
-
-/** The words an `instructions` doc of `instructions()`'s says, by name, in order, on either store. */
+/** The words an `instructions.sql` of `mergeInstructions` says, by name, in order, on either store. */
 export const words = (sql = ""): [string, string][] =>
   [...sql.matchAll(/'a-word', '([^']*)', (?:json|jsonb_build)_object\('text', '((?:[^']|'')*)'\)/g)].map((m) => [
     m[1]!,
@@ -329,9 +172,27 @@ export async function call(door: string, name: string, args: object) {
   throw new Error("that link opens nothing here: copy your agent's link again, from its page");
 }
 
-/** Call one, and return its first text block; refused, its words are thrown (review 058, finding 5). */
+/** Call one, and answer its first words; refused, those are thrown. */
 export async function callTool(door: string, name: string, args: object) {
   const { isError, content } = await call(door, name, args);
   if (isError) throw new Error(content[0]!.text);
   return content[0]!.text;
 }
+
+/** What is everyone's in a door's store, by name. */
+export async function live(door: string): Promise<Record<string, string>> {
+  const things = JSON.parse(await callTool(door, "read_doc", { doc: "code" })) as {
+    key: string;
+    fields: { code?: string };
+  }[];
+  return Object.fromEntries(
+    things.flatMap(({ key, fields }) => (fields.code === undefined ? [] : [[key, fields.code]])),
+  );
+}
+
+/** An assembly, as it is written: what it does, its code by name, and where its names stand, unless by name. */
+export type Assembly = { says: string; code: Record<string, string>; places?: string[] | undefined };
+
+/** Write an assembly through a door, for a person to try and approve. Answers what the door said. */
+export const propose = (door: string, fields: Assembly) =>
+  callTool(door, "add_thing", { doc: "assemblies", kind: "an-assembly", fields });

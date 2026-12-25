@@ -1,4 +1,4 @@
-// What a code cell yields (`the-cells`), worked out apart from the page, to be drawn and for nothing else. Its code is a
+// What a code cell yields (`src/the-cell.ts`), worked out apart from the page, to be drawn and for nothing else. Its code is a
 // generator's body; it runs in a worker started in a frame of its own (`sandbox="allow-scripts"`: an origin of its own,
 // so no cookie, page or store of the member's), whose policy lets it reach nothing (`default-src 'none'`), a worker
 // inheriting it. The frame is taken away once it answers, or after a second, its worker with it. What comes back is

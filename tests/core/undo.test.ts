@@ -1,5 +1,4 @@
-// `catboat/undo` & `catboat/the-undo`: per-member undo/redo ledger built on precondition-guarded RFC 6902 patches
-// (todo 300, CB-03 Acceptance Test 08).
+// `catboat/undo` & `catboat/the-undo`: each member's steps, taken back and put again by patches that say what they expect.
 import { Database } from "bun:sqlite";
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -16,6 +15,9 @@ import { write as writeLists } from "../../examples/assemblies/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
 import { health } from "../../src/touched.ts";
 import { browser, drawn, enter, leave, part, sockets, until } from "../dom.ts";
+
+const UNDO = { doc: "undo", kind: "the-undo", fields: { step: "undo" } };
+const REDO = { doc: "undo", kind: "the-undo", fields: { step: "redo" } };
 
 const PRIORITY_TABLES = `
 create table list (id integer primary key, name text not null);
@@ -317,7 +319,7 @@ test("add -> edit -> remove -> undo x3 -> redo x3 with key reassignment, done re
   const db = new Database(":memory:");
   db.run(PRIORITY_TABLES);
   db.run(`insert into list (id, name) values (1, 'Shop')`);
-  const { s, undo: u } = app(db, PRIORITY_SQL, { root: "foo", undo: { max: 3 } });
+  const { s } = app(db, PRIORITY_SQL, { root: "foo", undo: { max: 3 } });
 
   // Add, edit (sets done=1), remove
   s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "Eggs" } });
@@ -337,16 +339,16 @@ test("add -> edit -> remove -> undo x3 -> redo x3 with key reassignment, done re
   });
 
   // Undo remove -> restores text, done=1, priority=High
-  u!.undo(1);
+  s.write(1, UNDO);
   const restored = s.read(1, "list/1")[0]!;
   expect(restored.fields).toEqual({ text: "Eggs", done: 1, priority: "High" });
 
   // Undo edit -> reverts to done=0, priority=Normal (tracks key even if reassigned)
-  u!.undo(1);
+  s.write(1, UNDO);
   expect(s.read(1, "list/1")[0]!.fields).toEqual({ text: "Eggs", done: 0, priority: "Normal" });
 
   // Undo add -> removes item
-  u!.undo(1);
+  s.write(1, UNDO);
   expect(s.read(1, "list/1")).toEqual([]);
   expect(s.read(1, "undo")[0]?.fields).toEqual({
     undo: 0,
@@ -361,20 +363,20 @@ test("add -> edit -> remove -> undo x3 -> redo x3 with key reassignment, done re
 
   // Redo add -> item gets a new key when sqlite sequence moves; redo edit & remove follow the reassigned key
   db.run(`insert into item (id, list, text) values (?, 1, 'Spacer')`, [key1 + 10]);
-  u!.redo(1);
+  s.write(1, REDO);
   const eggs = s.read(1, "list/1").find((t) => t.fields!.text === "Eggs")!;
   expect(eggs.key).not.toBe(key1);
-  u!.redo(1);
+  s.write(1, REDO);
   expect(s.read(1, "list/1").find((t) => t.key === eggs.key)?.fields).toEqual({
     text: "Eggs",
     done: 1,
     priority: "High",
   });
-  u!.redo(1);
+  s.write(1, REDO);
   expect(s.read(1, "list/1").find((t) => t.fields!.text === "Eggs")).toBeUndefined();
 
   // Undo remove, then make a new write -> clears redo tail and caps stack at max=3
-  u!.undo(1);
+  s.write(1, UNDO);
   s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "Jam" } });
   expect(s.read(1, "undo")[0]?.fields).toEqual({
     undo: 3,
@@ -401,14 +403,14 @@ test("add -> edit -> remove -> undo x3 -> redo x3 with key reassignment, done re
   // Undo/redo conflicts on add/remove entries spend the refused entry so the step beneath it can still be undone
   const butter = s.read(1, "list/1").find((t) => t.fields!.text === "Butter")!;
   s.write(1, { doc: "list/1", kind: "an-item", key: butter.key, fields: { done: 1 } });
-  u!.undo(1);
+  s.write(1, UNDO);
   db.run(`update item set done = 1 where id = ?`, [butter.key]);
-  expect(() => u!.undo(1)).toThrow("that can't be undone any more");
+  expect(() => s.write(1, UNDO)).toThrow("that can't be undone any more");
 
   // Delete entry before edit undo -> sweeps gone edit and undoes Jam beneath it
   s.write(1, { doc: "list/1", kind: "an-item", key: butter.key, fields: { text: "Salted Butter" } });
   db.run(`delete from item where id = ?`, [butter.key]);
-  u!.undo(1);
+  s.write(1, UNDO);
   expect(s.read(1, "list/1").some((t) => t.fields?.text === "Jam")).toBe(false);
 
   db.close();
@@ -418,7 +420,7 @@ test("an edit by patch is undone by the fields it names, a move's from among the
   const db = new Database(":memory:");
   db.run(PRIORITY_TABLES);
   db.run(`insert into list (id, name) values (1, 'Shop')`);
-  const { s, undo: u } = app(db, PRIORITY_SQL, { root: "foo", undo: true });
+  const { s } = app(db, PRIORITY_SQL, { root: "foo", undo: true });
   s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "Eggs", priority: "High" } });
   const key = s.read(1, "list/1")[0]!.key as number;
   const fields = () => s.read(1, "list/1")[0]!.fields;
@@ -427,21 +429,20 @@ test("an edit by patch is undone by the fields it names, a move's from among the
   expect(fields()).toEqual({ text: "High", done: 0, priority: "High" });
   patch({ op: "replace", path: "", value: { text: "Tea", done: 1, priority: "Low" } });
   expect(fields()).toEqual({ text: "Tea", done: 1, priority: "Low" });
-  u!.undo(1);
+  s.write(1, UNDO);
   expect(fields()).toEqual({ text: "High", done: 0, priority: "High" });
-  u!.undo(1);
+  s.write(1, UNDO);
   expect(fields()).toEqual({ text: "Eggs", done: 0, priority: "High" });
-  u!.redo(1);
-  u!.redo(1);
+  s.write(1, REDO);
+  s.write(1, REDO);
   expect(fields()).toEqual({ text: "Tea", done: 1, priority: "Low" });
   db.close();
 });
 
 test("validation, skipped docs, irreversible writes, savepoint fallback, and edge branches", async () => {
-  expect(() => undo(new Database(":memory:"), "", { max: 0 })).toThrow("undo max is a whole number above zero");
-  const badU = undo(new Database(":memory:"), "");
-  expect(() => badU.undo(1)).toThrow("call undo.serve(s) first");
-  expect(() => badU.redo(1)).toThrow("call undo.serve(s) first");
+  expect(() => app(new Database(":memory:"), "", { undo: { max: 0 } })).toThrow(
+    "undo max is a whole number above zero",
+  );
 
   const db = new Database(":memory:");
   db.run(`
@@ -502,8 +503,8 @@ test("validation, skipped docs, irreversible writes, savepoint fallback, and edg
   expect(() => s.write(1, { doc: "undo", kind: "the-undo", fields: { step: "bogus" } })).toThrow(
     'write {"step": "undo"} or {"step": "redo"} to undo',
   );
-  expect(() => u.undo(1)).toThrow("nothing to undo");
-  expect(() => u.redo(1)).toThrow("nothing to redo");
+  expect(() => s.write(1, UNDO)).toThrow("nothing to undo");
+  expect(() => s.write(1, REDO)).toThrow("nothing to redo");
 
   // Skipped doc (members) records nothing
   s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
@@ -530,7 +531,7 @@ test("validation, skipped docs, irreversible writes, savepoint fallback, and edg
   // Remove -> undo savepoint fallback when post-insert restore patch fails
   db.run(`insert into note (id, body, extra, locked) values (50, 'reset-extra', 'locked-val', 0)`);
   s.write(1, { doc: "notes", kind: "a-note", key: 50, fields: null });
-  u.undo(1);
+  s.write(1, UNDO);
   const afterFallback = s.read(1, "notes").find((t) => (t.fields as { body: string }).body === "reset-extra")!;
   expect(afterFallback.fields).toEqual({ body: "reset-extra", extra: "fresh" });
 
@@ -538,34 +539,33 @@ test("validation, skipped docs, irreversible writes, savepoint fallback, and edg
   db.run(`delete from catboat_undo`);
   db.run(`insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data) values
     ('1', 'missing', 'a-x', 1, 'edit', '[]', '[]')`);
-  expect(() => u.undo(1)).toThrow("that can't be undone any more");
+  expect(() => s.write(1, UNDO)).toThrow("that can't be undone any more");
   db.run(`delete from catboat_undo`);
   db.run(`insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data) values
     ('1', 'ro', 'a-ro', 1, 'edit', '[{"op":"replace","path":"/label","value":"other"}]', '[{"op":"replace","path":"/label","value":"fixed"}]')`);
-  expect(() => u.undo(1)).toThrow("that can't be undone any more");
+  expect(() => s.write(1, UNDO)).toThrow("that can't be undone any more");
   db.run(`delete from catboat_undo`);
   db.run(`insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data) values
     ('1', 'ghost', 'a-ghost', 1, 'edit', '[]', '[]')`);
-  expect(() => u.undo(1)).toThrow("that can't be undone any more");
+  expect(() => s.write(1, UNDO)).toThrow("that can't be undone any more");
   db.run(`delete from catboat_undo`);
   db.run(`insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data) values
     ('1', 'notes', 'a-note', ${keepId}, 'edit', '[]', '[]')`);
   db.run(`update note set locked = 0 where id = ?`, [keepId]);
-  expect(() => u.undo(1)).toThrow("that can't be undone any more");
+  expect(() => s.write(1, UNDO)).toThrow("that can't be undone any more");
 
   // Null-fields row covers `?? "{}"` fallback branches cleanly
   db.run(`delete from catboat_undo`);
   s.write(1, { doc: "notes", kind: "a-note", fields: { body: "null-row", locked: 2 } });
   const nullId = db.query<{ id: number }, []>(`select max(id) id from note`).get()!.id;
   s.write(1, { doc: "notes", kind: "a-note", key: nullId, fields: null });
-  u.undo(1);
+  s.write(1, UNDO);
   // redo with 2 rows added simultaneously hits added.length !== 1 branch
   db.run(`delete from catboat_undo`);
   db.run(`insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data, undone) values
     ('1', 'notes', 'a-note', 900, 'add', '{}', '{"body":"dup","pair":1}', 1)`);
-  u.redo(1);
+  s.write(1, REDO);
 
-  // Async helpers work on local store too (after a normal reversible write)
   db.run(`delete from catboat_undo`);
   s.write(1, { doc: "notes", kind: "a-note", fields: { body: "async-ok" } });
   expect(s.read(1, "undo")[0]?.fields).toEqual({
@@ -578,8 +578,6 @@ test("validation, skipped docs, irreversible writes, savepoint fallback, and edg
     lastId: expect.any(Number),
     nextId: null,
   });
-  await u.undoAsync(1);
-  await u.redoAsync(1);
   db.close();
 });
 
@@ -609,15 +607,16 @@ test("snapshotApp({ undo: true, trail: true }) persists undo ledger and rolls ba
       lastId: expect.any(Number),
       nextId: null,
     });
-    await started.undo!.undoAsync(1);
+    await started.s.writeAsync(1, UNDO);
     expect(started.s.read(1, "list/1")[0]?.fields?.priority).toBe("Normal");
-    await started.undo!.redoAsync(1);
+    await started.s.writeAsync(1, REDO);
     expect(started.s.read(1, "list/1")[0]?.fields?.priority).toBe("High");
     // Conflict rolls back the target, deletes the spent undo step, and skips writing a trail row
     const trailBefore = started.s.db.query<{ n: number }, []>(`select count(*) n from catboat_trail`).get()!.n;
     started.s.db.run(`update item set priority = 'Low' where id = ?`, [id]);
-    await expect(started.undo!.undoAsync(1)).rejects.toThrow("that can't be undone any more");
+    await expect(started.s.writeAsync(1, UNDO)).rejects.toThrow("that can't be undone any more");
     expect(started.s.db.query<{ n: number }, []>(`select count(*) n from catboat_trail`).get()!.n).toBe(trailBefore);
+    await until(() => started.s.read(1, "undo")[0]?.fields?.undo === 1, "the step is dropped");
     expect(started.s.read(1, "undo")[0]?.fields).toEqual({
       undo: 1,
       redo: 0,
@@ -850,7 +849,7 @@ test("review mends: absence precondition on add ops, bounded key reassignment, m
       delete from item where id = old.key;
     end;
   `;
-  const { s, undo: u } = app(db, sql, { root: "ann", undo: { max: 10, skip: ["scratch"] } });
+  const { s } = app(db, sql, { root: "ann", undo: { max: 10, skip: ["scratch"] } });
 
   // DEFAULT_SKIP is merged with custom skip (members stays skipped).
   s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bo" } });
@@ -867,7 +866,7 @@ test("review mends: absence precondition on add ops, bounded key reassignment, m
   s.write(1, { doc: "items", kind: "an-item", key: id1, fields: { note: null } });
   // Bo concurrently sets note to "NEW" (missing -> present).
   s.write(2, { doc: "items", kind: "an-item", key: id1, fields: { note: "NEW" } });
-  expect(() => u!.undo(1)).toThrow("that can't be undone any more");
+  expect(() => s.write(1, UNDO)).toThrow("that can't be undone any more");
   expect(s.read(1, "items").find((t) => t.key === id1)?.fields).toEqual({ text: "Tea", note: "NEW" });
 
   // Bounded key reassignment: SQLite reuses deleted PK 1 for Bo's item "B"; Ann's undo/redo keeps A and B distinct.
@@ -879,20 +878,20 @@ test("review mends: absence precondition on add ops, bounded key reassignment, m
   const bId = s.read(1, "items")[0]!.key as number;
   expect(bId).toBe(aId);
   s.write(1, { doc: "items", kind: "an-item", key: bId, fields: { note: "mark" } });
-  u!.undo(1); // reverts B's note
-  u!.undo(1); // restores A with reassigned key (aId + 1)
+  s.write(1, UNDO); // reverts B's note
+  s.write(1, UNDO); // restores A with reassigned key (aId + 1)
   const aRestored = s.read(1, "items").find((t) => t.fields!.text === "A")!;
   expect(aRestored.key).not.toBe(bId);
-  u!.redo(1); // removes A
-  u!.redo(1); // reapplies note="mark" to B (still bId, NOT aRestored.key!)
+  s.write(1, REDO); // removes A
+  s.write(1, REDO); // reapplies note="mark" to B (still bId, NOT aRestored.key!)
   expect(s.read(1, "items").find((t) => t.key === bId)?.fields).toEqual({ text: "B", note: "mark" });
 
   // Redo add with key reassignment only updates its own lifetime segment.
-  u!.undo(1);
-  u!.undo(1);
-  u!.undo(1);
+  s.write(1, UNDO);
+  s.write(1, UNDO);
+  s.write(1, UNDO);
   db.run(`insert into item (id, text) values (99, 'Spacer')`);
-  u!.redo(1);
+  s.write(1, REDO);
   expect(s.read(1, "items").some((t) => t.fields!.text === "A")).toBe(true);
 
   // remove-undo savepoint rolls back when restore patch hides the row from the view.
@@ -904,7 +903,7 @@ test("review mends: absence precondition on add ops, bounded key reassignment, m
     create trigger add_item instead of insert on doc_items when new.kind = 'an-item' begin
       insert into item (text) values (new.fields ->> 'text');
     end;`);
-  u!.undo(1);
+  s.write(1, UNDO);
   const stillVisible = s.read(1, "items").find((t) => t.fields!.text === "hide-me");
   expect(stillVisible).toBeDefined();
   expect(stillVisible!.fields).toEqual({ text: "hide-me" });
@@ -917,11 +916,11 @@ test("review mends: absence precondition on add ops, bounded key reassignment, m
     create trigger edit_item instead of update on doc_items when new.kind = 'an-item' begin
       update item set text = null where id = old.key;
     end;`);
-  expect(() => u!.undo(1)).toThrow("that couldn't be written");
+  expect(() => s.write(1, UNDO)).toThrow("that couldn't be written");
   db.close();
 });
 
-test("review 078 mends: hooks & trail on replay, cross-member remove spending, member/agent cleanup, and canReverse", () => {
+test("hooks & trail on replay, cross-member remove spending, member/agent cleanup, and canReverse", () => {
   const db = new Database(":memory:");
   db.run(`
     create table item (id integer primary key, text text not null);
@@ -957,7 +956,7 @@ test("review 078 mends: hooks & trail on replay, cross-member remove spending, m
       delete from generic where id = old.key and old.kind = 'a-gen';
     end;
   `;
-  const { s, undo: u } = app(db, sql, { root: "ann", trail: true, undo: true });
+  const { s } = app(db, sql, { root: "ann", trail: true, undo: true });
   const aroundCalls: string[] = [];
   s.around((_me, w, run) => {
     aroundCalls.push(`${w.doc}:${w.kind}`);
@@ -970,10 +969,10 @@ test("review 078 mends: hooks & trail on replay, cross-member remove spending, m
   const onlyId = s.read(1, "items").find((t) => t.kind === "an-only")!.key as number;
   s.write(1, { doc: "items", kind: "an-only", key: onlyId, fields: { name: "OneWay2" } });
   expect(s.read(1, "undo")[0]?.fields).toMatchObject({ undo: 1 });
-  u!.undo(1);
+  s.write(1, UNDO);
   s.write(1, { doc: "gen", kind: "a-gen", fields: { val: "Generic" } });
   expect(s.read(1, "undo")[0]?.fields).toMatchObject({ undo: 1 });
-  u!.undo(1);
+  s.write(1, UNDO);
   expect(s.read(1, "gen")).toEqual([]);
 
   // Replay runs s.around hooks and records the real target in catboat_trail (never doc: "undo").
@@ -983,7 +982,7 @@ test("review 078 mends: hooks & trail on replay, cross-member remove spending, m
   const id = s.read(1, "items").find((t) => t.kind === "an-item")!.key as number;
   s.write(1, { doc: "items", kind: "an-item", key: id, fields: { text: "Rye" } });
   aroundCalls.length = 0;
-  u!.undo(1);
+  s.write(1, UNDO);
   expect(aroundCalls).toEqual(["undo:the-undo", "items:an-item"]);
   const trailRows = db
     .query<{ doc: string; kind: string; key: number; op: string }, []>(
@@ -999,8 +998,8 @@ test("review 078 mends: hooks & trail on replay, cross-member remove spending, m
   s.write(1, { doc: "items", kind: "an-item", fields: { text: "First" } });
   s.write(1, { doc: "items", kind: "an-item", key: id, fields: { text: "AnnEdit" } });
   s.write(2, { doc: "items", kind: "an-item", key: id, fields: { text: "BoEdit" } });
-  expect(() => u!.undo(1)).toThrow("that can't be undone any more");
-  u!.undo(1); // Earlier "First" add beneath the spent conflict is now undoable!
+  expect(() => s.write(1, UNDO)).toThrow("that can't be undone any more");
+  s.write(1, UNDO); // Earlier "First" add beneath the spent conflict is now undoable!
   expect(s.read(1, "items").some((t) => t.fields?.text === "First")).toBe(false);
 
   // Cross-member remove spends Ann's steps on that key so Ann can't overwrite Cy's reused PK.
@@ -1012,7 +1011,7 @@ test("review 078 mends: hooks & trail on replay, cross-member remove spending, m
   s.write(2, { doc: "items", kind: "an-item", key: sharedId, fields: null });
   s.write(3, { doc: "items", kind: "an-item", fields: { text: "Rye" } });
   expect(s.read(1, "undo")[0]?.fields).toMatchObject({ undo: 1 }); // Both of Ann's sharedId entries spent; "Keep" remains
-  u!.undo(1);
+  s.write(1, UNDO);
   expect(s.read(1, "items").map((t) => t.fields?.text)).toEqual(["Rye"]);
 
   // Removing a member clears their undo entries and their agent links' undo entries; deleting an agent link gives its steps to its member.
@@ -1036,7 +1035,7 @@ test("review 078 mends: hooks & trail on replay, cross-member remove spending, m
   db.close();
 });
 
-test("review 079 mends: replayed remove spends others, wrong-kind insert refused, store error spent, cascade sweep, savepoint probe, transient refusal kept", () => {
+test("replayed remove spends others, wrong-kind insert refused, store error spent, cascade sweep, savepoint probe, transient refusal kept", () => {
   const db = new Database(":memory:");
   db.run(`
     pragma foreign_keys = on;
@@ -1074,20 +1073,20 @@ test("review 079 mends: replayed remove spends others, wrong-kind insert refused
       delete from list where id = old.key;
     end;
   `;
-  const { s, undo: u } = app(db, sql, { root: "ann", undo: true });
+  const { s } = app(db, sql, { root: "ann", undo: true });
   s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bo" } });
   s.write(1, { doc: "members", kind: "a-member", fields: { name: "Cy" } });
 
-  // Finding 2: replayed remove (Ann undoes her add) spends Bo's steps on that key so Bo can't touch Cy's reused PK.
+  // Replayed remove (Ann undoes her add) spends Bo's steps on that key so Bo can't touch Cy's reused PK.
   s.write(1, { doc: "items", kind: "an-item", fields: { text: "Bread" } });
   const breadId = s.read(1, "items").find((t) => t.kind === "an-item")!.key as number;
   s.write(2, { doc: "items", kind: "an-item", key: breadId, fields: { text: "Toast" } });
   s.write(2, { doc: "items", kind: "an-item", key: breadId, fields: { text: "Bread" } });
-  u!.undo(1);
+  s.write(1, UNDO);
   s.write(3, { doc: "items", kind: "an-item", fields: { text: "Bread" } });
   expect(s.read(2, "undo")).toEqual([]);
 
-  // Finding 3: undo of remove that creates no row of its kind is refused, rolled back, and spent.
+  // Undo of remove that creates no row of its kind is refused, rolled back, and spent.
   db.run(
     `delete from catboat_undo; delete from item; delete from tag; insert into tag (id, label) values (7, 'urgent');`,
   );
@@ -1096,11 +1095,11 @@ test("review 079 mends: replayed remove spends others, wrong-kind insert refused
     create trigger add_tag instead of insert on doc_items when new.kind = 'a-tag' begin
       insert into item (list, text) values (1, new.fields ->> 'label');
     end;`);
-  expect(() => u!.undo(1)).toThrow("that can't be undone any more");
+  expect(() => s.write(1, UNDO)).toThrow("that can't be undone any more");
   expect(s.read(1, "items").filter((t) => t.kind === "an-item")).toEqual([]);
   expect(s.read(1, "undo")).toEqual([]);
 
-  // Finding 9: savepoint probe handles `when not (new.kind = 'a-tag')` accurately (a-tag insert still probes via add_tag).
+  // Savepoint probe handles `when not (new.kind = 'a-tag')` accurately (a-tag insert still probes via add_tag).
   db.run(`drop trigger add_tag;
     create trigger add_tag instead of insert on doc_items when new.kind = 'a-tag' begin
       insert into tag (label) values (new.fields ->> 'label');
@@ -1110,15 +1109,15 @@ test("review 079 mends: replayed remove spends others, wrong-kind insert refused
   expect(s.read(1, "undo")[0]?.fields).toMatchObject({ undo: 1 });
   db.run(`delete from catboat_undo`);
 
-  // Finding 7: UNIQUE store error during replay spends the step and logs/returns "that couldn't be written".
+  // UNIQUE store error during replay spends the step and logs/returns "that couldn't be written".
   s.write(1, { doc: "items", kind: "an-item", fields: { text: "Milk" } });
   const milkId = s.read(1, "items").find((t) => t.fields?.text === "Milk")!.key as number;
   s.write(1, { doc: "items", kind: "an-item", key: milkId, fields: null });
   s.write(2, { doc: "items", kind: "an-item", fields: { text: "Milk" } });
-  expect(() => u!.undo(1)).toThrow("that couldn't be written");
+  expect(() => s.write(1, UNDO)).toThrow("that couldn't be written");
   expect(s.read(1, "undo")[0]?.fields).toMatchObject({ undo: 1 }); // remove spent; add stays beneath it
 
-  // Finding 8: deleting a list clears cascade-deleted item steps immediately; direct DB deletes sweep in one press.
+  // Deleting a list clears cascade-deleted item steps immediately; direct DB deletes sweep in one press.
   db.run(`delete from catboat_undo; delete from item;`);
   s.write(1, { doc: "items", kind: "an-item", fields: { list: 1, text: "A" } });
   s.write(1, { doc: "items", kind: "an-item", fields: { list: 1, text: "B" } });
@@ -1129,10 +1128,10 @@ test("review 079 mends: replayed remove spends others, wrong-kind insert refused
   s.write(1, { doc: "items", kind: "an-item", fields: { list: 1, text: "Gone1" } });
   s.write(1, { doc: "items", kind: "an-item", fields: { list: 1, text: "Gone2" } });
   db.run(`delete from item where text in ('Gone1', 'Gone2')`);
-  u!.undo(1); // One press sweeps Gone2 and Gone1, then undoes Live!
+  s.write(1, UNDO); // One press sweeps Gone2 and Gone1, then undoes Live!
   expect(s.read(1, "items").filter((t) => t.kind === "an-item")).toEqual([]);
 
-  // Finding 10: transient app refusal from s.around keeps the step and returns the app's own words.
+  // Transient app refusal from s.around keeps the step and returns the app's own words.
   let locked = false;
   s.around((_me, w, run) => {
     if (locked && w.doc === "items") throw new No("locked for now");
@@ -1141,10 +1140,10 @@ test("review 079 mends: replayed remove spends others, wrong-kind insert refused
   db.run(`delete from catboat_undo; delete from item;`);
   s.write(1, { doc: "items", kind: "an-item", fields: { list: 1, text: "Temp" } });
   locked = true;
-  expect(() => u!.undo(1)).toThrow("locked for now");
+  expect(() => s.write(1, UNDO)).toThrow("locked for now");
   expect(s.read(1, "undo")[0]?.fields).toMatchObject({ undo: 1 });
   locked = false;
-  u!.undo(1);
+  s.write(1, UNDO);
   expect(s.read(1, "items").filter((t) => t.kind === "an-item")).toEqual([]);
   db.close();
 });

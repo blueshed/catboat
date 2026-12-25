@@ -5,85 +5,60 @@
 // stands is kept beside them (`places.json`, its names in their places), and written in with them, so they stand in
 // the same order there; a folder without it is written in by name. SQL said again for PostgreSQL is in a folder beside
 // the rest (`postgres/`), and goes in its place where the store is one. What an agent is told of it, in words
-// (`harbour.md`), goes in `instructions.sql`, beside what the store tells already. Code made with steps isn't: each ran once, at its
-// turn, on the tables as they stood then.
+// (`harbour.md`), goes in `instructions.sql`, beside what the store tells already. Code made with migrations isn't
+// carried: each ran once, at its turn, on the tables as they stood then.
 import { Database } from "bun:sqlite";
 import { mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import { call, callTool, mergeInstructions } from "./as-code.ts";
+import { call, live, mergeInstructions, propose } from "./as-code.ts";
 
 /** What an assembly holds: a migration, a web component, a style, or what it needs of each member's compute. */
 const CODE = /\.(sql|js|css|needs\.json)$/;
 /** The file beside them that says where each stands: its names, in their places. */
 const PLACES = "places.json";
 
-/** Ask a store, read, and nothing written. */
-function reading<T>(file: string, ask: (store: Database) => T) {
+/** What is everyone's in a store: its code, by name, as it is kept; the names in their places (`order`); and the
+ * migrations its approved assemblies ran, in their turn (`steps`). It is read as it stood at one time, and not written. */
+export function kept(file: string) {
   const store = new Database(file, { readonly: true });
+  const names = (sql: string) =>
+    store
+      .query<{ name: string }, []>(sql)
+      .all()
+      .map(({ name }) => name);
   try {
-    return ask(store);
+    return store.transaction(() => ({
+      code: Object.fromEntries(
+        store
+          .query<{ name: string; code: string }, []>(
+            `select l.name, c.code from catboat_assembly_live l
+             join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name order by l.name`,
+          )
+          .all()
+          .map(({ name, code }) => [name, code]),
+      ),
+      order: names(`select name from catboat_assembly_live order by since, name`),
+      steps: [
+        ...new Set([
+          ...names(`select c.name from catboat_assembly a join catboat_assembly_code c on c.assembly = a.id
+             where a.approved is not null and c.name glob '*.migration.sql' and c.code <> '' order by a.version, c.name`),
+          // and those a store of 0.3.x had in its SQL, which was parted as it was brought forward
+          ...names(`select substr(name, instr(name, ': ') + 2, length(name) - instr(name, ': ') - 10) name
+             from catboat_forward where name glob 'assembly *: * (tables)' order by name`),
+        ]),
+      ],
+    }))();
   } finally {
     store.close();
   }
 }
 
-const readEveryones = (store: Database) =>
-  Object.fromEntries(
-    store
-      .query<{ name: string; code: string }, []>(
-        `select l.name, c.code from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
-         order by l.name`,
-      )
-      .all()
-      .map((c) => [c.name, c.code]),
-  );
-
-const readStepped = (store: Database) => {
-  const migrations = store
-    .query<{ name: string }, []>(
-      `select c.name from catboat_assembly a join catboat_assembly_code c on c.assembly = a.id
-       where a.approved is not null and c.name glob '*.migration.sql' and c.code <> '' order by a.version, c.name`,
-    )
-    .all()
-    .map((c) => c.name);
-  const stripped = store
-    .query<{ name: string }, []>(
-      `select substr(name, instr(name, ': ') + 2, length(name) - instr(name, ': ') - 10) name from catboat_forward
-       where name glob 'assembly *: * (tables)' order by name`,
-    )
-    .all()
-    .map((c) => c.name);
-  return [...new Set([...migrations, ...stripped])];
-};
-
-const readStanding = (store: Database) =>
-  store
-    .query<{ name: string }, []>(`select name from catboat_assembly_live order by since, name`)
-    .all()
-    .map((c) => c.name);
-
-/** What is everyone's in a store, by name, as it is kept. */
-export const everyones = (file: string) => reading(file, readEveryones);
-
-/** The steps a store's approved assemblies ran, in their turn. */
-export const stepped = (file: string) => reading(file, readStepped);
-
-/** What is everyone's in a store, by name, in their places (todo 225). */
-export const standing = (file: string) => reading(file, readStanding);
-
 /** Take a store's code out to a folder, a file for each name, and where each stands (`places.json`). Answers the
- * names. A store whose code was made with steps is refused, and nothing written: carried as one assembly, a step
- * would run before the SQL that makes the tables it changes (todo 112). */
+ * names. A store whose code was made with migrations is refused, and nothing written: carried as one assembly, a
+ * migration would run before the SQL that makes the tables it changes. */
 export async function out(file: string, folder: string) {
-  // read steps, code and places in one read transaction so an approval midway cannot mix turns
-  const { steps, code, order } = reading(file, (store) =>
-    store.transaction(() => ({
-      steps: readStepped(store),
-      code: readEveryones(store),
-      order: readStanding(store),
-    }))(),
-  );
+  const { code, order, steps } = kept(file);
   if (steps.length)
     throw new Error(
       `its code was made with migrations (${steps.join(", ")}), each run once on the tables as they stood: it can't be carried as files`,
@@ -117,20 +92,11 @@ async function dialect(door: string, folder: string) {
   return Object.keys(said).length && (await onPostgres(door)) ? said : {};
 }
 
-/** What a door's store tells an agent now, as SQL (its live `instructions.sql`): "" where it has none. */
-export async function told(door: string) {
-  const code = JSON.parse(await callTool(door, "read_doc", { doc: "code" })) as {
-    key: string;
-    fields: { code?: string };
-  }[];
-  return code.find((c) => c.key === "instructions.sql")?.fields.code ?? "";
-}
-
 /** A folder's own words for an agent (`harbour.md`), beside those of its `instructions.sql` or, with none, the store's. */
-async function words(door: string, folder: string, code: Record<string, string>) {
+async function words(door: string, folder: string, code: Record<string, string>): Promise<Record<string, string>> {
   const files = (await readdir(folder)).filter((name) => name.endsWith(".md")).sort();
   if (!files.length) return {};
-  let said = code["instructions.sql"] ?? (await told(door));
+  let said = code["instructions.sql"] ?? (await live(door))["instructions.sql"] ?? "";
   const object = (await onPostgres(door)) ? "jsonb_build_object" : "json_object";
   for (const file of files)
     said = mergeInstructions(
@@ -147,6 +113,5 @@ async function words(door: string, folder: string, code: Record<string, string>)
 export async function write(door: string, folder: string, says = `${folder}, from files`) {
   const files = { ...(await read(folder)), ...(await dialect(door, folder)) };
   const code = { ...files, ...(await words(door, folder, files)) };
-  const fields = { says, code, places: await places(folder) };
-  return callTool(door, "add_thing", { doc: "assemblies", kind: "an-assembly", fields });
+  return propose(door, { says, code, places: await places(folder) });
 }

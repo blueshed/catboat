@@ -1,8 +1,6 @@
-// The member's compute, composed: their cells, as one element a page places and opens (`show()`), a panel of its own
-// over the page, reading and writing the member's `cells` doc (`catboat/compute`), in name order; and after them what
-// other members share with them (`cells/*`), to read, each with how a formula names it. Each cell is a card
-// (`catboat/the-cell`), its front showing it and its back changing it. Add a cell opens a new card on its back. Blank
-// opens the panel from the avatar's panel (`the-members`, `slot="mine"`), beside the credentials.
+// The member's compute, as one element a page places and opens (`show()`): a panel over the page with a card for each of
+// their cells (`src/the-cell.ts`), in name order, and after them what other members share with them (`cells/*`), to read,
+// each with how a formula names it.
 //
 //   <the-cells id="cells"></the-cells>
 //   <button slot="mine" onclick="cells.show()">Compute</button>

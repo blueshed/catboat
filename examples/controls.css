@@ -248,10 +248,9 @@ main dialog label {
 main dialog :is(input, select) {
   inline-size: 100%;
 }
-.dialog-actions {
-  display: flex;
+main dialog .dialog-actions {
+  flex-direction: row;
   justify-content: space-between;
-  gap: 0.6rem;
   margin-block-start: 0.25rem;
 }
 .dialog-row {
@@ -276,12 +275,12 @@ catboat-doc ::part(keep) {
   border: var(--edge);
 }
 /* what was refused, and why, said where it was asked */
-.why {
+dialog > [role="alert"] {
   margin: 0;
   font-size: 0.85rem;
   color: light-dark(#b3261e, #ff8a80);
 }
-.why:empty {
+dialog > [role="alert"]:empty {
   display: none;
 }
 /* A little less room: what is new shows its sign, and still says its words to a screen reader */

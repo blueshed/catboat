@@ -1,252 +1,149 @@
-// Zero-dependency interactive Web Mercator map for `<catboat-doc>`: observes `<a-card>` elements live,
-// auto-fits OpenStreetMap tiles to their coordinates, draws the chronological route polyline, and plots
-// clickable numbered pins (solid for planned stops, dashed for backup options).
+// `<japan-map>`: an open deck's stops as pins on OpenStreetMap's tiles, with a line through those planned, in order. The
+// page says which cards to show (`show`), and hears which pin is pressed (`pick`).
 import { define, template } from "catboat/thing";
 
-import { MODES } from "./format.ts";
+import { dotted, MODES, times } from "./format.ts";
 
+/** The map drawn, in px: the page makes it as wide as there is room for. */
+const WIDE = 720;
+const TALL = 400;
+/** A tile of the map, in px; and how near it is looked at, from least to most: each is twice as near as the last. */
 const TILE = 256;
-const W = 720;
-const H = 400;
+const FAR = 6;
+const NEAR = 17;
 
-/** Web Mercator projection to world pixel coordinates at zoom `z`. */
-export function project(lat: number, lng: number, z: number): [number, number] {
-  const scale = TILE * 2 ** z;
-  const x = ((lng + 180) / 360) * scale;
+/** Where a place is, in px from the top left of the whole world's map (Web Mercator). */
+export function project(lat: number, lng: number, zoom: number): [x: number, y: number] {
+  const world = TILE * 2 ** zoom;
   const sin = Math.sin((lat * Math.PI) / 180);
-  const y = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale;
-  return [x, y];
+  return [((lng + 180) / 360) * world, (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * world];
 }
-
-type Pin = {
-  key: string;
-  seq: string;
-  name: string;
-  mode: string;
-  time: string;
-  lat: number;
-  lng: number;
-  opt: boolean;
-  done: boolean;
-  notes: string;
-};
 
 const display = template(
   `<style>[hidden]{display:none!important}</style>` +
     `<div part="frame">` +
     `<div part="tiles"></div>` +
-    `<svg part="route" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><polyline part="line" fill="none" /></svg>` +
+    `<svg part="route" viewBox="0 0 ${WIDE} ${TALL}" preserveAspectRatio="none"><polyline part="line" fill="none" /></svg>` +
     `<div part="pins"></div>` +
     `<div part="controls"><button part="control zoom-in" aria-label="Zoom in">+</button>` +
     `<button part="control zoom-out" aria-label="Zoom out">−</button>` +
     `<button part="control fit" aria-label="Fit route">Fit</button></div>` +
-    `<p part="empty" hidden>Add latitude &amp; longitude to cards to see them on the map.</p>` +
+    `<p part="empty">Add latitude &amp; longitude to cards to see them on the map.</p>` +
     `</div>` +
-    `<div part="caption"><span part="picked">Click any pin to inspect a stop.</span>` +
-    `<small part="attrib">© OpenStreetMap contributors</small></div>`,
+    `<div part="caption"><span part="picked"></span><small part="attrib">© OpenStreetMap contributors</small></div>`,
 );
+
+const place = (el: HTMLElement | SVGElement, x: number, y: number) => {
+  el.style.left = `${(x / WIDE) * 100}%`;
+  el.style.top = `${(y / TALL) * 100}%`;
+};
 
 export class JapanMap extends HTMLElement {
   readonly #root = this.attachShadow({ mode: "open" });
-  #observer?: MutationObserver;
-  #target?: Element;
+  /** The stops with a place, and the one picked. */
+  #stops: HTMLElement[] = [];
+  #picked?: HTMLElement;
+  /** How near it is looked at, once it is chosen: until then, so that every stop is in sight. */
   #zoom?: number;
-  #picked = "";
 
   constructor() {
     super();
     this.#root.append(display.content.cloneNode(true));
-    this.#$("zoom-in").addEventListener("click", () => this.#step(1));
-    this.#$("zoom-out").addEventListener("click", () => this.#step(-1));
-    this.#$("fit").addEventListener("click", () => {
-      this.#zoom = undefined;
-      this.draw();
-    });
+    const look = (control: string, zoom: () => number | undefined) =>
+      this.#$(control).addEventListener("click", () => {
+        this.#zoom = zoom();
+        this.#draw();
+      });
+    look("zoom-in", () => Math.min(NEAR, this.#near() + 1));
+    look("zoom-out", () => Math.max(FAR, this.#near() - 1));
+    look("fit", () => undefined);
   }
 
   #$<T extends Element = HTMLElement>(part: string) {
     return this.#root.querySelector<T>(`[part~="${part}"]`)!;
   }
 
-  connectedCallback() {
-    const id = this.getAttribute("for");
-    const target = id ? document.getElementById(id) : null;
-    if (!target) return;
-    this.#target = target;
-    this.#observer = new MutationObserver(() => this.draw());
-    this.#observer.observe(target, { childList: true, subtree: true, attributes: true });
-    this.draw();
+  /** Show these cards, and one of them picked. */
+  show(cards: HTMLElement[], picked?: HTMLElement) {
+    this.#stops = cards.filter(({ dataset: { lat, lng } }) => lat != null && lng != null);
+    this.#picked = this.#stops.find((stop) => stop === picked);
+    this.#draw();
   }
 
-  disconnectedCallback() {
-    this.#observer?.disconnect();
+  /** The corners its stops are within, at a zoom, in px of the world's map. */
+  #corners(zoom: number) {
+    const at = this.#stops.map(({ dataset: { lat, lng } }) => project(Number(lat), Number(lng), zoom));
+    const [xs, ys] = [at.map(([x]) => x), at.map(([, y]) => y)];
+    return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
   }
 
-  /** Highlight a card's pin (called when a card is clicked in the list). */
-  pick(key: string) {
-    this.#picked = key;
-    this.draw();
+  /** How near it is looked at: as chosen, or as near as has every stop well within it. */
+  #near() {
+    if (this.#zoom) return this.#zoom;
+    for (let zoom = 15; zoom > FAR; zoom--) {
+      const { left, right, top, bottom } = this.#corners(zoom);
+      if (right - left < WIDE * 0.72 && bottom - top < TALL * 0.72) return zoom;
+    }
+    return FAR;
   }
 
-  #step(delta: number) {
-    const current = this.#zoom ?? this.#autoZoom(this.#pins());
-    this.#zoom = Math.max(6, Math.min(17, current + delta));
-    this.draw();
+  #draw() {
+    const stops = this.#stops;
+    this.#$("empty").hidden = stops.length > 0;
+    const planned = stops.filter((stop) => stop.dataset.opt !== "1");
+    const { seq, name, notes, opt } = this.#picked?.dataset ?? {};
+    this.#$("picked").textContent = this.#picked
+      ? dotted(opt === "1" ? "Option" : `#${seq}`, times(this.#picked.dataset), name, notes)
+      : stops.length
+        ? "Press a pin to see what is there."
+        : "";
+
+    const zoom = stops.length ? this.#near() : FAR;
+    const { left, right, top, bottom } = this.#corners(zoom);
+    // its own top left, on the world's map
+    const [x0, y0] = [(left + right - WIDE) / 2, (top + bottom - TALL) / 2];
+    const at = ({ dataset: { lat, lng } }: HTMLElement) => {
+      const [x, y] = project(Number(lat), Number(lng), zoom);
+      return [x - x0, y - y0] as const;
+    };
+    this.#$("tiles").replaceChildren(...(stops.length ? tiles(x0, y0, zoom) : []));
+    this.#$("line").setAttribute("points", planned.map((stop) => at(stop).map(Math.round).join()).join(" "));
+    this.#$("pins").replaceChildren(...stops.map((stop) => this.#pin(stop, ...at(stop))));
   }
 
-  #pins(): Pin[] {
-    if (!this.#target) return [];
-    const out: Pin[] = [];
-    for (const el of this.#target.querySelectorAll("a-card")) {
-      const lat = el.getAttribute("data-lat");
-      const lng = el.getAttribute("data-lng");
-      if (lat == null || lng == null || lat === "" || lng === "") continue;
-      const start = el.getAttribute("data-start") ?? "";
-      const end = el.getAttribute("data-end") ?? "";
-      out.push({
-        key: el.getAttribute("key") ?? "",
-        seq: el.getAttribute("data-seq") ?? "",
-        name: el.getAttribute("data-name") ?? "",
-        mode: el.getAttribute("data-mode") ?? "see",
-        time: start ? `${start}${end ? `–${end}` : ""}` : "",
-        lat: Number(lat),
-        lng: Number(lng),
-        opt: el.getAttribute("data-opt") === "1",
-        done: el.getAttribute("data-done") === "1",
-        notes: el.getAttribute("data-notes") ?? "",
-      });
-    }
-    return out;
-  }
-
-  #autoZoom(pins: Pin[]) {
-    if (pins.length <= 1) return 14;
-    let [minLat, maxLat, minLng, maxLng] = [90, -90, 180, -180];
-    for (const p of pins) {
-      if (p.lat < minLat) minLat = p.lat;
-      if (p.lat > maxLat) maxLat = p.lat;
-      if (p.lng < minLng) minLng = p.lng;
-      if (p.lng > maxLng) maxLng = p.lng;
-    }
-    let z = 15;
-    while (z > 7) {
-      const [x1, y1] = project(maxLat, minLng, z);
-      const [x2, y2] = project(minLat, maxLng, z);
-      if (x2 - x1 < W * 0.72 && y2 - y1 < H * 0.72) break;
-      z--;
-    }
-    return z;
-  }
-
-  draw() {
-    const pins = this.#pins();
-    const tilesEl = this.#$("tiles");
-    const pinsEl = this.#$("pins");
-    const line = this.#$<SVGPolylineElement>("line");
-    const empty = this.#$("empty");
-    empty.hidden = pins.length > 0;
-    if (!pins.length) {
-      tilesEl.replaceChildren();
-      pinsEl.replaceChildren();
-      line.setAttribute("points", "");
-      this.#$("picked").textContent = "Click any pin to inspect a stop.";
-      return;
-    }
-
-    const z = this.#zoom ?? this.#autoZoom(pins);
-    let [minLat, maxLat, minLng, maxLng] = [90, -90, 180, -180];
-    for (const p of pins) {
-      if (p.lat < minLat) minLat = p.lat;
-      if (p.lat > maxLat) maxLat = p.lat;
-      if (p.lng < minLng) minLng = p.lng;
-      if (p.lng > maxLng) maxLng = p.lng;
-    }
-    const [cx, cy] = project((minLat + maxLat) / 2, (minLng + maxLng) / 2, z);
-    const ox = cx - W / 2;
-    const oy = cy - H / 2;
-
-    // Render slippy OSM tiles covering the viewport
-    const maxTile = 2 ** z;
-    const tx0 = Math.floor(ox / TILE);
-    const tx1 = Math.floor((ox + W) / TILE);
-    const ty0 = Math.floor(oy / TILE);
-    const ty1 = Math.floor((oy + H) / TILE);
-    const tiles: HTMLImageElement[] = [];
-    for (let tx = tx0; tx <= tx1; tx++)
-      for (let ty = ty0; ty <= ty1; ty++) {
-        if (ty < 0 || ty >= maxTile) continue;
-        const wx = ((tx % maxTile) + maxTile) % maxTile;
-        const img = document.createElement("img");
-        img.src = `https://tile.openstreetmap.org/${z}/${wx}/${ty}.png`;
-        // Carried guest pages send `referrer-policy: no-referrer`; send origin only (never `?link=…`) for OSM tile policy (todo 164).
-        img.referrerPolicy = "origin";
-        img.alt = "";
-        img.loading = "lazy";
-        img.decoding = "async";
-        img.setAttribute("part", "tile");
-        img.style.left = `${((tx * TILE - ox) / W) * 100}%`;
-        img.style.top = `${((ty * TILE - oy) / H) * 100}%`;
-        img.style.width = `${(TILE / W) * 100}%`;
-        img.style.height = `${(TILE / H) * 100}%`;
-        tiles.push(img);
-      }
-    tilesEl.replaceChildren(...tiles);
-
-    // Plot chronological polyline for planned stops (opt === false) and clickable pins for all stops
-    const routePts: string[] = [];
-    const buttons: HTMLButtonElement[] = [];
-    let active: Pin | undefined;
-    for (const p of pins) {
-      const [px, py] = project(p.lat, p.lng, z);
-      const lx = px - ox;
-      const ly = py - oy;
-      if (!p.opt) routePts.push(`${lx.toFixed(1)},${ly.toFixed(1)}`);
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.setAttribute(
-        "part",
-        `pin${p.opt ? " opt" : ""}${p.done ? " done" : ""}${p.key === this.#picked ? " active" : ""}`,
-      );
-      btn.style.left = `${(lx / W) * 100}%`;
-      btn.style.top = `${(ly / H) * 100}%`;
-      btn.style.setProperty("--mode", (MODES[p.mode] ?? MODES.see!).color);
-      btn.textContent = p.opt ? "•" : p.seq || "•";
-      btn.title = p.time ? `${p.time} · ${p.name}` : p.name;
-      btn.setAttribute("aria-label", btn.title);
-      btn.addEventListener("click", () => {
-        this.#picked = p.key;
-        this.draw();
-        this.dispatchEvent(new CustomEvent("pick-card", { detail: p.key, bubbles: true }));
-      });
-      buttons.push(btn);
-      if (p.key === this.#picked) active = p;
-    }
-    line.setAttribute("points", routePts.join(" "));
-    pinsEl.replaceChildren(...buttons);
-    const planned = pins.filter((p) => !p.opt).length;
-    const opts = pins.length - planned;
-    this.#$("picked").textContent = active
-      ? [active.opt ? "Option" : `#${active.seq}`, active.time, active.name, active.notes].filter(Boolean).join(" · ")
-      : `${planned} ${planned === 1 ? "stop" : "stops"} on the route${opts ? ` · ${opts} ${opts === 1 ? "option" : "options"}` : ""} — click a pin to inspect.`;
+  #pin(stop: HTMLElement, x: number, y: number) {
+    const { seq, name, mode, opt, done } = stop.dataset;
+    const pin = document.createElement("button");
+    pin.type = "button";
+    const says = { opt: opt === "1", done: done === "1", active: stop === this.#picked };
+    pin.setAttribute("part", ["pin", ...Object.entries(says).flatMap(([part, is]) => (is ? part : []))].join(" "));
+    pin.textContent = opt === "1" ? "•" : seq!;
+    pin.title = pin.ariaLabel = dotted(times(stop.dataset), name);
+    pin.style.setProperty("--mode", MODES[mode!]!.color);
+    place(pin, x, y);
+    pin.addEventListener("click", () => this.dispatchEvent(new CustomEvent("pick", { detail: stop })));
+    return pin;
   }
 }
 define("japan-map", JapanMap);
 
-/** Bind Deck/Timeline/Map view switching and live card/pin selection sync between `open`, `here`, and `map` (review 058). */
-export function wireDeckView(open: HTMLElement, here: HTMLElement, map: JapanMap) {
-  for (const btn of open.querySelectorAll<HTMLButtonElement>(".views button"))
-    btn.addEventListener("click", () => {
-      open.dataset.view = btn.dataset.view!;
-      for (const other of open.querySelectorAll<HTMLButtonElement>(".views button"))
-        other.setAttribute("aria-pressed", String(other === btn));
-    });
-  const highlight = (key: string) => {
-    for (const el of here.querySelectorAll("a-card")) el.classList.toggle("picked", el.getAttribute("key") === key);
-  };
-  map.addEventListener("pick-card", (e) => highlight((e as CustomEvent<string>).detail));
-  here.addEventListener("focus-card", (e) => {
-    const key = (e as CustomEvent<string>).detail;
-    highlight(key);
-    map.pick(key);
-  });
+/** The tiles beneath a map whose top left is at `x0`, `y0`: those of the world's map that it is over. */
+function tiles(x0: number, y0: number, zoom: number) {
+  const most = 2 ** zoom;
+  const all: HTMLImageElement[] = [];
+  for (let x = Math.floor(x0 / TILE); x * TILE < x0 + WIDE; x++)
+    for (let y = Math.max(0, Math.floor(y0 / TILE)); y * TILE < y0 + TALL && y < most; y++) {
+      const tile = new Image();
+      // whose tiles they are asks to be told which site they are on; a pocket deck's address, which has its link, is
+      // told to nobody
+      tile.referrerPolicy = "origin";
+      tile.alt = "";
+      tile.src = `https://tile.openstreetmap.org/${zoom}/${((x % most) + most) % most}/${y}.png`;
+      tile.setAttribute("part", "tile");
+      tile.style.inlineSize = `${(TILE / WIDE) * 100}%`;
+      tile.style.blockSize = `${(TILE / TALL) * 100}%`;
+      place(tile, x * TILE - x0, y * TILE - y0);
+      all.push(tile);
+    }
+  return all;
 }

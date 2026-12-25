@@ -1,9 +1,9 @@
-// What Calendar starts with (todo 306): three calendars of Root's (Personal, Work, Releases) and some 3,500 events, from two
+// What Calendar starts with: three calendars of Root's (Personal, Work, Releases) and some 3,500 events, from two
 // years ago to the end of next year: a week that repeats, with what comes every other week or every month among it, and a
 // few of their own about the day it is first started.
 import type { Database } from "bun:sqlite";
 
-import { addDays, diffDays, isoDay, parseDay, today } from "./components/format.ts";
+import { addDays, addMonths, daysBetween, monday, today, weekday } from "../days.ts";
 
 const PERSONAL = 1;
 const WORK = 2;
@@ -47,8 +47,6 @@ const WEEK: Weekly[] = [
 /** Days nobody works. */
 const HOLIDAYS = ["01-01", "12-25", "12-26"];
 
-/** The day of the week, from 0 for Monday. */
-const weekday = (day: string) => (parseDay(day).getUTCDay() + 6) % 7;
 /** That day, or the next one that is worked. */
 const worked = (day: string): string =>
   weekday(day) > 4 || HOLIDAYS.includes(day.slice(5)) ? worked(addDays(day, 1)) : day;
@@ -69,8 +67,8 @@ export function seedCalendar(db: Database) {
       `insert into event (calendar, title, starts, ends, location, notes) values (?, ?, ?, ?, ?, ?)`,
     );
     // the last day of this month and the start of the next, two at the same time, and two that run over days
-    const wednesday = addDays(now, 2 - weekday(now));
-    const end = isoDay(new Date(Date.UTC(year, Number(now.slice(5, 7)), 0)));
+    const wednesday = addDays(monday(now), 2);
+    const end = addDays(`${addMonths(now, 1).slice(0, 7)}-01`, -1);
     const next = worked(addDays(end, 1));
     put.run(WORK, "Leeds train", `${end}T16:00`, `${end}T18:30`, "Platform 4", "Seats are booked.");
     put.run(WORK, "York sync", `${worked(now)}T14:00`, `${worked(now)}T15:00`, "Remote", "");
@@ -93,10 +91,10 @@ export function seedCalendar(db: Database) {
       "Nothing goes out till it is over.",
     );
 
-    const monday = addDays(first, -weekday(first));
-    for (let week = 0; week * 7 <= diffDays(monday, last); week++)
+    const start = monday(first);
+    for (let week = 0; week * 7 <= daysBetween(start, last); week++)
       for (const [day, starts, ends, calendar, title, place, every = 1, from = 0] of WEEK) {
-        const date = addDays(monday, week * 7 + day);
+        const date = addDays(start, week * 7 + day);
         if (week % every !== from || date < first || date > last) continue;
         if (calendar !== PERSONAL && HOLIDAYS.includes(date.slice(5))) continue;
         put.run(calendar, title, `${date}T${starts}`, `${date}T${ends}`, place, "");

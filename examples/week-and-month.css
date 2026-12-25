@@ -1,11 +1,10 @@
-/* What Japan and Calendar share: the look of a week and a month (how an event is dragged there is week-and-month.ts). In
-   Japan both are `japan-calendar`, in Calendar `calendar-grid`, and their parts have the same names. An event's colour
-   is its `--hue`. */
+/* What Japan and Calendar share: the head of a page of days, and the look of `<week-and-month>` beneath it
+   (week-and-month.ts). An event's colour is its `--hue`. */
 
 /* The head of each page: the days looked at, and at its end what is chosen of them, and the way back and on. It stays in
    sight, beneath the bar. */
 .head,
-:is(japan-calendar, the-window)::part(head) {
+the-window::part(head) {
   position: sticky;
   inset-block-start: var(--bar);
   z-index: 2;
@@ -18,7 +17,7 @@
   background: Canvas;
 }
 .head > h1,
-:is(japan-calendar, the-window)::part(heading) {
+the-window::part(heading) {
   flex: 1;
   min-inline-size: 0;
   margin: 0;
@@ -36,42 +35,56 @@
   opacity: 0.65;
 }
 
-/* what stays in sight within the week is beneath the page's head */
-:is(japan-calendar, calendar-grid)::part(week) {
+week-and-month {
+  display: block;
+}
+/* what stays in sight within it is beneath the page's head */
+week-and-month::part(days) {
   isolation: isolate;
   border: 1px solid var(--line);
   border-radius: 0.85rem;
   overflow-x: auto;
   background: var(--surface);
 }
-:is(japan-calendar, calendar-grid)::part(week-head) {
+week-and-month::part(week-head) {
   display: grid;
   grid-template-columns: 3.5rem repeat(7, minmax(0, 1fr));
   min-inline-size: 40rem;
   border-bottom: 1px solid var(--line);
   background: var(--wash);
 }
-:is(japan-calendar, calendar-grid)::part(day-head) {
+week-and-month::part(day-head) {
   display: flex;
   flex-direction: column;
   align-items: center;
   padding: 0.5rem 0.25rem;
   border-inline-start: 1px solid var(--line);
 }
-:is(japan-calendar, calendar-grid)::part(busy) {
-  color: var(--blue);
-}
-:is(japan-calendar, calendar-grid)::part(dow) {
+week-and-month::part(dow) {
   font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   opacity: 0.75;
 }
-:is(japan-calendar, calendar-grid)::part(dom) {
+week-and-month::part(dom) {
   font-size: 1.05rem;
   font-weight: 700;
 }
-:is(japan-calendar, calendar-grid)::part(week-body) {
+/* what runs over days, in a strip of its own beneath their names */
+week-and-month::part(allday-row) {
+  display: grid;
+  grid-template-columns: 3.5rem repeat(7, minmax(0, 1fr));
+  min-inline-size: 40rem;
+  border-block-end: 1px solid var(--line);
+}
+week-and-month::part(allday-grid) {
+  grid-column: 2 / -1;
+  display: grid;
+}
+week-and-month::part(allday-day) {
+  border-inline-start: 1px solid var(--line);
+}
+week-and-month::part(week-body) {
   display: grid;
   grid-template-columns: 3.5rem repeat(7, minmax(0, 1fr));
   min-inline-size: 40rem;
@@ -89,15 +102,15 @@
   );
 }
 /* the hours stay in sight as the days are moved along */
-:is(japan-calendar, calendar-grid)::part(corner),
-:is(japan-calendar, calendar-grid)::part(allday-label),
-:is(japan-calendar, calendar-grid)::part(rail) {
+week-and-month::part(corner),
+week-and-month::part(allday-label),
+week-and-month::part(rail) {
   position: sticky;
   inset-inline-start: 0;
   z-index: 2;
   background: var(--wash);
 }
-:is(japan-calendar, calendar-grid)::part(hour) {
+week-and-month::part(hour) {
   position: absolute;
   inset-inline: 0.35rem;
   font-size: 0.7rem;
@@ -105,32 +118,37 @@
   opacity: 0.65;
   transform: translateY(-0.45em);
 }
-:is(japan-calendar, calendar-grid)::part(col) {
+week-and-month::part(col) {
   position: relative;
   border-inline-start: 1px solid var(--line);
 }
-:is(japan-calendar, calendar-grid)::part(event) {
+week-and-month::part(event) {
   position: absolute;
   box-sizing: border-box;
   display: flex;
   border-radius: 0.45rem;
-  background: color-mix(in srgb, var(--hue, #4f46e5) 16%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--hue, #4f46e5) 45%, transparent);
-  border-inline-start: 3.5px solid var(--hue, #4f46e5);
+  border: 1px solid color-mix(in srgb, var(--hue) 45%, transparent);
+  border-inline-start: 3.5px solid var(--hue);
   color: inherit;
   text-decoration: none;
   overflow: hidden;
   font-size: 0.74rem;
   line-height: 1.2;
 }
+/* each as light as the next, and as full of its own colour, with its time in it readable */
+week-and-month::part(event),
+week-and-month::part(m-pill) {
+  --time: light-dark(oklch(from var(--hue) 0.48 c h), oklch(from var(--hue) 0.8 0.12 h));
+  background: light-dark(oklch(from var(--hue) 0.945 0.038 h), oklch(from var(--hue) 0.33 0.06 h));
+}
 @media (hover: hover) {
-  :is(japan-calendar, calendar-grid)::part(event):hover {
+  week-and-month::part(event):hover {
     z-index: 3;
     box-shadow: 0 3px 10px rgb(0 0 0 / 0.14);
   }
 }
 /* the link is all of it, under its handle */
-:is(japan-calendar, calendar-grid)::part(event-link) {
+week-and-month::part(event-link) {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -141,57 +159,53 @@
   color: inherit;
   text-decoration: none;
 }
-:is(japan-calendar, calendar-grid)::part(short-link) {
+week-and-month::part(short-link) {
   flex-direction: row;
   align-items: center;
   gap: 0.3rem;
   padding: 0 0.35rem;
 }
-:is(japan-calendar, calendar-grid)::part(event-link):focus-visible {
+week-and-month::part(event-link):focus-visible,
+week-and-month::part(pill-link):focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: -2px;
 }
-:is(japan-calendar, calendar-grid)::part(ev-time) {
+week-and-month::part(ev-time) {
   font-variant-numeric: tabular-nums;
   font-weight: 700;
-  color: var(--hue, #4f46e5);
+  color: var(--time);
   font-size: 0.68rem;
   flex: none;
 }
-:is(japan-calendar, calendar-grid)::part(ev-name) {
+week-and-month::part(ev-name) {
   font-weight: 600;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: break-word;
 }
-:is(japan-calendar, calendar-grid)::part(single) {
+week-and-month::part(single) {
   display: block;
   min-inline-size: 0;
   flex: 1;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-:is(japan-calendar, calendar-grid)::part(done) {
+week-and-month::part(done) {
   opacity: 0.55;
   text-decoration: line-through;
 }
 
-/* Month grid */
-:is(japan-calendar, calendar-grid)::part(month) {
-  border: 1px solid var(--line);
-  border-radius: 0.85rem;
-  overflow-x: auto;
-  background: var(--surface);
-}
-:is(japan-calendar, calendar-grid)::part(month-head) {
+/* A month: each week a row of days, with its events as bars over them; a week's strip is one such row */
+week-and-month::part(month-head) {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   min-inline-size: 40rem;
   background: var(--wash);
   border-bottom: 1px solid var(--line);
 }
-:is(japan-calendar, calendar-grid)::part(m-dow) {
+week-and-month::part(m-dow) {
   text-align: center;
   padding: 0.45rem;
   font-size: 0.74rem;
@@ -199,36 +213,52 @@
   text-transform: uppercase;
   opacity: 0.7;
 }
-:is(japan-calendar, calendar-grid)::part(month-grid) {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-}
-:is(japan-calendar, calendar-grid)::part(month-grid),
-:is(japan-calendar, calendar-grid)::part(weeks) {
+week-and-month::part(weeks) {
   min-inline-size: 40rem;
   overflow: clip;
 }
-:is(japan-calendar, calendar-grid)::part(m-cell) {
+week-and-month::part(week-row) {
+  display: grid;
+}
+week-and-month::part(week-bg),
+week-and-month::part(week-bars),
+week-and-month::part(allday-bg),
+week-and-month::part(allday-bars) {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-inline-size: 0;
+}
+week-and-month::part(week-bars),
+week-and-month::part(allday-bars) {
+  align-content: start;
+  grid-auto-rows: 1.35rem;
+  row-gap: 0.2rem;
+  pointer-events: none;
+}
+week-and-month::part(week-bars) {
+  padding-block: 1.85rem 0.35rem;
+}
+week-and-month::part(allday-bars) {
+  padding-block: 0.3rem;
+}
+week-and-month::part(m-cell) {
   min-block-size: 6.5rem;
   padding: 0.35rem;
   /* a line before each and above it: the first ones are cut off, where the month has an edge of its own */
   box-shadow:
     -1px 0 var(--line),
     0 -1px var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  min-inline-size: 0;
 }
-:is(japan-calendar, calendar-grid)::part(out) {
+week-and-month::part(out) {
   opacity: 0.4;
   background: var(--wash);
 }
-:is(japan-calendar, calendar-grid)::part(m-num) {
-  align-self: flex-start;
+week-and-month::part(m-num) {
   font: inherit;
   font-size: 0.78rem;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   border: 0;
   background: none;
   color: inherit;
@@ -236,43 +266,74 @@
   border-radius: 0.3rem;
   cursor: pointer;
 }
-:is(japan-calendar, calendar-grid)::part(m-pill) {
-  display: block;
+/* a day's number in either, after what each is */
+week-and-month::part(today) {
+  padding: 0 0.4rem;
+  border-radius: 0.35rem;
+  background: var(--blue);
+  color: Canvas;
+}
+week-and-month::part(m-pill) {
+  position: relative;
+  min-inline-size: 0;
+  margin-inline: 0.35rem;
+  border-inline-start: 3px solid var(--hue);
+  border-radius: 0.3rem;
   font-size: 0.7rem;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: auto;
+}
+week-and-month::part(pill-link) {
+  display: block;
   padding: 0.14rem 0.35rem;
-  border-radius: 0.3rem;
-  background: color-mix(in srgb, var(--hue, #4f46e5) 16%, var(--surface));
-  border-inline-start: 3px solid var(--hue, #4f46e5);
+  line-height: 1.07rem;
   color: inherit;
   text-decoration: none;
-  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+week-and-month::part(pill-time) {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--time);
+}
+/* one that began before the row, or goes on after it */
+week-and-month::part(cont-left) {
+  margin-inline-start: 0;
+  border-inline-start: 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+week-and-month::part(cont-right) {
+  margin-inline-end: 0;
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
 
 /* An event is dragged to another day or hour, and stretched by its foot or its end (week-and-month.ts) */
-:is(japan-calendar, calendar-grid)::part(editable) {
+week-and-month::part(editable) {
   cursor: grab;
   touch-action: pan-x pan-y;
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
 }
-:is(japan-calendar, calendar-grid)::part(dragging) {
+week-and-month::part(dragging) {
   cursor: grabbing;
   touch-action: none;
   z-index: 4;
-  border-color: var(--hue, #4f46e5);
+  border-color: var(--hue);
   box-shadow: 0 6px 16px rgb(0 0 0 / 0.2);
 }
-:is(japan-calendar, calendar-grid)::part(drop) {
+week-and-month::part(drop) {
   background: color-mix(in srgb, var(--blue) 12%, var(--surface));
   outline: 2px dashed var(--blue);
   outline-offset: -2px;
 }
-:is(japan-calendar, calendar-grid)::part(resize),
-:is(japan-calendar, calendar-grid)::part(resize-end) {
+week-and-month::part(resize),
+week-and-month::part(resize-end) {
   position: absolute;
   padding: 0;
   border: 0;
@@ -281,38 +342,38 @@
   -webkit-user-select: none;
   user-select: none;
 }
-:is(japan-calendar, calendar-grid)::part(resize) {
+week-and-month::part(resize) {
   inset-inline: 0;
   inset-block-end: 0;
   block-size: 8px;
   cursor: ns-resize;
 }
-:is(japan-calendar, calendar-grid)::part(resize-end) {
+week-and-month::part(resize-end) {
   inset-block: 0;
   inset-inline-end: 0;
   inline-size: 12px;
   cursor: ew-resize;
 }
-:is(japan-calendar, calendar-grid)::part(resize):focus-visible,
-:is(japan-calendar, calendar-grid)::part(resize-end):focus-visible {
-  background: color-mix(in srgb, var(--hue, #4f46e5) 28%, transparent);
+week-and-month::part(resize):focus-visible,
+week-and-month::part(resize-end):focus-visible {
+  background: color-mix(in srgb, var(--hue) 28%, transparent);
 }
 @media (hover: hover) {
-  :is(japan-calendar, calendar-grid)::part(resize):hover,
-  :is(japan-calendar, calendar-grid)::part(resize-end):hover {
-    background: color-mix(in srgb, var(--hue, #4f46e5) 28%, transparent);
+  week-and-month::part(resize):hover,
+  week-and-month::part(resize-end):hover {
+    background: color-mix(in srgb, var(--hue) 28%, transparent);
   }
 }
 @media (pointer: coarse) {
-  :is(japan-calendar, calendar-grid)::part(resize) {
+  week-and-month::part(resize) {
     block-size: min(16px, 40%);
   }
-  :is(japan-calendar, calendar-grid)::part(resize-end) {
+  week-and-month::part(resize-end) {
     inline-size: 24px;
   }
 }
 /* what is said to a screen reader alone, as an event moves */
-:is(japan-calendar, calendar-grid)::part(live) {
+week-and-month::part(live) {
   position: absolute;
   inline-size: 1px;
   block-size: 1px;
@@ -325,7 +386,7 @@
    sight, its names cut short; a week is moved along beside its hours. */
 @media (max-width: 45rem) {
   .head,
-  :is(japan-calendar, the-window)::part(head) {
+  the-window::part(head) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     justify-items: start;
@@ -334,33 +395,58 @@
     box-shadow: var(--cover);
   }
   .head > h1,
-  :is(japan-calendar, the-window)::part(heading) {
+  the-window::part(heading) {
     grid-area: 1 / 1 / 2 / 3;
     justify-self: stretch;
     padding-inline-end: var(--end);
     line-height: var(--control);
   }
-  :is(japan-calendar, calendar-grid)::part(month-head),
-  :is(japan-calendar, calendar-grid)::part(month-grid),
-  :is(japan-calendar, calendar-grid)::part(weeks) {
+  week-and-month::part(month-head),
+  week-and-month::part(weeks) {
     min-inline-size: 0;
   }
-  :is(japan-calendar, calendar-grid)::part(m-dow) {
+  week-and-month::part(m-dow) {
     padding-inline: 0;
     font-size: 0.65rem;
   }
-  :is(japan-calendar, calendar-grid)::part(m-cell) {
+  week-and-month::part(m-cell) {
     padding-inline: 1px;
   }
-  :is(japan-calendar, calendar-grid)::part(m-pill) {
+  week-and-month::part(week-bars) {
+    grid-auto-rows: 1.15rem;
+  }
+  week-and-month::part(m-pill) {
+    margin-inline: 1px 2px;
     border-inline-start-width: 2px;
     border-radius: 0.2rem;
     font-size: 0.6rem;
+    overflow: clip;
+  }
+  week-and-month::part(pill-link) {
+    padding: 0.1rem 0.15rem;
+    line-height: 0.95rem;
+    text-overflow: clip;
+  }
+  week-and-month::part(resize-end) {
+    display: none;
+  }
+  /* the name of what runs over days stays in sight as they are moved along, and all its length still opens it */
+  week-and-month::part(stays) {
+    position: sticky;
+    inset-inline-start: 3.6rem;
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    overflow: visible;
+  }
+  week-and-month::part(stays)::before {
+    content: "";
+    position: absolute;
+    inset: 0 -100vw;
   }
 }
 /* where a day is narrow, its events say their names alone */
 @media (max-width: 60rem) {
-  :is(japan-calendar, calendar-grid)::part(pill-time) {
+  week-and-month::part(pill-time) {
     display: none;
   }
 }

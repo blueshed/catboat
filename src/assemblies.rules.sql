@@ -52,14 +52,14 @@ end;
 -- who approves, where the app says none: any person
 create view if not exists approvers (member) as select id from member where not agent;
 
--- Approval carries its own evidence of what was shown: `{"approve": {"draft": n, "version": m}}` (todos 269, 287).
+-- Approval carries its own evidence of what was shown: `{"approve": {"draft": n, "version": m}}`.
 -- Because `approve` is not a field returned by `doc_assemblies`, `json_patch` can never pre-fill `draft` or `version`.
 create trigger catboat_approve_assembly instead of update on doc_assemblies
 when old.kind = 'an-assembly' and json_type(new.fields, '$.approve') is not null begin
   select raise(abort, 'approving is a person''s') where exists (select 1 from asks where who = old.who and agent);
   select raise(abort, 'nobody here approves what is everyone''s yet')
     where not old.fields ->> 'approves'
-      and not exists (select 1 from member where id in (select member from approvers));
+      and not exists (select 1 from member where id in (select approvers.member from approvers));
   select raise(abort, 'only an approver approves what is everyone''s')
     where not old.fields ->> 'approves';
   select raise(abort, 'an assembly is approved, or written again: not both at once')
@@ -101,7 +101,7 @@ when new.doc = 'assemblies' and new.kind = 'an-assembly' and json_type(new.field
       or json_type(new.fields, '$.code') is not null;
   select raise(abort, 'nothing has been approved to revert') where not exists (select 1 from catboat_assembly where version is not null);
   select raise(abort, 'the last assembly approved had only migrations, and what they made of the tables stays')
-    where not exists (select 1 from catboat_assembly_code where name not glob '*.migration.sql' and name not glob '*.step.sql'
+    where not exists (select 1 from catboat_assembly_code where name not glob '*.migration.sql'
       and assembly = (select id from catboat_assembly where version = (select max(version) from catboat_assembly)));
   insert into catboat_assembly (says, by, via, against)
     select 'Reverts: ' || coalesce(l.says, 'an assembly') ||
@@ -110,8 +110,13 @@ when new.doc = 'assemblies' and new.kind = 'an-assembly' and json_type(new.field
       (select coalesce(max(version), 0) from catboat_assembly)
     from asks a, (select id, says from catboat_assembly where version = (select max(version) from catboat_assembly)) l
     where a.who = new.who;
+  -- each name the last held, with the code it had before that, or taken away where it had none
   insert into catboat_assembly_code (assembly, name, code, since)
-    select (select max(id) from catboat_assembly), name, code, since from catboat_revert_restoring;
+    select (select max(id) from catboat_assembly), c.name, coalesce((select p.code from catboat_assembly_code p
+        join catboat_assembly d on d.id = p.assembly
+        where p.name = c.name and d.version < l.version order by d.version desc limit 1), ''), c.since
+    from catboat_assembly l join catboat_assembly_code c on c.assembly = l.id and c.name not glob '*.migration.sql'
+    where l.version = (select max(version) from catboat_assembly);
 end;
 
 create trigger catboat_drop_assembly instead of delete on doc_assemblies

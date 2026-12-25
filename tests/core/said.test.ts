@@ -29,7 +29,7 @@ test("a refusal stays on the line until a write; a notice is said at the top, on
   dispatchEvent(new Event("wrote"));
   expect(document.getElementById("no")!.textContent).toBe("");
 
-  // taken away by the page, both `#said` and `#no` are made again when words are said (todo 276)
+  // taken away by the page, both `#said` and `#no` are made again when words are said
   at.remove();
   document.getElementById("no")!.remove();
   say("");
@@ -43,7 +43,7 @@ test("a refusal stays on the line until a write; a notice is said at the top, on
   expect(document.getElementById("said")!.textContent).toBe("Orders ring in");
 });
 
-test("an empty notice says nothing; one with no animation to end is gone as long after (review 024)", async () => {
+test("an empty notice says nothing; one with no animation to end is gone as long after", async () => {
   const { notice } = await import("catboat/said");
   const at = document.getElementById("said")!;
   jest.useFakeTimers();
@@ -60,4 +60,22 @@ test("an empty notice says nothing; one with no animation to end is gone as long
   } finally {
     jest.useRealTimers();
   }
+});
+
+test("while a dialog is open a refusal is said on its own line, until something is written or it closes", async () => {
+  const { say } = await import("catboat/said");
+  document.body.insertAdjacentHTML("beforeend", `<dialog><p role="alert"></p></dialog>`);
+  const dialog = document.querySelector("dialog")!;
+  const [own, page] = [dialog.firstElementChild!, document.getElementById("no")!];
+  say("");
+  say("said on the page");
+  expect([own.textContent, page.textContent]).toEqual(["", "said on the page"]);
+  dialog.showModal();
+  dispatchEvent(new CustomEvent("no", { detail: "a deck needs a name" }));
+  expect(own.textContent).toBe("a deck needs a name");
+  dispatchEvent(new Event("wrote"));
+  expect([own.textContent, page.textContent]).toEqual(["", ""]);
+  say("a deck needs a name");
+  dialog.close();
+  expect(own.textContent).toBe("");
 });

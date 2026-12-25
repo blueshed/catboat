@@ -17,9 +17,9 @@
       <the-members>
         <catboat-doc id="members" doc="members" data-roles="front kitchen"></catboat-doc>
         <form id="invite">
-          <input id="new-member" placeholder="Invite" aria-label="Invite someone by name" required />
-          <label><input id="role-front" type="checkbox" checked /> Front</label>
-          <label><input id="role-kitchen" type="checkbox" /> Kitchen</label>
+          <input name="name" placeholder="Invite" aria-label="Invite someone by name" required />
+          <label><input name="front" type="checkbox" checked /> Front</label>
+          <label><input name="kitchen" type="checkbox" /> Kitchen</label>
           <button>Invite</button>
         </form>
       </the-members>
@@ -30,7 +30,7 @@
         <catboat-doc id="orders" doc="orders" class="links rows"></catboat-doc>
         <p class="none">Open one for a table, or for a name.</p>
         <form id="open-order">
-          <input id="new-order" placeholder="Table or name" aria-label="Whose order, a table or a name" />
+          <input name="label" placeholder="Table or name" aria-label="Whose order, a table or a name" />
           <button>Open</button>
         </form>
       </section>
@@ -50,9 +50,9 @@
       <catboat-doc id="menu" doc="menu" class="rows"></catboat-doc>
       <p class="none">Add what you serve: its name, its price, and how many there are.</p>
       <form id="add-dish">
-        <input id="dish-name" placeholder="Dish" aria-label="Dish" required />
+        <input name="name" placeholder="Dish" aria-label="Dish" required />
         <input
-          id="dish-price"
+          name="price"
           inputmode="numeric"
           pattern="\d+"
           placeholder="Pence"
@@ -60,7 +60,7 @@
           required
         />
         <input
-          id="dish-count"
+          name="count"
           inputmode="numeric"
           pattern="\d+"
           placeholder="How many"

@@ -1,8 +1,8 @@
-// A doc's query that fails after a write is kept (todo 244): the write is answered done, the failure is logged, the
+// A doc's query that fails after a write is kept: the write is answered done, the failure is logged, the
 // docs of other views are told, and the failing doc is left behind, asked again by the next write and not before. What
 // a timer asks (the turns after a write, the tick) logs what fails, and the process goes on. What couldn't be told
 // (the store's transaction not kept, a publish that throws) is put back behind and asked again at the next tick, and a
-// page that can't be checked is closed to come back while the others are told (review 050).
+// page that can't be checked is closed to come back while the others are told.
 import { Database } from "bun:sqlite";
 import { afterEach, expect, jest, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -143,7 +143,7 @@ test("a turn after a write tells the other views, and asks a view that failed at
   expect([failed("doc_shout"), s.read(40, "shout")[0]!.fields]).toEqual([1, { z: 3 }]);
 });
 
-test("a view mended by a write while a turn waits is asked by that turn: none is left behind (review 050)", async () => {
+test("a view mended by a write while a turn waits is asked by that turn: none is left behind", async () => {
   const { s, page, failed } = start(":memory:", 40);
   const p2 = await page("p2");
   for (const open of ["shout", "note"]) await p2({ open });

@@ -1,17 +1,22 @@
 # Working on catboat
 
-For an agent working on the library. What each phase of its two loops (runtime and building) takes and gives is
-`docs/spec.md`, and how each part works is `docs/guide.md`: read them first. What it gives people is the README. A change holds to the spec's rule:
-it keeps what its phase gives, and asks nothing new of an earlier phase or of the app.
-Asked for an app, start it from blank, by the `starting-on-catboat` skill. To build one in code instead, in order, load
-the `catboat` skill (`.claude/skills/catboat/`). An agent
-using a running app through its door reads `src/door.md` instead (the door serves it as `read_instructions`);
-it is a different reader, and the two aren't merged. An agent growing an app from blank has only the door, and
-blank's door serves it `src/assemblies.md` in `read_instructions`, and the `modelling-catboat` skill and the `catboat`
-skill's query, writes, elements, page and patterns references by name: so those are written for a reader who has
-nothing else, in JavaScript, and what only the repository holds is in their one paragraph that begins "In catboat's
-repository, ", which the door leaves out. Where an app keeps compute, its door gives `src/compute.md` too, by name, and
-blank's `src/needs.md`. The app in `src/assemblies.md` (and `src/assemblies.pg.md`) is run by the tests, as it is written.
+For an agent working on the library. Read two documents first: `docs/spec.md`, what each phase of catboat's two loops (runtime
+and building) takes and gives, and `docs/guide.md`, how catboat behaves, its limits and its upgrades. What it gives people is
+the README. A change holds to the spec's rule: it keeps what its phase gives, and asks nothing new of an earlier phase or of
+the app.
+
+Asked for an app, start it from blank, by the `starting-on-catboat` skill. To build one in code instead, load the `catboat`
+skill (`.claude/skills/catboat/`) and take its steps in order.
+
+An agent that comes in through an app's door (its MCP endpoint) is another reader, and has only what the door serves:
+
+- every app's door: `src/door.md`, in `read_instructions`, and `src/compute.md` by name where the app keeps compute;
+- blank's too: `src/assemblies.md`, in `read_instructions`, and by name the `modelling-catboat` skill, the `catboat` skill's
+  query, writes, elements, page and patterns references (postgres too, on PostgreSQL) and `src/needs.md`.
+
+So those are written for a reader who has nothing else, in JavaScript. What only the repository holds goes in their one
+paragraph that begins "In catboat's repository, ", which the door leaves out. The two readers' documents aren't merged. The
+tests run the app in `src/assemblies.md` (and `src/assemblies.pg.md`) as it is written.
 
 ## How work is done here
 
@@ -20,12 +25,12 @@ blank's `src/needs.md`. The app in `src/assemblies.md` (and `src/assemblies.pg.m
   `starting-on-catboat` skill is for an agent asked for an app in any folder, so it says what it needs itself; the
   template it starts is `docs/create.md`'s. A README says where an agent starts, and no more to it.
 - **Each fact is said in one place**, and everything else links to it: the words and the phases are
-  `docs/spec.md`'s, how each part works `docs/guide.md`'s, how an app is built the `catboat` skill's references.
+  `docs/spec.md`'s, how catboat behaves, its limits and its upgrades `docs/guide.md`'s, how an app is built the `catboat`
+  skill's references.
   A copy is how they drift.
 - **Bun only.** Bun and its SQLite run it, and nothing else: no runtime dependency is added. To develop
   it, Bun's types and happy-dom. Scripts are `bun run …`; files are written as files, not by the shell.
-- **The gate is `bun run verify`**: the format, the lint (`[lint]` in `bunfig.toml`, 117 rules, type-aware, on
-  `src/` and `examples/`), the types, and the tests at every line and function of what runs. Not
+- **The gate is `bun run verify`**: the format, the lint (`[lint]` in `bunfig.toml`, type-aware), the types, and the tests at every line and function of what runs. Not
   `bun test --coverage`, which skips format, lint, and types.
   It passes before a commit, and runs again on Linux for `main` (`.github/workflows/verify.yml`).
 - **The [bench](#the-tests-and-the-stores) is a tool, not a step.** It measures what a write costs as the
@@ -33,9 +38,8 @@ blank's `src/needs.md`. The app in `src/assemblies.md` (and `src/assemblies.pg.m
   build is deferred (`docs/deferred.md`, A). Run it to look. Tests hold behaviour and deterministic counts.
 - **Every commit carries its CHANGELOG line**, under `## [Unreleased]`, in plain words: what changed and
   why, said of the code. A version, on Peter's word, puts them under its number and date, with `package.json`'s
-  `version` and a tag `v<number>`; before 0.1.0 they were kept in `docs/archive/history.md`. How a version is released,
-  to the blank template and public presets too, is the `releasing-catboat` skill (`.claude/skills/releasing-catboat/SKILL.md`). What isn't done is a
-  todo: a line in `todo.jsonl` with its number, and the CHANGELOG says the number. Nothing is "not yet" without one. Each todo names its `phase` (`docs/spec.md`).
+  `version` and a tag `v<number>`. How a version is released, to the blank template and public presets too, is the
+  `releasing-catboat` skill (`.claude/skills/releasing-catboat/SKILL.md`). What isn't done is a todo: a line in `todo.jsonl` with its number, and the CHANGELOG says the number. Nothing is "not yet" without one. Each todo names its `phase` (`docs/spec.md`).
   A todo in `todo.jsonl` is `open` (the spec's picture shows it). The commit that does it, or finds it no longer so, marks
   it `fixed` with a note and moves it to `docs/archive/todo-closed.jsonl`; a new todo takes the next number after the
   highest in either file. What is deferred (a limit kept, or an idea not built until an app needs it) isn't a todo: it is
@@ -64,10 +68,10 @@ blank's `src/needs.md`. The app in `src/assemblies.md` (and `src/assemblies.pg.m
   ([nibrun.com/apps/catboat-cafe](https://nibrun.com/apps/catboat-cafe)) pins a source commit of `examples/cafe/`
   (imported when an app is created). Treat changes to `examples/cafe/` as changes to a public app: verify restart and
   SQLite upgrade compatibility (`.claude/skills/releasing-catboat/SKILL.md`, step 4) before recommending a new pin.
-- **A store is brought forward by steps** (`src/forward.ts`), run once each, on stores that exist.
-  macOS SQLite keeps `legacy_alter_table` on, so a rename there checks no view; Linux, where it runs
-  live, checks every one. A step turns it off, and a change to a store's shape is started on a copy
-  of an old store, as strict as Linux, before it goes live.
+- **A store is brought forward by migrations** (`src/migrations.ts`), each run once, by its name, on stores that exist.
+  macOS SQLite has `legacy_alter_table` on, so a rename there checks no view; Linux, where it runs live, checks every one.
+  catboat turns it off, so both are as strict. A change to a store's shape is started on a copy of an old store before it
+  goes live.
 - **A change to a running app is an assembly** (`docs/spec.md`) written
   through its door (`add_thing` on `assemblies`), tried on a copy of the store. Only a person approves it: an
   agent whose only way in is the door never does, and never clicks Approve for them. An agent developing catboat with
@@ -130,13 +134,12 @@ D=$(mktemp -d) && git ls-files -co --exclude-standard -z | tar --null -T - -cf -
 docker run --rm --platform linux/arm64 -v "$D":/app -w /app oven/bun:1.5.0 sh -c 'apt-get update -qq && apt-get install -y -qq sqlite3 && bun install --frozen-lockfile && bun run verify'
 ```
 
-Each example keeps its store beside its own code (`examples/lists/lists.sqlite`,
-`examples/cafe/cafe.sqlite`, `examples/northwind/northwind.sqlite`,
-`examples/japan/japan.sqlite`, `examples/calendar/calendar.sqlite`, `examples/blank/blank.sqlite`), unless `LISTS`, `CAFE`, `NORTHWIND`, `JAPAN`, `CALENDAR` or `BLANK` says where. `.env.example` says each setting. A store, its link
-tokens and `ROOT_TOKEN` are never printed or committed.
+Each example keeps its store beside its own code (`examples/lists/lists.sqlite`), unless its variable says where (`LISTS`,
+`CAFE`, `NORTHWIND`, `JAPAN`, `CALENDAR` or `BLANK`). `.env.example` says each setting. A store, its link tokens and
+`ROOT_TOKEN` are never printed or committed.
 
 ## The files in `src/`
 
-Each file's opening lines say what it is, and `docs/guide.md` how they work together. `package.json`'s `exports` say
+Each file's opening lines say what it is. `package.json`'s `exports` say
 what `src/` gives (`catboat`, `catboat/mcp`, `catboat/thing`, `catboat/page.css`…), and an app imports by
 those names, wherever it is.

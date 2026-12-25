@@ -24,7 +24,7 @@ create trigger poll_gone instead of delete on doc_polls when old.kind = 'a-poll'
     where not exists (select 1 from poll p join asks a on a.member = p.by where p.id = old.key and a.who = old.who);
   delete from poll where id = old.key;
 end;
--- a choice goes in the poll the doc names, whole: `poll/999`, or `poll/1foo`, names none (review 025)
+-- a choice goes in the poll the doc names, whole: `poll/999`, or `poll/1foo`, names none
 create trigger choice_added instead of insert on doc_poll when new.kind = 'a-choice' begin
   select raise(abort, 'there is no such poll') where not exists (select 1 from poll where 'poll/' || id = new.doc);
   insert into choice (poll, text) select id, trim(new.fields ->> 'text') from poll where 'poll/' || id = new.doc;

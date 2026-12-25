@@ -1,4 +1,4 @@
-// `catboat/assemblies`: approval ordering (review 040, todos 222/225), pre-assembly upgrades, guest isolation,
+// `catboat/assemblies`: approval ordering, a 0.3.15 store's order, guest isolation,
 // and timeout-killed trial workers.
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
@@ -8,11 +8,11 @@ import { assemblies } from "catboat/assemblies";
 import { members } from "catboat/members";
 
 import { spread } from "../dom.ts";
-import { approve, assembly, edit, no, ran, RUNS, settled, version } from "./assemblies-harness.ts";
+import { approve, assembly, edit, no, RUNS, settled, version } from "./assemblies-harness.ts";
 
 const sql = "";
 
-test("review 040: an approval is of what was shown, on the app as it was shown; a number is never given again", async () => {
+test("an approval is of what was shown, on the app as it was shown; a number is never given again", async () => {
   const on = new Database(":memory:");
   on.run(`pragma foreign_keys = on`);
   const w = assemblies(on, sql);
@@ -34,7 +34,7 @@ test("review 040: an approval is of what was shown, on the app as it was shown; 
   t.write(1, assembly({ "home-page.js": "/* pdb */" }, "A"));
   t.write(1, assembly({ "home-page.js": "/* desk */" }, "B"));
   await settled(on);
-  // A is open in a frame, its copy made on version 0; seen is recorded only once the frame settles with ran: [] (todo 319)
+  // A is open in a frame, its copy made on version 0; seen is recorded only once the frame settles with ran: []
   say({ try: 1, open: "code" });
   expect(row(1)).toMatchObject({ against: 0, version: 0, seen: null, changed: null, replaces: {} });
   say({ try: 1, seen: 1 });
@@ -109,7 +109,7 @@ test("review 040: an approval is of what was shown, on the app as it was shown; 
   on.close();
 });
 
-test("todo 222: styles and scripts stand in the order their names came in: in Try, to a guest, and in a store from before", async () => {
+test("styles and scripts stand in the order their names came in: in Try, to a guest, and in a store from before", async () => {
   const on = new Database(":memory:");
   on.run(`pragma foreign_keys = on`);
   const app = `create view link (token, who, agent) as select * from member_links union all select 'a guest', 'guest/1', 0
@@ -169,7 +169,7 @@ test("todo 222: styles and scripts stand in the order their names came in: in Tr
   t = start();
   expect(order(t.read(1, "code"))).toEqual(["a.css", "z.css", "a.js", "z.js"]);
   // four pages open are asked together, and each is told the new style after the styles, and the new script after
-  // the scripts (a guest's last of all), as a fresh page has them (review 041, finding 1)
+  // the scripts (a guest's last of all), as a fresh page has them
   const whos = [1, "guest/1", "guest/2", "guest/3"];
   for (const who of whos) t.open(who, "code");
   const told = theirs(await approveCode({ "b.css": "b{}", "b.js": "4" }));
@@ -225,7 +225,7 @@ function started(on: Database) {
   };
 }
 
-test("todo 225: taken back, each name stands where it stood, in Try as once approved; a name new still comes in last", async () => {
+test("taken back, each name stands where it stood, in Try as once approved; a name new still comes in last", async () => {
   const on = new Database(":memory:");
   on.run(`pragma foreign_keys = on`);
   const { t, order, tried, written, approve: approveAs } = started(on);
@@ -257,7 +257,7 @@ test("todo 225: taken back, each name stands where it stood, in Try as once appr
   on.close();
 });
 
-test("todo 225: an assembly may give its names' order, as a folder carried does; else they come in by name", async () => {
+test("an assembly may give its names' order, as a folder carried does; else they come in by name", async () => {
   const on = new Database(":memory:");
   on.run(`pragma foreign_keys = on`);
   const { t, order, tried, written, approve: approveAs } = started(on);
@@ -291,7 +291,7 @@ test("todo 225: an assembly may give its names' order, as a folder carried does;
   on.close();
 });
 
-test("todo 225: a store 0.3.15 made is brought forward where SQLite checks a rename: a name taken away then is put back where every name stood, by name", async () => {
+test("a store 0.3.15 made is brought forward where SQLite checks a rename: a name taken away then is put back where every name stood, by name", async () => {
   const on = new Database(":memory:");
   // as a Mac's SQLite has it: the steps turn it off, as Linux, where it runs live, has it
   on.run(`pragma foreign_keys = on; pragma legacy_alter_table = on`);
@@ -319,173 +319,16 @@ test("todo 225: a store 0.3.15 made is brought forward where SQLite checks a ren
   on.close();
 });
 
-test("a store from before assemblies is brought forward: each name written an assembly, what was everyone's still is", async () => {
-  const old = new Database(":memory:");
-  members(old, sql, { root: "foo" });
-  old.run(`create table view_code (id integer primary key, name, code text not null default '', says, by integer
-    references member, via, at, approved, approver integer references member);
-    create unique index view_draft on view_code (name, by) where approved is null;
-    create index view_name on view_code (name);
-    create table view_try (member integer references member, name, draft integer references view_code,
-      primary key (member, name));
-    insert into view_code (name, code, by, approved, approver) values ('home-page.js', '1', 1, 'then', 1),
-      ('home-page.js', '2', 1, 'then', 1), ('a.css', 'x', 1, 'then', 1), ('a.css', '', 1, 'then', 1),
-      ('b.js', 'y', 1, null, null);
-    insert into view_try values (1, 'b.js', 5);`);
-  const w = assemblies(old, sql);
-  members(old, w.sql, { root: "foo" });
-  expect(old.query(`select name, assembly from catboat_assembly_live`).all()).toEqual([
-    { name: "home-page.js", assembly: 2 },
-  ]);
-  expect(old.query(`select id, version from catboat_assembly`).all()).toEqual([
-    { id: 1, version: 1 },
-    { id: 2, version: 2 },
-    { id: 3, version: 3 },
-    { id: 4, version: 4 },
-    { id: 5, version: null },
-  ]);
-  // what was tried on a page is tried in a frame now
-  expect(old.query(`select 1 from sqlite_master where name = 'view_try'`).get()).toBeNull();
-  old.close();
-});
-
-test("a store from before assemblies, its document reading its code, is brought forward where SQLite checks a rename; .html/.md leftovers are refused (todo 274)", async () => {
-  const old = new Database(":memory:");
-  old.run(`create table view_code (id integer primary key, name, code text not null default '', says, by integer,
-    via, at, approved, approver integer);
-    create table view_try (member integer, name, draft integer references view_code, primary key (member, name));
-    create view views (who, doc, kind, id, body) as select null, 'views', 'a-view', name, '{}' from view_code;
-    insert into view_code (name, code, by, approved, approver) values ('home-page.js', '1', 1, 'then', 1);`);
-  members(old, sql, { root: "foo" });
-  const w = assemblies(old, sql);
-  const made = members(old, w.sql, { root: "foo" });
-  expect(old.query(`select name, assembly from catboat_assembly_live`).all()).toEqual([
-    { name: "home-page.js", assembly: 1 },
-  ]);
-  const t = catboat(old);
-  w.serve(t, made);
-  // its code is named as the library names it now, though the table it came from named nothing (review 019)
-  expect(no(() => t.write(1, assembly({ "BAD NAME.txt": "x" })))).toBe(
-    "code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css or lists.needs.json",
-  );
-  // a pre-0.4 store retaining .html or .md leftovers is refused on upgrade (todo 274)
-  for (const legacy of ["page.html", "lists.md"]) {
-    const stuck = new Database(":memory:");
-    members(stuck, sql, { root: "foo" });
-    stuck.run(`create table view_code (id integer primary key, name, code text not null default '', says, by integer,
-      via, at, approved, approver integer);
-      create table view_try (member integer, name, draft integer references view_code, primary key (member, name));
-      insert into view_code (name, code, by, approved, approver) values ('${legacy}', 'x', 1, 'then', 1);`);
-    expect(() => assemblies(stuck, sql)).toThrow(`${legacy}: pre-0.2.0 .html/.md leftover`);
-    stuck.close();
-  }
-  old.close();
-});
-
-test("a store as views and drafts kept it is brought forward where SQLite checks a rename: what was written is kept", async () => {
-  // as the library made a store on 12 Dec 2026 (`before/`, at 7311fb3): the views and drafts docs and their rules,
-  // and an app's own trigger on who approves, as blank's is
-  const before = (name: string) => Bun.file(new URL(`before/${name}`, import.meta.url)).text();
-  const approves = `create trigger first_member_approves before update of approved on view_draft
-    when new.approver is not 1 begin select raise(abort, 'the first member approves'); end;`;
-  const old = new Database(":memory:");
-  const legacyViews = `${await before("views.sql")}\n;\n${approves}\n;\n${await before("views.rules.sql")}`;
-  members(old, "", { root: "foo" });
-  old.run(legacyViews);
-  old.run(`insert into view_draft (says, by, approved, approver, turn, tried) values ('a look', 1, 'then', 1, 1, 'ran'),
-      ('waiting', 1, null, null, null, null);
-    insert into view_code values (1, 'a.css', 'p{}'), (2, 'b.css', 'b{}');
-    insert into view_live values ('a.css', 1);`);
-  const w = assemblies(old, "");
-  const made = members(old, w.sql, { root: "foo" });
-  const t = catboat(old);
-  w.serve(t, made);
-  await settled(old);
-  const code = () =>
-    t
-      .open(1, "code")
-      .filter((x) => !["a-table", "a-change", "a-plan"].includes(x.kind))
-      .map((x) => [x.kind, x.key]);
-  expect(code()).toEqual([["a-style", "a.css"]]);
-  expect(t.open(1, "assemblies")).toMatchObject([
-    {
-      kind: "an-assembly",
-      key: 2,
-      fields: { says: "waiting", code: { "b.css": "b{}" }, tested: ran("No row is lost."), against: 0, version: 1 },
-    },
-  ]);
-  // written before the app's first version was approved, the app has moved past it: its writer writes it again, on the
-  // app as it is
-  expect(no(() => t.write(1, edit(2, approve(1, 1))))).toBe(
-    "the app has changed since it was written: try it on the app as it is, then approve it",
-  );
-  t.write(1, edit(2, { says: "waiting, on the app as it is" }));
-  // edited to draft 2 on version 1: requires preview before approving (todo 299)
-  expect(no(() => t.write(1, edit(2, approve(2, 1))))).toBe("it has been edited: preview it before approving");
-  const ws = {
-    data: { link: "foo", who: 1, docs: [] },
-    send() {},
-    subscribe() {},
-    unsubscribe() {},
-  } as unknown as Parameters<typeof t.websocket.message>[0];
-  t.websocket.message(ws, JSON.stringify({ try: 2, open: "code" }));
-  t.websocket.message(ws, JSON.stringify({ try: 2, seen: 1 }));
-  t.websocket.message(ws, JSON.stringify({ try: 2, shut: 1 }));
-  t.write(1, edit(2, approve(2, 1)));
-  await settled(old);
-  expect(code()).toEqual([
-    ["a-style", "a.css"],
-    ["a-style", "b.css"],
-  ]);
-  // nothing of the old names is left, nor what they said of a name (review 019)
-  expect(old.query(`select name from sqlite_master where name glob '*view_*' or name glob '*draft*'`).all()).toEqual(
-    [],
-  );
-  expect(no(() => t.write(1, assembly({ "bad.txt": "x" })))).toBe(
-    "code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css or lists.needs.json",
-  );
-  old.close();
-});
-
-test("todo 81: one that failed is known by what it is, not its words; a store from before says which did", async () => {
+test("one that failed is known by what it is, not its words", async () => {
   const on = new Database(":memory:");
-  const start = () => {
-    const w = assemblies(on, "");
-    const made = members(on, w.sql, { root: "foo" });
-    const t = catboat(on);
-    w.serve(t, made);
-    return t;
-  };
-  let t = start();
+  const w = assemblies(on, "");
+  const made = members(on, w.sql, { root: "foo" });
+  const t = catboat(on);
+  w.serve(t, made);
   t.write(1, assembly({ "x.js": "let (" }));
   t.write(1, assembly({ "y.css": "p {}" }));
   await settled(on);
   const fails = () => on.query(`select id, fails from catboat_assembly order by id`).all();
-  expect(fails()).toEqual([
-    { id: 1, fails: 1 },
-    { id: 2, fails: 0 },
-  ]);
-  // as a store kept them before todo 81: what failed was said in its words alone
-  const made = on.query<{ type: string; name: string }, []>(
-    `select type, name from sqlite_master where type in ('view', 'trigger')`,
-  );
-  for (const { type, name } of made.all()) on.run(`drop ${type} if exists "${name}"`);
-  on.run(`alter table catboat_assembly rename to assembly;
-    alter table catboat_assembly_code rename to assembly_code;
-    alter table catboat_assembly_live rename to assembly_live;
-    alter table catboat_assembly_seen rename to assembly_seen;
-    alter table assembly rename column version to turn;
-    alter table assembly rename column draft to version;
-    alter table assembly rename column tested to tried;
-    alter table assembly_seen rename column version to turn;
-    alter table assembly_seen rename column draft to version;
-    alter table assembly drop column fails;
-    delete from catboat_forward where name in (
-      'an assembly says it failed apart from its words',
-      'catboat''s own assembly tables are catboat_*',
-      'assemblies use draft, version, tested, and migrations'
-    )`);
-  t = start();
   expect(fails()).toEqual([
     { id: 1, fails: 1 },
     { id: 2, fails: 0 },
@@ -534,8 +377,8 @@ test("a bearer who isn't a member reads the web components and styles, which dra
       .map((v) => v.key);
   expect(names("guest/1")).toEqual(["a.css", "scripts", "a.js", "guest-page.js"]);
   expect(names(1)).toEqual(["a.sql", "a.css", "scripts", "a.js", "guest-page.js"]);
-  // the plan of its scripts is theirs too: each in its place, with the assembly its code is from, and the app's version
-  // (todo 223); and each script says that assembly
+  // the plan of its scripts is theirs too: each in its place, with the assembly its code is from, and the app's version;
+  // and each script says that assembly
   const guest = t.open("guest/1", "code");
   expect(guest.find((v) => v.kind === "a-plan")!.fields).toEqual({
     scripts: [
@@ -551,7 +394,7 @@ test("a bearer who isn't a member reads the web components and styles, which dra
   on.close();
 });
 
-test("review 043: a guest link can't add code to, revert, or run the migrations of a waiting assembly (todos 240, 241)", async () => {
+test("a guest link can't add code to, revert, or run the migrations of a waiting assembly", async () => {
   const on = new Database(":memory:");
   on.run(`pragma foreign_keys = on; create table if not exists note (id integer primary key, text);`);
   const app = `create view link (token, who, agent) as select * from member_links union all select 'cust', 'customer/1', 0;`;
@@ -570,13 +413,13 @@ test("review 043: a guest link can't add code to, revert, or run the migrations 
   const waitingCode = () =>
     on.query(`select name, code from catboat_assembly_code where assembly = 2 order by name`).all();
   const before = waitingCode();
-  // todo 240: a non-member's add or revert changes nothing and injects nothing into assembly 2
+  // a non-member's add or revert changes nothing and injects nothing into assembly 2
   expect(no(() => t.write("customer/1", assembly({ "evil.js": "alert(1)" })))).toBe("nothing changed");
   expect(no(() => t.write("customer/1", { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } }))).toBe(
     "nothing changed",
   );
   expect(waitingCode()).toEqual(before);
-  // todo 241: a non-member's approval runs no migration, records no migration, and leaves rows intact
+  // a non-member's approval runs no migration, records no migration, and leaves rows intact
   const schemaBefore = on.query<{ schema_version: number }, []>(`pragma schema_version`).get()!.schema_version;
   expect(no(() => t.write("customer/1", edit(2, approve(1, 1))))).toBe("nothing changed");
   expect(on.query(`select count(*) n from note`).get()).toEqual({ n: 1 });
@@ -665,7 +508,7 @@ test("review 043: a guest link can't add code to, revert, or run the migrations 
   on.close();
 });
 
-test("review 043: a trial that never ends is killed in its child process, Try refuses it, and private errors stay redacted (todo 242)", async () => {
+test("a trial that never ends is killed in its child process, Try refuses it, and private errors stay redacted", async () => {
   const on = new Database(":memory:");
   on.run(`pragma foreign_keys = on;
     create table if not exists secret (val);

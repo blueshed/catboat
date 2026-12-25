@@ -1,11 +1,12 @@
-Calendar: private and shared calendars, per-tab month/week/agenda windows, live cross-boundary moves, and keyset cursor paging.
+Calendar: your own calendars and those shared with you, seen a month, a week or an agenda at a time.
 
-- `calendars`: calendars you own or have shared with you (`a-calendar`: `name`, `colour` 1–6, `owner`, `owner_name`, `mine`, `can_edit`, `shared_count`, `event_count`), plus share rows on calendars you own (`a-share`: `calendar`, `calendar_name`, `member`, `name`, `role` `'view' | 'edit'`).
+- `calendars`: those you can read (`a-calendar`: `name`, `colour` 1 to 6; whose it is, `owner_name`, `mine`, `can_edit`; `shared_count`, `event_count`), and whom you share yours with (`a-share`: `calendar`, `calendar_name`, `member`, `name`, `role` `view` or `edit`).
   - Add a calendar: `add_thing {"doc": "calendars", "kind": "a-calendar", "fields": {"name": "Trips", "colour": 4}}`.
-  - Share by member name: `add_thing {"doc": "calendars", "kind": "a-share", "fields": {"calendar": 2, "name": "Sam", "role": "edit"}}`.
-- `window/<tab>`: one tab's live window (`the-window`: `mode` `'month' | 'week' | 'agenda'`, `anchor` `'YYYY-MM-DD'`, `range_start`, `range_end`, optional `calendar`, search `q`, `cursor_starts`, `cursor_id`, `page_size` 1–100, `has_more`, `next_starts`, `next_id`) and the matching events (`an-event`).
-  - Open a tab window: `add_thing {"doc": "window/my-tab", "kind": "the-window", "fields": {"mode": "month", "anchor": "2027-01-15"}}` (today, where no `anchor` is given).
-  - Advance agenda cursor: `edit_thing {"doc": "window/my-tab", "kind": "the-window", "key": "my-tab", "fields": {"cursor_starts": "<next_starts>", "cursor_id": <next_id>}}`.
-  - Add an event from a window: `add_thing {"doc": "window/my-tab", "kind": "an-event", "fields": {"calendar": 2, "title": "Review", "starts": "2027-01-31T10:00", "ends": "2027-01-31T11:00", "location": "Room 3"}}`.
-- `event/<id>`: one event (`the-event`: `calendar`, `calendar_name`, `colour`, `title`, `starts`, `ends`, `location`, `notes`, `can_edit`). Moving `starts`/`ends` across a month or week boundary updates every open tab live.
+  - Share one, by a member's name: `add_thing {"doc": "calendars", "kind": "a-share", "fields": {"calendar": 2, "name": "Sam", "role": "edit"}}`.
+- `window/<tab>`: where you look (`the-window`), and the events there (`an-event`). Name a tab of your own.
+  - Open one: `add_thing {"doc": "window/my-tab", "kind": "the-window", "fields": {"mode": "month", "anchor": "2027-01-15"}}`. `mode` is `month`, `week` or `agenda`; `anchor` is a day in it, or the agenda's first, and is today where it is left out.
+  - Look somewhere else by editing it: `mode`, `anchor`, `calendar` (one alone, by its key) and `q` (words in a title or place).
+  - An agenda has 25 events to a page. For the next, write its `next_page` as its `page`; where that is null there are no more.
+  - Add an event: `add_thing {"doc": "window/my-tab", "kind": "an-event", "fields": {"calendar": 2, "title": "Review", "starts": "2027-01-31T10:00", "ends": "2027-01-31T11:00", "location": "Room 3", "notes": ""}}`.
+- `event/<id>`: one event (`the-event`), with the same fields as in a window. Write `starts` and `ends` to move it, or `calendar` to put it in another.
 - `members`: who's in.

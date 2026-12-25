@@ -61,7 +61,7 @@ test("where it invites: Return writes who's named, into who's in", async () => {
   ]);
   await Bun.sleep(0);
   expect(invite.value).toBe("");
-  // refused, what was typed stays, to be put right (todo 15); what is typed since stays too
+  // refused, what was typed stays, to be put right; what is typed since stays too
   doc.write = mock(async () => "somebody has that name");
   type(invite, "Jo");
   await Bun.sleep(0);
@@ -73,7 +73,7 @@ test("where it invites: Return writes who's named, into who's in", async () => {
   done("");
   await Bun.sleep(0);
   expect(invite.value).toBe("Jon");
-  // form submission respects native `required` and works via form submit / requestSubmit (todo 252)
+  // form submission respects native `required` and works via form submit / requestSubmit
   const form = invite.form!;
   expect(invite.required).toBe(true);
   invite.value = "";
@@ -228,7 +228,7 @@ test("what an app says of its members' rows, on their doc: the question before o
   await drawn();
   expect([part(ana, "role").textContent, part(ana, "role").hidden]).toEqual(["front, kitchen", false]);
   expect([part(quill, "role").textContent, part(quill, "role").hidden]).toEqual(["", true]);
-  // a role changed alone, live, is drawn (todo 126)
+  // a role changed alone, live, is drawn
   ana!.setAttribute("data-kitchen", "0");
   quill!.setAttribute("data-front", "1");
   await drawn();

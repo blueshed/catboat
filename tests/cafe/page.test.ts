@@ -33,9 +33,9 @@ afterAll(async () => {
 });
 
 test("menu dishes: add, edit name, price, count, 86'd, and remove asks in <dialog> (Escape cancels)", async () => {
-  $<HTMLInputElement>("#dish-name").value = "Croissant";
-  $<HTMLInputElement>("#dish-price").value = "320";
-  $<HTMLInputElement>("#dish-count").value = "2";
+  $<HTMLInputElement>("#add-dish [name=name]").value = "Croissant";
+  $<HTMLInputElement>("#add-dish [name=price]").value = "320";
+  $<HTMLInputElement>("#add-dish [name=count]").value = "2";
   submit("#add-dish");
   await until(() => $("#menu > a-dish"), "Croissant on menu");
   const dish = $("#menu > a-dish");
@@ -86,9 +86,9 @@ test("menu dishes: add, edit name, price, count, 86'd, and remove asks in <dialo
   await until(() => dish.getAttribute("data-count") === "4", "count 4");
 
   // Add a second dish and test <dialog> removal (cancel with Escape, then confirm)
-  $<HTMLInputElement>("#dish-name").value = "Muffin";
-  $<HTMLInputElement>("#dish-price").value = "300";
-  $<HTMLInputElement>("#dish-count").value = "5";
+  $<HTMLInputElement>("#add-dish [name=name]").value = "Muffin";
+  $<HTMLInputElement>("#add-dish [name=price]").value = "300";
+  $<HTMLInputElement>("#add-dish [name=count]").value = "5";
   submit("#add-dish");
   await until(() => all("#menu > a-dish").length === 2, "Muffin");
   const muffin = all("#menu > a-dish")[1]!;
@@ -104,7 +104,7 @@ test("menu dishes: add, edit name, price, count, 86'd, and remove asks in <dialo
 
 test("orders, POS wiring, line +/-/void, kitchen fire/bump, run, take money, and void <dialog>", async () => {
   // Open an order and select it
-  $<HTMLInputElement>("#new-order").value = "Window";
+  $<HTMLInputElement>("#open-order input").value = "Window";
   submit("#open-order");
   await until(() => $("#orders > an-order"), "Window order");
   const row = $("#orders > an-order");
@@ -189,7 +189,7 @@ test("orders, POS wiring, line +/-/void, kitchen fire/bump, run, take money, and
   expect(all("#orders > an-order").length).toBe(0);
 
   // Voiding an order asks in <dialog> (Escape cancels, repeat key ignored, sure voids); "-" on qty 1 voids line
-  $<HTMLInputElement>("#new-order").value = "";
+  $<HTMLInputElement>("#open-order input").value = "";
   submit("#open-order");
   await until(() => $("#orders > an-order"), "Order #2");
   location.hash = part<HTMLAnchorElement>($("#orders > an-order"), "open").hash;
@@ -228,9 +228,9 @@ test("staff and agent links: invite, rename, replace link, and remove both ask i
   await until(() => ana.getAttribute("data-name") === "Ana M", "renamed self");
 
   // Invite Ben (kitchen only)
-  $<HTMLInputElement>("#new-member").value = "Ben";
-  $<HTMLInputElement>("#role-front").checked = false;
-  $<HTMLInputElement>("#role-kitchen").checked = true;
+  $<HTMLInputElement>("#invite [name=name]").value = "Ben";
+  $<HTMLInputElement>("#invite [name=front]").checked = false;
+  $<HTMLInputElement>("#invite [name=kitchen]").checked = true;
   submit("#invite");
   await until(() => all("#members > a-member").length === 2, "Ben invited");
   const ben = all("#members > a-member")[1]!;

@@ -3,52 +3,25 @@
 // page is Northwind's page of routes: a list, and a thing open beside it, each live. A customer, by their own link,
 // reads the web components and styles and none of its migration; an agent is told whom it works for, and how
 // Northwind is worked, by its migration's skill doc.
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, expect, spyOn, test } from "bun:test";
 
 import type { CatboatDoc } from "catboat/doc";
-import { folder } from "catboat/files";
 
 import { write, written } from "../../examples/assemblies/northwind.ts";
 import { write as pattern } from "../../examples/assemblies/patterns.ts";
-import { blank } from "../../examples/blank/server.ts";
-import { approve, browser, enter, leave, part, sockets, until } from "../dom.ts";
+import { approve, part, sockets, until } from "../dom.ts";
+import { opened, started } from "./started.ts";
 
-const dir = `${tmpdir()}/catboat-blank-northwind-${process.pid}`;
-const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
-const door = `http://localhost:${server.port}${writer}`;
+const { db, s, at, door, tried } = started("northwind");
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
-/** An assembly written through the door, as the door answers it and then, tried once its write is answered, as it
- * stands a moment after. */
-async function tried(told: string) {
-  const [written] = JSON.parse(told) as { key: number }[];
-  return until(async () => {
-    const all = s.open(1, "assemblies");
-    s.close(1, ["assemblies"]);
-    const fields = all.find((a) => a.key === written!.key)!.fields!;
-    return fields.tested != null ? fields : undefined;
-  }, "the assembly, tried");
-}
 
-beforeAll(async () => {
-  enter(`http://localhost:${server.port}/`);
-  const html = await Bun.file(new URL("../../examples/blank/index.html", import.meta.url)).text();
-  document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.lastIndexOf("<script"));
-  browser.link = "foo";
-  await import("../../examples/blank/page.ts");
-});
-afterAll(async () => {
-  await leave();
-  await server.stop(true);
-  db.close();
-  rmSync(dir, { recursive: true, force: true });
-  for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
-});
+beforeAll(() => opened(`${at}/`));
 
 test("a page is named as an element is: another address is no page", async () => {
-  const at = (path: string) => fetch(`http://localhost:${server.port}${path}`).then((r) => r.status);
-  expect([await at("/favicon.ico"), await at("/robots.txt"), await at("/my-orders")]).toEqual([404, 404, 200]);
+  const status = (path: string) => fetch(at + path).then((r) => r.status);
+  expect([await status("/favicon.ico"), await status("/robots.txt"), await status("/my-orders")]).toEqual([
+    404, 404, 200,
+  ]);
 });
 
 test("Northwind is written through the door in one call, its scripts importing from each other, and tried", async () => {
@@ -62,7 +35,7 @@ test("Northwind is written through the door in one call, its scripts importing f
   expect(code["an-order.js"]).toContain(`import { day, money, stands, to } from "./fields.js";`);
   // a page's imports stay at the top, as a web component's are
   expect(code["home-page.js"]).toStartWith(
-    `import { define as _define } from "catboat/thing";\nimport"catboat/the-members";\nimport { mark } from "catboat/route";\nimport { sent, text } from "catboat/thing";\nimport { stands, to } from "./fields.js";\nimport { $, route } from "./route.js";\n`,
+    `import { define as _define } from "catboat/thing";\nimport"catboat/the-members";\nimport { mark } from "catboat/route";\nimport { adds } from "catboat/thing";\nimport { stands, to } from "./fields.js";\nimport { $, route } from "./route.js";\n`,
   );
   expect(await tried(await write(door))).toMatchObject({
     says,
@@ -136,7 +109,7 @@ test("an agent at the door is told whom it works for, then how Northwind is work
   expect(at("- `modelling`: Modelling a CatBoat app")).toBeGreaterThan(at("## Changing the app itself"));
 });
 
-test("a pattern goes in beside it, and each says its own words to an agent (review 096, finding 18)", async () => {
+test("a pattern goes in beside it, and each says its own words to an agent", async () => {
   const written = await tried(await pattern(door, "poll"));
   expect([written.fails, written.tested]).toEqual([0, expect.stringContaining("No row is lost.")]);
   const told = (written.code as Record<string, string>)["instructions.sql"];

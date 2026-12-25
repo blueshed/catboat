@@ -24,9 +24,7 @@ export class AMember extends Thing {
     const words = this.$("words");
     const field = this.$<HTMLInputElement>("name");
     words.addEventListener("click", () => this.copy());
-    this.$("replace").addEventListener("click", () => {
-      void this.write({ replace: 1 });
-    });
+    this.$("replace").addEventListener("click", () => void this.write({ replace: 1 }));
     // my name is changed in a field that takes its place while I type
     const naming = (on: boolean) => ((field.hidden = !on), (words.hidden = on));
     this.$("rename").addEventListener("click", () => {
@@ -37,13 +35,9 @@ export class AMember extends Thing {
     this.setName(field);
     field.addEventListener("blur", () => naming(false));
   }
-  /** The fields its doc shows by name beside a member's (`data-roles`). */
-  private roles() {
-    return (this.doc?.dataset.roles ?? "").split(" ").filter(Boolean);
-  }
   protected override changed(name: string, was: string | null, now: string | null) {
     // my own link, replaced by me (replaced by another, this page is closed): the browser goes in by the new one
-    if (name === "path" && was && now && was !== now && this.yes("me")) location.assign(now);
+    if (name === "path" && was && now && this.yes("me")) location.assign(now);
   }
   render() {
     const agent = this.yes("agent");
@@ -55,9 +49,8 @@ export class AMember extends Thing {
     words.disabled = this.field("path") == null;
     // what the app says of its members' rows, on their doc
     const role = this.$("role");
-    role.textContent = this.roles()
-      .filter((field) => this.yes(field))
-      .join(", ");
+    const roles = this.doc?.dataset.roles?.split(" ") ?? [];
+    role.textContent = roles.filter((field) => this.yes(field)).join(", ");
     role.hidden = !role.textContent;
     this.$("ask").dataset.asks = this.doc?.dataset.asks ?? ASKS;
   }

@@ -1,6 +1,7 @@
 import { define, template } from "catboat/thing";
 
-import { choices, field, Fields, link, stocked } from "./fields.ts";
+import { choices } from "../../choices.ts";
+import { field, Fields, link, stocked } from "./fields.ts";
 
 const display = template(
   `<header part="head"><h1 part="title"></h1><span part="state"></span></header><p part="links"><span part="category"></span> · supplied by <a part="supplier"></a></p>` +
@@ -10,7 +11,7 @@ const display = template(
     `<p part="whose"></p>`,
 );
 
-/** A product: its price and stock, its supplier, chosen from those its doc says (todo 69), and whether it's
+/** A product: its price and stock, its supplier, chosen from those its doc says, and whether it's
  * discontinued, set by the VP and a manager. */
 export class TheProduct extends Fields {
   readonly #choose = this.root.querySelector<HTMLLabelElement>("[data-choose]")!;

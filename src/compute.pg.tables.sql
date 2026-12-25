@@ -1,7 +1,6 @@
--- Compute's tables for Postgres (`catboat/postgres`), as `computeTables` (`src/compute.ts`) makes them on SQLite, and
--- what follows each change of them: made where they aren't, at every start. What each formula reads isn't kept here: each
--- server works that out, in the copy of these it works formulas out in (`src/postgres-compute.ts`), brought up to date by
--- `catboat_compute_log`.
+-- Compute's tables for Postgres (`catboat/postgres`), made where they aren't, at every start: those `computeTables`
+-- (`src/compute.ts`) makes on SQLite, which says what each is for, and what a server's copy of them needs
+-- (`src/postgres-compute.ts`). What each formula reads is worked out in that copy, and isn't kept here.
 create table if not exists catboat_cell (
   member integer not null,
   path text not null,
@@ -94,8 +93,9 @@ create table if not exists catboat_compute_log (
 );
 create index if not exists catboat_compute_log_seq on catboat_compute_log (seq);
 
--- Whatever changes one does so in turn with every other write (as `lockSchema` in `src/postgres.ts` has it), so the next
--- `seq` is the last committed, and a server that asks for what came after misses none.
+-- Whatever changes one does so in turn with every other write (`lockSchema`, `src/postgres.ts`), so the next `seq` is the
+-- last committed, and a server that asks for what came after misses none. Each table copied has both triggers
+-- (`computeTablesPg`).
 create or replace function catboat_compute_turn() returns trigger language plpgsql as $$
 begin
   perform pg_advisory_xact_lock(hashtext('catboat:' || tg_table_schema));
@@ -103,7 +103,7 @@ begin
 end;
 $$;
 
--- Told the columns that say whose a row is, and its name.
+-- Told the columns that say whose a row is, and its name, if it has one.
 create or replace function catboat_compute_logged() returns trigger language plpgsql as $$
 declare
   keyed text := format('select ($1).%I::text, %s', tg_argv[0],
@@ -128,28 +128,6 @@ begin
 end;
 $$;
 
-do $$
-declare
-  t record;
-begin
-  for t in select * from (values
-    ('member', $k$'id'$k$),
-    ('catboat_cell', $k$'member', 'path'$k$),
-    ('catboat_source_set', $k$'member', 'source'$k$),
-    ('catboat_source_posts', $k$'member', 'source'$k$),
-    ('catboat_credential_posts', $k$'member', 'credential'$k$),
-    ('catboat_bag_due', $k$'member', 'source'$k$),
-    ('catboat_compute_left', $k$'member'$k$),
-    ('catboat_compute_credential', $k$'who', 'name'$k$)
-  ) as every (tbl, keyed) loop
-    execute format('create or replace trigger catboat_change_turn before insert or update or delete on %I
-      for each statement execute function catboat_compute_turn()', t.tbl);
-    execute format('create or replace trigger catboat_change after insert or update or delete on %I
-      for each row execute function catboat_compute_logged(%s)', t.tbl, t.keyed);
-  end loop;
-end;
-$$;
-
 -- Each cell changed is marked, for compute to work out the formulas that read it before the write is done, as on SQLite.
 -- What compute itself has worked out (`catboat.computed`) is marked already, in the copy it was worked out in.
 create or replace function catboat_cell_marks() returns trigger language plpgsql as $$
@@ -163,10 +141,8 @@ begin
     insert into catboat_cell_dirty (member, path) values (new.member, new.path) on conflict do nothing;
   end if;
   -- moved or gone, what read it where it was is worked out again too
-  if tg_op = 'DELETE' or (old.member, old.path) is distinct from (new.member, new.path) then
-    if tg_op <> 'INSERT' then
-      insert into catboat_cell_dirty (member, path) values (old.member, old.path) on conflict do nothing;
-    end if;
+  if tg_op = 'DELETE' or tg_op = 'UPDATE' and (old.member, old.path) is distinct from (new.member, new.path) then
+    insert into catboat_cell_dirty (member, path) values (old.member, old.path) on conflict do nothing;
   end if;
   -- when a source last set its cell, what it last sent, what it is still to keep and what it said of the cell it feeds are
   -- its entry's: changed, or taken away, none of them is what it says now

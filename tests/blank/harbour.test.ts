@@ -3,16 +3,12 @@
 // test's own and fetched again as the test moves its clock: a member who hasn't set up its cells told so and sent to
 // Needs, where its needs file sets them up; the crew coming aboard, a limit lowered by its slider, and the wind rising,
 // each worked out by the cells, not the page; and a cell taken away staying away, said.
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-
-import { folder } from "catboat/files";
+import { beforeAll, expect, test } from "bun:test";
 
 import { write } from "../../examples/assemblies/carry.ts";
-import { blank } from "../../examples/blank/server.ts";
 import type { Net } from "../../src/credentials.ts";
-import { browser, enter, leave, until } from "../dom.ts";
+import { until } from "../dom.ts";
+import { opened, reopened, started } from "./started.ts";
 
 /** What Open-Meteo answers, with the wind as the test says: the next 48 hours fall from it by a knot an hour. */
 let blowing = { wind: 12, gusts: 18, from: 270 };
@@ -49,14 +45,7 @@ const timers = {
   after: (_: number, run: () => void) => (due.add(run), () => void due.delete(run)),
 };
 
-const dir = `${tmpdir()}/catboat-blank-harbour-${process.pid}`;
-const { db, server, s, writer } = blank(`${dir}.sqlite`, {
-  port: 0,
-  root: "foo",
-  store: folder(dir),
-  compute: { net, timers },
-});
-const at = `http://localhost:${server.port}`;
+const { db, s, at, door, approved } = started("harbour", { compute: { net, timers } });
 const $ = <T extends Element = HTMLElement>(q: string) => document.querySelector(q) as T;
 const says = () => $("#says")?.textContent;
 const why = () => $("#why")?.textContent;
@@ -69,25 +58,10 @@ const mine = (path: string) =>
     .get(path);
 
 beforeAll(async () => {
-  const told = await write(`${at}${writer}`, new URL("../../examples/assemblies/harbour", import.meta.url).pathname);
-  const { key } = (JSON.parse(told) as { key: number }[])[0]!;
-  await until(() => db.query(`select 1 from catboat_assembly where id = ? and tested is not null`).get(key), "tested");
-  s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approve: { draft: 1, version: 0 } } });
-  s.close(1, ["assemblies"]);
+  await approved(await write(door, new URL("../../examples/assemblies/harbour", import.meta.url).pathname));
   s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Peter" } });
   db.run(`insert into member (id, name, inviter) values (2, 'Ben', 1)`);
-  browser.link = "foo";
-  enter(`${at}/harbour`);
-  const html = await (await fetch(`${at}/harbour`, { headers: { cookie: "link=foo" } })).text();
-  document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("</body>"));
-  await import("../../examples/blank/page.ts");
-});
-afterAll(async () => {
-  await leave();
-  await server.stop(true);
-  db.close();
-  rmSync(dir, { recursive: true, force: true });
-  for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
+  await opened(`${at}/harbour`);
 });
 
 test("opened for the first time, it says my cells aren't set up, and opens Needs to set them up", async () => {
@@ -274,4 +248,14 @@ test("the weather heard from Ben's in place of my own: the cell I keep reads his
   const heard = new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   await until(() => $("#heard").textContent.includes("for Ben"), "heard for Ben");
   expect($("#heard").textContent).toBe(`From Open-Meteo, heard for Ben at ${heard}, by the server, page open or not.`);
+});
+
+test("opened at an address the app has no page for, as Blank says its own, it leads to the page there is", async () => {
+  expect($("#start-pages").hidden).toBe(true);
+  await reopened(`${at}/`);
+  await until(() => !$("#start-pages").hidden, "where there is a page");
+  expect([...document.querySelectorAll("#start-pages a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+    ["/harbour", "/harbour"],
+  ]);
+  expect($("#start").hidden).toBe(true);
 });

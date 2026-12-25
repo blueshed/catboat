@@ -1,6 +1,5 @@
-// Bringing a store forward. The view and its triggers are made anew at each start; the tables beneath them
-// are not, and hold what was written when they were another shape. A change to them is a step: named, run
-// once, and kept with its record in `catboat_forward`, so a store says how far it has come.
+// Migrations: a change to a store, each by its name, run once, with its record in `catboat_forward`: a store says how far it
+// has come. A table, a view, a trigger or a row is made by one, and changed by another after it.
 import type { Database } from "bun:sqlite";
 
 import { untold } from "./seal.ts";
@@ -36,18 +35,16 @@ function history(db: Database) {
   })();
 }
 
-/** `const step = forward(db)`, asked before anything is made; then `step(name, how)` for each change, in the
- * order they were written, wherever in the start it belongs. A step is SQL, or a function. It is run once, on
- * every store, a new one too: in one transaction with the record that it was, so a step that fails leaves the
- * store and its record as they stood, and the next start tries it again.
+/** `const migrate = migrations(db)`; then `migrate(name, how)` for each, in the order they were written: a change to
+ * a table before `app()`, whose views read it, and first rows after it, when there is a first member. A migration is SQL,
+ * or a function. It is run once, on every store, a new one too: in one transaction with the record that it was, so one
+ * that fails leaves the store and its record as they stood, and the next start tries it again.
  *
- * While a step runs, rows may point at ones that aren't there yet (a table is made again by making another,
+ * While one runs, rows may point at ones that aren't there yet (a table is made again by making another,
  * and naming it as the first was): what is asked is that none does once it is done.
  *
- * Where a table is also made by a `create table if not exists`, a new store has its shape now: a step asks the
- * store's shape whether it applies (`has`), and on a new store does nothing. So does every step written before
- * 0.4.0, for a store that was made before stores kept their record. */
-export function forward(db: Database) {
+ * One that changes what some stores never had asks first (`has`), and does nothing where it doesn't apply. */
+export function migrations(db: Database) {
   // a rename checks every view and trigger, as SQLite does by default; a Mac's own SQLite doesn't, and a step
   // that runs there could fail where it is deployed. It stays off: off is SQLite's own default
   db.run(`pragma legacy_alter_table = off`);

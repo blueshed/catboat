@@ -1,6 +1,6 @@
 // What Northwind's things share: money said in dollars, a day and a month said as they are spoken, how an order stands,
 // a link to another doc by its route, and the fields of a thing written where they stand, each a change of one of its
-// fields, and what a box chooses from.
+// fields.
 import { Thing } from "catboat/thing";
 
 /** Whole cents, said in dollars. */
@@ -51,19 +51,6 @@ export function link(a: HTMLAnchorElement, doc: string | null) {
   else a.removeAttribute("href");
   const parts = (a.getAttribute("part") ?? "").split(" ").filter((p) => p && p !== "link");
   a.setAttribute("part", [...parts, ...(doc ? ["link"] : [])].join(" "));
-}
-
-/** What a box chooses from, each its id and its words. They are made again only when they change: what someone has just
- * chosen stays in it. */
-export function choices(select: HTMLSelectElement, these: [id: string | number, words: string][]) {
-  const said = JSON.stringify(these);
-  if (select.dataset.of === said) return;
-  select.dataset.of = said;
-  select.replaceChildren(
-    ...these.map(([id, words]) =>
-      Object.assign(document.createElement("option"), { value: String(id), textContent: words }),
-    ),
-  );
 }
 
 /** How a field's words are said, and read back: words, a whole number, dollars kept as cents, a date. */

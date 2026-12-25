@@ -65,8 +65,22 @@ begin
       (select coalesce(max(version), 0) from catboat_assembly)
     )
     returning id into new_id;
+    -- each name the last held, with the code it had before that, or taken away where it had none
     insert into catboat_assembly_code (assembly, name, code, since)
-    select new_id, name, code, since from catboat_revert_restoring;
+    select new_id, c.name, coalesce(
+        (
+          select p.code
+          from catboat_assembly_code p
+          join catboat_assembly d on d.id = p.assembly
+          where p.name = c.name and d.version < l.version
+          order by d.version desc
+          limit 1
+        ),
+        ''
+      ), c.since
+    from catboat_assembly l
+    join catboat_assembly_code c on c.assembly = l.id and c.name not like '%.migration.sql'
+    where l.id = last_id;
     return new;
   end if;
 
@@ -136,7 +150,7 @@ begin
     if coalesce((old.fields ->> 'approves')::integer, 0) = 0 then
       select string_agg(name, ' or ' order by id) into approver_names
       from member
-      where id in (select member from approvers);
+      where id in (select approvers.member from approvers);
       if approver_names is null then
         raise exception 'nobody here approves what is everyone''s yet' using errcode = 'P0001';
       end if;

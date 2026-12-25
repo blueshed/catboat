@@ -1,5 +1,4 @@
-// Trial subprocess (`catboat/assemblies`, todos 242, 273): runs an assembly trial in a separate OS process so a
-// query that never ends can be killed immediately (SIGKILL) without leaving native SQLite running.
-import { runTrialStdin } from "./assembly-sql.ts";
+// Where an assembly is tried: a program of its own, so it can be killed (`src/assembly-trial.ts`).
+import { runTrialStdin } from "./assembly-trial.ts";
 
 await runTrialStdin();

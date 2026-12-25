@@ -1,5 +1,5 @@
 // Compute on Postgres (`catboat/postgres`): the same cells, formulas, credentials, sources and needs as on SQLite, kept
-// in the app's schema and worked out by the same code (`src/compute.ts`). That code reads a cell and goes on, and
+// in the app's schema and worked out by the same code (`src/compute.ts`). That code reads its database at once, and
 // Postgres is read over a connection, so each server keeps a copy of what compute keeps, in a SQLite database in its
 // memory (`computeCopy`), and works on that:
 //
@@ -27,8 +27,9 @@ import {
   keepReads,
   lookup,
   mayStart,
-  noDoc,
   readsOf,
+  resolve,
+  rowOf,
   runSources,
   settle,
 } from "./compute.ts";
@@ -36,15 +37,15 @@ import { MAX_VALUE } from "./credentials.ts";
 import needsSql from "./needs.pg.sql" with { type: "text" };
 import { examples } from "./needs.ts";
 import { evalAppSql, type PgAppSql } from "./postgres-extras.ts";
-import { type PostgresDocStore, reading } from "./postgres.ts";
+import { type PostgresDocStore, reading } from "./postgres-store.ts";
 import { seals } from "./seal.ts";
 import type { Json } from "./shinko/formula.ts";
 import { FencedError } from "./snapshot.ts";
-import { TIMERS } from "./sources.ts";
-import { asyncHooks, viewOf } from "./store.ts";
+import { sourceOf, TIMERS } from "./sources.ts";
+import { hooksOf, viewOf } from "./store.ts";
 
-/** What compute keeps of the store's own, and who its members are: what a server has a copy of, each table by the columns
- * that say whose a row is and its name. */
+/** What a server has a copy of: what compute keeps, and who the members are. Each table is said with the columns that say
+ * whose a row is, and its name. */
 export const COPIED = {
   member: ["id"],
   catboat_cell: ["member", "path"],
@@ -56,15 +57,21 @@ export const COPIED = {
   catboat_compute_credential: ["who", "name"],
 } as const;
 type Copied = keyof typeof COPIED;
+const TABLES = Object.entries(COPIED) as [Copied, readonly string[]][];
+/** Which row, `t`, of a table's is the one `by` says, by its `owner` and `name`. */
+const isRow = ([owner, name]: readonly string[], by: string) =>
+  `t.${owner} = ${by}.owner::${owner === "who" ? "text" : "integer"}${name ? ` and t.${name} = ${by}.name` : ""}`;
+
 /** A row made or changed, or, with none, taken away. */
 type Change = { tbl: Copied; owner: string; name: string; row: Record<string, unknown> | null };
 /** A cell a write has changed. */
 type Mark = { member: number; path: string };
 /** What a bag is still to keep, as `catboat_bag_due` has it: each by its commit's turn, with no value where there was none. */
 type Due = [turn: number, value?: Json][];
+/** A row changed since, by its number: as it is now, in JSON, or gone. */
 type News = { tbl: Copied; owner: string; name: string; seq: number; said: string | null };
-/** What is put in the copy first: what the copy's own rules change as a member goes, then as a source's entry changes, is
- * put after it, as the store has it. */
+/** What is put in the copy first: a member, and then a source's entry, as the copy's own rules change other rows after
+ * them, which are then put as the store has them. */
 const rank = ({ tbl, name }: News) =>
   tbl === "member" ? 0 : tbl !== "catboat_cell" ? 3 : name.startsWith("sources/") ? 1 : 2;
 
@@ -79,8 +86,18 @@ const holdsAssemblies = async (tx: TransactionSQL) =>
 export const workedOut = (tx: TransactionSQL, is: boolean) =>
   tx`select set_config('catboat.computed', ${is ? "1" : ""}, true)`;
 
-/** Compute's tables, made where they aren't, and what follows each change of them. */
-export const computeTablesPg = (tx: TransactionSQL) => tx.unsafe(tablesSql);
+/** Compute's tables, made where they aren't, and each change of those a server copies numbered. */
+export async function computeTablesPg(tx: TransactionSQL) {
+  await tx.unsafe(tablesSql);
+  await tx.unsafe(
+    TABLES.map(
+      ([tbl, keys]) => `create or replace trigger catboat_change_turn before insert or update or delete on ${tbl}
+          for each statement execute function catboat_compute_turn();
+        create or replace trigger catboat_change after insert or update or delete on ${tbl}
+          for each row execute function catboat_compute_logged(${keys.map((key) => `'${key}'`).join(", ")});`,
+    ).join("\n"),
+  );
+}
 
 /** Compute's docs and rules, run after the app's SQL, with its tables made where they aren't; and, where the store holds
  * assemblies, what they need of each member's compute. */
@@ -89,8 +106,8 @@ export async function computeSqlPg(tx: TransactionSQL) {
   return [rulesSql, ...((await holdsAssemblies(tx)) ? [needsSql] : [])].join("\n;\n");
 }
 
-/** A copy of what compute keeps in a schema, to work on: credentials sealed with `secret` as they are there. It holds
- * nothing until it is told what is there, by a transaction that works on it, or by `take`. */
+/** A copy of what compute keeps in a schema, to work on, its credentials sealed with `secret` as they are there. It is
+ * empty until it is told what is there, by a transaction that works on it, or by `take`. */
 function computeCopy(secret: string) {
   const db = new Database(":memory:");
   seals(db, secret);
@@ -100,29 +117,33 @@ function computeCopy(secret: string) {
   db.run(`create table catboat_bag_due (member integer, source text, due text not null, primary key (member, source));
     create table bag (member integer, source text, of integer, path text, "from" text, primary key (member, source))`);
   db.run(copyRules);
-  // what is worked out here, to be written back
-  db.run(`create table catboat_compute_log (tbl text not null, owner text not null, name text not null,
-    primary key (tbl, owner, name)) without rowid`);
-  for (const [tbl, [owner, name]] of Object.entries(COPIED) as [Copied, readonly [string, string?]][])
+  // what is changed here, to be written back
+  db.run(`create table catboat_compute_log (tbl text, owner text, name text)`);
+  for (const [tbl, [owner, name]] of TABLES)
     for (const [op, row] of [
       ["insert", "new"],
       ["update", "new"],
       ["delete", "old"],
-    ] as const)
+    ])
       db.run(`create trigger catboat_change_${tbl}_${op} after ${op} on ${tbl} begin
-        insert into catboat_compute_log (tbl, owner, name)
-        select '${tbl}', ${row}.${owner}, ${name ? `${row}.${name}` : "''"} where not exists (select 1
-          from catboat_compute_log where tbl = '${tbl}' and owner = '' || ${row}.${owner} and name = ${name ? `${row}.${name}` : "''"});
+        insert into catboat_compute_log values ('${tbl}', ${row}.${owner}, ${name ? `${row}.${name}` : "''"});
       end`);
-  const columns = Object.fromEntries(
-    Object.keys(COPIED).map((tbl) => [
-      tbl,
-      db
+
+  /** Each table's columns, and what puts a row in it whether or not it has one there. */
+  const tables = Object.fromEntries(
+    TABLES.map(([tbl, keys]) => {
+      const columns = db
         .query<{ name: string }, []>(`pragma table_info(${tbl})`)
         .all()
-        .map((c) => c.name),
-    ]),
-  ) as Record<Copied, string[]>;
+        .map(({ name }) => name);
+      const upsert = `on conflict (${keys.join(", ")}) do update set ${columns.map((c) => `${c} = excluded.${c}`).join(", ")}`;
+      return [tbl, { columns, upsert }];
+    }),
+  ) as Record<Copied, { columns: string[]; upsert: string }>;
+  /** A row's keys, as the copy finds it by them. */
+  const byKeys = (tbl: Copied) => COPIED[tbl].map((key: string, n: number) => `${key} = ?${n + 1}`).join(" and ");
+  const keysOf = ({ tbl, owner, name }: { tbl: Copied; owner: string; name: string }) =>
+    COPIED[tbl].length > 1 ? [owner, name] : [owner];
 
   /** The last change the copy has. */
   let last = 0;
@@ -130,33 +151,24 @@ function computeCopy(secret: string) {
   /** What has changed since the last the copy has, as `tx` reads it, in the order it did. */
   const newsIn = async (tx: TransactionSQL) =>
     (await tx.unsafe(
-      `select c.tbl, c.owner, c.name, c.seq::float8 as seq, case c.tbl ${Object.entries(COPIED)
-        .map(
-          ([tbl, [owner, name]]: [string, readonly [string, string?]]) =>
-            `when '${tbl}' then (select to_jsonb(t) from ${tbl} t where t.${owner} = c.owner::${owner === "who" ? "text" : "integer"}${name ? ` and t.${name} = c.name` : ""})`,
-        )
-        .join(" ")} end::text as said
+      `select c.tbl, c.owner, c.name, c.seq::float8 as seq, case c.tbl ${TABLES.map(
+        ([tbl, keys]) => `when '${tbl}' then (select to_jsonb(t) from ${tbl} t where ${isRow(keys, "c")})`,
+      ).join(" ")} end::text as said
        from catboat_compute_log c where c.seq > $1 order by c.seq`,
       [last],
     )) as News[];
 
   /** Put what has changed in the copy: each row as it is now, or gone, and what each formula reads. */
   function take(news: News[]) {
-    for (const { tbl, owner, name, said } of news.toSorted((a, b) => rank(a) - rank(b))) {
-      const [byOwner, byName] = COPIED[tbl] as readonly [string, string?];
-      if (said === null)
-        db.query(`delete from ${tbl} where ${byOwner} = ?1${byName ? ` and ${byName} = ?2` : ""}`).run(
-          ...(byName ? [owner, name] : [owner]),
-        );
+    for (const one of news.toSorted((a, b) => rank(a) - rank(b))) {
+      const { tbl, owner, name, said } = one;
+      if (said === null) db.query(`delete from ${tbl} where ${byKeys(tbl)}`).run(...keysOf(one));
       else {
-        const row = JSON.parse(said) as Record<string, unknown>;
-        const keys = byName ? `${byOwner}, ${byName}` : byOwner;
+        const { columns, upsert } = tables[tbl];
+        const row = JSON.parse(said) as Record<string, string | number | null>;
         db.query(
-          `insert into ${tbl} (${columns[tbl].join(", ")}) values (${columns[tbl].map(() => "?").join(", ")})
-           on conflict (${keys}) do update set ${columns[tbl].map((c) => `${c} = excluded.${c}`).join(", ")}`,
-        ).run(
-          ...columns[tbl].map((c) => (c === "shared" ? JSON.stringify(row[c]) : (row[c] as string | number | null))),
-        );
+          `insert into ${tbl} (${columns.join(", ")}) values (${columns.map(() => "?").join(", ")}) ${upsert}`,
+        ).run(...columns.map((c) => (c === "shared" ? JSON.stringify(row[c]) : row[c]!)));
       }
       if (tbl === "catboat_cell") {
         try {
@@ -172,23 +184,20 @@ function computeCopy(secret: string) {
     db.run(`delete from catboat_cell_dirty; delete from catboat_compute_log`);
   }
 
-  /** Keep whose cells the bag at `path` reads, and which, where it is one, so a change of them is kept for it. */
+  /** Keep what the bag at `path` reads, where it is one, so a change of that is kept for it (`keepDue`). */
   function keepBag(member: number, path: string) {
-    const source = path.slice("sources/".length);
-    db.query(`delete from bag where member = ? and source = ?`).run(member, source);
-    const { value } = db
-      .query<{ value: string | null }, [number, string]>(`select value from catboat_cell where member = ? and path = ?`)
-      .get(member, path) ?? { value: null };
-    const entry = JSON.parse(value ?? "null") as { kind?: Json; from?: Json } | null;
-    const [, , of, below] = (entry?.kind === "bag" && /^(~|\/(\d+|\*))\/(\S+)$/.exec(String(entry.from))) || [];
-    if (below)
-      db.query(`insert into bag values (?, ?, ?, ?, ?)`).run(
-        member,
-        source,
-        of === "*" ? null : Number(of ?? member),
-        below,
-        String(entry!.from),
-      );
+    const id = path.slice("sources/".length);
+    db.query(`delete from bag where member = ? and source = ?`).run(member, id);
+    const source = sourceOf(JSON.parse(rowOf(db, member, path)?.value ?? "null") as Json);
+    if (typeof source === "string" || source.kind !== "bag") return;
+    const to = resolve(member, "", source.from)!;
+    db.query(`insert into bag values (?, ?, ?, ?, ?)`).run(
+      member,
+      id,
+      to.member === "*" ? null : to.member,
+      to.path,
+      source.from,
+    );
   }
 
   /** Keep, for each bag that reads what this commit has changed, by `marks` or by the copy's work, what it now is. */
@@ -226,30 +235,26 @@ function computeCopy(secret: string) {
   /** Each row the copy's work has changed, as it now is. */
   const changes = () =>
     db
-      .query<Omit<Change, "row">, []>(`select tbl, owner, name from catboat_compute_log`)
+      .query<Omit<Change, "row">, []>(`select distinct tbl, owner, name from catboat_compute_log`)
       .all()
-      .map(({ tbl, owner, name }): Change => {
-        const [byOwner, byName] = COPIED[tbl] as readonly [string, string?];
-        const row = db
-          .query<Record<string, unknown>, string[]>(
-            `select * from ${tbl} where ${byOwner} = ?1${byName ? ` and ${byName} = ?2` : ""}`,
-          )
-          .get(...(byName ? [owner, name] : [owner]));
-        return { tbl, owner, name, row };
-      });
+      .map((one): Change => ({
+        ...one,
+        row: db
+          .query<Record<string, unknown>, string[]>(`select * from ${one.tbl} where ${byKeys(one.tbl)}`)
+          .get(...keysOf(one)),
+      }));
 
   /** Write what the copy's work changed to the store, in `tx`. */
   async function put(tx: TransactionSQL, changed: Change[]) {
     if (!changed.length) return;
     await workedOut(tx, true);
     for (const tbl of new Set(changed.map((c) => c.tbl))) {
-      const [byOwner, byName] = COPIED[tbl] as readonly [string, string?];
       const of = changed.filter((c) => c.tbl === tbl);
       const gone = of.filter((c) => !c.row);
       if (gone.length)
         await tx.unsafe(
           `delete from ${tbl} t using jsonb_to_recordset($1::text::jsonb) as g (owner text, name text)
-           where t.${byOwner}::text = g.owner${byName ? ` and t.${byName} = g.name` : ""}`,
+           where ${isRow(COPIED[tbl], "g")}`,
           [JSON.stringify(gone.map(({ owner, name }) => ({ owner, name })))],
         );
       const rows = of.flatMap(({ row }) =>
@@ -263,12 +268,11 @@ function computeCopy(secret: string) {
             }
           : [],
       );
+      const columns = tables[tbl].columns.join(", ");
       if (rows.length)
         await tx.unsafe(
-          `insert into ${tbl} (${columns[tbl].join(", ")})
-           select ${columns[tbl].join(", ")} from jsonb_populate_recordset(null::${tbl}, $1::text::jsonb)
-           on conflict (${byName ? `${byOwner}, ${byName}` : byOwner}) do update set
-             ${columns[tbl].map((c) => `${c} = excluded.${c}`).join(", ")}`,
+          `insert into ${tbl} (${columns}) select ${columns}
+           from jsonb_populate_recordset(null::${tbl}, $1::text::jsonb) ${tables[tbl].upsert}`,
           [JSON.stringify(rows)],
         );
     }
@@ -297,7 +301,7 @@ function computeCopy(secret: string) {
 
   /** Work out the formulas that what `tx` has changed of the cells reaches (`settle`), as a write is done; `first`, on a
    * Preview's copy, puts what its sources would bring. */
-  async function settled(tx: TransactionSQL, said = false, first?: (on: Database) => void) {
+  async function settled(tx: TransactionSQL, bySql = false, first?: (on: Database) => void) {
     const marks = (await tx`delete from catboat_cell_dirty returning member, path`) as Mark[];
     if (!marks.length && !first) return;
     await worked(
@@ -306,7 +310,7 @@ function computeCopy(secret: string) {
         const mark = on.query(`insert into catboat_cell_dirty (member, path) values (?, ?)`);
         for (const { member, path } of marks) mark.run(member, path);
         first?.(on);
-        settle(on, said);
+        settle(on, bySql);
       },
       marks,
     );
@@ -368,7 +372,7 @@ function liveCopy(store: PostgresDocStore, secret: string) {
     /** Resolves once the copy has all that was committed and heard before it was asked. */
     upToDate: () => inTurn(() => Promise.resolve()),
     /** Resolves once it has all that was committed, heard of or not, with what the app's own SQL changed worked out: a
-     * source would send what a formula said before it (review 098, finding 3). */
+     * source would send what a formula said before that. */
     caughtUp: async () => {
       await inTurn(catchUp);
       await marking;
@@ -386,9 +390,9 @@ function liveCopy(store: PostgresDocStore, secret: string) {
 }
 type LiveCopy = ReturnType<typeof liveCopy>;
 
-/** Each write on `s` works out again the formulas it reaches, inside its transaction; a credential given is checked, and
- * sealed, before it is sent. A Preview runs no source: where `shows` its live needs files, by name, what they give as an
- * example of what each source brings is put in the cell it feeds. */
+/** Each write on `s` works out the formulas it reaches, inside its transaction, and a credential is checked, and sealed,
+ * before it is sent. A Preview, which runs no source, is given its live needs files (`shows`): the example each gives of
+ * what a source brings is put in the cell it feeds. */
 export async function attachComputePg(
   s: Catboat,
   store: PostgresDocStore,
@@ -401,12 +405,11 @@ export async function attachComputePg(
     copy.db.run(`create table catboat_assembly_live (name text primary key, assembly integer);
       create table catboat_assembly_code (assembly integer, name text, code text)`);
     for (const { name, code } of shows) {
-      copy.db.run(`insert into catboat_assembly_live (name) values (?)`, [name]);
-      copy.db.run(`insert into catboat_assembly_code (name, code) values (?, ?)`, [name, code]);
+      copy.db.run(`insert into catboat_assembly_live values (?, 1)`, [name]);
+      copy.db.run(`insert into catboat_assembly_code values (1, ?, ?)`, [name, code]);
     }
-    copy.db.run(`update catboat_assembly_live set assembly = 1; update catboat_assembly_code set assembly = 1`);
   }
-  const hooks = asyncHooks(store)!;
+  const hooks = hooksOf(store)!;
   store.recorded(async (me, write, tx) => {
     if (write.doc === "credentials") {
       const [asks] = (await tx`select member, agent from asks where who = ${String(me)}`) as Asking[];
@@ -427,7 +430,7 @@ export function postgresCompute(appSql: PgAppSql, secret: string, options: Compu
   return {
     sql: async (tx: TransactionSQL) => {
       const own = await evalAppSql(appSql, tx);
-      on ??= mayStart(own, await holdsAssemblies(tx), options);
+      on ??= mayStart([own], await holdsAssemblies(tx), options);
       return on ? `${own}\n;\n${await computeSqlPg(tx)}` : own;
     },
     /** Whether it started: not beside an app with a doc of its own that compute says too, where it yields to it. */
@@ -440,17 +443,10 @@ export function postgresCompute(appSql: PgAppSql, secret: string, options: Compu
   };
 }
 
-const dueOf = (db: Database, member: number, source: string) =>
-  JSON.parse(
-    db
-      .query<{ due: string }, [number, string]>(`select due from catboat_bag_due where member = ? and source = ?`)
-      .get(member, source)?.due ?? "[]",
-  ) as Due;
-
 /** Run the members' sources while this server has them, and try for them while it hasn't. */
 async function leads(s: Catboat, store: PostgresDocStore, copy: LiveCopy, options: ComputeOptions) {
   const { timers = TIMERS } = options;
-  const hooks = asyncHooks(store)!;
+  const hooks = hooksOf(store)!;
   /** Until when this server has them, by its own clock, from before it asked: never later than the store says. */
   let until = 0;
   const mine = () => performance.now() < until;
@@ -459,8 +455,15 @@ async function leads(s: Catboat, store: PostgresDocStore, copy: LiveCopy, option
       (await tx`select 1 from catboat_compute_lead
         where instance = ${store.instance} and until > (extract(epoch from clock_timestamp()) * 1000)::bigint`) as unknown[]
     ).length > 0;
-  /** The last turn each bag has been told, of what it is to keep. */
+  /** The last turn each bag has been told, of what it is to keep; and what it is still to keep, and be told. */
   const told = new Map<string, number>();
+  const dueOf = (db: Database, member: number, source: string) => {
+    const kept = db
+      .query<{ due: string }, [number, string]>(`select due from catboat_bag_due where member = ? and source = ?`)
+      .get(member, source);
+    const due = JSON.parse(kept?.due ?? "[]") as Due;
+    return { due, untold: due.filter(([turn]) => turn > (told.get(`${member} ${source}`) ?? 0)) };
+  };
   const ground: Ground = {
     db: () => copy.db,
     mutate: async (work) => {
@@ -474,17 +477,16 @@ async function leads(s: Catboat, store: PostgresDocStore, copy: LiveCopy, option
     fenced: () => !mine(),
     bags: {
       been(member, id) {
-        const due = dueOf(copy.db, member, id).filter(([turn]) => turn > (told.get(`${member} ${id}`) ?? 0));
-        if (due.length) told.set(`${member} ${id}`, due.at(-1)![0]);
-        return due.map(([, value]) => value);
+        const { untold } = dueOf(copy.db, member, id);
+        if (untold.length) told.set(`${member} ${id}`, untold.at(-1)![0]);
+        return untold.map(([, value]) => value);
       },
       kept(on, member, id) {
-        const due = dueOf(on, member, id);
-        const left = due.filter(([turn]) => turn > (told.get(`${member} ${id}`) ?? 0));
-        if (left.length === due.length) return;
-        if (left.length)
+        const { due, untold } = dueOf(on, member, id);
+        if (untold.length === due.length) return;
+        if (untold.length)
           on.run(`update catboat_bag_due set due = ? where member = ? and source = ?`, [
-            JSON.stringify(left),
+            JSON.stringify(untold),
             member,
             id,
           ]);
@@ -492,9 +494,8 @@ async function leads(s: Catboat, store: PostgresDocStore, copy: LiveCopy, option
       },
     },
     async read(who, doc) {
-      if (!(await hooks.hasView(doc))) throw noDoc(doc);
-      const things = (await s.readAsync(who, doc)) as Json;
-      return { things, ...readsOf(await hooks.partsOf(viewOf(doc))) };
+      const reads = readsOf(doc, await hooks.partsOf(viewOf(doc)));
+      return { things: await s.readAsync(who, doc), ...reads };
     },
   };
 

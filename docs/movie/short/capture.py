@@ -62,8 +62,8 @@ def record(b, stage):
         page.locator("a-list").click()
         expect(page.locator("an-item")).to_have_count(5)
     both("start")
-    alex.locator("#new-item").fill("Sourdough")
-    alex.locator("#new-item").press("Enter")
+    alex.locator("#new-item input").fill("Sourdough")
+    alex.locator("#new-item input").press("Enter")
     for page in (alex, sam):
         expect(page.locator("an-item")).to_have_count(6)
     both("shared")

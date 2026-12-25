@@ -81,7 +81,26 @@ export function partQueries(db: Database, view: string): { queries: string[]; so
   return { queries, sort };
 }
 
+/** What was written: the tables it changed; or `whole`, anything may read otherwise (the store's shape changed, or another
+ * connection wrote); or `blind`, a table changed that no trigger here can watch. `clock`: a minute has gone by. */
 export type Invalidation = { whole: boolean; blind: boolean; tables: string[]; clock?: boolean };
+export const NOTHING: Invalidation = { whole: false, blind: false, tables: [] };
+export const EVERYTHING: Invalidation = { ...NOTHING, whole: true };
+
+/** Whether anything was. */
+export const anything = (i: Invalidation) => i.whole || i.blind || !!i.clock || i.tables.length > 0;
+
+/** What was written, of two. */
+export const merged = (a: Invalidation, b: Invalidation): Invalidation => ({
+  whole: a.whole || b.whole,
+  blind: a.blind || b.blind,
+  clock: a.clock || b.clock,
+  tables: [...new Set([...a.tables, ...b.tables])],
+});
+
+/** Whether a part of a doc's view could read otherwise after it. */
+export const couldChange = ({ whole, clock, tables }: Invalidation, part: Pick<Part, "reads" | "clock">) =>
+  whole || !part.reads || (!!clock && part.clock) || tables.some((t) => part.reads!.has(t));
 
 export type Touched = ReturnType<typeof touched>;
 
@@ -96,7 +115,7 @@ export function touched(db: Database, watch = true) {
   /** Whether the store holds a virtual table: one read by its own code, not as a table. */
   let virtual = false;
   /** Watched-table rows changed during the current write (counted only when `virtual`, so excess `total_changes()`
-   * proves an unwatched virtual table changed, todo 188). */
+   * proves an unwatched virtual table changed). */
   let watched = 0;
   if (watch) db.function("catboat_tick", () => (++watched, 1));
   /** Each view's parts, and what each reads, worked out once a shape (`at`): null, it may read what no trigger notes. */
@@ -149,7 +168,7 @@ export function touched(db: Database, watch = true) {
   /** The tables one query reads (a view of the store reads only the store's own); null, it may read what no
    * trigger notes. And whether it may read the clock, through every view it reads: `current_time`, `current_date`
    * or `current_timestamp`; a date function asked of nothing; or one asked of something where the query says `'now'`
-   * (`explain` doesn't say what each is asked of). A date function of a column alone reads no clock (review 025). */
+   * (`explain` doesn't say what each is asked of). A date function of a column alone reads no clock. */
   function reads(sql: string) {
     // asked once and let go: a plan kept, its statement holds the store's tables (a table then can't be dropped)
     const asked = db.prepare<{ opcode: string; p2: number; p3: number; p4: string | null }, []>(`explain ${sql}`);
@@ -201,36 +220,21 @@ export function touched(db: Database, watch = true) {
   }
 
   note();
-  /** Whether the clock has moved on since it was last asked: a part that reads it is asked again (`tick`). */
-  let ticked = false;
-  /** Tables touched before a write drained `touched`, kept until `since()` asks so direct `db.run` writes aren't lost. */
-  const prior = new Set<string>();
-  /** Whether the store's shape changed and was noted during `drain()` before `since()` asked. */
-  let reshapedBefore = false;
-  /** Whether an unwatched or virtual table changed during `written()` before `since()` asked (todo 310). */
-  let blindBefore = false;
-  /** Drain prior touches into `prior` before a write so `real()` sees only that write's tables and rollbacks stay clean. */
+  /** What was written before `drain` was last asked, and not taken yet: a write asks only of itself. */
+  let before = NOTHING;
+  /** Put aside what was written until now, so that what `written` answers is the next write's alone. */
   const drain = () => {
-    if (version() !== shape) {
-      note();
-      reshapedBefore = true;
-    }
+    before = take();
     watched = 0;
-    const rows = db.query<{ name: string }, []>(`select distinct name from catboat_touched`).all();
-    if (!rows.length) return;
-    for (const { name } of rows) prior.add(name);
-    db.run(`delete from catboat_touched`);
   };
-  /** Table names touched by a write that changed `delta` rows, or `["*"]` when an unwatched/virtual table may have
-   * changed (recording `blindBefore` separately from `reshapedBefore` so `catboat` re-asks only `reads == null`
-   * parts, todo 310). Empty when only staging tables were inserted into and emptied again (clears `catboat_touched`). */
+  /** The tables a write of `delta` rows changed: `["*"]` where one of them is watched by no trigger; none, where rows
+   * were only put in a table that was empty and taken out again. */
   const written = (delta: number): string[] => {
     const rows = db.query<{ name: string; op: string }, []>(`select name, op from catboat_touched`).all();
     const ops = new Map<string, Set<string>>();
     for (const { name, op } of rows) (ops.get(name) ?? ops.set(name, new Set()).get(name)!).add(op);
     if (!ops.size || (virtual && delta > watched + rows.length)) {
-      blindBefore = true;
-      for (const name of ops.keys()) prior.add(name);
+      before = merged(before, { ...NOTHING, blind: true, tables: [...ops.keys()] });
       return ["*"];
     }
     if (
@@ -243,63 +247,28 @@ export function touched(db: Database, watch = true) {
     db.run(`delete from catboat_touched`);
     return [];
   };
-  const consume = () => {
-    const others = theirs() !== seen;
-    seen = theirs();
+  /** What was written since this was last asked. */
+  const take = (): Invalidation => {
+    const others = theirs();
     const reshaped = version() !== shape;
     if (reshaped) note();
-    const whole = reshaped || reshapedBefore || others;
-    const blind = blindBefore;
-    reshapedBefore = false;
-    blindBefore = false;
-    const written = new Set<string>([
-      ...prior,
-      ...(db.query<{ name: string }, []>(`select distinct name from catboat_touched`).values().flat() as string[]),
-    ]);
-    prior.clear();
-    db.run(`delete from catboat_touched`);
-    return { whole, blind, written };
+    const whole = reshaped || others !== seen;
+    seen = others;
+    const rows = db.query<{ name: string }, []>(`select distinct name from catboat_touched`).all();
+    if (rows.length) db.run(`delete from catboat_touched`);
+    const all = merged(before, { whole, blind: false, tables: rows.map((r) => r.name) });
+    before = NOTHING;
+    return all;
   };
-  /** Consume and return structured invalidation distinguishing DDL/external writes (`whole`) from unwatched/virtual
-   * table writes (`blind`) while keeping any regular table names written alongside them (todo 310). */
-  const takeDetail = (): Invalidation => {
-    const { whole, blind, written } = consume();
-    return { whole, blind, tables: [...written] };
-  };
-  /** Consume and return all tables touched since last read (`prior` included), or `["*"]` on DDL, external, or
-   * unwatched/virtual table writes. */
-  const take = (): string[] => {
-    const { whole, blind, written } = consume();
-    return whole || blind ? ["*"] : [...written];
-  };
-  /** What was written since it was last asked, as a test of a part of a doc's view (any part, if none is said):
-   * whether what it says could have changed. */
-  const since = () => {
-    const clock = ticked;
-    ticked = false;
-    const { whole, written } = consume();
-    return (view: string, part?: number) => {
-      const parts = partsOf(view);
-      if (!parts.length) return false;
-      const could = (p: Part) =>
-        whole || p.reads == null || (clock && p.clock) || [...p.reads].some((t) => written.has(t));
-      return part == null ? parts.some(could) : could(parts[part]!);
-    };
-  };
-  /** Whether nothing has been written since it was last asked: no table here, nor by another connection, nor the
-   * store's shape. */
+  /** Whether nothing has been written since it was last asked. */
   const still = () =>
-    !prior.size &&
-    !reshapedBefore &&
-    !blindBefore &&
+    !anything(before) &&
     !db.query(`select 1 from catboat_touched limit 1`).get() &&
     theirs() === seen &&
     version() === shape;
-  /** The clock has moved on: each part that reads it could say otherwise, when next it is asked. */
-  const tick = () => void (ticked = true);
   /** Whether another connection has written since it was last asked. */
-  const others = () => theirs() !== seen;
-  return Object.assign(since, { parts: partsOf, still, tick, others, scans, drain, written, take, takeDetail });
+  const others = () => before.whole || theirs() !== seen;
+  return { parts: partsOf, scans, still, others, drain, written, take };
 }
 
 /** A part of a doc's view: its query, giving who, doc, kind, key and fields (and sort, where the view says each
@@ -368,7 +337,7 @@ function cost(db: Database, table: string, parts: Part[]) {
   const said = (n: number) => `${n < 10 ? n.toFixed(2) : n.toFixed(0)} ms`;
   const t = named(table);
   const column = db.query<{ name: string }, [string]>(`select name from pragma_table_info(?) limit 1`).get(table)!.name;
-  // a row of it, found by its rowid, or by its key where it has none (`without rowid`, review 025)
+  // a row of it, found by its rowid, or by its key where it has none (`without rowid`)
   const rowless = !!db.query(`select 1 from pragma_table_list where schema = 'main' and name = ? and wr`).get(table);
   const key = rowless
     ? db

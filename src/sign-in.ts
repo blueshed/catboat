@@ -10,7 +10,8 @@ import { createHash, randomBytes } from "node:crypto";
 import type { BunRequest } from "bun";
 
 import { type Provider, secure } from "./catboat.ts";
-import { type DocStore, isSqliteDocStore, sqliteAuth } from "./store.ts";
+import { sqliteAuth } from "./sqlite.ts";
+import type { DocStore } from "./store.ts";
 
 /** Who someone is by another's service: who says so (`https://accounts.google.com`) and its own name for them
  * (Google's `sub`), never an email address. */
@@ -22,12 +23,13 @@ export type SignIn = {
   routes(signedIn: (req: BunRequest, account: Account) => Response | Promise<Response>): Record<string, Route>;
 };
 
+/** How long a session lasts. */
 export type SessionOptions = {
-  /** Legacy overall lifetime in days (takes precedence over `hours` when set). */
-  days?: number;
-  /** Overall session lifetime in hours (defaults to 8). */
+  /** At the longest, in hours (default: 8). */
   hours?: number;
-  /** Idle timeout in minutes (`0` disables idle expiry; defaults to 30). */
+  /** The same in days, in place of `hours`. */
+  days?: number;
+  /** Unused, in minutes; `0` is without limit (default: 30, or `0` where `days` are said). */
   idleMinutes?: number;
 };
 
@@ -37,17 +39,13 @@ const MINUTE = 60_000;
 /** What the store keeps of a session's value: never the value. */
 const hash = (value: string) => createHash("sha256").update(value).digest("base64url");
 
-/** Compute overall and idle session limits in milliseconds (`days` disables default idle expiry unless set). */
-export function sessionLimits({ days, hours = 8, idleMinutes }: SessionOptions = {}) {
-  const maxAgeMs = days != null ? days * DAY : hours * HOUR;
-  const resolvedIdle = idleMinutes ?? (days != null ? 0 : 30);
-  const idleMs = resolvedIdle > 0 ? resolvedIdle * MINUTE : 0;
-  return { maxAgeMs, idleMs };
+/** Those limits in milliseconds; `idleMs` is `0` where there is none. */
+export function sessionLimits({ days, hours = 8, idleMinutes = days == null ? 30 : 0 }: SessionOptions = {}) {
+  return { maxAgeMs: days == null ? hours * HOUR : days * DAY, idleMs: Math.max(0, idleMinutes) * MINUTE };
 }
 
-/** The provider for a sign-in: sessions kept in the store via `DocStore.auth` (todo 312), bounded by overall and idle
- * limits (todo 212), reporting session ids for member self-management (todo 213), and locking the store to account
- * mode so a later link-mode start refuses it (todo 208). */
+/** The provider for a sign-in, its sessions kept in the store. The store is marked as one of accounts, so that a start
+ * without `AUTH`, where a link alone would open it, is refused. */
 export function sessions(source: Database | DocStore, signIn: SignIn, opts: SessionOptions = {}): Provider {
   const direct = !("auth" in source);
   const auth = direct
@@ -57,13 +55,14 @@ export function sessions(source: Database | DocStore, signIn: SignIn, opts: Sess
       )
     : source.auth;
   const { maxAgeMs, idleMs } = sessionLimits(opts);
-  const touchGrainMs = idleMs > 0 ? Math.min(MINUTE, idleMs / 2) : MINUTE;
+  /** How far behind a session's last use may be: a page that writes often doesn't write its session as often. */
+  const touchGrainMs = idleMs ? Math.min(MINUTE, idleMs / 2) : MINUTE;
   void auth.markAccounts(Date.now(), maxAgeMs, idleMs).catch((e) => console.error("failed to mark account mode:", e));
+  /** Tells catboat of a session begun or ended, where the store doesn't by itself: in a database given as it is. */
   let notify: (() => void) | undefined;
-  const active = (session: string, tx?: unknown) => {
-    const now = Date.now();
-    return auth.findSession(hash(session), now - maxAgeMs, idleMs ? now - idleMs : -1, tx);
-  };
+  /** A session made, and last used, no later than these has ended. */
+  const ended = (now: number) => [now - maxAgeMs, idleMs ? now - idleMs : -1] as const;
+  const active = (session: string, tx?: unknown) => auth.findSession(hash(session), ...ended(Date.now()), tx);
   const set = (req: BunRequest, name: string, value: string, ms: number) =>
     req.cookies.set(name, value, {
       httpOnly: true,
@@ -84,19 +83,11 @@ export function sessions(source: Database | DocStore, signIn: SignIn, opts: Sess
       (await auth.bindInvite(req.cookies.get("invited") ?? "", issuer, subject));
     if (who == null)
       return new Response("Nobody has invited this account: open your invitation, then sign in.", { status: 403 });
-    const prev = req.cookies.get("session");
     const session = randomBytes(32).toString("base64url");
     const sid = randomBytes(8).toString("hex");
     const now = Date.now();
-    await auth.createSession(
-      hash(session),
-      sid,
-      who,
-      now,
-      now - maxAgeMs,
-      idleMs ? now - idleMs : -1,
-      prev ? hash(prev) : undefined,
-    );
+    // this browser's last one ends as this one begins
+    await auth.createSession(hash(session), sid, who, now, ...ended(now), hash(req.cookies.get("session") ?? ""));
     req.cookies.delete({ name: "invited", path: "/" });
     set(req, "session", session, maxAgeMs);
     if (direct) notify?.();
@@ -106,20 +97,15 @@ export function sessions(source: Database | DocStore, signIn: SignIn, opts: Sess
   const routes = signIn.routes(signedIn);
   if (typeof routes?.["/sign-in"] !== "function")
     throw new Error("A sign-in begins at /sign-in, and this one has no such route");
-  const isSync = direct || isSqliteDocStore(source);
   return {
     cookie: "session",
-    who: isSync
-      ? (session) => (active(session) as { member: number; sid: string } | null)?.member ?? null
-      : () => {
-          throw new Error("use whoAsync() on an async store");
-        },
-    ...(isSync
-      ? {}
-      : {
-          whoAsync: async (session: string, tx?: unknown) => (await active(session, tx))?.member ?? null,
-        }),
-    touch: (session) => {
+    who(session) {
+      const found = active(session);
+      if (found instanceof Promise) throw new Error("use whoAsync() on an async store");
+      return found?.member ?? null;
+    },
+    whoAsync: async (session, tx) => (await active(session, tx))?.member ?? null,
+    touch(session) {
       const now = Date.now();
       return auth.touchSession(hash(session), now, now - touchGrainMs);
     },
@@ -127,9 +113,7 @@ export function sessions(source: Database | DocStore, signIn: SignIn, opts: Sess
       await auth.deleteSession(hash(session));
       if (direct) notify?.();
     },
-    attach: (fn) => {
-      notify = fn;
-    },
+    attach: (fn) => void (notify = fn),
     routes: {
       ...routes,
       /** `/in/<link>`: a member's invitation, kept by this browser for an hour while they sign in. */
@@ -139,7 +123,7 @@ export function sessions(source: Database | DocStore, signIn: SignIn, opts: Sess
         set(req, "invited", req.params.link!, HOUR);
         return new Response(null, { status: 302, headers: { location: "/sign-in", "referrer-policy": "no-referrer" } });
       },
-      /** `/session`: the current browser's public session id (`a-session` key in `members`, todo 213). */
+      /** `/session`: which of the member's sessions (`a-session`, in `members`) is this browser's. */
       async "/session"(req: BunRequest) {
         const found = await active(req.cookies.get("session") ?? "");
         if (!found) return new Response("Sign in to come in.", { status: 401 });

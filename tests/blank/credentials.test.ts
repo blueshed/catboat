@@ -4,35 +4,18 @@
 // by the server and told without its value, and one the app needs is asked for in Credentials. What each element does
 // is its own test's (`tests/core/the-credentials.test.ts`, `tests/core/the-cells.test.ts`,
 // `tests/core/the-needs.test.ts`).
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, expect, test } from "bun:test";
 
-import { folder } from "catboat/files";
+import { until } from "../dom.ts";
+import { opened, started } from "./started.ts";
 
-import { blank } from "../../examples/blank/server.ts";
-import { browser, enter, leave, until } from "../dom.ts";
-
-const dir = `${tmpdir()}/catboat-blank-credentials-${process.pid}`;
-const { db, server } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
-const at = `http://localhost:${server.port}`;
+const { db, at } = started("credentials");
 const KEY = "test-not-a-real-key";
 const panel = () => document.getElementById("credentials")!.shadowRoot!;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => panel().querySelector<T>(`#${id}`)!;
 
 beforeAll(async () => {
-  browser.link = "foo";
-  enter(`${at}/`);
-  const html = await (await fetch(`${at}/`, { headers: { cookie: "link=foo" } })).text();
-  document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("</body>"));
-  await import("../../examples/blank/page.ts");
-});
-afterAll(async () => {
-  await leave();
-  await server.stop(true);
-  db.close();
-  rmSync(dir, { recursive: true, force: true });
-  for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
+  await opened(`${at}/`);
 });
 
 test("Credentials, in the avatar's panel, opens the member's credentials over the page, and the panel closes", async () => {

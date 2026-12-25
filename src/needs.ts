@@ -1,33 +1,26 @@
 // What an assembly needs of each member's compute, said in a file of its own: `<name>.needs.json`, kept and made live
-// by its name as the assembly's other code is. It says the cells a member is to have (`src/compute.sql`): each by its
-// name, a value (`json`) or a `formula`, with a `type` and who it is `shared` with where it says them; a cell under
-// `sources/` is a source (`src/sources.ts`). And the credentials (`src/credentials.ts`): each by its name, the host it
-// goes to and its header or query parameter there, never a value, which is the member's own. A need may be `optional`.
+// by its name as the assembly's other code is. It says the cells a member is to have (`src/compute.sql`), those under
+// `sources/` sources (`src/sources.ts`); and the credentials (`src/credentials.ts`), by where each goes, never a value,
+// which is the member's own.
 //
 //   { "cells": { "harbour/max_wind": { "json": 18, "shared": ["*"] },
 //                "harbour/wind": { "formula": "{./weather}?.current?.wind_speed_10m" },
 //                "sources/harbour-weather": { "json": { "kind": "fetch", "url": "https://…", "every": 600000,
-//                                                       "into": "~/harbour/weather" } } },
+//                                                       "into": "~/harbour/weather" },
+//                                             "example": { "current": { "wind_speed_10m": 12 } } } },
 //     "credentials": { "openweather": { "host": "api.openweathermap.org", "query": "appid" } } }
 //
-// A credential a source posts with says so (`"posts": true`): each member is asked to let it, as they give it.
-//
-// What a source brings may be shown by an `example` beside its `json`: Preview runs no source, so its copy of the store
-// puts that in the cell the source feeds, marked as one (`examples`), and the page is seen working before it is approved.
-// Its trial works its formulas out from them too, and one that can't be fails it (`workedOut`).
-//
-// Each is held to what the member's own write of it is held to, so what an assembly needs can be set up as it says;
-// its trial says the first that can't, by its name (`needed`); and the first that another live assembly needs by the same
-// name to be something else, as a member's cells are named once for every app (`clash`).
+// Its trial holds each to what the member's own write of it is held to (`needed`), to what the other live assemblies need by
+// the same name, as a member's cells are named once for every app (`clash`), and works out its formulas (`workedOut`).
 import { Database } from "bun:sqlite";
 
 import { absolute, computeTables, resolve, settle } from "./compute.ts";
 import { MAX_VALUE, placed } from "./credentials.ts";
 import { check, type Json, refs } from "./shinko/formula.ts";
-import { MAX_SOURCES, sourceOf } from "./sources.ts";
+import { CELL, isObject, MAX_SOURCES, sourceOf } from "./sources.ts";
 
-/** A cell an assembly needs: its value or formula, and, where said, its type, who it is shared with, whether a
- * member may do without it, and, for a source, an example of what it brings. */
+/** A cell an assembly needs: its value or formula, its type, who it is shared with, whether a member may do without it;
+ * and, for a source, an example of what it brings, for a Preview, which runs none, to show. */
 export type CellNeed = {
   json?: Json;
   formula?: string;
@@ -36,104 +29,105 @@ export type CellNeed = {
   optional?: boolean;
   example?: Json;
 };
-/** A credential an assembly needs: where it goes, never its value. */
+/** A credential an assembly needs: where it goes, and whether it is posted with, which each member is asked to let it. */
 export type CredentialNeed = { host: string; header?: string; query?: string; posts?: boolean; optional?: boolean };
 export type Needs = { cells: Record<string, CellNeed>; credentials: Record<string, CredentialNeed> };
 
-/** A name as a cell's is (`src/compute.sql`): a path of words, no ~, *, { or }, no space, and no part empty or a dot. */
-const PATH = /^(?!(.*\/)?\.\.?(\/|$))[^\s~*{}/]+(\/[^\s~*{}/]+)*$/;
-
-const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
-/** Why a need can't be, said by its name. */
-const no = (name: string, why: string) => new Error(`${name}: ${why}`);
-
 /** The needs a file says, each held to what the member's own write of it is held to; or, thrown, why not. */
 export function needed(text: string): Needs {
-  let said: unknown;
+  let said: Json;
   try {
-    said = JSON.parse(text);
+    said = JSON.parse(text) as Json;
   } catch (e) {
     throw new Error(`it isn't JSON: ${(e as Error).message}`, { cause: e });
   }
-  if (!isObject(said)) throw new Error('needs are { "cells": { … }, "credentials": { … } }');
-  const { cells = {}, credentials = {}, ...more } = said;
+  const { cells = {}, credentials = {}, ...more } = isObject(said) ? said : { said };
   if (Object.keys(more).length || !isObject(cells) || !isObject(credentials))
     throw new Error('needs are { "cells": { … }, "credentials": { … } }');
-  const needs: Needs = { cells: {}, credentials: {} };
-  for (const [name, need] of Object.entries(credentials)) {
-    if (!isObject(need)) throw no(name, "a credential is { host, header or query }");
-    const { optional, value, posts, ...where } = need;
-    if (value !== undefined) throw no(name, "a credential's value is each member's own, given at their page");
-    if (Object.keys(where).some((k) => !["host", "header", "query"].includes(k)))
-      throw no(name, "a credential is { host, header or query, posts?, optional? }");
-    if (posts !== undefined && typeof posts !== "boolean")
-      throw no(name, "posts is true or false: whether it is to post");
-    if (optional !== undefined && typeof optional !== "boolean") throw no(name, "optional is true or false");
-    try {
-      placed(name, where);
-    } catch (e) {
-      throw no(name, (e as Error).message);
-    }
-    needs.credentials[name] = need as CredentialNeed;
-  }
+  /** Each held by `held`, and why one can't be said by its name. */
+  const each = <Need>(all: Record<string, Json>, held: (name: string, need: Json) => Need) =>
+    Object.fromEntries(
+      Object.entries(all).map(([name, need]) => {
+        try {
+          return [name, held(name, need)];
+        } catch (e) {
+          throw new Error(`${name}: ${(e as Error).message}`, { cause: e });
+        }
+      }),
+    );
+  const theirs = each(credentials, credentialNeed);
   const fed = new Set<string>();
-  for (const [name, need] of Object.entries(cells)) {
-    if (!PATH.test(name))
-      throw no(
-        name,
-        "a name is a path of words, as price or cart/total: no ~, *, { or }, no space, and no part empty or a dot",
-      );
-    if (name.startsWith("credentials/"))
-      throw no(name, "a cell isn't named under credentials/: a credential is said under credentials");
-    if (!isObject(need)) throw no(name, "a cell is { json or formula, type?, shared?, optional? }");
-    const { json, formula, type, shared, optional, example, ...rest } = need;
-    if (Object.keys(rest).length) throw no(name, "a cell is { json or formula, type?, shared?, optional? }");
-    if ((json === undefined) === (formula === undefined)) throw no(name, "a cell is a value (json) or a formula");
-    if (formula !== undefined) {
-      if (typeof formula !== "string") throw no(name, "formula is words, as {~/guests} * 2");
-      try {
-        // as compute checks a member's: {~/…} is theirs, whoever they are
-        check(absolute(formula, 1));
-      } catch (e) {
-        throw no(name, `its formula: ${(e as Error).message}`);
-      }
+  return { cells: each(cells, (name, need) => cellNeed(name, need, theirs, fed)), credentials: theirs };
+}
+
+const isFlag = (v: Json) => v === undefined || typeof v === "boolean";
+
+/** A credential a file says is needed, or, thrown, why it can't be. */
+function credentialNeed(name: string, need: Json) {
+  if (!isObject(need)) throw new Error("a credential is { host, header or query }");
+  const { optional, value, posts, ...where } = need;
+  if (value !== undefined) throw new Error("a credential's value is each member's own, given at their page");
+  if (Object.keys(where).some((k) => !["host", "header", "query"].includes(k)))
+    throw new Error("a credential is { host, header or query, posts?, optional? }");
+  if (!isFlag(posts)) throw new Error("posts is true or false: whether it is to post");
+  if (!isFlag(optional)) throw new Error("optional is true or false");
+  placed(name, where);
+  return need as CredentialNeed;
+}
+
+/** A cell a file says is needed, or, thrown, why it can't be: `credentials`, those the file needs, and `fed`, the cells its
+ * sources so far feed. */
+function cellNeed(name: string, need: Json, credentials: Needs["credentials"], fed: Set<string>) {
+  if (!CELL.test(name))
+    throw new Error(
+      "a name is a path of words, as price or cart/total: no ~, *, { or }, no space, and no part empty or a dot",
+    );
+  if (name.startsWith("credentials/"))
+    throw new Error("a cell isn't named under credentials/: a credential is said under credentials");
+  const { json, formula, type, shared, optional, example, ...more } = isObject(need) ? need : { need };
+  if (Object.keys(more).length) throw new Error("a cell is { json or formula, type?, shared?, optional? }");
+  if ((json === undefined) === (formula === undefined)) throw new Error("a cell is a value (json) or a formula");
+  if (formula !== undefined) {
+    if (typeof formula !== "string") throw new Error("formula is words, as {~/guests} * 2");
+    try {
+      // as compute checks a member's: {~/…} is theirs, whoever they are
+      check(absolute(formula, 1));
+    } catch (e) {
+      throw new Error(`its formula: ${(e as Error).message}`, { cause: e });
     }
-    for (const value of [json, example])
-      if (value !== undefined && Buffer.byteLength(JSON.stringify(value)) > MAX_VALUE)
-        throw no(name, "a value is at most 5 MiB, as JSON");
-    if (example !== undefined && !name.startsWith("sources/"))
-      throw no(name, "an example is a source's: what it brings, for Preview to show");
-    if (type !== undefined && (typeof type !== "string" || !type))
-      throw no(name, "type is a media type, as text/plain");
-    // a member's number is a store's own: an assembly shares with everyone, or with no one
-    if (shared !== undefined && !(Array.isArray(shared) && shared.every((s) => s === "*") && shared.length < 2))
-      throw no(name, 'shared is ["*"], everyone, or left out: a member is numbered by the store they are in');
-    if (optional !== undefined && typeof optional !== "boolean") throw no(name, "optional is true or false");
-    if (name.startsWith("sources/")) {
-      // a source is one under sources/, by its id: one below that is a cell, which no source runs
-      if (name.split("/").length !== 2) throw no(name, "a source is sources/<id>: its id is one word");
-      if (formula !== undefined) throw no(name, "a source is a value, as { kind, …, into }");
-      const source = sourceOf(json);
-      if (typeof source === "string") throw no(name, source);
-      if (fed.has(source.into)) throw no(name, `${source.into} is fed by another source`);
-      fed.add(source.into);
-      if (fed.size > MAX_SOURCES) throw no(name, `at most ${MAX_SOURCES} sources run`);
-      if ((source.kind === "fetch" || source.kind === "post") && source.credential !== undefined) {
-        const does = source.kind === "post" ? "posts" : "fetches";
-        const credential = needs.credentials[source.credential];
-        if (!credential)
-          throw no(name, `it ${does} with ${source.credential}, which isn't needed: say it under credentials`);
-        // as a credential is sent: to its host alone, over https
-        const at = new URL(source.url);
-        if (at.protocol !== "https:" || at.hostname !== credential.host)
-          throw no(name, `it ${does} with ${source.credential}, which goes only to https://${credential.host}`);
-        if (source.kind === "post" && !credential.posts)
-          throw no(name, `it posts with ${source.credential}: say so there, "posts": true, for each member to let it`);
-      }
-    }
-    needs.cells[name] = need;
   }
-  return needs;
+  for (const value of [json, example])
+    if (value !== undefined && Buffer.byteLength(JSON.stringify(value)) > MAX_VALUE)
+      throw new Error("a value is at most 5 MiB, as JSON");
+  if (example !== undefined && !name.startsWith("sources/"))
+    throw new Error("an example is a source's: what it brings, for Preview to show");
+  if (type !== undefined && (typeof type !== "string" || !type)) throw new Error("type is a media type, as text/plain");
+  // a member's number is a store's own: an assembly shares with everyone, or with no one
+  if (shared !== undefined && !(Array.isArray(shared) && shared.every((s) => s === "*") && shared.length < 2))
+    throw new Error('shared is ["*"], everyone, or left out: a member is numbered by the store they are in');
+  if (!isFlag(optional)) throw new Error("optional is true or false");
+  if (name.startsWith("sources/")) {
+    // one below sources/<id> is a cell, which no source runs
+    if (name.split("/").length !== 2) throw new Error("a source is sources/<id>: its id is one word");
+    if (formula !== undefined) throw new Error("a source is a value, as { kind, …, into }");
+    const source = sourceOf(json);
+    if (typeof source === "string") throw new Error(source);
+    if (fed.has(source.into)) throw new Error(`${source.into} is fed by another source`);
+    fed.add(source.into);
+    if (fed.size > MAX_SOURCES) throw new Error(`at most ${MAX_SOURCES} sources run`);
+    if ((source.kind === "fetch" || source.kind === "post") && source.credential !== undefined) {
+      const does = `it ${source.kind === "post" ? "posts" : "fetches"} with ${source.credential}`;
+      const credential = credentials[source.credential];
+      if (!credential) throw new Error(`${does}, which isn't needed: say it under credentials`);
+      // as a credential is sent: to its host alone, over https
+      const at = new URL(source.url);
+      if (at.protocol !== "https:" || at.hostname !== credential.host)
+        throw new Error(`${does}, which goes only to https://${credential.host}`);
+      if (source.kind === "post" && !credential.posts)
+        throw new Error(`${does}: say so there, "posts": true, for each member to let it`);
+    }
+  }
+  return need as CellNeed;
 }
 
 /** What a need is, for one of the same name to be the same: a formula, a source's entry, or where a credential goes. A
@@ -154,8 +148,8 @@ export function clash(needs: Needs, others: Needs): string | undefined {
   );
 }
 
-/** The needs of the files an assembly holds (`drafts`), each held to what a member's own write is held to, and to what the
- * others that stay live beside it (`live`) need by the same names; thrown, why not, by its file. */
+/** Hold each needs file of an assembly's (`drafts`) to what a member's own write is held to, and to what the others that stay
+ * live beside it (`live`) need by the same names; thrown, why not, by its file. */
 export function heldNeeds(drafts: { name: string; code: string }[], live: { name: string; code: string }[]) {
   const beside = live.map(({ name, code }) => {
     try {
@@ -180,13 +174,9 @@ export function heldNeeds(drafts: { name: string; code: string }[], live: { name
     }
 }
 
-/** What the formulas in the needs files of some code come to, for a member who has set all of them up and whose sources
- * have each brought their `example`: worked out by compute itself, in a store of its own in memory. Those that can't be
- * are `fails`, each with the files that say it, one that fails for reading another after it; and what they read that
- * nothing says the value of is `unsaid`: a source with no example, or a cell no file has. What reads that isn't said to
- * fail. */
-export function workedOut(code: Map<string, string>) {
-  // each cell as Needs sets it up, by the first file to say it (`needs.sql`), with every file that does
+/** The cells the needs files of some code say, each as Needs sets it up, by the first file to say it (`src/needs.sql`), with
+ * every file that does. */
+function cellsIn(code: Map<string, string>) {
   const cells = new Map<string, CellNeed & { files: string[] }>();
   for (const [file, text] of [...code].sort(([a], [b]) => (a < b ? -1 : 1)))
     if (file.endsWith(".needs.json"))
@@ -200,6 +190,16 @@ export function workedOut(code: Map<string, string>) {
       } catch {
         // live since before it was held to this (`heldNeeds`): it has nothing to work out
       }
+  return cells;
+}
+
+/** What the formulas in the needs files of some code come to, for a member who has set all of them up and whose sources
+ * have each brought their `example`: worked out by compute itself, in a store of its own in memory. Those that can't be
+ * are `fails`, each with the files that say it, one that fails for reading another after it; and what they read that
+ * nothing says the value of is `unsaid`: a source with no example, or a cell no file has. What reads that isn't said to
+ * fail. */
+export function workedOut(code: Map<string, string>) {
+  const cells = cellsIn(code);
   const formulas = [...cells].flatMap(([name, { formula, files }]) =>
     formula === undefined ? [] : { name, formula, files },
   );

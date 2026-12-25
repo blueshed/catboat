@@ -1,9 +1,8 @@
-// How long a write takes, as people and docs grow (todos 12, 14). `bun run bench` (or `bun tests/lists/difference.ts`)
+// How long a write takes, as people and docs grow. `bun run bench` (or `bun tests/lists/difference.ts`)
 // Each case builds the example's store in memory, opens docs as pages would, and times one
 // write through a doc: the write itself and the delta told before it is answered (the writer's own docs, and 32
 // others: more are told after), and until every open doc is told (no sockets). Then a tick as a person
-// sees it, on lists' page (happy-dom) and its server: clicked, sent by the socket, written, told back and drawn
-// (todo 84). Then presence and notifications over local sockets (`bun run bench presence`).
+// sees it, on lists' page (happy-dom) and its server: clicked, sent by the socket, written, told back and drawn. Then presence and notifications over local sockets (`bun run bench presence`).
 import { Database } from "bun:sqlite";
 
 import { catboat } from "catboat";
@@ -14,8 +13,7 @@ import { lists } from "../../examples/lists/server.ts";
 import { median, only } from "../bench/options.ts";
 import { browser, enter, leave, part } from "../dom.ts";
 
-const tables = await Bun.file(new URL("../../examples/lists/lists.tables.sql", import.meta.url)).text();
-const sql = await Bun.file(new URL("../../examples/lists/lists.sql", import.meta.url)).text();
+const sql = await Bun.file(new URL("../../examples/lists/lists.migration.sql", import.meta.url)).text();
 
 type Case = {
   name: string;
@@ -36,7 +34,6 @@ async function run(c: Case) {
   const db = new Database(":memory:");
   db.run(`pragma foreign_keys = on`);
   fileTables(db);
-  db.run(tables);
   members(db, sql, { secret: "bench", root: "foo" });
   db.transaction(() => {
     const member = db.query(
@@ -149,7 +146,7 @@ async function drawn(sizes: number[]) {
   document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.indexOf("<script"));
   browser.link = "foo";
   await import("../../examples/lists/page.ts");
-  // what never comes fails, in words, rather than waiting for ever (review 023)
+  // what never comes fails, in words, rather than waiting for ever
   const so = async (it: () => unknown) => {
     const until = performance.now() + 10_000;
     while (!it()) {

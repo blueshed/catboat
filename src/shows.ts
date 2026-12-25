@@ -1,8 +1,8 @@
-// How a cell shows (`the-cells`): an element for each way, named `show-<way>`, that draws the value it is given. A cell
-// names its way in its media type's `shows` parameter (`application/json; shows=money; currency=EUR`), and the rest of
-// the parameters are that way's options. The panel finds the element by the way's name, so a page shows a cell its own
+// How a cell shows (`src/the-cell.ts`): an element for each way, named `show-<way>`, that draws the value it is given. A
+// cell names its way in its media type's `shows` parameter (`application/json; shows=money; currency=EUR`), and the rest
+// of the parameters are that way's options. The card finds the element by the way's name, so a page shows a cell its own
 // way by defining one (an assembly's `show-candles`), and a way no element is defined for shows as a tree. Each is given
-// its options, then its value, each time the value changes, and draws in its own light DOM, which the panel styles.
+// its options, then its value, each time the value changes, and draws in its own light DOM, which the card styles.
 import { define } from "./thing.ts";
 
 /** A way to show a cell: given its options, then its value. */
@@ -14,6 +14,8 @@ export type Way = (typeof WAYS)[number];
 
 /** A value as words: a string as itself, anything else as JSON. */
 const words = (value: unknown) => (typeof value === "string" ? value : (JSON.stringify(value) ?? ""));
+/** A number as the reader's locale writes it. */
+const counted = (n: number) => new Intl.NumberFormat().format(n);
 const escaped = (text: string) =>
   text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -37,10 +39,10 @@ class ShowText extends Show {
   }
 }
 
-/** A number as the reader's locale writes it; anything else as words. */
+/** A number as such; anything else as words. */
 class ShowNumber extends Show {
   protected draw(value: unknown) {
-    this.textContent = typeof value === "number" ? new Intl.NumberFormat().format(value) : words(value);
+    this.textContent = typeof value === "number" ? counted(value) : words(value);
   }
 }
 
@@ -62,7 +64,7 @@ class ShowMoney extends Show {
  * escaped before any of it is read, so what a cell says is never markup of its own. */
 class ShowMarkdown extends Show {
   protected draw(value: unknown) {
-    this.innerHTML = String(words(value))
+    this.innerHTML = words(value)
       .split(/\n\s*\n/)
       .filter((block) => block.trim())
       .map((block) => {
@@ -114,8 +116,7 @@ function tree(value: unknown, room: { left: number }): Node {
     if (leaf.textContent.length <= LONG) return leaf;
     const fold = document.createElement("details");
     const summary = document.createElement("summary");
-    const long = new Intl.NumberFormat().format((value as string).length);
-    summary.textContent = `${leaf.textContent.slice(0, SAID)}… (${long} characters)`;
+    summary.textContent = `${leaf.textContent.slice(0, SAID)}… (${counted((value as string).length)} characters)`;
     fold.append(summary, leaf);
     return fold;
   }
@@ -144,8 +145,7 @@ function tree(value: unknown, room: { left: number }): Node {
     more.type = "button";
     const says = () => {
       const left = keys.length - drawn;
-      const words = (n: number) => new Intl.NumberFormat().format(n);
-      more.textContent = left > AT_ONCE ? `${words(AT_ONCE)} more of ${words(left)}` : `${words(left)} more`;
+      more.textContent = left > AT_ONCE ? `${counted(AT_ONCE)} more of ${counted(left)}` : `${counted(left)} more`;
     };
     more.addEventListener("click", () => {
       more.before(...next({ left: OPEN }));
@@ -179,7 +179,7 @@ class ShowLine extends Show {
           `${((i * 300) / (numbers.length - 1)).toFixed(1)},${(76 - ((y - low) / (high - low || 1)) * 72).toFixed(1)}`,
       )
       .join(" ");
-    this.innerHTML = `<svg viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label="a line of ${numbers.length} numbers"><polyline points="${points}" /></svg><small>last ${new Intl.NumberFormat().format(numbers.at(-1)!)}, low ${new Intl.NumberFormat().format(low)}, high ${new Intl.NumberFormat().format(high)}</small>`;
+    this.innerHTML = `<svg viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label="a line of ${numbers.length} numbers"><polyline points="${points}" /></svg><small>last ${counted(numbers.at(-1)!)}, low ${counted(low)}, high ${counted(high)}</small>`;
   }
 }
 

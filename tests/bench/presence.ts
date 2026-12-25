@@ -8,7 +8,7 @@ import { catboat } from "catboat";
 
 import { file, machine, median, people } from "./options.ts";
 
-// With --file, who is let in is read from a file at each check (todo 206).
+// With --file, who is let in is read from a file at each check.
 const signIns = `${tmpdir()}/catboat-presence-${process.pid}`;
 
 // No docs isolates the checks in s.changed(). One doc times a marked write from the first page.

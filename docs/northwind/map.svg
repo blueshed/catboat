@@ -315,7 +315,7 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 <rect x="48" y="963" width="22" height="13" rx="3" fill="#1b1e23"/>
 <text x="78" y="973" class="rule" text-anchor="start">new: to build for Northwind</text>
 <text x="420" y="898" class="h3" text-anchor="start">To measure</text>
-<text x="420" y="920" class="rule" text-anchor="start">After every write each open document is asked again (todo 12).</text>
+<text x="420" y="920" class="rule" text-anchor="start">After a write, each open document that reads what changed is asked again.</text>
 <text x="420" y="936" class="rule" text-anchor="start">Classic Northwind is 830 orders and 2,155 lines: the first test bigger</text>
 <text x="420" y="952" class="rule" text-anchor="start">than a few lists. Check the counts in the copy we load; ports differ.</text>
 <text x="1010" y="898" class="h3" text-anchor="start">Not on the map yet</text>

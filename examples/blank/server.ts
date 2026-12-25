@@ -3,9 +3,8 @@ import type { Database } from "bun:sqlite";
 import type { BunRequest, Server } from "bun";
 import type { Catboat } from "catboat";
 import { app, type AppOptions, database, dev, snapshotApp } from "catboat/app";
-import { assemblies, preflightRetainedUpgrade } from "catboat/assemblies";
+import { assemblies } from "catboat/assemblies";
 import { fileTables, folder, type Store } from "catboat/files";
-import { forward } from "catboat/forward";
 import type { SignIn } from "catboat/sign-in";
 import type { ObjectStore, SnapshotOptions } from "catboat/snapshot";
 
@@ -44,10 +43,28 @@ export const defaultDir = (dir = import.meta.dir) => (dir.startsWith("/$bunfs") 
 export const defaultStore = (env: Record<string, string | undefined> = process.env, dir = defaultDir()): Store =>
   env.S3_BUCKET?.trim() ? Bun.s3 : folder(env.FILES ?? `${dir}/files`);
 
+/** What Blank is started with where its options don't say: its port, its writer's token, and what its app is given. */
+function settled({
+  port = Number(process.env.PORT ?? 3433),
+  root,
+  secret,
+  store = defaultStore(),
+  writer = process.env.WRITER_TOKEN,
+  trail = process.env.TRAIL === "1",
+  undo = true,
+  max,
+  signIn,
+  compute = { yields: true },
+}: BlankOptions) {
+  const kept = trail ? { keep: { rows: 1000, days: 90 } } : (false as const);
+  const given = { root, secret, signIn, trail: kept, undo, files: { store, max }, mcp: assemblies.told, compute };
+  return { port, writer, given };
+}
+
 /** Ensure member 1 has a Writer agent link (using `WRITER_TOKEN` when set, else creating one once) and return its path. */
 function seedWriter(db: Database, token?: string): string {
   // Said, it is the writer's link as the first member's own is: one said before goes, and an end given it is
-  // taken away, so it opens at every start (review 024)
+  // taken away, so it opens at every start
   if (token) {
     db.run(`delete from catboat_link where member = 1 and label = 'Writer' and decrypt(token) is not ?`, [token]);
     if (!db.query(`select 1 from catboat_link where decrypt(token) = ?`).get(token))
@@ -79,7 +96,7 @@ function serveBlank(
 ) {
   const without = compute ? "" : "[data-compute]";
   // a page of its own, by its path (`<customer-page>` at `/customer`): guest, its link in the address, or the
-  // cookie with none. Its name is an element's: another (`/favicon.ico`) is no page (review 019)
+  // cookie with none. Its name is an element's: another (`/favicon.ico`) is no page
   const pages = s.page("/:page", page, { fresh: dev, guest: true, without });
   type Serve = (req: BunRequest<"/:page">, at: Server<unknown>) => Response | Promise<Response>;
   const named = pages["/:page"] as Serve;
@@ -103,80 +120,30 @@ function serveBlank(
 /** The blank page: a page with nothing on it, and a store with nothing but who's in. What the page is, what is
  * kept and what a write means, are written. `max` is the most bytes one file may be, as `files` has it unless said; a
  * `signIn` is how someone signs in with a browser in place of a link, as `catboat/app` has it unless said. */
-export function blank(file = process.env.BLANK ?? `${defaultDir()}/blank.sqlite`, options?: BlankOptions) {
-  const {
-    port = Number(process.env.PORT ?? 3433),
-    root,
-    secret,
-    store = defaultStore(),
-    writer: token = process.env.WRITER_TOKEN,
-    trail = process.env.TRAIL === "1",
-    undo = true,
-    max,
-    signIn,
-    compute: asked = { yields: true },
-  } = options ?? {};
+export function blank(file = process.env.BLANK ?? `${defaultDir()}/blank.sqlite`, options: BlankOptions = {}) {
+  const { port, writer: token, given } = settled(options);
   const db = database(file);
-  preflightRetainedUpgrade(db);
-  fileTables(db);
+  // first, as it refuses a store it can't bring forward before anything in it is changed
   const a = assemblies(db, sql);
-  // a store from before blank borrowed nothing had lists' SQL beneath it, and was brought forward with it as an
-  // assembly of its own: run on every store there was, live's since 9 Dec, its code is gone, and its name kept so it
-  // isn't run again
-  forward(db)("lists' SQL is a change of its own", () => {});
-  const { s, remake, compute } = app(db, a.sql, {
-    root,
-    secret,
-    signIn,
-    trail: trail ? { keep: { rows: 1000, days: 90 } } : false,
-    undo,
-    files: { store, max },
-    mcp: assemblies.told,
-    compute: asked,
-    preview: a.preview,
-  });
+  fileTables(db);
+  const { s, remake, compute } = app(db, a.sql, { ...given, preview: a.preview });
   const tries = a.serve(s, remake);
   const writer = seedWriter(db, token);
   const server = serveBlank(s, tries, port, compute);
   return { db, server, s, writer };
 }
 
-/** The blank page backed by a fenced remote snapshot store (e.g. Cloud Run + GCS via `gcsObjectStore` / `gcsFileStore`,
- * todo 321), preserving the exact same page, door, assemblies, and undo behaviour without a local volume. */
-export async function blankSnapshot(objects: ObjectStore, options?: BlankSnapshotOptions) {
-  const {
-    port = Number(process.env.PORT ?? 3433),
-    root,
-    secret,
-    store = defaultStore(),
-    writer: token = process.env.WRITER_TOKEN,
-    trail = process.env.TRAIL === "1",
-    undo = true,
-    max,
-    signIn,
-    compute: asked = { yields: true },
-    snapshot,
-    signals,
-  } = options ?? {};
+/** The blank page backed by a fenced remote snapshot store (e.g. Cloud Run + GCS via `gcsObjectStore` / `gcsFileStore`):
+ * the same page, door, assemblies and undo, without a local volume. */
+export async function blankSnapshot(objects: ObjectStore, options: BlankSnapshotOptions = {}) {
+  const { port, writer: token, given } = settled(options);
   let a: ReturnType<typeof assemblies> | undefined;
   const composed = (db: Database) => (a ??= assemblies(db, sql)).sql(db);
   const started = await snapshotApp(objects, composed, {
-    root,
-    secret,
-    signIn,
-    trail: trail ? { keep: { rows: 1000, days: 90 } } : false,
-    undo,
-    files: { store, max },
-    mcp: assemblies.told,
-    compute: asked,
+    ...given,
     preview: (agent, id) => a?.preview(agent, id),
-    snapshot,
-    signals,
-    prepare: (db) => {
-      preflightRetainedUpgrade(db);
-      fileTables(db);
-      forward(db)("lists' SQL is a change of its own", () => {});
-    },
+    snapshot: options.snapshot,
+    signals: options.signals,
   });
   const tries = a!.serve(started.s, started.remake);
   const writer = await started.store.mutate((db) => seedWriter(db, token));

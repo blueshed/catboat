@@ -39,12 +39,42 @@ export const COPY = `<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><pa
 export const icon = (inside: string, part: string, label = "") =>
   `<svg part="${part}" ${label ? `role="img" aria-label="${label}"` : `aria-hidden="true"`} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inside}</svg>`;
 
-/** Fields whose words were sent in a write (`answer`, what `write` answers): emptied once it is done, each that still
- * says what was sent. Refused, they keep it, to be put right and sent again. */
-export async function sent(answer: Promise<string>, ...fields: HTMLInputElement[]) {
+/** What a browser draws as a picture, by how a file's name ends. */
+const PICTURE = /\.(png|jpe?g|gif|webp|avif|svg)$/;
+
+/** A file the thing holds, in its field `file`: a picture shown small, or anything else by the kind it is, opened by a
+ * tap; × beside it to take it off, tapped twice; and a paperclip that gives it one, in place of any it has, of a kind
+ * (`accept`) if that is said. The thing it is in does all of it: an app says `file()` in its display, and no more. */
+export const file = (accept = "") =>
+  `<a part="file-link" target="_blank" rel="noopener" hidden><img part="file-picture" hidden /><span part="file-kind"></span></a>` +
+  `<button part="does file-off" aria-label="Take the file off" title="Take the file off" hidden>×</button>` +
+  `<button part="does file-add" aria-label="Give it a file" title="Give it a file">${icon(CLIP, "file-icon")}</button>` +
+  `<input type="file" data-keeps${accept && ` accept="${accept}"`} hidden />`;
+
+/** Fields whose words were sent in a write (`answer`, what `write` answers): emptied as they are sent, for the next to
+ * be typed. Refused, each still empty is given its words back, to be put right and sent again. */
+export async function sent(answer: Promise<string>, ...fields: Field[]) {
   const was = fields.map((f) => f.value);
-  if (await answer) return;
-  fields.forEach((f, n) => f.value === was[n] && (f.value = ""));
+  fields.forEach((f) => (f.value = ""));
+  if (await answer) fields.forEach((f, n) => f.value === "" && (f.value = was[n]!));
+}
+
+/** A form that adds something. Submitted, what its fields say, by their names, goes to `add`, which answers as a doc's
+ * `add` does. What was typed is emptied as it is sent, for the next to be typed; in a dialog it stays until it is added,
+ * and then the dialog closes. Refused, it is there to be put right. A dialog closed empties its form, and a required field
+ * that says only spaces says nothing. */
+export function adds(form: HTMLFormElement, add: (says: Record<string, string>) => Promise<string>) {
+  const dialog = form.closest("dialog");
+  dialog?.addEventListener("close", () => form.reset());
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const fields = fieldsOf(form);
+    if (fields.some((f) => f.required && !f.value.trim())) return;
+    const data = new FormData(form);
+    const answer = add(Object.fromEntries([...data.keys()].map((name) => [name, text(data, name).trim()])));
+    if (dialog) void answer.then((no) => no || dialog.close());
+    else void sent(answer, ...fields.filter((f) => f.matches("input:not([type=checkbox]), textarea")));
+  });
 }
 
 /** A text field's words from a form (`FormData` or `HTMLFormElement`): `""` where missing or a file. */
@@ -66,88 +96,18 @@ export type EditOptions = {
   shown?: (value: string) => string;
 };
 
-/** Shared shadow-root rule so `[hidden]` holds even when a stylesheet gives a part its own `display` (todo 281). */
+/** Shared shadow-root rule so `[hidden]` holds even when a stylesheet gives a part its own `display`. */
 const HIDDEN = `<style>[hidden]{display:none!important}</style>`;
 
-/** Shared state across module instances (a page that bundles its own beside `/_catboat/thing.js`, as an example's
- * page may) so every connected `Thing` in a window shares ONE `MutationObserver` and ONE microtask batch flusher
- * (todos 248, 251). */
-type ThingState = {
-  dirty: Set<Thing>;
-  scheduled: boolean;
-  observers: WeakMap<Document, MutationObserver>;
-};
-const KEY = Symbol.for("catboat.thing");
-const state: ThingState = ((globalThis as Record<symbol, ThingState>)[KEY] ??= {
-  dirty: new Set<Thing>(),
-  scheduled: false,
-  observers: new WeakMap<Document, MutationObserver>(),
-});
-
-/** Report a component hook error without aborting sibling updates or hiding it from Try preview frames (review 055). */
-function fail(el: Thing, e: unknown) {
-  console.error(el.localName, e);
-  const win = el.ownerDocument.defaultView!;
-  win.dispatchEvent(new win.ErrorEvent("error", { error: e, message: e instanceof Error ? e.message : String(e) }));
-}
-
-function deliver(records: MutationRecord[]) {
-  for (const r of records) {
-    if (!r.attributeName?.startsWith("data-")) continue;
-    const thing = r.target as Thing;
-    state.dirty.add(thing);
-    try {
-      thing._changed(r.attributeName.slice(5), r.oldValue, thing.getAttribute(r.attributeName));
-    } catch (e) {
-      fail(thing, e);
-    }
+/** Run a component's own code for it: what it throws is said, by its name and as any other error of the page (Preview
+ * says each), and the rest are drawn. */
+function attempt(el: Element, run: () => void) {
+  try {
+    run();
+  } catch (e) {
+    console.error(el.localName, e);
+    dispatchEvent(new ErrorEvent("error", { error: e, message: e instanceof Error ? e.message : String(e) }));
   }
-}
-
-function flush() {
-  state.scheduled = false;
-  // Drain pending mutation records first so connecting an element and immediately setting fields coalesces into
-  // a single render (review 055, finding 5).
-  const drained = new Set<MutationObserver>();
-  for (const el of state.dirty) {
-    const obs = state.observers.get(el.ownerDocument);
-    if (obs && !drained.has(obs)) {
-      drained.add(obs);
-      deliver(obs.takeRecords());
-    }
-  }
-  for (const el of state.dirty) {
-    state.dirty.delete(el);
-    if (!el.isConnected) continue;
-    try {
-      el._render();
-    } catch (e) {
-      fail(el, e);
-    }
-  }
-}
-function schedule(el: Thing) {
-  state.dirty.add(el);
-  if (!state.scheduled) {
-    state.scheduled = true;
-    queueMicrotask(flush);
-  }
-}
-
-/** One shared `MutationObserver` per document, watching every connected `Thing` for `data-*` changes so no
- * subclass needs `observedAttributes` (todo 251). */
-function observerFor(el: Thing) {
-  const doc = el.ownerDocument;
-  let obs = state.observers.get(doc);
-  if (!obs) {
-    const win = doc.defaultView!;
-    obs = new win.MutationObserver((records) => {
-      deliver(records);
-      if (state.dirty.size) flush();
-    });
-    state.observers.set(doc, obs);
-  }
-  return obs;
 }
 
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -157,13 +117,39 @@ const SAVES = `button:not([type]), [type="submit"]`;
 const fieldsOf = (form: HTMLFormElement) => [...form.querySelectorAll<Field>("input, select, textarea")];
 
 export abstract class Thing extends HTMLElement {
+  /** The things to draw: those put on the page, and those whose fields changed. */
+  static readonly #undrawn = new Set<Thing>();
+  /** What hears every thing's `data-*` attributes change, so none says which it has (`observedAttributes`). */
+  static readonly #observer = new MutationObserver((records) => Thing.#draw(records));
+
+  /** Tell each thing what changed in it, then draw each once. */
+  static #draw(records: MutationRecord[]) {
+    for (const { target, attributeName, oldValue } of records) {
+      if (!attributeName?.startsWith("data-")) continue;
+      const thing = target as Thing;
+      Thing.#undrawn.add(thing);
+      attempt(thing, () => thing.changed(attributeName.slice(5), oldValue, thing.getAttribute(attributeName)));
+    }
+    // one put on the page by another's drawing is drawn in this same turn
+    for (const thing of Thing.#undrawn) {
+      Thing.#undrawn.delete(thing);
+      if (!thing.isConnected) continue;
+      attempt(thing, () => {
+        thing.render();
+        if (thing.#pick) thing.#showsFile();
+      });
+    }
+  }
+
   protected readonly root = this.attachShadow({ mode: "open" });
-  // inputs with a write in flight: keep what was submitted until the write settles (todo 177)
+  // inputs with a write in flight: keep what was submitted until the write settles
   #pending = new WeakMap<Element, number>();
   // what each field was last given to show, as the field says it: one that says another has been written in since
   #given = new WeakMap<Element, string>();
   // the form being submitted, for as long as its `submit` is heard
   #submit?: Event;
+  // what asks the browser for a file, where its display has one (`file()`)
+  readonly #pick: HTMLInputElement | null;
   // what a form's fields said at each submit: two may be waiting, each to write its own
   #sent = new WeakMap<Event, (readonly [Field, string])[]>();
 
@@ -173,7 +159,7 @@ export abstract class Thing extends HTMLElement {
     this.root.innerHTML = HIDDEN;
     this.root.append(display.content.cloneNode(true));
     // a field left shows what the doc says, which may have changed while someone was in it (`fillIn`)
-    this.root.addEventListener("focusout", () => schedule(this));
+    this.root.addEventListener("focusout", () => this.#redraw());
     this.root.addEventListener(
       "submit",
       (e) => {
@@ -193,33 +179,58 @@ export abstract class Thing extends HTMLElement {
     if (drop) {
       if (drop.dataset.sure) this.twice(drop, null, drop.dataset.sure);
       else if (this.root.querySelector(`[part~="ask"]`)) this.ask(drop, null);
-      else
-        drop.addEventListener("click", () => {
-          void this.write(null);
-        });
+      else drop.addEventListener("click", () => void this.write(null));
     }
+    this.#pick = this.root.querySelector("input[data-keeps]");
+    if (this.#pick) this.#givesFile(this.#pick);
   }
 
-  /** Put on the page: observed by the shared observer and scheduled for one render. An element with its own
-   * `connectedCallback` calls `super.connectedCallback()` first. */
+  /** The paperclip asks the browser for a file. It is kept first, and then the thing says it holds it: a refusal of
+   * either is the doc's to say. */
+  #givesFile(pick: HTMLInputElement) {
+    this.$("file-add").addEventListener("click", () => pick.click());
+    pick.addEventListener("change", () => {
+      const [chosen] = pick.files!;
+      pick.value = "";
+      if (chosen)
+        void this.doc.keep(chosen).then((name) => {
+          if (name) void this.write({ file: name });
+        });
+    });
+    this.twice(this.$("file-off"), { file: null }, "Take off?");
+  }
+
+  /** The file it holds, shown: a picture is named by the thing's words (its part `words`). */
+  #showsFile() {
+    const name = this.field("file");
+    const link = this.$<HTMLAnchorElement>("file-link");
+    link.hidden = this.$("file-off").hidden = !name;
+    if (!name) return;
+    const picture = this.$<HTMLImageElement>("file-picture");
+    link.href = this.doc.href(name);
+    picture.hidden = !PICTURE.test(name);
+    picture.alt = this.root.querySelector(`[part~="words"]`)?.textContent || "Picture";
+    if (picture.hidden) picture.removeAttribute("src");
+    else picture.src = this.doc.href(name);
+    this.$("file-kind").textContent = picture.hidden ? name.slice(name.lastIndexOf(".") + 1) : "";
+  }
+
+  /** Draw it soon, once for all that changes meanwhile: what it was given as it was put on the page too. */
+  #redraw() {
+    if (!Thing.#undrawn.size) queueMicrotask(() => Thing.#draw(Thing.#observer.takeRecords()));
+    Thing.#undrawn.add(this);
+  }
+
+  /** Put on the page: it is drawn, and again as its fields change. An element with its own `connectedCallback` calls
+   * `super.connectedCallback()` first. */
   connectedCallback() {
-    observerFor(this).observe(this, { attributes: true, attributeOldValue: true });
-    schedule(this);
+    Thing.#observer.observe(this, { attributes: true, attributeOldValue: true });
+    this.#redraw();
   }
 
-  /** Taken off the page: any pending render is cancelled until it connects again. */
+  /** Taken off the page: it isn't drawn until it is put on again. */
   disconnectedCallback() {
-    state.dirty.delete(this);
-  }
-
-  /** @internal Called by the shared observer before `render()` when a `data-*` attribute changes. */
-  _changed(name: string, was: string | null, now: string | null) {
-    this.changed(name, was, now);
-  }
-
-  /** @internal Called by the shared batch flusher. */
-  _render() {
-    this.render();
+    Thing.#undrawn.delete(this);
   }
 
   /** Override when an element needs to react to a specific field's previous and new values (e.g. `path`, `draft`). */
@@ -244,7 +255,7 @@ export abstract class Thing extends HTMLElement {
    * written in them after this. */
   #shows(fields: Field[]) {
     for (const field of fields) this.#given.set(field, field.value);
-    schedule(this);
+    this.#redraw();
   }
 
   /** A field's raw string value (`data-<field>`), or null when absent. */
@@ -259,8 +270,8 @@ export abstract class Thing extends HTMLElement {
 
   /** A field that is a number, as a number: none (null) where it says nothing. */
   protected number(field: string) {
-    const said = this.field(field);
-    return said === null || said === "" ? null : Number(said);
+    const value = this.field(field);
+    return value ? Number(value) : null;
   }
 
   /** A part of its display, by name. */
@@ -278,11 +289,9 @@ export abstract class Thing extends HTMLElement {
    * heard, it saves that form, and once done its fields show what the doc says; one that waits for something first
    * says which `submit` it answers. */
   protected write(fields: Record<string, unknown> | null, submit?: Event) {
-    const asked: Asked = new CustomEvent("write", { detail: fields, bubbles: true });
-    this.dispatchEvent(asked);
-    const answered = asked.answered ?? Promise.resolve("");
+    const answered = this.#askDoc("write", fields);
     // a form saved, or found to be so already: each field says what the doc does again, but one written in since it was
-    // submitted (todos 463, 468)
+    // submitted
     const heard = submit ?? (this.#submit?.eventPhase ? this.#submit : undefined);
     const sent = heard && this.#sent.get(heard);
     if (sent)
@@ -295,7 +304,12 @@ export abstract class Thing extends HTMLElement {
 
   /** Ask to apply RFC 6902 JSON Patch ops (including `test` preconditions) to this thing. */
   protected patch(ops: PatchOp[]) {
-    const asked: Asked = new CustomEvent("patch", { detail: ops, bubbles: true });
+    return this.#askDoc("patch", ops);
+  }
+
+  /** Say an event the doc it is in answers. */
+  #askDoc(event: "write" | "patch", detail: Asked["detail"]) {
+    const asked: Asked = new CustomEvent(event, { detail, bubbles: true });
     this.dispatchEvent(asked);
     return asked.answered ?? Promise.resolve("");
   }
@@ -318,9 +332,9 @@ export abstract class Thing extends HTMLElement {
    * says `sure` (its part `armed`), and tapped again it sends `write`. Left, Escape, or three seconds unanswered,
    * and it is as it was. */
   protected twice(trigger: HTMLElement, write: Record<string, unknown> | null, sure = "Confirm") {
-    type Said = [words: string, label: string | null, part: string];
-    const was: Said = [trigger.textContent, trigger.getAttribute("aria-label"), trigger.getAttribute("part")!];
-    const say = ([words, label, part]: Said) => {
+    type Look = [words: string, label: string | null, part: string];
+    const was: Look = [trigger.textContent, trigger.getAttribute("aria-label"), trigger.getAttribute("part")!];
+    const look = ([words, label, part]: Look) => {
       trigger.textContent = words;
       if (label) trigger.setAttribute("aria-label", label);
       trigger.setAttribute("part", part);
@@ -329,27 +343,25 @@ export abstract class Thing extends HTMLElement {
     const disarm = () => {
       clearTimeout(armed);
       armed = undefined;
-      say(was);
+      look(was);
     };
     trigger.addEventListener("click", () => {
       if (armed) return void (disarm(), this.write(write));
-      say([sure, was[1] && sure, `${was[2]} armed`]);
+      look([sure, was[1] && sure, `${was[2]} armed`]);
       armed = setTimeout(disarm, 3000);
     });
     trigger.addEventListener("blur", () => armed && disarm());
-    // Escape answers no to it alone: the panel or dialog it is in stays, for the next Escape to close (review 067,
-    // finding 4)
+    // Escape answers no to it alone: the panel or dialog it is in stays, for the next Escape to close
     trigger.addEventListener("keydown", (e) => e.key === "Escape" && armed && (e.preventDefault(), disarm()));
   }
 
   /** Copy its link (its `path`), and say so. A browser may refuse (the page not in front, or not allowed), or
-   * have no clipboard (plain HTTP, a frame of no origin): that is said too, never thrown (review 024). */
+   * have no clipboard (plain HTTP, a frame of no origin): that is said too, never thrown. */
   protected copy(name = this.field("name")) {
     const tell = (event: string, detail: string) =>
       this.dispatchEvent(new CustomEvent(event, { detail, bubbles: true }));
-    (
-      navigator.clipboard?.writeText(location.origin + this.field("path")) ?? Promise.reject(new Error("no clipboard"))
-    ).then(
+    const copied = async () => navigator.clipboard.writeText(location.origin + this.field("path"));
+    copied().then(
       () => tell("said", `${name}’s link is copied`),
       () => tell("no", `${name}’s link couldn’t be copied here`),
     );
@@ -368,7 +380,7 @@ export abstract class Thing extends HTMLElement {
 
   /** An input the field `name` is written in: what it says is `read` (nothing: not written; null: emptied), and
    * what the doc says is `shown` in it. A change of it asks for one write and holds what was submitted while the
-   * write is in flight, restoring what the doc says once it settles (todo 177). */
+   * write is in flight, restoring what the doc says once it settles. */
   protected edits({ field, name, read, shown = (value: string) => value }: EditOptions) {
     const says = () => {
       const value = this.field(name);

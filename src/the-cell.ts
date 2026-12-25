@@ -3,23 +3,16 @@
 //   <the-cell name="guests"></the-cell>        the member's own cell, read and written as their `cells` doc
 //   <the-cell name="wind" of="2"></the-cell>   member 2's, as they share it: its front alone
 //
-// The front: its name, its type and the way it shows, its formula if it has one, and its value drawn that way
-// (`show-<way>`, `src/shows.ts`), or why it has none, kept up as it changes; where it isn't up to date (its formula, a
-// source or a cell it reads can't go on), the last value it had, and why; and who it is shared with. A source, a cell
-// under `sources/`, says in words what it does (`src/source-says.ts`), and when the cell it feeds was last set; one that
-// asks an address may be run at once, by Run now, a post once a dialog has asked, as it may be charged for again.
-// The back: its type is chosen before it is written (text, number, markdown, JSON, a formula, a function of other
-// cells, as ((price) => price * 2)({~/price}), code, a generator's body whose numbers are drawn, or a source, said by a
-// field for each part of it), and it is written in that type's own editor (`edit-<type>`, `src/edits.ts`), which
-// reads it as that type alone, never guessed at, so a postcode kept as text stays text; the way it shows is chosen from
-// those its type offers; and it is shared with everyone or not, or removed, which a dialog asks first. Save or Cancel
-// turns it back. Both its type and its way are kept in its media type (`application/json; shows=money; currency=EUR`),
-// so they go with it wherever it is shared. A code cell's code is run only to draw what it yields, apart from the page
-// (`src/series.ts`). `Cards` is what draws and turns them, for one card here and for every cell in Compute
-// (`catboat/the-cells`). A page that shows a cell its own way defines a `show-<way>`. (An `a-cell` is the doc's thing.)
+// The front draws the cell's value the way it shows (`show-<way>`, `src/shows.ts`; a page shows a cell its own way by
+// defining one), or says why it has none, or isn't up to date. A source, a cell under `sources/`, says in words what it
+// does (`src/source-says.ts`). The back asks first what the cell is, and writes it in that type's own editor
+// (`edit-<type>`, `src/edits.ts`), which reads it as that type alone, never guessed at: a postcode kept as text stays
+// text. Its type and its way are kept in its media type (`application/json; shows=money; currency=EUR`), so they go with
+// it wherever it is shared. A code cell's code is run only to draw what it yields, apart from the page
+// (`src/series.ts`). `Cards` draws and turns them, for one card here and for every cell in Compute (`src/the-cells.ts`).
 import type { CatboatDoc } from "./catboat-doc.ts";
 import { type Edits, shownAs } from "./edits.ts";
-import { openIn, PANEL_CSS, partOf } from "./panel.ts";
+import { openIn, PANEL_CSS, partOf, say } from "./panel.ts";
 import { series } from "./series.ts";
 import "./shows.ts";
 import type { Shows, Way } from "./shows.ts";
@@ -40,7 +33,6 @@ const CSS = `${PANEL_CSS}
 .front .late { display: block; margin-block-start: 0.5rem; font-size: 0.85rem; overflow-wrap: anywhere; }
 .front [data-does="run"] { margin-block-start: 0.5rem; }
 .front .with, .front .fed { display: block; margin-block-start: 0.5rem; font-size: 0.8rem; opacity: 0.75; }
-[data-fails="1"] { color: light-dark(#b3261e, #ff8a80); }
 show-number, show-money { display: block; font-size: 1.6rem; font-weight: 600; }
 show-text { display: block; white-space: pre-wrap; }
 show-markdown { display: block; }
@@ -56,7 +48,6 @@ show-line { display: block; }
 show-line svg { display: block; inline-size: 100%; block-size: 5rem; }
 show-line polyline { fill: none; stroke: var(--blue); stroke-width: 2; vector-effect: non-scaling-stroke; }
 show-line small { font-size: 0.8rem; opacity: 0.75; }
-/* a card turned over, as a widget's was, to its other side */
 /* the back turns in each time it is put on a card: an element put in the page again starts its animation again */
 #cells #edit { animation: turn 0.3s ease-out; }
 @keyframes turn { from { transform: perspective(60rem) rotateY(-90deg); } }
@@ -120,7 +111,6 @@ export type Cell = {
   shared: unknown[];
   with?: string;
 };
-const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** What a cell can be, chosen before it is written (`edit-<type>` writes it): its media type, how its field is
  * labelled, and the ways it may show, the first its own. */
 const AS = {
@@ -410,7 +400,7 @@ export abstract class Cards extends HTMLElement {
     if (theirs && cell.key !== cell.name) Object.assign(code, { hidden: false, textContent: `{${cell.key}}` });
     if (coded) Object.assign(code, { hidden: false, textContent: shownAs(cell.value), className: "code" });
     const now = front.querySelector("output")!;
-    const fails = (said: string) => Object.assign(now.dataset, { fails: "1" }) && (now.textContent = said);
+    const fails = (why: string) => say(now, why, true);
     const draw = (value: unknown) => {
       const shown = document.createElement(customElements.get(`show-${way}`) ? `show-${way}` : "show-tree") as Shows;
       shown.options = kept(cell.type).options;
@@ -430,7 +420,7 @@ export abstract class Cards extends HTMLElement {
       // stopped once its card is drawn again or goes, or the panel closes
       const run = new AbortController();
       this.#runs.set(li, run);
-      series(cell.value as string, run.signal).then(draw, (e: unknown) => fails(why(e)));
+      series(cell.value as string, run.signal).then(draw, (e: Error) => fails(e.message));
     } else if (as === "source") now.textContent = sourceSays(cell.value, theirs ? "their" : "your");
     else draw(cell.value);
     if (late != null && cell.value !== undefined)
@@ -471,9 +461,7 @@ export abstract class Cards extends HTMLElement {
     card.querySelector(".front")?.remove();
     this.$("remove-this").hidden = true;
     this.$("editing-title").textContent = "Add a cell";
-    const said = this.$("editing-said");
-    said.textContent = "It was removed as you changed it: Save adds it again, or Cancel lets it go.";
-    said.dataset.fails = "1";
+    say(this.$("editing-said"), "It was removed as you changed it: Save adds it again, or Cancel lets it go.", true);
   }
 
   /** Turn a card over to its back, for a new cell (named already, where the page names it) or for one as it is: its name
@@ -481,7 +469,7 @@ export abstract class Cards extends HTMLElement {
   protected editing(cell?: Cell, named = "") {
     const $ = <T extends HTMLElement = HTMLElement>(id: string) => this.$<T>(id);
     $<HTMLFormElement>("edit").reset();
-    $("editing-said").textContent = "";
+    say($("editing-said"), "");
     this.#draft = "";
     $("editing-title").textContent = cell ? `Change ${cell.name}` : "Add a cell";
     $("remove-this").hidden = !cell;
@@ -578,6 +566,18 @@ export abstract class Cards extends HTMLElement {
     return this.#root.querySelector<HTMLButtonElement>('#as [aria-pressed="true"]')!.dataset.as as As;
   }
 
+  /** The media type that keeps the type and the way chosen on the back: where the cell (`last`) is still what it was, the
+   * one it had, with the options it kept that the back doesn't show. */
+  #media(as: As, last?: Cell) {
+    const had = last && asOf(last) === as ? kept(last.type) : undefined;
+    const options = { ...had?.options };
+    delete options.currency;
+    if (this.#way === "money") options.currency = this.$<HTMLInputElement>("currency").value.trim().toUpperCase();
+    // one that keeps no way shows its own: left at that, it is given none
+    const shows = !this.#way || (had && !had.shows && this.#way === wayOf(last!)) ? [] : [`shows=${this.#way}`];
+    return [had?.media || AS[as].media, ...shows, ...Object.entries(options).map(([k, v]) => `${k}=${v}`)].join("; ");
+  }
+
   /** Save the back: the cell added, or changed as it is said to become, written through the doc; refused, the back
    * says why and stays. */
   async #save() {
@@ -590,17 +590,7 @@ export abstract class Cards extends HTMLElement {
     const last = was ?? this.#changing;
     const named = this.$<HTMLInputElement>("name").value.trim();
     const name = as === "source" ? `sources/${named.replace(/^\/*sources\/+/, "")}` : named;
-    // its type and its way, kept in its media type, so they go with it; and of one that is still what it was, its media
-    // type and the options it kept, which the back doesn't show, are kept too
-    const had = last && asOf(last) === as ? kept(last.type) : undefined;
-    const options = { ...had?.options };
-    delete options.currency;
-    if (this.#way === "money") options.currency = this.$<HTMLInputElement>("currency").value.trim().toUpperCase();
-    // one that keeps no way shows its own: left at that, it is given none
-    const shows = !this.#way || (had && !had.shows && this.#way === wayOf(last!)) ? [] : [`shows=${this.#way}`];
-    const type = [had?.media || AS[as].media, ...shows, ...Object.entries(options).map(([k, v]) => `${k}=${v}`)].join(
-      "; ",
-    );
+    const type = this.#media(as, last);
     const others = (last?.shared ?? []).filter((s) => s !== "*");
     const shared = this.$<HTMLInputElement>("everyone").checked ? ["*", ...others] : others;
     const said = this.$("editing-said");
@@ -612,10 +602,12 @@ export abstract class Cards extends HTMLElement {
           : asOf(was) === "source"
             ? sourceSays(was.value, "your")
             : shownAs(was.value);
-      said.textContent = `It changed as you edited it. It is now: ${now.length > 80 ? `${now.slice(0, 80)}…` : now}. Save again to put yours in its place, or Cancel to keep it.`;
-      said.dataset.fails = "1";
       this.#changing = was;
-      return;
+      return say(
+        said,
+        `It changed as you edited it. It is now: ${now.length > 80 ? `${now.slice(0, 80)}…` : now}. Save again to put yours in its place, or Cancel to keep it.`,
+        true,
+      );
     }
     try {
       const written = this.#writer().value;
@@ -627,8 +619,7 @@ export abstract class Cards extends HTMLElement {
       if (no && no !== "nothing changed") throw new Error(no);
       this.#turn();
     } catch (e) {
-      said.textContent = why(e);
-      said.dataset.fails = "1";
+      say(said, (e as Error).message, true);
     }
   }
 

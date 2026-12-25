@@ -13,7 +13,7 @@ import { tops } from "../../src/delta.ts";
 import { enter, leave } from "../dom.ts";
 import { until } from "../until.ts";
 
-// a shop: aisles referencing their items by `{ kind, key }` (todo 250). Every thing is declared once as a row of its
+// a shop: aisles referencing their items by `{ kind, key }`. Every thing is declared once as a row of its
 // own, so a write finds it; catboat fills each child's fields into its aisle, and an item in no aisle stands at the top
 const items = (where: string) => `json((select json_group_array(json_object('kind', 'an-item', 'key', i.id))
   from (select id from item where ${where} order by id) i))`;
@@ -133,7 +133,6 @@ test("a thing deep inside, its holder inside another: told by itself, once", () 
   // the bakery renamed: the bakery, held, and nothing above it
   expect(write("an-aisle", 2, { name: "bread" }).map((t) => [t.kind, t.key, t.held])).toEqual([["an-aisle", 2, 1]]);
   // the bakery and the rye in it changed together: each by what changed of it, once
-  // (todo 129)
   db.run(`update item set text = 'spelt' where id = 3`);
   const told = write("an-aisle", 2, { name: "loaves" });
   expect(told).toEqual([
@@ -317,7 +316,7 @@ test("a thing at the top, now held, is moved into what holds it: the same elemen
   expect(gone).not.toHaveBeenCalled();
 });
 
-test("a thing and the one it holds change places in one write: each is there once, and nothing throws (review 096)", () => {
+test("a thing and the one it holds change places in one write: each is there once, and nothing throws", () => {
   const doc = document.createElement("catboat-doc") as CatboatDoc;
   document.body.append(doc);
   const inner = { kind: "an-item", key: 1, fields: { text: "in" } };
@@ -336,7 +335,7 @@ test("a thing and the one it holds change places in one write: each is there onc
   doc.remove();
 });
 
-test("an element at the top with no key is no thing: never moved for one whose key is null (todo 128)", () => {
+test("an element at the top with no key is no thing: never moved for one whose key is null", () => {
   const other = document.body.appendChild(document.createElement("catboat-doc")) as CatboatDoc;
   other.innerHTML = `<an-item>a heading</an-item>`;
   other.hear({ doc: "", kind: "an-aisle", key: 1, fields: { items: [{ kind: "an-item", key: "null", fields: {} }] } });
@@ -366,7 +365,7 @@ test("a thing held is in the page when it is drawn, so it knows its document", (
   expect(read).toEqual(["shop/file:cat.png"]);
 });
 
-test("a person's JSON, said through as JSON, makes no other element and maps every field to data-* (todo 249)", async () => {
+test("a person's JSON, said through as JSON, makes no other element and maps every field to data-*", async () => {
   const { attrs, split } = await import("../../src/attrs.ts");
   const body = {
     pic: { kind: "img src=x onerror=alert(1)", key: 1, fields: {} },
@@ -417,7 +416,7 @@ test("a thing inside another asks where it stands, by its own kind and key", () 
   expect([kind, key, fields, by === milk, asked.length]).toEqual(["an-item", "1", { text: "skimmed" }, true, 1]);
 });
 
-test("review 055 finding 7: case-colliding field names deduplicate identically on server HTML and live DOM", async () => {
+test("case-colliding field names deduplicate identically on server HTML and live DOM", async () => {
   const { attrs } = await import("../../src/attrs.ts");
   expect(attrs(1, { Title: "A", title: "B" })).toEqual([
     ["key", "1"],
@@ -445,7 +444,7 @@ test("review 055 finding 7: case-colliding field names deduplicate identically o
   doc.hear({ doc: "shop", kind: "a-card", key: 1, fields: null });
 });
 
-test("todo 250: { kind, key } holder references resolve single/array/shared/missing/cyclic refs and preserve legacy inline holders", async () => {
+test("{ kind, key } holder references resolve single/array/shared/missing/cyclic refs and preserve legacy inline holders", async () => {
   const { tops } = await import("../../src/delta.ts");
 
   // Single ref resolves from row; unmatched ref is dropped; null-fields child and memoized shared child resolve cleanly.
@@ -563,14 +562,14 @@ test("findTwice catches NULL vs JSON duplicate rows; tops bounds DAGs/cycles/cha
        select 1, 'd', 'a-card', 1, '{"a":1}'`,
     );
     expect(findTwice(db)).toBe("a-card 1 is said twice in d, differently");
-    // Equal JSON values with different text encodings pass (Finding 15)
+    // Equal JSON values with different text encodings pass
     db.run(`drop view docs;
       create view docs (who, doc, kind, key, fields) as
         select 1, 'd', 'a-card', 1, '{"n":1.0,"s":"\\u00e9"}'
         union all
         select 1, 'd', 'a-card', 1, '{"n":1,"s":"é"}';`);
     expect(findTwice(db)).toBeUndefined();
-    // Trail rows carrying serialized `"fields":"..."` strings are not treated as inline children (Finding 15)
+    // Trail rows carrying serialized `"fields":"..."` strings are not treated as inline children
     db.run(`drop view docs;
       create view docs (who, doc, kind, key, fields) as
         select 1, 'trail', 'a-write', 1, '{"fields":"{\\"kind\\":\\"an-item\\",\\"key\\":1}"}'
@@ -620,7 +619,7 @@ test("findTwice catches NULL vs JSON duplicate rows; tops bounds DAGs/cycles/cha
     return n;
   };
 
-  // Ordinary shared-subtree doc (365 meals x 40 recipes x 10 ingredients = 525 rows) expands completely uncut (Finding 1)
+  // Ordinary shared-subtree doc (365 meals x 40 recipes x 10 ingredients = 525 rows) expands completely uncut
   const meals = [
     ...Array.from({ length: 120 }, (_, i) => ({ kind: "an-ing", key: i, fields: { name: `ing-${i}` } })),
     ...Array.from({ length: 40 }, (_, r) => ({
@@ -664,7 +663,7 @@ test("findTwice catches NULL vs JSON duplicate rows; tops bounds DAGs/cycles/cha
     expect(nodeCountOf(cycRoot)).toBeLessThanOrEqual(32_768);
     expect(cycRoot.length).toBeGreaterThan(0);
 
-    // 40-reply thread stays <= 32 deep in BOTH root-first and leaf-first order (Finding 6)
+    // 40-reply thread stays <= 32 deep in BOTH root-first and leaf-first order
     const rootFirst = Array.from({ length: 40 }, (_, i) => ({
       kind: "a-reply",
       key: i,
@@ -695,7 +694,7 @@ test("findTwice catches NULL vs JSON duplicate rows; tops bounds DAGs/cycles/cha
     console.warn = origWarn;
   }
 
-  // hasRef distinguishes real refs from plain "kind" fields or non-object JSON (Finding 16)
+  // hasRef distinguishes real refs from plain "kind" fields or non-object JSON
   const { hasRef } = await import("../../src/delta.ts");
   expect(hasRef(null)).toBe(false);
   expect(hasRef('{"kind":"plain","text":"hi"}')).toBe(false);

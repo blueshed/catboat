@@ -1,4 +1,4 @@
-// Undo on PostgreSQL answers as on SQLite (review 093, finding 3): one walk of a member, their agents and another
+// Undo on PostgreSQL answers as on SQLite: one walk of a member, their agents and another
 // member, on each store, held to the same answers. Without `POSTGRES_URL` it runs on SQLite alone.
 import { afterAll, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";

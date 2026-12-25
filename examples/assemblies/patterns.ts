@@ -3,8 +3,8 @@
 // dungeon, a game on a board that an agent is the master of. Each is a page at its own path (`/chat`…), so any of them,
 // or all, stand in one blank; each adds its words to what an agent is told (`instructions.sql`), beside those already there, as tasks does beside lists.
 // All but the dungeon share one look, `columns.css`, which goes in with each.
-import { callTool, mergeInstructions } from "./as-code.ts";
-import { read, told } from "./carry.ts";
+import { live, mergeInstructions, propose } from "./as-code.ts";
+import { read } from "./carry.ts";
 
 export const PATTERNS = ["chat", "inbox", "poll", "board", "bookings", "reminders", "search", "dungeon"] as const;
 export type Pattern = (typeof PATTERNS)[number];
@@ -29,7 +29,7 @@ const folder = (name: Pattern) => new URL(name, import.meta.url).pathname;
 export async function assembly(name: Pattern, said = "") {
   const md = (await Bun.file(`${folder(name)}/${name}.md`).text()).trim();
   const css = new URL("../columns.css", import.meta.url);
-  const look = name === "dungeon" ? {} : { "columns.css": await Bun.file(css).text() };
+  const look: Record<string, string> = name === "dungeon" ? {} : { "columns.css": await Bun.file(css).text() };
   return {
     says: SAYS[name],
     code: { ...look, ...(await read(folder(name))), "instructions.sql": mergeInstructions(said, name, md) },
@@ -39,6 +39,5 @@ export async function assembly(name: Pattern, said = "") {
 /** Write a pattern in, as an agent would, through the door of an agent's link. Answers what the door says. */
 export async function write(door: string, name: string) {
   if (!(PATTERNS as readonly string[]).includes(name)) throw new Error(`say one of ${PATTERNS.join(", ")}`);
-  const fields = await assembly(name as Pattern, await told(door));
-  return callTool(door, "add_thing", { doc: "assemblies", kind: "an-assembly", fields });
+  return propose(door, await assembly(name as Pattern, (await live(door))["instructions.sql"]));
 }

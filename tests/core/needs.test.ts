@@ -243,6 +243,10 @@ test("the formulas an assembly needs are worked out from its values and its sour
   expect(comes({ ...app, a: { formula: "{~/app/child}.boom" } })[1]).toEqual(["sources/child (give it an `example`)"]);
   expect(comes({ ...app, a: { formula: "{~/app/ok}.boom.boom" } })[0]).toHaveLength(1);
   expect(comes({ ...app, a: { formula: "{/0/app}.nope.boom" } })).toEqual([[], ["/0/app"]]);
+  // with none there, the nearest above it is
+  expect(comes({ ...app, a: { formula: "{~/app/child/name}.boom" } })[1]).toEqual([
+    "sources/child (give it an `example`)",
+  ]);
   // a source's cell may be said beside it, everyone's is one member's here, and a path that leads nowhere is nothing
   const bag = { json: { kind: "bag", from: "~/limit", into: "~/limits" } };
   expect(

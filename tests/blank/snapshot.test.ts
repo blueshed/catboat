@@ -1,6 +1,5 @@
-// End-to-end tests for Blank on fenced remote snapshots (`blankSnapshot`, `gcsFileStore`, revision handoff, todo 321).
+// End-to-end tests for Blank on fenced remote snapshots (`blankSnapshot`, `gcsFileStore`, revision handoff).
 import { afterEach, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { blankSnapshot } from "catboat/blank";
@@ -86,7 +85,7 @@ const mcpCall = async (url: string, name: string, args: Record<string, unknown> 
   return JSON.parse(json.result.content[0]!.text);
 };
 
-test("blankSnapshot persists assemblies, MCP trial preview, GCS file uploads, and hands off across Cloud Run revisions (todo 321)", async () => {
+test("blankSnapshot persists assemblies, MCP trial preview, GCS file uploads, and hands off across Cloud Run revisions", async () => {
   const objects = memoryObjects();
   const files = fakeGcsFiles();
   const r1 = await blankSnapshot(objects, {
@@ -213,6 +212,5 @@ test("blankSnapshot supports default options and auto-generated writer link acro
   } finally {
     if (prevFiles === undefined) delete process.env.FILES;
     else process.env.FILES = prevFiles;
-    rmSync(dir, { recursive: true, force: true });
   }
 });

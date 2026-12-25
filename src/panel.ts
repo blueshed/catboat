@@ -1,8 +1,7 @@
-// The look the library's panels share (`the-credentials`, `the-cells`, `the-cell`, `the-needs`): a panel over the page, and the dialogs
-// it asks in, as the page asks a thing's question (page.css): a thin line, buttons to the right, what it does furthest
-// right, in the blue, or in red where it can't be undone; a field drawn as the page's are; what went wrong in red.
-// A panel is no taller than the window: its heading and words stay at its top, Add and Close in one row at its foot,
-// and its list alone scrolls between them, however long it grows. And how each finds its parts, and opens a doc in it.
+// What the library's panels share (`the-credentials`, `the-cells`, `the-cell`, `the-needs`): their look, a panel over the
+// page, and the dialogs it asks in as the page asks a thing's question (page.css), what a dialog does furthest right, in
+// the blue, or in red where it can't be undone; and how each finds its parts, opens a doc, and says what it found. A
+// panel is no taller than the window: its list alone scrolls, between its heading and Add and Close at its foot.
 import "./catboat-doc.ts";
 import type { CatboatDoc } from "./catboat-doc.ts";
 
@@ -18,6 +17,12 @@ export function openIn(root: ShadowRoot, name: string, changed: () => void) {
   root.append(doc);
   doc.addEventListener("changed", changed);
   return doc;
+}
+
+/** Say what was found, or, where it `fails`, why, in red. */
+export function say(where: HTMLElement, words: string, fails = false) {
+  where.textContent = words;
+  where.dataset.fails = fails ? "1" : "";
 }
 
 const RED = "light-dark(#b3261e, #ff8a80)";
@@ -45,7 +50,7 @@ dialog[part~="panel"][open] {
 dialog::backdrop {
   background: rgb(0 0 0 / 0.35);
 }
-form, [part~="panel"] > div {
+form {
   display: grid;
   gap: 0.25rem;
 }

@@ -1,5 +1,6 @@
-// `catboat/assemblies`: Stage 6/8 HTTP module routes, scoped passes, lost-instructions redaction, macro guards,
-// preview expiry tombstones, and 0.3.x revert guards.
+// `catboat/assemblies`: HTTP module routes, scoped passes, lost-instructions redaction, macro guards,
+// and Previews that have ended.
+import { serialize } from "bun:jsc";
 import { Database } from "bun:sqlite";
 import { expect, setSystemTime, spyOn, test } from "bun:test";
 import { tmpdir } from "node:os";
@@ -12,7 +13,7 @@ import { approve, assembly, edit, no, ran, settled } from "./assemblies-harness.
 
 const sql = "";
 
-test("Stage 8 HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pass/v/:version/:name, and /code/try/:pass/:name (todos 248, 272, 289, 293; review 056)", async () => {
+test("HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pass/v/:version/:name, and /code/try/:pass/:name", async () => {
   const { files, folder, paths } = await import("catboat/files");
   const on = new Database(":memory:");
   const w = assemblies(on, sql);
@@ -24,7 +25,7 @@ test("Stage 8 HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pas
   const base = `http://localhost:${srv.port}`;
 
   // 1. /_catboat/:name serves bundled browser modules with CORS, ETag + no-cache on entrypoints, immutable on chunks,
-  //    every relative chunk resolving cleanly, and transient build failure not poisoning the cache (review 056, finding 11)
+  //    every relative chunk resolving cleanly, and transient build failure not poisoning the cache
   const { browserModules } = await import("../../src/browser-modules.ts");
   // No library or example source file may use Bun macros: Bun refuses to run macros from inside `node_modules`,
   // which breaks consumers such as `blueshed/blank`.
@@ -93,7 +94,7 @@ test("Stage 8 HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pas
   await settled(on);
 
   // 2. /code/v/:version/:name requires auth, rejects future versions, serves exact immutable historical snapshots,
-  //    serves exact firstAfter on hot-append (never mixing v3 into v1->v2!), and handles delete-then-restore (review 056, finding 1)
+  //    serves exact firstAfter on hot-append (never mixing v3 into v1->v2!), and handles delete-then-restore
   expect((await fetch(`${base}/code/v/1/a.js`)).status).toBe(401);
   const auth = { headers: { cookie: "link=foo" } };
   expect((await fetch(`${base}/code/v/99/a.js`, auth)).status).toBe(404);
@@ -120,8 +121,8 @@ test("Stage 8 HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pas
   expect((await fetch(`${base}/code/v/4/lists.css`, auth)).status).toBe(404);
   expect((await fetch(`${base}/code/v/bad/a.js`, auth)).status).toBe(404);
 
-  // 3. Explicit pass scope isolation across file, code, and try passes (review 056, finding 6)
-  //    a) code-scoped pass from socket open:"code" (and renewed if expired, review 056 finding 2)
+  // 3. Explicit pass scope isolation across file, code, and try passes
+  //    a) code-scoped pass from socket open:"code" (and renewed if expired)
   const liveMsg: Record<string, unknown>[] = [];
   const liveWs = {
     data: { link: "foo", who: 1, docs: [] },
@@ -193,26 +194,21 @@ test("Stage 8 HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pas
   on.close();
 });
 
-test("Stage 6: revert validation, lost-instructions notice with safe redaction, scoped health, per-file remade, and single-binary trial args (todos 265, 268, 269, 270, 287, 293)", async () => {
-  const { liveSql, runTrialInMemory, runTrialStdin, trialSpawnArgs } = await import("../../src/assembly-sql.ts");
+test("revert validation, lost-instructions notice with safe redaction, scoped health, per-file remade, and single-binary trial args", async () => {
+  const { liveSql } = await import("../../src/assembly-sql.ts");
+  const { runTrialInMemory, runTrialStdin, trialSpawnArgs } = await import("../../src/assembly-trial.ts");
 
-  // 1. Single-binary trial worker args and stdin runner (todo 293, review 060)
+  // 1. Single-binary trial worker args and stdin runner
   expect(trialSpawnArgs("file:///Users/me/catboat/src/try.ts", "/opt/bun")).toEqual([
     "/opt/bun",
     "--no-env-file",
     "/Users/me/catboat/src/try.ts",
   ]);
   expect(trialSpawnArgs("file:///$bunfs/root/try.ts", "/app/blank")).toEqual(["/app/blank"]);
-  const framePayload = (meta: object, bytes: Uint8Array) => {
-    const head = new TextEncoder().encode(JSON.stringify(meta));
-    const buf = new Uint8Array(4 + head.length + bytes.length);
-    new DataView(buf.buffer).setUint32(0, head.length);
-    buf.set(head, 4);
-    buf.set(bytes, 4 + head.length);
-    return buf;
-  };
-  const worker = async (meta: object) => {
-    const stdinSpy = spyOn(Bun.stdin, "bytes").mockResolvedValueOnce(framePayload(meta, new Uint8Array()));
+  const worker = async (task: object) => {
+    const stdinSpy = spyOn(Bun.stdin, "bytes").mockResolvedValueOnce(
+      Uint8Array.from(serialize(task, { binaryType: "nodebuffer" })),
+    );
     const stdoutChunks: string[] = [];
     const stdoutSpy = spyOn(process.stdout, "write").mockImplementation((chunk: string) => {
       stdoutChunks.push(chunk);
@@ -227,25 +223,49 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
     expect(exited).toBe(0);
     return JSON.parse(stdoutChunks.join("")) as { words: string; fails: number };
   };
-  expect(await worker({ assembly: 1, parts: [], mark: "__MARK__" })).toMatchObject({ fails: 1 });
+  const empty = new Database(":memory:");
+  empty.run("create table t (n)");
+  const nothing = { bytes: empty.serialize(), assembly: 1, parts: [], mark: "__MARK__" };
+  expect(await worker(nothing)).toMatchObject({ fails: 1 });
+  empty.close();
   // given scripts alone, as PostgreSQL's trial gives them, it reads those: what was wrong before isn't the draft's
   const wrong: [string, string] = ["a.js", "export default class {"];
-  expect(await worker({ live: [], next: [["a.js", "export default 1"]] })).toEqual({ words: "", fails: 0 });
-  expect(await worker({ live: [wrong], next: [wrong] })).toEqual({ words: "", fails: 0 });
-  expect(await worker({ live: [], next: [wrong] })).toMatchObject({
+  const scripts = (live: [string, string][], next: [string, string][]) =>
+    worker({ live: new Map(live), next: new Map(next), compute: false });
+  expect(await scripts([], [["a.js", "export default 1"]])).toEqual({ words: "", fails: 0 });
+  expect(await scripts([wrong], [wrong])).toEqual({ words: "", fails: 0 });
+  expect(await scripts([], [wrong])).toMatchObject({
     fails: 1,
     words: expect.stringContaining("It fails on a copy of the store: ") as string,
   });
-  // and its needs, whose formulas read what nothing says: told where the draft says them, not where they were live
+  // and its needs: one that can't be, and one whose formulas read what nothing says, told where the draft says them, not where they were live
   const needs = (formula: string): [string, string] => ["a.needs.json", JSON.stringify({ cells: { x: { formula } } })];
-  expect(await worker({ live: [], next: [needs("{~/guests}.length")] })).toEqual({
+  expect((await scripts([], [needs("1 +")])).words).toStartWith(
+    "It fails on a copy of the store: a.needs.json: x: its formula: ",
+  );
+  expect(await scripts([], [needs("{~/guests}.length")])).toEqual({
     words: "What reads these wasn't worked out, as nothing here says what they hold: ~/guests.",
     fails: 0,
   });
   for (const formula of ["{~/guests}.length", "[1][3].size"])
-    expect(await worker({ live: [needs(formula)], next: [needs(formula)] })).toEqual({ words: "", fails: 0 });
+    expect(await scripts([needs(formula)], [needs(formula)])).toEqual({ words: "", fails: 0 });
+  // what another live one needs by the same name is the same thing; one that can't be read refuses nobody
+  const file = (name: string, needs: object): [string, string] => [name, JSON.stringify(needs)];
+  const from = (host: string) => ({
+    cells: { x: { formula: "1 + 1" } },
+    credentials: { w: { host, header: "X-Key" } },
+  });
+  const beside = (live: object) => {
+    const was = file("a.needs.json", live);
+    return scripts([was], [was, file("b.needs.json", from("b.example"))]);
+  };
+  expect((await beside(from("a.example"))).words).toStartWith(
+    "It fails on a copy of the store: b.needs.json: w: a.needs.json needs it to be something else",
+  );
+  expect(await beside(from("b.example"))).toEqual({ words: "", fails: 0 });
+  expect(await beside({ more: 1 })).toEqual({ words: "", fails: 0 });
 
-  // 2. Revert rejects non-1 values and combined code (todo 269)
+  // 2. Revert rejects non-1 values and combined code
   const on = new Database(":memory:");
   on.run(`pragma foreign_keys = on`);
   const w = assemblies(on, "");
@@ -265,7 +285,7 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
   ).toBe('a revert is written as {"revert": 1}, with no code');
 
   // 3. Lost instructions notice (literal keys in doc_instructions's 4th column named; dynamic keys redacted even when
-  // the same text appears in unrelated CSS/SQL comments) & scoped health (todos 268, 270; review 054 finding 4)
+  // the same text appears in unrelated CSS/SQL comments) & scoped health
   on.run(`create table secret_key (k text primary key); insert into secret_key values ('top-secret-key');`);
   t.write(
     1,
@@ -418,7 +438,7 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
   });
   t.write(1, edit(dropped.key as number, null));
   await settled(on);
-  // modifying a built-in doc view (doc_members) includes that view in health (todo 270)
+  // modifying a built-in doc view (doc_members) includes that view in health
   t.write(
     1,
     assembly({
@@ -434,7 +454,7 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
   await settled(on);
 
   // 4. Per-file remade() refuses non-view/trigger SQL, temp schema qualifiers, and cross-file quote/trigger tricks in
-  // both trial and approval (todo 265, review 053 finding 6, review 054 findings 6 & 8)
+  // both trial and approval
   for (const [code, fragment] of [
     [{ "bad.sql": "create index idx on secret_key (k);" }, "not `create index`"],
     [{ "bad.sql": "insert into secret_key values ('x');" }, "not `insert`"],
@@ -471,8 +491,8 @@ test("Stage 6: revert validation, lost-instructions notice with safe redaction, 
   on.close();
 });
 
-test("Review 060: JS macros never execute in trials or 0.3.16 upgrades, and harmless with { strings/comments still pass", async () => {
-  const { upgradeRetained } = await import("../../src/assembly-sql.ts");
+test("JS macros never execute in trials or 0.3.16 upgrades, and harmless with { strings/comments still pass", async () => {
+  const { upgradeRetained } = await import("../../src/assemblies-upgrade.ts");
 
   // 1. End-to-end live trial rejects ALL Bun macro forms (with, assert, comments, escapes, CR/LS/PS, macro: paths,
   //    hex escapes, line continuations, regex/division tricks) without executing, while allowing harmless strings/comments
@@ -515,7 +535,7 @@ test("Review 060: JS macros never execute in trials or 0.3.16 upgrades, and harm
   on.close();
 
   // 2. 0.3.16 retained-code upgrade sets aside waiting drafts containing either `with { type: "macro" }` or `macro:`
-  //    (fails = 1, reason in tested) WITHOUT executing them (reviews 060 & 063)
+  //    (fails = 1, reason in tested) WITHOUT executing them
   for (const src of [
     `if (0) /"/;\nimport { exit } from "node:process" with { type: "macro" }; exit(7); catboat.define("x-y", class {});`,
     `import { exit } from "macro:node:process"; exit(7); catboat.define("x-y", class {});`,
@@ -540,7 +560,7 @@ test("Review 060: JS macros never execute in trials or 0.3.16 upgrades, and harm
   }
 });
 
-test("expired preview pass closes its copy and replies expired: 1 (todo 301)", async () => {
+test("expired preview pass closes its copy and replies expired: 1", async () => {
   const on = new Database(":memory:");
   on.run(`pragma foreign_keys = on`);
   const w = assemblies(on, "");
@@ -569,7 +589,7 @@ test("expired preview pass closes its copy and replies expired: 1 (todo 301)", a
       expired: 1,
       no: "This preview ended. Preview again from live to open a fresh copy: what you did here goes.",
     });
-    // Second message after expiry must keep hitting the tombstone rather than opening a fresh copy (review 065 finding 2).
+    // Second message after expiry must keep hitting the tombstone rather than opening a fresh copy.
     sent.length = 0;
     const seenBefore = on.query<{ n: number }, []>(`select count(*) n from catboat_assembly_seen`).get()!.n;
     t.websocket.message(ws, JSON.stringify({ try: id, open: "code" }));
@@ -590,92 +610,4 @@ test("expired preview pass closes its copy and replies expired: 1 (todo 301)", a
     t.websocket.close(ws);
     on.close();
   }
-});
-
-test("revert guards historical un-carriable 0.3.x code and skips colliding .step.sql (todo 308)", async () => {
-  const on = new Database(":memory:");
-  on.run(`pragma foreign_keys = on`);
-  const w = assemblies(on, "");
-  const r = members(on, w.sql, { root: "foo" });
-  const t = catboat(on);
-  w.serve(t, r);
-  // Seed two approved assemblies where assembly 1 holds un-carriable historical 0.3.x files and assembly 2 replaced them.
-  on.run(`insert into catboat_assembly (id, says, by, version, approved, approver, against, tested, fails)
-    values (1, 'old', 1, 1, '2026-01-01T00:00:00Z', 1, 0, 'ok', 0),
-           (2, 'new', 1, 2, '2026-01-02T00:00:00Z', 1, 1, 'ok', 0)`);
-  on.run(
-    `insert into catboat_assembly_code (assembly, name, code, since) values
-      (1, 'bad.sql', 'create table old_t (x); create view doc_x as select * from member_link;', 1),
-      (1, 'unclosed.sql', '/* open', 1),
-      (1, 'old.js', 'import { typed } from "catboat/thing"; export const x = 1;', 1),
-      (1, 'bad.js', 'export const brand = "lightsail";', 1),
-      (2, 'bad.sql', 'create view doc_ok (who, doc, kind, key, fields) as select 1, ''ok'', ''a-row'', 1, ''{}'';', 1),
-      (2, 'unclosed.sql', '', 1),
-      (2, 'old.js', 'export const x = 2;', 1),
-      (2, 'bad.js', 'export const brand = "catboat";', 1),
-      (2, 'dup.step.sql', 'create table should_never_run (x);', 2),
-      (2, 'dup.migration.sql', 'create table real_mig (x);', 2)`,
-  );
-  on.run(`insert into catboat_assembly_live (name, assembly, since) values
-    ('bad.sql', 2, 1), ('old.js', 2, 1), ('bad.js', 2, 1), ('dup.step.sql', 2, 2)`);
-  // `liveSql()` ignores colliding `*.step.sql` rows.
-  expect(w.sql(on)).not.toContain("should_never_run");
-  // Reverting assembly 2 is refused before creating a revert draft, listing every historical issue.
-  let err = "";
-  try {
-    t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
-  } catch (e) {
-    err = (e as Error).message;
-  }
-  expect(err).toContain("can't revert to historical 0.3.x code:");
-  expect(err).toContain("assembly 1 bad.js: uses retired lightsail name");
-  expect(err).toContain("assembly 1 old.js: uses retired typed() import");
-  expect(err).toContain("assembly 1 bad.sql: references retired table(s): member_link");
-  expect(err).toContain("assembly 1 bad.sql: contains `create table`");
-  expect(err).toContain("assembly 1 unclosed.sql:");
-  expect(on.query<{ n: number }, []>(`select count(*) n from catboat_assembly`).get()!.n).toBe(2);
-  // Valid 0.4 code mentioning "catboat" in a string or using CSS `a-row[hidden]` (even when a view emits `hidden`)
-  // must revert cleanly without false positives (review 065 finding 1).
-  on.run(`delete from catboat_assembly_code; delete from catboat_assembly_live; delete from catboat_assembly;`);
-  on.run(`insert into catboat_assembly (id, says, by, version, approved, approver, against, tested, fails)
-    values (10, 'v1', 1, 1, '2026-01-01T00:00:00Z', 1, 0, 'ok', 0),
-           (11, 'v2', 1, 2, '2026-01-02T00:00:00Z', 1, 1, 'ok', 0)`);
-  on.run(
-    `insert into catboat_assembly_code (assembly, name, code, since) values
-      (10, 't.js', 'export const title = "Made with catboat";', 1),
-      (10, 's.css', 'a-row[hidden] { display: none; }', 1),
-      (10, 'v.sql', 'create view doc_h (who, doc, kind, key, fields) as select 1, ''h'', ''a-row'', 1, json_object(''hidden'', 0);', 1),
-      (11, 't.js', 'export const title = "v2";', 1),
-      (11, 's.css', 'a-row[hidden] { opacity: 0; }', 1),
-      (11, 'v.sql', 'create view doc_h (who, doc, kind, key, fields) as select 1, ''h'', ''a-row'', 1, json_object(''hidden'', 1);', 1)`,
-  );
-  on.run(
-    `insert into catboat_assembly_live (name, assembly, since) values ('t.js', 11, 1), ('s.css', 11, 1), ('v.sql', 11, 1)`,
-  );
-  t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
-  expect(on.query<{ n: number }, []>(`select count(*) n from catboat_assembly`).get()!.n).toBe(3);
-  on.run(`delete from catboat_assembly_code; delete from catboat_assembly_live; delete from catboat_assembly;`);
-  on.run(`insert into catboat_assembly (id, says, by, version, approved, approver, against, tested, fails)
-    values (2, 'only-mig', 1, 2, '2026-01-02T00:00:00Z', 1, 1, 'ok', 0)`);
-  on.run(
-    `insert into catboat_assembly_code (assembly, name, code, since) values
-      (2, 'dup.step.sql', 'create table should_never_run (x);', 2),
-      (2, 'dup.migration.sql', 'create table real_mig (x);', 2)`,
-  );
-  // Reverting when assembly 2 has only migrations + colliding `.step.sql` refuses cleanly without copying `.step.sql`.
-  expect(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } })).toThrow(
-    "the last assembly approved had only migrations, and what they made of the tables stays",
-  );
-  // Revert with no approved assemblies still hits the SQL trigger message.
-  const empty = new Database(":memory:");
-  empty.run(`pragma foreign_keys = on`);
-  const we = assemblies(empty, "");
-  const re = members(empty, we.sql, { root: "foo" });
-  const te = catboat(empty);
-  we.serve(te, re);
-  expect(() => te.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } })).toThrow(
-    "nothing has been approved to revert",
-  );
-  empty.close();
-  on.close();
 });

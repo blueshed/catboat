@@ -1,6 +1,7 @@
 import { define, template, Thing } from "catboat/thing";
 
-import { choices, day, link } from "./fields.ts";
+import { choices } from "../../choices.ts";
+import { day, link } from "./fields.ts";
 
 const display = template(
   `<h1 part="title"></h1><p part="links"><span part="role"></span> · reports to ` +

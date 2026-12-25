@@ -9,16 +9,15 @@ import {
   type Cells,
   type Day,
   DEEPEST,
-  type Docs,
   LONGEST,
   MAX_SOURCES,
   POST_GAP,
   type Posts,
   POSTS_A_DAY,
+  type Reach,
   sources,
   TIMERS,
   type Timers,
-  type Web,
 } from "../../src/sources.ts";
 import { until } from "../until.ts";
 
@@ -52,8 +51,18 @@ function clock(at = "2026-12-21T08:59:30.000Z") {
   return { timers, move, waiting };
 }
 
+type Web = Reach["web"];
+/** What the server does for sources that run on as they were, where a test says no more of it. */
+const reach = (said: Partial<Reach> = {}): Reach => ({
+  web: () => Promise.reject(new Error("nothing answers")),
+  mayNot: () => undefined,
+  doc: (doc) => Promise.reject(new Error(`no doc called ${doc}`)),
+  resumed: true,
+  ...said,
+});
+
 /** A member's cells in memory, each change heard once it is in, as the store's commits are; and their sources run. */
-function member(timers: Timers, reach: { web?: Web; mayNot?: () => string | undefined; docs?: Docs } = {}) {
+function member(timers: Timers, said: Partial<Reach> = {}) {
   const values = new Map<string, Json>();
   const at = new Map<string, string>();
   /** Which source last set each cell, where no one has set it since. */
@@ -109,7 +118,7 @@ function member(timers: Timers, reach: { web?: Web; mayNot?: () => string | unde
       [...values]
         .filter(([p]) => p.startsWith("sources/") && !p.slice("sources/".length).includes("/"))
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([p, v]) => [p.slice("sources/".length), v, runs.get(p.slice("sources/".length))]),
+        .map(([p, v]) => [p.slice("sources/".length), v, runs.get(p.slice("sources/".length)) ?? 0]),
     get: (p) => values.get(path(p)),
     been: (_, p) => [values.get(path(p))],
     since: (id, p) => (setBy.get(path(p)) === id ? at.get(path(p)) : undefined),
@@ -152,7 +161,7 @@ function member(timers: Timers, reach: { web?: Web; mayNot?: () => string | unde
     /** A formula: `p` worked out from other cells. */
     formula: (p: string, work: () => Json) => (formulas.set(path(p), work), told()),
   };
-  const stop = sources(cells, timers, reach);
+  const stop = sources(cells, timers, reach(said));
   return { me, stop, fault, hears, at, cells, kept, days, late, unlate, troubled };
 }
 
@@ -238,7 +247,7 @@ test("a bag started again as it was goes on from what it kept; one changed begin
   me.set("~/sources/seen", { kind: "bag", from: "~/x", into: "~/seen", keep: 3 });
   stop();
   // the server starts again, with from as it was and then moved on
-  const again = sources(cells, timers);
+  const again = sources(cells, timers, reach());
   await settled();
   expect(me.get("~/seen")).toEqual([1, 2, 3]);
   me.set("~/x", 4);
@@ -246,7 +255,7 @@ test("a bag started again as it was goes on from what it kept; one changed begin
   expect(me.get("~/seen")).toEqual([2, 3, 4]);
   again();
   // a member's first, said after the server started, begins from what from is
-  const theirs = sources(cells, timers, { resumed: false });
+  const theirs = sources(cells, timers, reach({ resumed: false }));
   await settled();
   expect(me.get("~/seen")).toEqual([4]);
   theirs();
@@ -427,7 +436,7 @@ test("a fetch started again with the server fetches once every has passed since 
   // the server stops, and starts again twenty minutes on: nothing is fetched until the hour is up
   stop();
   await move(20 * 60_000);
-  const again = sources(cells, timers, { web });
+  const again = sources(cells, timers, reach({ web }));
   await settled();
   expect([n, me.get("~/rate")]).toEqual([1, 1]);
   await move(40 * 60_000 - 1);
@@ -444,23 +453,23 @@ test("a fetch started again with the server fetches once every has passed since 
   again();
   // stopped longer than its every, or with nothing kept where it goes, a start fetches at once
   await move(2 * 3_600_000);
-  const late = sources(cells, timers, { web });
+  const late = sources(cells, timers, reach({ web }));
   await settled();
   expect(n).toBe(4);
   late();
   me.rm("~/rate");
-  const emptied = sources(cells, timers, { web });
+  const emptied = sources(cells, timers, reach({ web }));
   await settled();
   expect([n, me.get("~/rate")]).toEqual([5, 5]);
   emptied();
   // set by hand since it last fetched, a start fetches at once: its every is from its own last set, not anyone's
   me.set("~/rate", 9);
-  const edited = sources(cells, timers, { web });
+  const edited = sources(cells, timers, reach({ web }));
   await settled();
   expect([n, me.get("~/rate")]).toEqual([6, 6]);
   edited();
   // a member's first sources, said after the server started, aren't resumed: each fetches at once
-  const theirs = sources(cells, timers, { web, resumed: false });
+  const theirs = sources(cells, timers, reach({ web, resumed: false }));
   await settled();
   expect(n).toBe(7);
   theirs();
@@ -471,7 +480,7 @@ test("a source fed by what it sets stops, and says so; a doc source reads no cel
   let sets = 0;
   // a doc that holds what the source sets, so each set reads anew
   const { me, cells } = member(timers, {
-    docs: { read: () => Promise.resolve({ things: { n: ++sets, at: me.get("~/loop") ?? null }, cells: true }) },
+    doc: () => Promise.resolve({ things: { n: ++sets, at: me.get("~/loop") ?? null }, cells: true }),
   });
   me.set("~/sources/loop", { kind: "doc", doc: "mine", into: "~/loop" });
   await Bun.sleep(30);
@@ -501,15 +510,13 @@ test("a fetch that fails says why, tries again, and takes the why away once it w
   expect([me.get("~/q"), me.why("q")]).toEqual([7, undefined]);
 });
 
-test("a fetch asked of a server that fetches nothing, or said wrongly, says why", async () => {
+test("a fetch or a doc said wrongly says why, and the rest run", async () => {
   const { timers } = clock();
   const { me } = member(timers);
   const said: Record<string, Json> = {
-    a: { kind: "fetch", url: "https://q.example/", every: 1000, into: "~/a" },
     b: { kind: "fetch", url: 5, every: 1000, into: "~/b" },
     c: { kind: "fetch", url: "https://q.example/", every: 1000, into: "~/c", credential: 5 },
     d: { kind: "fetch", url: "https://q.example/", into: "~/d" },
-    e: { kind: "doc", doc: "list/1", into: "~/e" },
     f: { kind: "doc", into: "~/f" },
     g: { kind: "fetch", url: "https://q.example/", at: "61 * * * *", into: "~/g" },
     h: { kind: "fetch", url: "not-a-url", every: 1000, into: "~/h" },
@@ -518,16 +525,23 @@ test("a fetch asked of a server that fetches nothing, or said wrongly, says why"
   };
   for (const [id, entry] of Object.entries(said)) me.set(`~/sources/${id}`, entry);
   await settled();
-  expect(me.why("a")).toBe("this server fetches nothing");
   expect(me.why("b")).toBe("url is an http or https address");
   expect([me.why("h"), me.why("i")]).toEqual(["url is an http or https address", "url is an http or https address"]);
   // a name or password in an address is kept in the source, and read by anyone it is shared with
   expect(me.why("j")).toBe("url carries no name or password: a secret is a credential's, given as each member's own");
   expect(me.why("c")).toBe("credential is a credential's name");
   expect(me.why("d")).toBe("a fetch is { kind, url, every or at, into, credential? }");
-  expect(me.why("e")).toBe("this server reads no docs");
   expect(me.why("f")).toBe("a doc source is { kind, doc, into }");
   expect(me.why("g")).toBe('the minute is 0 to 59: "61"');
+  // nor does one that can't be started, whatever is wrong with what it reads, stop another
+  let deep: Json = 1;
+  for (let n = 0; n < 200_000; n++) deep = [deep];
+  me.set("~/deep", deep);
+  me.set("~/sources/k", { kind: "bag", from: "~/deep", into: "~/k", keep: 1 });
+  me.set("~/sources/l", { kind: "cron", every: 1000, into: "~/l" });
+  await settled();
+  expect([me.why("k"), me.why("l")]).toEqual(["Maximum call stack size exceeded.", undefined]);
+  expect(me.get("~/l")).toBe("2026-12-21T08:59:30.000Z");
 });
 
 test("a fetch still out when its source changes sets nothing, and waits for nothing more", async () => {
@@ -591,7 +605,7 @@ test("a wait longer than a timer takes (a schedule a month off) is waited in ste
 test("a source isn't said to feed itself for how often what it reads is changed, only for changing that itself", async () => {
   const { timers } = clock();
   let things = 0;
-  const { me, cells } = member(timers, { docs: { read: () => Promise.resolve({ things, cells: false }) } });
+  const { me, cells } = member(timers, { doc: () => Promise.resolve({ things, cells: false }) });
   // each set is slow to be kept, so what is written meanwhile is heard with it; two bags of cells of their own, and a doc
   const set = cells.set.bind(cells);
   cells.set = (...of) => Bun.sleep(1).then(() => set(...of));
@@ -626,14 +640,13 @@ test("a doc source sets the doc's things, and again only when a write changes ho
   const { timers } = clock();
   let things: Json = [{ kind: "item", key: 1, fields: { text: "milk" } }];
   let reads = 0;
-  const docs: Docs = {
-    read: (doc) => {
-      reads++;
-      if (doc !== "list/1") throw new Error(`no doc called ${doc}`);
-      return Promise.resolve({ things, cells: false });
-    },
+  let read = (doc: string) => {
+    reads++;
+    return doc === "list/1"
+      ? Promise.resolve({ things, cells: false })
+      : Promise.reject(new Error(`no doc called ${doc}`));
   };
-  const { me, stop, hears, fault } = member(timers, { docs });
+  const { me, stop, hears, fault } = member(timers, { doc: (doc) => read(doc) });
   me.set("~/sources/list", { kind: "doc", doc: "list/1", into: "~/list" });
   me.set("~/sources/gone", { kind: "doc", doc: "list/9", into: "~/gone" });
   await settled();
@@ -660,9 +673,7 @@ test("a doc source sets the doc's things, and again only when a write changes ho
   await settled();
   expect([me.get("~/list"), me.why("list")]).toEqual([[], undefined]);
   // a doc that can no longer be read says why
-  docs.read = () => {
-    throw new Error("the doc is gone");
-  };
+  read = () => Promise.reject(new Error("the doc is gone"));
   for (const hear of hears) hear();
   await settled();
   expect(me.why("list")).toBe("the doc is gone");
@@ -738,7 +749,7 @@ test("a post is bounded: 100 a day, then it says why and waits for the day; star
   expect([n, me.why("p"), me.get("~/answer")]).toEqual([POSTS_A_DAY + 1, undefined, POSTS_A_DAY + 1]);
   // the server stops and starts again: what from holds was answered, so nothing is posted until it changes
   stop();
-  const again = sources(cells, timers, { web });
+  const again = sources(cells, timers, reach({ web }));
   await move(POST_GAP);
   expect(n).toBe(POSTS_A_DAY + 1);
   me.set("~/ask", "new");
@@ -759,7 +770,7 @@ test("a post's minute and day are kept: a restart or an edit begins neither; the
   expect(n).toBe(1);
   // started again within the minute, a change waits out what is left of it
   stop();
-  const again = sources(cells, timers, { web });
+  const again = sources(cells, timers, reach({ web }));
   me.set("~/ask", 1);
   await move(POST_GAP - 1);
   expect(n).toBe(1);
@@ -778,7 +789,7 @@ test("a post's minute and day are kept: a restart or an edit begins neither; the
   }
   // the day's posts are spent, and a restart doesn't give them back
   again();
-  const later = sources(cells, timers, { web });
+  const later = sources(cells, timers, reach({ web }));
   me.set("~/ask", "one more");
   await move(POST_GAP);
   expect([n, me.why("p")]).toEqual([
@@ -857,11 +868,6 @@ test("a post that fails says why, and sends again once from changes; one said wr
     "api.anthropic.com answered 401",
     "url carries no name or password: a secret is a credential's, given as each member's own",
   ]);
-  // a server that posts nothing says so
-  const none = member(timers);
-  none.me.set("~/sources/p", post);
-  await settled();
-  expect(none.me.why("p")).toBe("this server posts nothing");
 });
 
 test("a post the service was too busy for is asked again, later each time, within its bounds, and no sooner than it says", async () => {
@@ -898,7 +904,7 @@ test("a post the service was too busy for is asked again, later each time, withi
   expect([n, me.get("~/answer"), me.why("p")]).toEqual([4, "yes", undefined]);
   // answered, it isn't asked again, nor by a server started again
   stop();
-  const again = sources(cells, timers, { web });
+  const again = sources(cells, timers, reach({ web }));
   await move(10 * POST_GAP);
   expect(n).toBe(4);
   again();
@@ -915,7 +921,7 @@ test("a server started again waits out what a busy service asked for, and later 
   await settled();
   expect([n, me.why("p")]).toEqual([1, "busy: it is asked again at 2026-12-21T09:09:30.000Z"]);
   stop();
-  const again = sources(cells, timers, { web });
+  const again = sources(cells, timers, reach({ web }));
   await move(600_000 - 1);
   expect(n).toBe(1);
   await move(1);
@@ -1149,7 +1155,7 @@ test("a post sent and not answered isn't sent again by a server started again, w
   await settled();
   expect([n, me.why("p")]).toEqual([1, undefined]);
   stop();
-  const again = sources(cells, timers, { web: () => Promise.resolve(++n) });
+  const again = sources(cells, timers, reach({ web: () => Promise.resolve(++n) }));
   await move(10 * POST_GAP);
   expect([n, me.why("p")]).toEqual([
     1,
@@ -1194,7 +1200,7 @@ test("a server started again says what a source last said until it works; and on
   await move(3_660_000);
   expect(me.why("f")).toBe("a.example answered 500");
   stop();
-  const again = sources(cells, timers, { web });
+  const again = sources(cells, timers, reach({ web }));
   await settled();
   expect(me.why("f")).toBe("a.example answered 500");
   up = true;

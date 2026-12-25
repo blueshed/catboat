@@ -1,17 +1,13 @@
 // Happy-DOM page smoke & interaction tests for the six Blank patterns not rendered in `patterns.test.ts` or
 // `dungeon.test.ts` (`inbox`, `poll`, `board`, `bookings`, `reminders`, `search`), plus generated assembly CSS check.
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-
-import { folder } from "catboat/files";
+import { beforeAll, expect, test } from "bun:test";
 
 import { written as japanWritten } from "../../examples/assemblies/japan.ts";
 import { written as listsWritten } from "../../examples/assemblies/lists.ts";
 import { written as northwindWritten } from "../../examples/assemblies/northwind.ts";
 import { write } from "../../examples/assemblies/patterns.ts";
-import { blank } from "../../examples/blank/server.ts";
-import { browser, enter, leave, part, states, type, until } from "../dom.ts";
+import { part, states, type, until } from "../dom.ts";
+import { opened, started } from "./started.ts";
 
 const SIX = ["inbox", "poll", "board", "bookings", "reminders", "search"] as const;
 const TAGS = [
@@ -36,13 +32,8 @@ const TAGS = [
   "a-note",
 ] as const;
 
-const dir = `${tmpdir()}/catboat-blank-pattern-pages-${process.pid}`;
-const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
-const at = `http://localhost:${server.port}`;
+const { db, s, at, door, approved } = started("patterns-pages");
 let sam = 0;
-
-const tested = (key: number) =>
-  db.query<{ tested: string }, [number]>(`select tested from catboat_assembly where id = ?`).get(key);
 
 /** Track `hashchange` listeners added by the active pattern page so `mountPage` removes them between routes. */
 const hashListeners: EventListenerOrEventListenerObject[] = [];
@@ -63,19 +54,12 @@ function mountPage(tag: string) {
 }
 
 beforeAll(async () => {
-  for (const name of SIX) {
-    const { key } = (JSON.parse(await write(`${at}${writer}`, name)) as { key: number }[])[0]!;
-    await until(() => tested(key)?.tested, `${name} tested`);
-    const { version } = s.read(1, "assemblies").find((t) => t.key === key)!.fields as { version: number };
-    s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approve: { draft: 1, version } } });
-  }
-  s.close(1, ["assemblies"]);
+  for (const name of SIX) await approved(await write(door, name));
   s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Peter" } });
   s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
   sam = db.query<{ id: number }, []>(`select id from member where name = 'Sam'`).get()!.id;
 
-  browser.link = "foo";
-  enter(`${at}/inbox`);
+  await opened(`${at}/`);
   if (!("Option" in globalThis)) {
     Object.defineProperty(globalThis, "Option", {
       configurable: true,
@@ -95,23 +79,11 @@ beforeAll(async () => {
     return nativeAdd(type, listener, opts);
   }) as typeof window.addEventListener;
 
-  const html = await (await fetch(`${at}/`, { headers: { cookie: "link=foo" } })).text();
-  document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("</body>"));
-  await import("../../examples/blank/page.ts");
   await until(
     () => TAGS.every((tag) => customElements.get(tag) !== undefined),
     "all 6 pattern custom elements defined",
   );
   await until(() => document.querySelectorAll("#members > a-member").length === 2, "members doc loaded");
-});
-
-afterAll(async () => {
-  unmountPage();
-  await leave();
-  await server.stop(true);
-  db.close();
-  rmSync(dir, { recursive: true, force: true });
-  for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
 });
 
 test("inbox pattern UI renders letters, toggles read state, and sends a reply", async () => {

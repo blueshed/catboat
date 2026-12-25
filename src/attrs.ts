@@ -49,7 +49,7 @@ export function split(fields: Fields | null): Split {
 }
 
 /** Each thing in a list, and each it holds at any depth, in order, with its fields split: the one walk of a doc's
- * tree (todo 119). */
+ * tree. */
 export function every<T extends Held>(list: T[], into: [T, Split][] = []): [T, Split][] {
   for (const t of list) {
     const s = split(t.fields);
@@ -70,16 +70,4 @@ export function attrs(key: string | number, own: Fields): [string, string][] {
         typeof value === "object" ? JSON.stringify(value) : `${value as string | number | boolean}`,
       );
   return [...out];
-}
-
-/** A thing a doc says twice, at any depth, with fields that differ: which it is would be whichever came last, so
- * it is a fault in the doc's query (said where an assembly is tried: `catboat/assemblies`). */
-export function twice(things: Held[]): Held | undefined {
-  const said = new Map<string, string>();
-  for (const [t] of every(things)) {
-    const name = JSON.stringify([t.kind, t.key]);
-    const fields = JSON.stringify(t.fields);
-    if (said.has(name) && said.get(name) !== fields) return t;
-    said.set(name, fields);
-  }
 }

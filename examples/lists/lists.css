@@ -2,7 +2,7 @@
 @import "../examples.css";
 @import "../columns.css";
 /* an item is added once its list is here */
-main:not(:has(the-list)) form:has(#new-item) {
+main:not(:has(the-list)) #new-item {
   display: none;
 }
 a-list::part(whose),
@@ -101,48 +101,6 @@ an-item[data-done="1"]::part(words) {
   text-decoration: line-through;
   opacity: 0.6;
 }
-/* the file an item holds, a picture small and anything else by what kind it says it is, and the × that takes it off
-   are one chip, so it is plain which × is the file's (todo 38) */
-an-item::part(file) {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  min-inline-size: 2rem;
-  min-block-size: 2rem;
-  padding: 0.1rem 0.4rem;
-  border: 1px solid var(--line);
-  border-inline-end: 0;
-  border-radius: 0.4rem 0 0 0.4rem;
-  font-size: 0.75rem;
-  color: inherit;
-}
-an-item::part(picture) {
-  inline-size: 2rem;
-  block-size: 2rem;
-  object-fit: cover;
-  border-radius: 0.25rem;
-  vertical-align: middle;
-}
-an-item::part(unclip) {
-  box-sizing: border-box;
-  align-self: center;
-  min-block-size: 2rem;
-  margin-inline-start: -0.5rem;
-  border: 1px solid var(--line);
-  border-inline-start: 0;
-  border-radius: 0 0.4rem 0.4rem 0;
-}
-an-item::part(attach) {
-  min-inline-size: 2rem;
-  min-block-size: 2rem;
-}
-an-item::part(clip) {
-  inline-size: 1.05rem;
-  block-size: 1.05rem;
-}
-
 /* who to share it with: a button each */
 #sharing {
   box-sizing: border-box;

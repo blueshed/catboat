@@ -44,8 +44,8 @@ define(
   page, and the corner's goes.
 - `doc.addEventListener("changed", …)`, on a `<catboat-doc>`, hears each change to it and its first arrival, empty or not, for a
   page that draws something from the whole doc. Its things are its children: `[...doc.children]`, each with its `key` and
-  `dataset`. It has come once it has the attribute `rev`: don't say
-  before then that there is nothing.
+  `dataset`. It has come once it has the attribute `rev`: don't say before then that there is nothing.
+  One written in a served page's HTML has come before the script runs, and nothing is heard of it: draw once at the start too.
 - Where a thing shows something of another doc, call its `render()` as that doc's `changed` is heard, and read it there.
 
 ## How the page is laid out
@@ -58,7 +58,8 @@ define(
   `<main>` leads back to it.
 - On a phone, the first `form` or `input` that is a child of `<main>` keeps to the foot of the screen, under the thumb. For
   a form that should stay where it is written, put it in a `<section>`.
-- `<main>` is hidden while no `<catboat-doc>` in it names a doc. One that names a doc is shown, though the doc is empty.
+- `<main>` is hidden while it has a `<catboat-doc>` and none in it names a doc. One that names a doc is shown, though the doc
+  is empty.
 - In a doc, each thing is a row: a flex box with some padding. Lay it out your own way with `a-dish { display: block; }`.
 - Leave the top right of the page clear. A bar of your own that stays in sight goes beneath it: `top: var(--strip, 0px)`.
 - Try it at 375px wide. What is tapped is at least 44px high.
@@ -66,18 +67,19 @@ define(
 ## Forms that add
 
 ```js
-this.querySelector("form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const { name } = e.target.elements;
-  sent(menu.add("a-dish", { name: name.value }), name);
-});
+import { adds } from "catboat/thing";
+
+adds(this.querySelector("form"), (says) => menu.add("a-dish", { name: says.name, price: Number(says.price) }));
 ```
 
 - `menu` is the `<catboat-doc>`. `add(kind, fields)` adds a thing. `write(kind, key, fields)` changes one, or takes it away
   with `null` for its fields. `patch(kind, key, ops)` sends RFC 6902 operations. Each answers `""` once it is done, or the
   words of the refusal.
-- `sent(answer, …inputs)`, from `catboat/thing`, empties the inputs once it is done, and keeps them if it is refused. To do
-  more then, as closing the form, wait for what `add` answers yourself.
+- `says` has the words of each field, by its `name`, trimmed. A ticked checkbox says `on`, and one that isn't says nothing.
+  What was typed is emptied as it is sent, for the next, and comes back if it is refused.
+- A form in a `<dialog>` keeps its words until the thing is added, and then the dialog closes. A refusal is said in the open
+  dialog's `<p role="alert"></p>`, if it has one. Cancel is the browser's own: a button in a `<form method="dialog">` of its
+  own, beside the button that adds, which names the form it is for (`<button form="add-dish">`).
 - Show a form only to those it is for. The page has the members, so what is the owner's alone (member 1) is hidden by:
   `body:not(:has(a-member[key="1"][data-me="1"])) .captain { display: none; }`. The trigger still refuses them.
 

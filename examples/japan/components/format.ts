@@ -1,4 +1,5 @@
-// Shared formatting helpers for Japan decks, timings, modes, and map coordinates.
+// What Japan's things share: how a stop is reached, or what it is, and how a time, a place and a deck are said.
+import { dayLabel } from "../../days.ts";
 
 export const MODES: Record<string, { label: string; color: string }> = {
   see: { label: "See", color: "#4f46e5" },
@@ -10,41 +11,42 @@ export const MODES: Record<string, { label: string; color: string }> = {
   stay: { label: "Stay", color: "#7c3aed" },
 };
 
-const DAY = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
-
-/** Format whole minutes as "1h 30m", "2h", or "45m". */
-export function duration(mins: string | number | null): string {
-  const n = Number(mins);
-  if (!n) return "";
-  const h = Math.floor(n / 60);
-  const m = n % 60;
-  return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
-}
-
-/** Format an ISO date ("2026-11-14") as "Sat 14 Nov". */
-export function dayLabel(iso: string | null): string {
-  if (!iso) return "";
-  return DAY.format(new Date(`${iso}T12:00:00Z`)).replace(",", "");
-}
-
-/** Format decimal coordinates as "34.9671°N, 135.7727°E". */
-export function coords(lat: string | null, lng: string | null): string {
-  if (lat == null || lng == null || lat === "" || lng === "") return "";
-  const la = Number(lat);
-  const ln = Number(lng);
-  return `${Math.abs(la).toFixed(4)}°${la >= 0 ? "N" : "S"}, ${Math.abs(ln).toFixed(4)}°${ln >= 0 ? "E" : "W"}`;
-}
-
-/** Parse "HH:MM" into minutes since midnight (or null). */
-export function minutesOf(hhmm: string | null): number | null {
-  if (!hhmm || !/^\d\d:\d\d$/.test(hhmm)) return null;
-  return Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
-}
-
-/** Format minutes since midnight as `"HH:MM"`; the next one is `"00:00"`. */
-export function hhmm(mins: number): string {
-  return `${String(Math.floor(mins / 60) % 24).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
-}
-
-/** Route hash for a doc name. */
+/** The route to a doc: `#/` and its name. */
 export const to = (doc: string) => `#/${doc}`;
+
+/** What there is to say, a dot between each. */
+export const dotted = (...words: (string | null | undefined | false)[]) => words.filter(Boolean).join(" · ");
+
+/** Whole minutes: `1h 30m`, `2h`, `45m`, or nothing for none. */
+export function duration(mins: number) {
+  const [h, m] = [Math.floor(mins / 60), mins % 60];
+  return [h && `${h}h`, m && `${m}m`].filter(Boolean).join(" ");
+}
+
+/** When a stop is: `07:30–09:00`, or nothing where it has no time. */
+export const times = ({ start, end }: DOMStringMap) => (start ? `${start}–${end}` : "");
+
+/** A place on the map: `34.9671°N, 135.7727°E`. */
+export function coords(lat: string | null, lng: string | null) {
+  if (lat == null || lng == null) return "";
+  const said = (at: number, [over, under]: string) => `${Math.abs(at).toFixed(4)}°${at < 0 ? under : over}`;
+  return `${said(Number(lat), "NS")}, ${said(Number(lng), "EW")}`;
+}
+
+/** The day a deck is for, if it has one. */
+export const deckDay = ({ day }: DOMStringMap) => (day ? dayLabel(day) : "");
+
+/** What a deck comes to: `7 stops · 2 visited · 6h 30m · ~5 km · 1 option`. */
+export function sums({ stops, visited, mins, km, options }: DOMStringMap) {
+  const some = (n: string | undefined, word: string) => `${n} ${word}${n === "1" ? "" : "s"}`;
+  return dotted(
+    some(stops, "stop"),
+    Number(visited) > 0 && `${visited} visited`,
+    duration(Number(mins)),
+    Number(km) > 0 && `~${km} km`,
+    Number(options) > 0 && some(options, "option"),
+  );
+}
+
+/** A number, as a form's field says it: none where it is empty. */
+export const number = (words = "") => (words ? Number(words) : null);

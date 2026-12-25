@@ -480,14 +480,3 @@ test("a credential is checked by how its host answers, never by what it says", a
   expect(await no("alpha", "https://alphavantage.co/")).toBe("no credential called alpha");
   expect(await no("finnhub", 5)).toBe("url is an http or https address");
 });
-
-test("a store kept before credentials were checked gains where a check is asked, how it was answered and whether it posts", () => {
-  const db = new Database(":memory:");
-  db.run(`create table catboat_compute_credential (who text not null, name text not null, host text not null,
-    header text, query text, value text not null, primary key (who, name))`);
-  credentialTables(db);
-  credentialTables(db);
-  expect(
-    db.query<{ name: string }, []>(`select name from pragma_table_info('catboat_compute_credential')`).values().flat(),
-  ).toEqual(expect.arrayContaining(["checked", "posts"]));
-});

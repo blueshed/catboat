@@ -1,6 +1,6 @@
 import { define, template, Thing } from "catboat/thing";
 
-import { dayAndTime, rangeLabel, shiftAnchor, today } from "./format.ts";
+import { addDays, addMonths, dateLabel, dayLabel, dayOf, monday, monthLabel, today, weekLabel } from "../../days.ts";
 
 const display = template(
   `<div part="head">` +
@@ -16,9 +16,16 @@ const display = template(
     `<a part="edit" href="#/calendars">Edit calendars</a></div>` +
     `<div part="pager" hidden>` +
     `<button part="control page-prev" type="button">‹ Earlier</button>` +
-    `<span part="cursor"></span>` +
+    `<span part="from"></span>` +
     `<button part="control page-next" type="button">Later ›</button></div>`,
 );
+
+/** What each says it looks at, from the day it looks at. */
+const HEADINGS: Record<string, (day: string) => string> = {
+  month: monthLabel,
+  week: (day) => weekLabel(monday(day)),
+  agenda: (day) => `From ${dateLabel(day)} ${day.slice(0, 4)}`,
+};
 
 const span = (part: string, words = "") => {
   const el = Object.assign(document.createElement("span"), { textContent: words });
@@ -26,18 +33,20 @@ const span = (part: string, words = "") => {
   return el;
 };
 
-/** Per-tab window controls (`the-window` in `window/<tab>`): range navigation, filters, and agenda keyset paging. Whether
- * it is a month, a week or the agenda is chosen in the page's bar. */
+/** Where this tab looks: from which day, at which calendar, for what words, and which page of the agenda. Whether it is a
+ * month, a week or the agenda is chosen in the page's bar. */
 export class TheWindow extends Thing {
-  /** Stack of prior `(cursor_starts, cursor_id)` values for moving backward in agenda mode. */
-  #back: [string, number][] = [];
+  /** The agenda's pages before this one, to go back to. */
+  #before: string[] = [];
   /** What the button and its panel last said. */
   #said = "";
 
   constructor() {
     super(display);
-    const step = (dir: -1 | 1) =>
-      this.look({ anchor: shiftAnchor(this.field("anchor") ?? today(), this.field("mode") ?? "month", dir) });
+    const step = (by: number) => {
+      const anchor = this.field("anchor")!;
+      this.look({ anchor: this.field("mode") === "month" ? addMonths(anchor, by) : addDays(anchor, 7 * by) });
+    };
     this.$("prev").addEventListener("click", () => step(-1));
     this.$("next").addEventListener("click", () => step(1));
     this.$("jump").addEventListener("click", () => this.look({ anchor: today() }));
@@ -50,22 +59,19 @@ export class TheWindow extends Thing {
       if (!this.$<HTMLInputElement>("q").value) this.look({ q: "" });
     });
     this.$("page-next").addEventListener("click", () => {
-      const nextStarts = this.field("next_starts");
-      const nextId = this.number("next_id");
-      if (!nextStarts || nextId == null) return;
-      this.#back.push([this.field("cursor_starts") ?? "", this.number("cursor_id") ?? 0]);
-      void this.write({ cursor_starts: nextStarts, cursor_id: nextId });
+      this.#before.push(this.field("page")!);
+      void this.write({ page: this.field("next_page") });
     });
-    this.$("page-prev").addEventListener("click", () => {
-      const prev = this.#back.pop();
-      if (!prev) return;
-      void this.write({ cursor_starts: prev[0], cursor_id: prev[1] });
-    });
+    this.$("page-prev").addEventListener("click", () => void this.write({ page: this.#before.pop()! }));
+  }
+  /** Another page of the agenda is read from its top. */
+  protected override changed(name: string) {
+    if (name === "page") scrollTo(0, 0);
   }
   /** Look somewhere else, from its first page; where it looks there already, there is nothing to write. */
   look(at: Record<string, string | number | null>) {
     if (Object.entries(at).every(([name, value]) => (this.field(name) ?? "") === String(value ?? ""))) return;
-    this.#back = [];
+    this.#before = [];
     void this.write(at);
   }
   /** What is shown, on the button (each calendar's colour, or the one chosen, and the words looked for) and in its panel. */
@@ -106,19 +112,17 @@ export class TheWindow extends Thing {
     );
   }
   render() {
-    const mode = this.field("mode") ?? "month";
-    const anchor = this.field("anchor") ?? today();
-    const rangeStart = this.field("range_start") ?? `${anchor}T00:00`;
-    this.$("heading").textContent = rangeLabel(mode, anchor, rangeStart);
+    const mode = this.field("mode")!;
+    this.$("heading").textContent = HEADINGS[mode]!(this.field("anchor")!);
     this.syncCalendars();
     this.fillIn(this.$<HTMLInputElement>("q"), this.field("q") ?? "");
     const agenda = mode === "agenda";
     this.$("pager").hidden = !agenda;
     if (agenda) {
-      const curStarts = this.field("cursor_starts") ?? "";
-      this.$("cursor").textContent = curStarts ? `After ${dayAndTime(curStarts)}` : "First page";
-      this.$<HTMLButtonElement>("page-prev").disabled = this.#back.length === 0;
-      this.$<HTMLButtonElement>("page-next").disabled = !this.yes("has_more");
+      const from = this.field("page");
+      this.$("from").textContent = from ? `From ${dayLabel(dayOf(from))}, ${from.slice(11, 16)}` : "First page";
+      this.$<HTMLButtonElement>("page-prev").disabled = !this.#before.length;
+      this.$<HTMLButtonElement>("page-next").disabled = !this.field("next_page");
     }
   }
 }

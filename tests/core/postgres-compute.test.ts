@@ -121,7 +121,7 @@ async function lite(options: Options, db = database(":memory:"), first = true): 
 }
 
 async function postgres(options: Options, schema = fresh(), first = true): Promise<Walk> {
-  const { postgresApp, reading } = await loadPg();
+  const { postgresApp } = await loadPg();
   const { sql: own, timers, net, ...rest } = options;
   const { s, store, stop } = await postgresApp(sql, own?.pg ?? "", {
     schema,
@@ -129,6 +129,7 @@ async function postgres(options: Options, schema = fresh(), first = true): Promi
     compute: { timers, net },
     ...rest,
   });
+  const { reading } = await import("../../src/postgres-store.ts");
   const { seal } = sealer(rest.secret ?? "");
   if (first) await store.mutate((tx) => tx.unsafe(BRENDA));
   stops.push(stop);
@@ -468,27 +469,24 @@ onBoth("a doc source reads the doc as an agent of its member may, again when wha
   expect(JSON.stringify((await cells(2)).who)).not.toMatch(/"alice"/);
 });
 
-onBoth(
-  "a credential given before a secret was said is sealed with it, and opens (review 096, finding 10)",
-  async (start) => {
-    const asked: Record<string, string>[] = [];
-    const net: Net = {
-      lookup: at,
-      fetch: (_, { headers }) => (asked.push(headers), Promise.resolve(Response.json(1))),
-    };
-    const first = await start({ net });
-    const given = { name: "mine", host: "finnhub.io", header: "X-Token", value: "test-not-a-real-key" };
-    expect(await first.credential(1, null, given)).toBe("");
-    const kept = async ({ rows }: Walk) =>
-      (await rows(`select value from catboat_compute_credential`))[0]!.value as string;
-    expect(await kept(first)).toBe("test-not-a-real-key");
-    const then = await first.again({ secret: "a secret said later" });
-    expect(await kept(then)).toStartWith("sealed.");
-    expect(await then.credential(1, "mine", { check: "https://finnhub.io/me" })).toBe("");
-    await until(() => asked.length > 0);
-    expect(asked[0]!["X-Token"]).toBe("test-not-a-real-key");
-  },
-);
+onBoth("a credential given before a secret was said is sealed with it, and opens", async (start) => {
+  const asked: Record<string, string>[] = [];
+  const net: Net = {
+    lookup: at,
+    fetch: (_, { headers }) => (asked.push(headers), Promise.resolve(Response.json(1))),
+  };
+  const first = await start({ net });
+  const given = { name: "mine", host: "finnhub.io", header: "X-Token", value: "test-not-a-real-key" };
+  expect(await first.credential(1, null, given)).toBe("");
+  const kept = async ({ rows }: Walk) =>
+    (await rows(`select value from catboat_compute_credential`))[0]!.value as string;
+  expect(await kept(first)).toBe("test-not-a-real-key");
+  const then = await first.again({ secret: "a secret said later" });
+  expect(await kept(then)).toStartWith("sealed.");
+  expect(await then.credential(1, "mine", { check: "https://finnhub.io/me" })).toBe("");
+  await until(() => asked.length > 0);
+  expect(asked[0]!["X-Token"]).toBe("test-not-a-real-key");
+});
 
 onBoth(
   "a credential is kept sealed, taken to its host unseen, checked, and changed by its member alone",
@@ -870,78 +868,72 @@ pgTest("a change the app's own SQL made that couldn't be worked out is worked ou
   expect((await cells(1)).f).toBe(5);
 });
 
-pgTest(
-  "a server that takes up the sources has all that was committed, heard of or not (review 097, finding 2)",
-  async () => {
-    const asked: number[] = [];
-    const clocks = [ticking(), ticking()];
-    const { a, b, schema } = await two((n) => ({
-      timers: clocks[n]!.timers,
-      net: { lookup: at, fetch: () => (asked.push(n), Promise.resolve(Response.json(1))) },
-    }));
-    // written, and no server told of it
-    const unheard = (text: string) =>
-      sql.begin(async (tx) => {
-        await tx.unsafe(`set local search_path to "${schema}"; set local catboat.in_write = '1'`);
-        await tx.unsafe(text);
-      });
-    const rate = JSON.stringify({ kind: "fetch", url: "https://q.example/", every: 60_000, into: "~/rate" });
-    await unheard(`insert into catboat_cell (member, path, value) values (1, 'sources/rate', '${rate}')`);
-    await unheard(`update catboat_compute_lead set until = 0`);
-    clocks[1]!.tick(20_000);
-    await until(() => asked.length, "the second runs what it hadn't heard of");
-    expect(asked).toEqual([1]);
-    // the first, told at its next turn that another has them, takes them again as soon as they are let go
-    clocks[0]!.tick(20_000);
-    await Bun.sleep(30);
-    const lead = async () =>
-      ((await sql.unsafe(`select instance from "${schema}".catboat_compute_lead`)) as { instance: string }[])[0]
-        ?.instance;
-    expect(await lead()).toBe(b.store.instance);
-    await a.store.mutate((tx) => tx`update catboat_compute_lead set until = 0`);
-    await until(async () => (await lead()) === a.store.instance, "the first has them again");
-  },
-);
-
-pgTest(
-  "a server that takes up the sources works out first what the app's SQL changed (review 098, finding 3)",
-  async () => {
-    const posted: string[] = [];
-    const clocks = [ticking(), ticking()];
-    const { a, b, schema } = await two((n) => ({
-      timers: clocks[n]!.timers,
-      net: {
-        lookup: at,
-        fetch: (_, init) => (n && posted.push(init.body as string), Promise.resolve(Response.json("done"))),
-      },
-    }));
-    expect(
-      await a.credential(1, null, { name: "k", host: "a.example", header: "X-K", value: "test-not-a-real-key" }),
-    ).toBe("");
-    expect(await a.credential(1, "k", { posts: true })).toBe("");
-    expect(await a.add(1, { name: "x", json: "1" })).toBe("");
-    expect(await a.add(1, { name: "ask", formula: "{~/x} * 10" })).toBe("");
-    // changed by the app's own SQL, and the server that was to work it out ended first; nobody is told
-    const post = JSON.stringify({
-      kind: "post",
-      url: "https://a.example/",
-      from: "~/ask",
-      into: "~/answer",
-      credential: "k",
-    });
-    await sql.begin(async (tx) => {
+pgTest("a server that takes up the sources has all that was committed, heard of or not", async () => {
+  const asked: number[] = [];
+  const clocks = [ticking(), ticking()];
+  const { a, b, schema } = await two((n) => ({
+    timers: clocks[n]!.timers,
+    net: { lookup: at, fetch: () => (asked.push(n), Promise.resolve(Response.json(1))) },
+  }));
+  // written, and no server told of it
+  const unheard = (text: string) =>
+    sql.begin(async (tx) => {
       await tx.unsafe(`set local search_path to "${schema}"; set local catboat.in_write = '1'`);
-      await tx.unsafe(`insert into catboat_cell (member, path, value) values (1, 'sources/post', '${post}')`);
-      await tx.unsafe(`update catboat_cell set value = '2' where member = 1 and path = 'x'`);
-      await tx.unsafe(`update catboat_compute_lead set until = 0`);
+      await tx.unsafe(text);
     });
-    clocks[1]!.tick(20_000);
-    await until(() => posted.length, "the second posts it");
-    await until(async () => (await b.cells(1)).ask === 20, "it is worked out");
-    await Bun.sleep(50);
-    expect(posted).toEqual(["20"]);
-  },
-);
+  const rate = JSON.stringify({ kind: "fetch", url: "https://q.example/", every: 60_000, into: "~/rate" });
+  await unheard(`insert into catboat_cell (member, path, value) values (1, 'sources/rate', '${rate}')`);
+  await unheard(`update catboat_compute_lead set until = 0`);
+  clocks[1]!.tick(20_000);
+  await until(() => asked.length, "the second runs what it hadn't heard of");
+  expect(asked).toEqual([1]);
+  // the first, told at its next turn that another has them, takes them again as soon as they are let go
+  clocks[0]!.tick(20_000);
+  await Bun.sleep(30);
+  const lead = async () =>
+    ((await sql.unsafe(`select instance from "${schema}".catboat_compute_lead`)) as { instance: string }[])[0]
+      ?.instance;
+  expect(await lead()).toBe(b.store.instance);
+  await a.store.mutate((tx) => tx`update catboat_compute_lead set until = 0`);
+  await until(async () => (await lead()) === a.store.instance, "the first has them again");
+});
+
+pgTest("a server that takes up the sources works out first what the app's SQL changed", async () => {
+  const posted: string[] = [];
+  const clocks = [ticking(), ticking()];
+  const { a, b, schema } = await two((n) => ({
+    timers: clocks[n]!.timers,
+    net: {
+      lookup: at,
+      fetch: (_, init) => (n && posted.push(init.body as string), Promise.resolve(Response.json("done"))),
+    },
+  }));
+  expect(
+    await a.credential(1, null, { name: "k", host: "a.example", header: "X-K", value: "test-not-a-real-key" }),
+  ).toBe("");
+  expect(await a.credential(1, "k", { posts: true })).toBe("");
+  expect(await a.add(1, { name: "x", json: "1" })).toBe("");
+  expect(await a.add(1, { name: "ask", formula: "{~/x} * 10" })).toBe("");
+  // changed by the app's own SQL, and the server that was to work it out ended first; nobody is told
+  const post = JSON.stringify({
+    kind: "post",
+    url: "https://a.example/",
+    from: "~/ask",
+    into: "~/answer",
+    credential: "k",
+  });
+  await sql.begin(async (tx) => {
+    await tx.unsafe(`set local search_path to "${schema}"; set local catboat.in_write = '1'`);
+    await tx.unsafe(`insert into catboat_cell (member, path, value) values (1, 'sources/post', '${post}')`);
+    await tx.unsafe(`update catboat_cell set value = '2' where member = 1 and path = 'x'`);
+    await tx.unsafe(`update catboat_compute_lead set until = 0`);
+  });
+  clocks[1]!.tick(20_000);
+  await until(() => posted.length, "the second posts it");
+  await until(async () => (await b.cells(1)).ask === 20, "it is worked out");
+  await Bun.sleep(50);
+  expect(posted).toEqual(["20"]);
+});
 
 pgTest("a server stopped as it takes up the sources begins none", async () => {
   const asked: number[] = [];

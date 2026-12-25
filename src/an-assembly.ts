@@ -1,15 +1,13 @@
 // An assembly waiting, drawn: one row, for the page of an app grown from blank (`catboat/assemblies`). Preview opens
-// the page as it would be with the assembly, in an opaque-origin `<iframe sandbox="allow-scripts allow-forms">`
-// locked down with a strict Content Security Policy (todo 243): its scripts and library modules come only from this
-// server's `/_catboat/` and `/code/` routes via a SHA-256-hashed import map (computed synchronously without requiring
-// a secure context, review 056 finding 8), a worker starts only from a Blob of the frame's own making
-// (`worker-src blob:`, todo 314), stylesheets load by `<link>` (todo 272), images/media load only from
-// `/file/` or `data:`, and programmatic requests and forms (`connect-src 'none'`, `form-action 'none'`) are blocked.
-// It is held by a document of catboat's own that lets it be sent nowhere (`frame-src 'none'`), and a draft that tries to
-// navigate closes Preview (`confined`; review 060). What a frame can still reach is in docs/deferred.md, P. The frame's
-// socket is relayed through this page (`src/frame.ts`) bound to a per-draw nonce (review 056, finding 7), backed by an
-// isolated in-memory copy of the store. Pending store trials show progress until settled (todo 258).
+// the page as it would be with the assembly, in an opaque-origin `<iframe sandbox="allow-scripts allow-forms">` with a
+// strict Content Security Policy: its scripts and library modules come only from this server's `/_catboat/` and
+// `/code/` routes, by an import map said by its hash; a worker starts only from a Blob of the frame's own making;
+// stylesheets load by `<link>`; images and media only from `/file/` or `data:`; and requests and forms go nowhere.
+// It is held by a document of catboat's own that lets it be sent nowhere, and a draft that tries to navigate closes
+// Preview (`confined`). What a frame can still reach is in docs/deferred.md, P. The frame's socket is relayed through
+// this page (`src/frame.ts`), and a copy of the store in memory answers it.
 import type { CatboatDoc } from "./catboat-doc.ts";
+import { pagesIn } from "./code.ts";
 import { PUBLIC_MODULES } from "./public-modules.ts";
 import { RUNS } from "./series.ts";
 import { sha256Base64 } from "./sha256.ts";
@@ -56,19 +54,12 @@ function account(code: Record<string, string>, replaces: Record<string, string>)
   )
     .filter(([, them]) => them.length)
     .map(([does, them]) => `${does} ${them.join("; ")}.`)
-    .concat(pagesIn(code).map((at) => (at === "/" ? "" : `Its page is at ${at}.`)))
+    .concat(pagesIn(kept).map((at) => (at === "/" ? "" : `Its page is at ${at}.`)))
     .concat(needs(code), reaches(code))
     .filter(Boolean)
     .join(" ")
     .trim();
 }
-
-/** The paths of the pages some code draws: `chat-page.js` draws `/chat`, and `home-page.js` draws `/` (`page`, `src/code.ts`). */
-const pagesIn = (code: Record<string, string>) =>
-  Object.keys(code).flatMap((name) => {
-    const at = code[name] && /^([a-z][a-z0-9-]*)-page\.js$/.exec(name)?.[1];
-    return at ? (at === "home" ? "/" : `/${at}`) : [];
-  });
 
 /** What its SQL reaches past what each member is shown, in words, for whoever approves it to weigh: every member's cells,
  * shared or not; what each has changed, in every doc; and what is kept sealed, a credential or a sign-in link, which SQL that runs in the store can open. */
@@ -126,16 +117,15 @@ function needs(code: Record<string, string>) {
 
 const escapeAttr = (s: string) => s.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
 
-/** Absolute URLs of this page's external stylesheets (`<link rel="stylesheet">`), loaded directly by `<link>` in the
- * preview frame instead of copying CSS rules as text (todo 272). */
+/** This page's stylesheets, as links by their whole addresses, for the preview frame to load as it does. */
 const stylesheetLinks = () =>
   [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href]')]
     .map((el) => new URL(el.getAttribute("href")!, location.href).href)
     .map((href) => `<link rel="stylesheet" href="${escapeAttr(href)}">`)
     .join("");
 
-/** Build the preview frame's import map JSON (absolute URLs because `srcdoc` has an opaque origin) and its SHA-256
- * CSP hash so `script-src` needs neither `'unsafe-inline'` nor `'unsafe-eval'` (todos 243, 248, 272). */
+/** The preview frame's import map (whole addresses, as `srcdoc` has an opaque origin), and its hash, so `script-src`
+ * needs neither `'unsafe-inline'` nor `'unsafe-eval'`. */
 function importMapFor(origin: string) {
   const json = JSON.stringify({
     imports: Object.fromEntries(PUBLIC_MODULES.map((m) => [`catboat/${m}`, `${origin}/_catboat/${m}.js`])),
@@ -163,7 +153,7 @@ const confined = (page: string) =>
   `</script></head><body><iframe sandbox="allow-scripts allow-forms" title="The page, with this assembly" ` +
   `srcdoc="${escapeAttr(page)}"></iframe></body></html>`;
 
-/** Wait this long for the preview frame to boot, and after boot before offering Preview again if `ran` hasn't arrived. */
+/** How long the preview frame has to boot, and then to say that it ran before Preview is offered again. */
 const START_MS = 10_000;
 let drawSeq = 0;
 
@@ -178,21 +168,21 @@ export class AnAssembly extends Thing {
   #frame = this.$<HTMLIFrameElement>("page");
   /** Approve in the row, and in the frame's bar. */
   readonly #approves = [...this.root.querySelectorAll<HTMLButtonElement>(`[part~="approve"]`)];
-  /** The doc it was tried from: taken off the page, it is in none, and the copy is let go by it (review 023). */
+  /** The doc it was tried from: taken off the page, it is in none, and the copy is let go by it. */
   #from: CatboatDoc | null = null;
-  /** The draft, app version, page path, per-draw channel nonce, and server expiry timestamp for the currently mounted
-   * preview frame (review 056, finding 7; todo 301; review 065 finding 6). */
+  /** What the frame shows: the draft, on which version of the app, and the page by its path; its draw's own mark, which
+   * each message to it and from it has; when its copy ends; and whether it has booted. */
   #shown?: { draft: number; version: number; page: string; draw: string; expiresAt?: number; booted?: boolean };
   /** The page Preview draws, by its path, of those it draws: this one if it is among them, till another is chosen. */
   readonly #at = this.$<HTMLSelectElement>("at");
-  /** True while the dialog is open and waiting for the current draft's store trial to finish (todo 258). */
+  /** Whether Preview is open and waits for the draft's trial on a copy of the store. */
   #waiting = false;
-  /** Startup timer waiting for the preview frame to boot, then to report `ran` (todos 315, 320). */
+  /** Waits for the preview frame to boot, and then to say that it ran. */
   #startTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
     super(display);
-    // Approve names what the person was shown, never what has come since (review 040, todo 287)
+    // Approve names what the person was shown, never what has come since
     const [listed, framed] = this.#approves;
     // held back until it is previewed on the app as it is, the list's Approve says so, and a tap opens Preview,
     // where it is approved
@@ -216,7 +206,7 @@ export class AnAssembly extends Thing {
     this.$<HTMLButtonElement>("agent-toggle").popoverTargetElement = this.$("agent");
     // the ID is words to read and select, with a button named for what it does at their end: a click on either
     // copies it, and the panel says so, or that it couldn't be (no clipboard on plain HTTP, or the browser refuses),
-    // since a notice at the page's top is behind Preview (review 067, finding 2)
+    // since a notice at the page's top is behind Preview
     this.$("trial-row").addEventListener("click", () => {
       void (
         navigator.clipboard?.writeText(this.$("trial").textContent) ?? Promise.reject(new Error("no clipboard"))
@@ -232,18 +222,18 @@ export class AnAssembly extends Thing {
   }
   protected override changed(name: string, was: string | null, now: string | null) {
     if (!this.#dialog.open) return;
-    // written again while open: shut the old copy and either wait for the new store trial or draw anew (todo 258, review 041)
+    // written again while open: the old copy is shut, and the new draft waits for its trial, or is drawn
     if (name === "draft" && was != null && was !== now) return void this.draw();
     // another approved while open: what the frame shows is an app that is no longer
     if (name === "version" && this.#shown && this.#shown.version !== this.#now()) return void this.#gone();
-    // store trial finished while preview was waiting: draw the frame (or show its failure) now (todo 258)
+    // its trial is done: it is drawn, or why it fails is said
     if ((name === "tested" || name === "fails") && this.#waiting && this.field("tested") != null) this.draw();
   }
   render() {
     const [by, via] = [this.field("by") ?? "", this.field("via")];
     const [code, replaces] = [this.#map("code"), this.#map("replaces")];
     const names = Object.keys(code);
-    this.#offers(pagesIn(code));
+    this.#offers();
     this.$("words").textContent = this.$("trying-words").textContent = this.field("says") || names.join(", ");
     this.$("whose").textContent = via ? `${by}, by ${via}` : by;
     // each said where there is something to say, and taking no line where there isn't
@@ -262,7 +252,7 @@ export class AnAssembly extends Thing {
     this.$("asked").textContent = asked.join("\n");
     this.$("lines").textContent = names.map((name) => `── ${name}\n${code[name] || "(it is taken away)"}`).join("\n\n");
     // pending or failed can't be approved, as `tested` says; behind or edited without a preview on the current
-    // version is previewed first, as the button itself says (todos 258, 299; review 056)
+    // version is previewed first, as the button itself says
     const listed = this.#approves[0]!;
     listed.disabled = this.field("tested") == null || this.yes("fails");
     const held = !listed.disabled && this.#held();
@@ -282,7 +272,9 @@ export class AnAssembly extends Thing {
     }
   }
   /** The pages it draws, offered in Preview where there are more than one. */
-  #offers(pages: string[]) {
+  #offers() {
+    const code = this.#map("code");
+    const pages = pagesIn(Object.keys(code).filter((n) => code[n]));
     const at = this.#at;
     const chosen = at.hidden ? "" : at.value;
     at.hidden = pages.length < 2;
@@ -290,10 +282,6 @@ export class AnAssembly extends Thing {
     const shown = [chosen, location.pathname].find((page) => pages.includes(page));
     at.replaceChildren(...pages.map((page) => Object.assign(document.createElement("option"), { textContent: page })));
     at.value = shown ?? pages[0] ?? "";
-  }
-  /** The page Preview draws, by its path: the one chosen, or, where it draws none, this one. */
-  #page() {
-    return this.#at.value || location.pathname;
   }
   /** This assembly's numeric key. */
   #key() {
@@ -308,13 +296,9 @@ export class AnAssembly extends Thing {
   #behind() {
     return this.number("against") !== this.#now();
   }
-  /** Whether approval requires previewing this draft on the app as it is (moved on, or edited past draft 1). */
-  #needsPreview() {
-    return this.#behind() || Number(this.field("draft")) > 1;
-  }
-  /** Whether it is approved only once it has been previewed on the app as it is. */
+  /** Whether it is approved only once it has been previewed on the app as it is: the app has moved on, or it was edited. */
   #held() {
-    return this.#needsPreview() && !this.#seen();
+    return (this.#behind() || Number(this.field("draft")) > 1) && !this.#seen();
   }
   #seen() {
     return this.number("seen") === this.#now();
@@ -343,8 +327,7 @@ export class AnAssembly extends Thing {
   }
 
   /** What the frame says, said on this page's socket as this assembly's; and what is said back, passed to it.
-   * Both directions bind to `#shown.draw` so queued messages from a prior draw or navigated document are dropped
-   * (review 056, finding 7). */
+   * Each has its draw's own mark, so one still queued from an earlier draw is dropped. */
   readonly #heard = (
     e: MessageEvent<
       | { draw?: string; say?: Record<string, unknown>; booted?: number; ran?: string[]; order?: string[] }
@@ -356,11 +339,8 @@ export class AnAssembly extends Thing {
     if (!shown || e.source !== this.#frame.contentWindow || e.data?.draw !== shown.draw) return;
     if (e.data.booted && !shown.booted && shown.version === this.#now()) {
       shown.booted = true;
-      this.#stopStart();
-      this.#startTimer = setTimeout(() => {
-        this.$("ran").textContent = "Preview is taking a while…";
-        this.$("again").hidden = false;
-      }, START_MS);
+      clearTimeout(this.#startTimer);
+      this.#startTimer = setTimeout(() => this.#says("Preview is taking a while…", "ran", true), START_MS);
     }
     // that it was seen, or is shut, is Preview's own to say
     if (e.data.say != null) void this.doc.say({ ...e.data.say, try: this.#key(), seen: undefined, shut: undefined });
@@ -368,21 +348,18 @@ export class AnAssembly extends Thing {
     // that is no longer, it is not heard
     if (Array.isArray(e.data.ran) && shown.version === this.#now()) {
       shown.booted = true;
-      this.#stopStart();
-      this.$("again").hidden = true;
+      clearTimeout(this.#startTimer);
       const fails = e.data.ran.length > 0;
-      this.#approves[1]!.disabled = fails;
       if (!fails) void this.doc.say({ try: this.#key(), seen: 1 });
       const order: string[] = Array.isArray(e.data.order) ? e.data.order : [];
-      this.$("ran").textContent = [
+      const said = [
         fails
           ? `It fails: ${e.data.ran.join("; ")}`
           : `It runs on the page${shown.page === location.pathname ? "" : ` at ${shown.page}`}`,
         ...(order.length ? [`Its scripts loaded in plan order: ${order.join(", ")}`] : []),
-      ]
-        .map((said) => `${said}.`)
-        .join(" ");
-      this.$("ran").setAttribute("part", fails ? "ran fails" : "ran");
+      ];
+      this.#says(said.map((words) => `${words}.`).join(" "), fails ? "ran fails" : "ran");
+      this.#approves[1]!.disabled = fails;
     }
   };
   readonly #told = (e: Event) => {
@@ -413,7 +390,7 @@ export class AnAssembly extends Thing {
 
   /** A click in the frame is the frame's own, and the browser closes no panel of this page for it: the page's
    * window loses the keys to the frame instead, and the Agent panel goes then. Lost to another window (to paste
-   * the ID where the agent is), the panel stays (review 067, finding 3). */
+   * the ID where the agent is), the panel stays. */
   readonly #away = () => this.root.activeElement === this.#frame && this.#shut();
   /** The Agent panel, shut if it is open. */
   #shut() {
@@ -421,7 +398,7 @@ export class AnAssembly extends Thing {
     if (panel.matches(":popover-open")) panel.hidePopover();
   }
   /** The trial ID the Agent panel gives. With none (not yet said, or its copy ended), Agent isn't offered, and its
-   * panel is shut and says nothing of an earlier copy (review 067, finding 1). */
+   * panel is shut and says nothing of an earlier copy. */
   #trial(id: string) {
     this.$("trial").textContent = id;
     this.$("copied").textContent = "";
@@ -429,16 +406,18 @@ export class AnAssembly extends Thing {
     if (!id) this.#shut();
   }
 
-  /** Cancel the frame startup timer if one is pending. */
-  #stopStart() {
-    clearTimeout(this.#startTimer);
-    this.#startTimer = undefined;
+  /** Say how Preview goes, or why it fails, in its bar: with Approve held back there till the page is said to run, and
+   * Preview offered again, or not. */
+  #says(words: string, how: "ran" | "ran fails" = "ran", again = false) {
+    this.$("ran").textContent = words;
+    this.$("ran").setAttribute("part", how);
+    this.$("again").hidden = !again;
+    this.#approves[1]!.disabled = true;
   }
 
-  /** Release any currently drawn preview copy, invalidate its draw channel, and take its frame away for an empty one, or
-   * for one that draws `page`. */
+  /** Let the copy it was drawn from go, and take its frame away for an empty one, or for one that draws `page`. */
   #refill(page?: string) {
-    this.#stopStart();
+    clearTimeout(this.#startTimer);
     this.#trial("");
     this.#shown = undefined;
     if (this.#frame.srcdoc) void this.#from?.say({ try: this.#key(), shut: 1 });
@@ -447,7 +426,7 @@ export class AnAssembly extends Thing {
     frame.removeAttribute("srcdoc");
     if (page !== undefined) {
       frame.srcdoc = page;
-      // any load after its first means the draft tried to navigate its frame (`confined`): tear down (review 060, finding 3)
+      // a load after its first means the draft tried to leave it (`confined`)
       frame.addEventListener("load", () => frame.addEventListener("load", () => this.#navigated()), { once: true });
     }
     this.#frame.replaceWith(frame);
@@ -456,10 +435,7 @@ export class AnAssembly extends Thing {
   #navigated() {
     if (!this.#shown) return;
     this.#refill();
-    this.#approves[1]!.disabled = true;
-    this.$("ran").textContent = "Preview closed: the draft navigated away.";
-    this.$("ran").setAttribute("part", "ran fails");
-    this.$("again").hidden = false;
+    this.#says("Preview closed: the draft navigated away.", "ran fails", true);
   }
 
   /** Open the page with this assembly, in its frame. */
@@ -471,34 +447,19 @@ export class AnAssembly extends Thing {
     this.#dialog.showModal();
     this.draw();
   }
-  /** Draw the frame anew: waits while the store trial is pending (todo 258), reports a failed trial without opening
-   * a broken frame, and otherwise builds a CSP-locked srcdoc with `<link>` stylesheets, a synchronously hashed import
-   * map, a per-draw nonce, and `/_catboat/frame.js` (todos 243, 248, 272; review 056). */
+  /** Draw the frame anew, once the draft's trial has passed; till then, or where it failed, say so. */
   draw() {
-    this.$("again").hidden = true;
     const tested = this.field("tested");
-    if (tested == null) {
+    this.#waiting = tested == null;
+    if (tested == null || this.yes("fails")) {
       this.#refill();
-      this.#waiting = true;
-      this.#approves[1]!.disabled = true;
-      this.$("ran").textContent = "Testing on a copy of the store…";
-      this.$("ran").setAttribute("part", "ran");
+      this.#says(tested ?? "Testing on a copy of the store…", tested == null ? "ran" : "ran fails");
       return;
     }
-    if (this.yes("fails")) {
-      this.#refill();
-      this.#waiting = false;
-      this.#approves[1]!.disabled = true;
-      this.$("ran").textContent = tested;
-      this.$("ran").setAttribute("part", "ran fails");
-      return;
-    }
-    this.#waiting = false;
-    // written again with other pages, it is drawn before `render`: the page is one of those it has now (todo 462)
-    this.#offers(pagesIn(this.#map("code")));
-    const at = this.#page();
-    this.$("ran").textContent = "Running it…";
-    this.$("ran").setAttribute("part", "ran");
+    // written again with other pages, it is drawn before `render`: the page is one of those it has now
+    this.#offers();
+    // the page chosen, or, where it draws none, this one
+    const at = this.#at.value || location.pathname;
     const draw = `${++drawSeq}-${Math.random().toString(36).slice(2, 10)}`;
     const origin = location.origin;
     const { json, hash } = importMapFor(origin);
@@ -506,7 +467,7 @@ export class AnAssembly extends Thing {
       `default-src 'none'`,
       // and a code cell's runner (`series`): its frame, written in, takes this policy as well as its own
       `script-src ${origin}/_catboat/ ${origin}/code/ 'sha256-${hash}' '${RUNS}'`,
-      // a web component's worker: the frame's origin is its own, so one is started from a Blob alone (todo 314)
+      // a web component's worker: the frame's origin is its own, so one is started from a Blob alone
       `worker-src blob:`,
       `style-src ${origin} 'unsafe-inline'`,
       `img-src ${origin}/file/ data:`,
@@ -525,37 +486,33 @@ export class AnAssembly extends Thing {
     );
     this.#refill(page);
     this.#shown = { draft: this.number("draft") ?? 1, version: this.#now(), page: at, draw };
-    this.#approves[1]!.disabled = true;
+    this.#says("Running it…");
     this.#startTimer = setTimeout(() => {
       this.#refill();
-      this.#approves[1]!.disabled = true;
-      this.$("ran").textContent =
-        "Preview didn’t start. If it doesn’t again, this browser may not let a frame reach the app: open this page in another.";
-      this.$("ran").setAttribute("part", "ran fails");
-      this.$("again").hidden = false;
+      this.#says(
+        "Preview didn’t start. If it doesn’t again, this browser may not let a frame reach the app: open this page in another.",
+        "ran fails",
+        true,
+      );
     }, START_MS);
   }
   /** Another approved since it was drawn: what it shows is an app that is no longer, and isn't approved from here.
    * Previewed again, it is drawn anew, from a copy of the app as it is. */
   #gone() {
-    this.#stopStart();
+    clearTimeout(this.#startTimer);
     this.#trial("");
-    this.#approves[1]!.disabled = true;
-    this.$("ran").textContent =
-      "Another assembly has been approved since this was drawn. Preview again to see it on the app as it is: what you did here goes.";
-    this.$("ran").setAttribute("part", "ran fails");
-    this.$("again").hidden = false;
+    this.#says(
+      "Another assembly has been approved since this was drawn. Preview again to see it on the app as it is: what you did here goes.",
+      "ran fails",
+      true,
+    );
   }
-  /** The preview's copy ended (todo 301, review 065 finding 6): show the server's reason (or the fallback when
-   * caught client-side) and offer a fresh preview from live. */
+  /** Its copy has had its time, as the server says, or as this page finds when it is approved there. */
   #expired(words = "This preview ended. Preview again from live to open a fresh copy: what you did here goes.") {
-    this.#stopStart();
+    clearTimeout(this.#startTimer);
     this.#shown = undefined;
     this.#trial("");
-    this.#approves[1]!.disabled = true;
-    this.$("ran").textContent = words;
-    this.$("ran").setAttribute("part", "ran fails");
-    this.$("again").hidden = false;
+    this.#says(words, "ran fails", true);
   }
   /** Closed: nothing more is said to it, or for it, and the copy it was drawn from goes. */
   hide() {

@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, expect, spyOn, test } from "bun:test";
 
 import { catboat, OPEN } from "catboat";
-import { forward, has } from "catboat/forward";
+import { has, migrations } from "catboat/migrations";
 import { seals } from "catboat/seal";
 
 import { lists } from "../../examples/lists/server.ts";
@@ -338,7 +338,7 @@ test("a write goes through the document, and those who can read it hear it", asy
     kind: "a-share",
     key: samId,
     fields: { name: "Sam", mine: 1, colour: 2 },
-    // who it's shared with stands before its items, as it is drawn (todo 11)
+    // who it's shared with stands before its items, as it is drawn
     after: ["the-list", 1],
   });
   // each new in the list says where it goes there: the list first, and each after the one before it, but the last
@@ -612,10 +612,10 @@ test("an agent comes through the door by a link of its member's own", async () =
   });
   expect(await edit({ key: milk.key, fields: { text: "" } })).toEqual({ no: "an item needs words" });
   expect(await edit({ fields: { text: "not an add" } })).toEqual({ no: "edit_thing needs key" });
-  // the words from before key and fields (todo 91) are no tool's: an edit by them is never an add
+  // the words from before key and fields are no tool's: an edit by them is never an add
   expect(await edit({ id: milk.key, body: { text: "not an add" } })).toEqual({ no: "edit_thing needs key" });
   expect(await claude.call("read_doc", { doc: 7 })).toEqual({ no: "a doc is named in words" });
-  // a doc with no view is no doc; one whose view has nothing for you is empty (todo 28)
+  // a doc with no view is no doc; one whose view has nothing for you is empty
   expect(await claude.call("read_doc", { doc: "note/1" })).toEqual({ no: "no doc called note/1: see list_docs" });
   expect(await claude.call("add_thing", { doc: "../lists", kind: "a-list", fields: {} })).toEqual({
     no: "no doc called ../lists: see list_docs",
@@ -623,7 +623,7 @@ test("an agent comes through the door by a link of its member's own", async () =
   expect(await claude.call("read_doc", { doc: "list/999" })).toEqual([]);
   expect(await claude.call("lift_thing")).toEqual({ no: "no tool called lift_thing" });
   // an app's own refusal is its own, whatever its words: the door knows a write that wrote nothing by what it is,
-  // not by its words (todo 81)
+  // not by its words
   db.run(`create view doc_quiet (who, doc, kind, key, fields) as select who, 'quiet', 'a-hush', 1, '{}' from asks;
     create trigger hush instead of insert on doc_quiet begin select raise(abort, 'nothing changed'); end;`);
   expect(await claude.call("add_thing", { doc: "quiet", kind: "a-hush", fields: {} })).toEqual({
@@ -654,7 +654,7 @@ test("an agent comes through the door by a link of its member's own", async () =
   const [mine] = await claude.call("add_thing", { doc: "lists", kind: "a-list", fields: { name: "By claude" } });
   expect(mine.fields).toEqual({ name: "By claude", by: "Peter", mine: 1, colour: 1 });
   expect((await peter.next())[0]!.fields).toEqual(mine.fields); // Peter's page hears it, as his own
-  // it names nobody, not even Peter, and removes nobody, though Peter may (todo 13)
+  // it names nobody, not even Peter, and removes nobody, though Peter may
   expect(seen.map((t: Said) => t.fields!.yours)).toEqual([0, 0]);
   expect(await members("a-member", { name: "Samantha" }, 2)).toEqual({ no: "an agent doesn't name members" });
   expect(await members("a-member", { name: "Pete" }, 1)).toEqual({ no: "an agent doesn't name members" });
@@ -665,7 +665,7 @@ test("an agent comes through the door by a link of its member's own", async () =
     no: "nothing changed: it is already so, or those fields are read, not written",
   });
 
-  // the link taken away, the door is shut; a new link after it never reuses its id (todo 245)
+  // the link taken away, the door is shut; a new link after it never reuses its id
   const deletedId = link.key;
   const gone = { doc: "members", kind: "a-link", key: link.key, fields: null };
   expect(await peter.say(gone)).toEqual(gone);
@@ -787,12 +787,6 @@ test("a store from before agents had a who of their own, or links were sealed, i
   expect(db.query(`select agent, said from member where id = 2`).get()).toEqual({ agent: 0, said: "{}" });
   // and it says how far it has come
   expect(db.query(`select name from catboat_forward order by rowid`).all()).toEqual([
-    { name: "a kept file says since when nothing holds it" },
-    { name: "catboat's own file tables are catboat_file and catboat_sweeping" },
-    { name: "catboat's file tables" },
-    { name: "an item may hold a file" },
-    { name: "an item's file points at catboat_file" },
-    { name: "lists tables" },
     { name: "catboat's undo table" },
     { name: "catboat's undo: whose a step was" },
     { name: "links are kept in member_link" },
@@ -802,6 +796,10 @@ test("a store from before agents had a who of their own, or links were sealed, i
     { name: "a link may have an end" },
     { name: "sessions track last use and public id, and store records auth mode" },
     { name: "a store's sign-in says how long a session lasts" },
+    { name: "lists" },
+    { name: "a kept file says since when nothing holds it" },
+    { name: "catboat's own file tables are catboat_file and catboat_sweeping" },
+    { name: "catboat's file tables" },
   ]);
 });
 
@@ -877,7 +875,7 @@ test("a link made for an agent may have an end", async () => {
     until: null,
   });
   expect(await greets(anew.fields!.path)).toBe("catboat");
-  // and says which version it is, as package.json does (review 024)
+  // and says which version it is, as package.json does
   expect((await agent(anew.fields!.path).rpc("initialize")).result.serverInfo).toEqual({
     name: "catboat",
     version: (await import("../../package.json")).version,
@@ -958,7 +956,7 @@ test("a store is brought forward a step at a time: each run once, kept with its 
   const old = new Database(":memory:");
   old.run(`create table thing (id integer primary key, name)`);
   old.run(`insert into thing (name) values ('one')`);
-  const step = forward(old);
+  const step = migrations(old);
   let runs = 0;
   const steps = () => {
     step("a thing has a colour", `alter table thing add column colour default 'red'`);
@@ -998,8 +996,8 @@ test("a store is brought forward a step at a time: each run once, kept with its 
 
   // a new store has every step too, in order, each once: one that asks the store's shape does nothing there
   const fresh = new Database(":memory:");
-  const first = forward(fresh);
-  const second = forward(fresh); // an app's own, and the members' after it: one record for both
+  const first = migrations(fresh);
+  const second = migrations(fresh); // an app's own, and the members' after it: one record for both
   first("a thing has a colour", () => {
     if (has(fresh, "thing") && !has(fresh, "thing", "colour")) fresh.run(`alter table thing add column colour`);
   });
@@ -1035,7 +1033,7 @@ test("a secret is said once for a store: asked again it is the same, and said tw
   expect(plain("values (seal(lower(hex(randomblob(16)))), 1); select unseal(l.token), reseal(x) from t")).toBe(
     "values ((lower(hex(randomblob(16)))), 1); select (l.token), reseal(x) from t",
   );
-  // words that only mention one, in a string or a comment, are kept; one left open ends, as SQLite will say (review 024)
+  // words that only mention one, in a string or a comment, are kept; one left open ends, as SQLite will say
   const kept = `select 'use seal(x) here', "unseal(" -- seal(
   /* unseal( */ from t`;
   expect(plain(kept)).toBe(kept);
@@ -1311,7 +1309,7 @@ test("the page arrives with its documents filled, for its viewer alone, and rev 
   expect(s.html).toContain(`name="Sam"`);
 
   // matching rev: registers open and sends nothing, yet hears what changes after; filled, then opened by its
-  // socket, the doc was asked once (todo 158)
+  // socket, the doc was asked once
   const asks = spyOn(db, "query");
   const filled = await get("foo");
   const fresh = await page("foo");
@@ -1379,7 +1377,7 @@ test("what a query inside a query makes is said to be JSON where another's JSON 
 });
 
 test("an element that gives itself children or attributes as it is made is refused in a page test, as by a browser", async () => {
-  // a browser reports it, and the page has one that does nothing (review 087, finding 9); every page test is held to
+  // a browser reports it, and the page has one that does nothing; every page test is held to
   // it (tests/dom.ts)
   enter("http://localhost/");
   customElements.define(
@@ -1422,15 +1420,14 @@ test("every `bun run` the README and the examples' page tell a visitor to try is
   }
 });
 
-test("a write goes through its own document's view: a pantry's item, ticked, is not a list's (todo 73)", () => {
+test("a write goes through its own document's view: a pantry's item, ticked, is not a list's", () => {
   const db = new Database(":memory:");
   const { fileTables } = require("catboat/files");
   const { members } = require("catboat/members");
-  const tables = require("node:fs").readFileSync(
-    new URL("../../examples/lists/lists.tables.sql", import.meta.url),
+  const sql = require("node:fs").readFileSync(
+    new URL("../../examples/lists/lists.migration.sql", import.meta.url),
     "utf8",
   );
-  const sql = require("node:fs").readFileSync(new URL("../../examples/lists/lists.sql", import.meta.url), "utf8");
   // a second doc whose things are of the same kind as a list's, with a rule of its own
   const pantry = `drop view if exists doc_pantry;
     create view doc_pantry (who, doc, kind, key, fields) as
@@ -1439,7 +1436,7 @@ test("a write goes through its own document's view: a pantry's item, ticked, is 
       update jar set done = new.fields ->> 'done' where id = old.key;
     end;`;
   fileTables(db);
-  db.run(`${tables}\ncreate table if not exists jar (id integer primary key, text, done default 0);`);
+  db.run(`create table if not exists jar (id integer primary key, text, done default 0);`);
   members(db, `${sql}\n${pantry}`, { root: "foo" });
   const s = catboat(db);
   s.write(1, { doc: "lists", kind: "a-list", fields: { name: "Shop" } });
@@ -1462,13 +1459,11 @@ test("three lists open are asked of their own view together, and a name no view 
   await peter.quiet();
 });
 
-test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) and guest-table encryption (todos 259, 261, 263, 266)", async () => {
+test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) and guest-table encryption", async () => {
   const { members } = await import("catboat/members");
   const { mcp } = await import("catboat/mcp");
-  const { assemblies } = await import("catboat/assemblies");
-  const { trail } = await import("catboat/trail");
 
-  // an app's own 1-column `present (who)` table keeps its rows untouched (review 052, finding 2)
+  // an app's own 1-column `present (who)` table keeps its rows untouched
   const oneCol = new Database(":memory:");
   oneCol.run(`create table present (who); insert into present values (1), (2);`);
   members(oneCol, "", { root: "foo" });
@@ -1497,8 +1492,8 @@ test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) a
      create trigger invite instead of insert on doc_present begin
        insert into present (gift) values (new.fields ->> 'gift');
      end;
-     -- no drop view link needed (todo 266): default link is created last if absent;
-     -- reading catboat_session inside link must never attach link-encryption triggers to catboat_session (review 052, finding 6)
+     -- no drop view link needed: default link is created last if absent;
+     -- reading catboat_session inside link must never attach link-encryption triggers to catboat_session
      create view link (token, who, agent) as
        select token, who, agent from member_links where not exists (select 1 from catboat_session where token = 'never')
        union all
@@ -1521,98 +1516,29 @@ test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) a
   expect(() => db.run(`update guest set token = 'plain-guest' where id = 1`)).toThrow("a link is kept encrypted");
   expect(() => db.run(`insert into catboat_session (token, member, made) values ('a-hash', 1, 0)`)).not.toThrow();
 
-  // guest link (agent = 0) opens a page, never /mcp/:link (todo 261)
+  // guest link (agent = 0) opens a page, never /mcp/:link
   const s = catboat(db, "a key");
   expect([s.who("guest-tok"), s.who("guest-tok", true)]).toEqual(["guest/1", null]);
   const server = Bun.serve({ port: 0, routes: { ...s.routes, "/mcp/:token": mcp(s) }, websocket: s.websocket });
   stops.push(() => (server.stop(true), db.close()));
   expect((await fetch(`${server.url}mcp/guest-tok`, { method: "POST", body: "{}" })).status).toBe(404);
 
-  // app migrations or SQL defining any unknown, mixed-case, or malformed `catboat_*` object are refused in words (review 052, finding 5)
-  for (const [label, pre, bad, expected] of [
-    ["table", "create table catboat_x (id integer primary key);", "", `"catboat_x" uses the reserved catboat_ prefix`],
-    ["uppercase table", "create table CATBOAT_X (x);", "", `"CATBOAT_X" uses the reserved catboat_ prefix`],
-    [
-      "wrong-shape owned table",
-      "create table catboat_trail (x);",
-      "",
-      `"catboat_trail" uses the reserved catboat_ prefix`,
-    ],
-    [
-      "wrong-type owned name",
-      "",
-      "create view catboat_file as select 1;",
-      `"catboat_file" uses the reserved catboat_ prefix`,
-    ],
-    ["view", "", "create view catboat_x as select 1;", `"catboat_x" uses the reserved catboat_ prefix`],
-    [
-      "trigger",
-      "",
-      "create trigger catboat_x after insert on member begin select 1; end;",
-      `"catboat_x" uses the reserved catboat_ prefix`,
-    ],
-  ] as const) {
-    const on = new Database(":memory:");
-    if (pre) on.run(pre);
-    expect(() => members(on, bad, { root: "foo" }), label).toThrow(expected);
-    on.close();
-  }
+  // an app may say `link` itself: without what opens a page nobody would get in, so it stops
+  const shut = new Database(":memory:");
+  expect(() =>
+    members(shut, `create view link (token, who) as select token, who from member_links;`, { root: "foo" }),
+  ).toThrow(`"link" does not have the columns catboat expects (token, who, agent)`);
+  shut.close();
 
-  // malformed shared views (`link`, `members`, `approvers`, `auditors`, `trail`) are refused in words (review 052, finding 4)
-  for (const [label, bad, expected] of [
-    [
-      "link",
-      `create view link (token, who, label) as select token, who, null from member_links;`,
-      `"link" does not have the columns catboat expects (token, who, agent)`,
-    ],
-    [
-      "members",
-      `drop view members; create view members (x) as select 1;`,
-      `"members" does not have the columns catboat expects (who, doc, kind, key, fields)`,
-    ],
-    [
-      "approvers",
-      `create view approvers (x) as select 1;`,
-      `"approvers" does not have the columns catboat expects (member)`,
-    ],
-    [
-      "auditors",
-      `create view auditors (x) as select 1;`,
-      `"auditors" does not have the columns catboat expects (member)`,
-    ],
-    [
-      "trail",
-      `create view trail (x) as select 1;`,
-      `"trail" does not have the columns catboat expects (who, doc, kind, key, fields, sort)`,
-    ],
-  ] as const) {
-    const on = new Database(":memory:");
-    expect(() => members(on, bad, { root: "foo" }), label).toThrow(expected);
-    on.close();
-  }
-
-  // malformed approvers/auditors with modules enabled are also caught at startup
-  const modDb = new Database(":memory:");
-  const aMod = assemblies(modDb, `create view approvers (x) as select 1;`);
-  const tMod = trail(modDb, aMod.sql);
-  expect(() => members(modDb, tMod.sql, { root: "foo" })).toThrow(
-    `"approvers" does not have the columns catboat expects (member)`,
-  );
-  modDb.close();
-
-  // bare catboat() without a provider checks `link (token, who, agent)` in words (review 052, finding 4)
+  // bare catboat() without a provider checks `link (token, who, agent)` in words
   const bare = new Database(":memory:");
   bare.run(`create view link (token, who, label) as select 't', 1, null`);
   expect(() => catboat(bare)).toThrow(`"link" does not have the columns catboat expects (token, who, agent)`);
   bare.close();
 });
 
-test("every-start SQL accepts only persistent views and triggers (including complex trigger bodies) and refuses tables, indexes, temp objects and DML (todo 265, reviews 046 & 053)", async () => {
+test("an assembly's `.sql` holds views and triggers alone, since it is run at every start; its tables and rows are its migration's", async () => {
   const { remade, statements } = await import("../../src/sql.ts");
-  const { app } = await import("catboat/app");
-  const { members } = await import("catboat/members");
-  const { trail } = await import("catboat/trail");
-  const { assemblies } = await import("catboat/assemblies");
 
   // valid every-start SQL: persistent views, triggers with DML/raise/case..end/comments, drops, final trigger without `;`
   const valid = `
@@ -1679,33 +1605,81 @@ test("every-start SQL accepts only persistent views and triggers (including comp
       `app.sql: only views and triggers run at every start, not \`${bad}\`: put tables, indexes and seeds in a run-once migration`,
     );
   }
-  // main-qualified views and triggers are allowed and remade cleanly (review 054, finding 8)
+  // main-qualified views and triggers are allowed and remade cleanly
   expect(remade('create view main.ok as select 1; create view if not exists "main".ok2 as select 2;')).toContain(
     "main.ok",
   );
-  // unclosed quotes, bracketed identifiers, and block comments are refused (review 054, finding 6)
+  // unclosed quotes, bracketed identifiers, and block comments are refused
   expect(() => remade("create view v as select 1; /* unclosed")).toThrow("a comment `/*` is never closed by `*/`");
   expect(() => remade("create view v as select 'abc")).toThrow("a quoted token `'` is never closed");
   expect(() => remade('create view "unclosed as select 1')).toThrow('a quoted token `"` is never closed');
   expect(() => remade("create view `unclosed as select 1")).toThrow("a quoted token ``` is never closed");
   expect(() => remade("create view [unclosed as select 1")).toThrow("an identifier `[` is never closed by `]`");
+});
 
-  // members(), app(), trail(), and assemblies() enforce remade() on BOTH strings and public callbacks, including on
-  // remake() and remake.parts() (review 053, finding 2)
-  const db1 = new Database(":memory:");
-  db1.run(`create table x (i)`);
-  expect(() => members(db1, "insert into x values (1);", { root: "foo" })).toThrow(
-    "only views and triggers run at every start, not `insert`",
-  );
-  expect(() => members(db1, () => "insert into x values (1);", { root: "foo" })).toThrow(
-    "only views and triggers run at every start, not `insert`",
-  );
-  expect(() => app(db1, () => "create temp view v as select 1;", { root: "foo" })).toThrow(
-    "only views and triggers run at every start, not `create temp view`",
-  );
-  expect(db1.query(`select count(*) n from x`).get()).toEqual({ n: 0 });
-  db1.close();
+test("an app is its migrations: each is run once, what it made stays, and a change is another", async () => {
+  const { app, database } = await import("catboat/app");
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const file = `${mkdtempSync(`${tmpdir()}/catboat-`)}/notes.sqlite`;
+  const notes = `create table note (id integer primary key, text);
+    create view doc_notes (who, doc, kind, key, fields) as
+      select m.id, 'notes', 'a-note', n.id, json_object('text', n.text) from member m, note n;
+    create trigger add_note instead of insert on doc_notes begin insert into note (text) values (new.fields ->> 'text'); end;
+    create trigger member_leaves before delete on member begin delete from note; end;`;
+  const due = `alter table note add column due;
+    drop view doc_notes;
+    create view "doc_notes" (who, doc, kind, key, fields) as
+      select m.id, 'notes', 'a-note', n.id, json_object('text', n.text, 'due', n.due) from member m, note n;
+    create trigger add_note instead of insert on doc_notes
+      begin insert into note (text, due) values (new.fields ->> 'text', new.fields ->> 'due'); end;`;
+  const start = (sql: string | Record<string, string>, options = {}) => {
+    const db = database(file);
+    return { db, s: app(db, sql, { root: "foo", secret: "", ...options }).s };
+  };
+  const made = (db: Database) =>
+    db.query(`select name from sqlite_master where type in ('view', 'trigger') order by name`).values().flat();
 
+  const one = start({ notes }, { undo: true, trail: true });
+  one.s.write(1, { doc: "notes", kind: "a-note", fields: { text: "milk" } });
+  expect(made(one.db)).toContain("doc_undo");
+  one.db.close();
+  // started again without undo or the trail: theirs are gone, the app's are as its migration made them
+  const two = start({ notes });
+  expect(two.s.read(1, "notes")).toEqual([{ kind: "a-note", key: 1, fields: { text: "milk" } }]);
+  expect(made(two.db)).toEqual(expect.arrayContaining(["add_note", "doc_notes", "member_leaves"]));
+  expect(made(two.db)).not.toContain("doc_undo");
+  expect(made(two.db)).not.toContain("trail");
+  two.db.close();
+  // a change is another migration, and what was kept is there
+  const three = start({ notes, "a note has a day": due });
+  three.s.write(1, { doc: "notes", kind: "a-note", fields: { text: "bread", due: "2026-12-24" } });
+  expect(three.s.read(1, "notes").map((n) => n.fields)).toEqual([
+    { text: "milk", due: null },
+    { text: "bread", due: "2026-12-24" },
+  ]);
+  three.db.close();
+  // one that fails changes nothing, and is tried again at the next start
+  expect(() => start({ notes, "a note has a day": due, wrong: "create table extra (id); create nonsense" })).toThrow();
+  const four = start({ notes, "a note has a day": due, wrong: "create table extra (id)" });
+  expect(four.s.read(1, "notes")).toHaveLength(2);
+  four.db.close();
+});
+
+test("a store whose app's SQL was run at every start takes it as a migration", async () => {
+  const { app } = await import("catboat/app");
+  const sql = `create table if not exists note (id integer primary key, text);
+    create view doc_notes (who, doc, kind, key, fields) as
+      select m.id, 'notes', 'a-note', n.id, json_object('text', n.text) from member m, note n;
+    create trigger add_note instead of insert on doc_notes begin insert into note (text) values (new.fields ->> 'text'); end;`;
+  const db = new Database(":memory:");
+  app(db, sql, { root: "foo", secret: "" }).s.write(1, { doc: "notes", kind: "a-note", fields: { text: "milk" } });
+  const { s } = app(db, { notes: sql }, { root: "foo", secret: "" });
+  expect(s.read(1, "notes")).toHaveLength(1);
+});
+
+test("an app's SQL given by a function is asked for again at each remake, and one that fails leaves what was there", async () => {
+  const { members } = await import("catboat/members");
   // callback returning valid SQL first, then replaced/removed across remakes, then disallowed on remake() & parts()
   const dbCb = new Database(":memory:");
   dbCb.run(`create table log (v)`);
@@ -1725,11 +1699,7 @@ test("every-start SQL accepts only persistent views and triggers (including comp
   currentSql = "";
   remakeCb(dbCb);
   expect(dbCb.query(`select name from sqlite_master where name in ('doc_box', 'box_tr')`).all()).toEqual([]);
-  // disallowed statement on later remake() and remake.parts() is refused
-  currentSql = "insert into log values ('bad');";
-  expect(() => remakeCb(dbCb)).toThrow("only views and triggers run at every start, not `insert`");
-  expect(() => remakeCb.parts(dbCb)).toThrow("only views and triggers run at every start, not `insert`");
-  // malformed SQL fails the whole remake transaction and leaves previous views, rows and history intact (review 053, finding 6)
+  // malformed SQL fails the whole remake transaction and leaves previous views, rows and history intact
   currentSql = `create view doc_ok (who, doc, kind, key, fields) as select 1, 'ok', 'a-ok', 1, '{}'`;
   remakeCb(dbCb);
   const viewsBefore = dbCb.query(`select name from sqlite_master where type = 'view' order by name`).all();
@@ -1746,27 +1716,9 @@ test("every-start SQL accepts only persistent views and triggers (including comp
     expect(dbCb.query(`select count(*) n from log`).get()).toEqual({ n: 0 });
   }
   dbCb.close();
-
-  const db2 = new Database(":memory:");
-  const tStr = trail(db2, "create table bad (x);");
-  expect(() => members(db2, tStr.sql, { root: "foo" })).toThrow(
-    "only views and triggers run at every start, not `create table`",
-  );
-  const tCb = trail(db2, () => "create table bad (x);");
-  expect(() => members(db2, tCb.sql, { root: "foo" })).toThrow(
-    "only views and triggers run at every start, not `create table`",
-  );
-  db2.close();
-
-  const db3 = new Database(":memory:");
-  const a = assemblies(db3, "create unique index bad on member (name);");
-  expect(() => members(db3, a.sql, { root: "foo" })).toThrow(
-    "only views and triggers run at every start, not `create unique index`",
-  );
-  db3.close();
 });
 
-test("Stage 9 MCP spec alignment: tool annotations, outputSchema/structuredContent, 404 on bad token, and bounded image blocks in read_doc (todo 277, review 057)", async () => {
+test("Stage 9 MCP spec alignment: tool annotations, outputSchema/structuredContent, 404 on bad token, and bounded image blocks in read_doc", async () => {
   const { app } = await import("catboat/app");
   const { folder } = await import("catboat/files");
   const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
@@ -1787,7 +1739,7 @@ test("Stage 9 MCP spec alignment: tool annotations, outputSchema/structuredConte
       delete from pic where id = old.key;
     end;`;
 
-  // Minimal strict JSON Schema validator matching our advertised outputSchema forms (review 057, finding 4)
+  // Minimal strict JSON Schema validator matching our advertised outputSchema forms
   const matchesSchema = (val: unknown, schema: any): boolean => {
     const types = Array.isArray(schema.type) ? schema.type : [schema.type];
     const kindOf =
@@ -1809,7 +1761,7 @@ test("Stage 9 MCP spec alignment: tool annotations, outputSchema/structuredConte
     return true;
   };
 
-  // Instrument Store to count bytes read, inject one failing stream, and simulate an oversized multi-chunk object (review 057, findings 2 & 5)
+  // Instrument Store to count bytes read, inject one failing stream, and simulate an oversized multi-chunk object
   const disk = folder(dir);
   const bytesRead = new Map<string, number>();
   let failingKey = "";
@@ -1883,7 +1835,7 @@ test("Stage 9 MCP spec alignment: tool annotations, outputSchema/structuredConte
     return { status: res.status, body: await res.json() };
   };
   try {
-    // 1. Unknown token returns HTTP 404; unsupported version returns 400 (-32022); mismatched headers return 400 (-32020); cross-origin Origin returns 403 (todos 277, 313; reviews 060, 067)
+    // 1. Unknown token returns HTTP 404; unsupported version returns 400 (-32022); mismatched headers return 400 (-32020); cross-origin Origin returns 403
     expect((await rpc("nope", "ping")).status).toBe(404);
     const badHeaderProto = await rpc("agent-tok", "ping", undefined, { "mcp-protocol-version": "2099-01-01" });
     expect(badHeaderProto.status).toBe(400);
@@ -1928,7 +1880,7 @@ test("Stage 9 MCP spec alignment: tool annotations, outputSchema/structuredConte
     expect((await rpc("agent-tok", "ping", undefined, { origin: "https://evil.example" })).status).toBe(403);
     expect((await rpc("agent-tok", "ping", undefined, { origin: srv.url.origin })).status).toBe(200);
 
-    // 1b. MCP 2026-07-28 stateless discovery, required headers, cached private tools/list, complete tools/call, and retired initialize/ping (todo 313, review 069)
+    // 1b. MCP 2026-07-28 stateless discovery, required headers, cached private tools/list, complete tools/call, and retired initialize/ping
     const modernMeta = { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } };
     const modernHeaders = { "mcp-protocol-version": "2026-07-28" };
     // unsupported version on a notification still answers 400 (-32022, id: null)

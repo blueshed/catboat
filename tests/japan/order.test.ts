@@ -9,7 +9,7 @@ afterAll(async () => {
   db.close();
 });
 
-test("a stop with no day of its own stands at its time in the deck's day, not before every other (review 096, finding 21)", () => {
+test("a stop with no day of its own stands at its time in the deck's day, not before every other", () => {
   s.write(1, { doc: "decks", kind: "a-deck", fields: { name: "Two days", day: "2027-04-01" } });
   const deck = s.read(1, "decks").find((t) => t.fields!.name === "Two days")!.key;
   const doc = `deck/${deck}`;

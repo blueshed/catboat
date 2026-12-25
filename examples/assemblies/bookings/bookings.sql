@@ -19,28 +19,20 @@ select a.who, 'space/' || b.space, 'a-booking', b.id, json_object('by', coalesce
 create trigger space_made instead of insert on doc_spaces when new.kind = 'a-space' begin
   insert into space (name) values (trim(new.fields ->> 'name'));
 end;
--- a booking is of the space the doc names, whole: `space/999`, or `space/1foo`, names none (review 025).
--- starts and ends must be real calendar dates and wall times (`'+0 minutes'` rejects 24:00/24:30 too — todo 291, review 057).
+-- a booking is of the space the doc names, whole: `space/999`, or `space/1foo`, names none.
+-- That it starts and ends at a real day and time is the table's to check; missing, it is said here in the same words.
 create trigger booked instead of insert on doc_space when new.kind = 'a-booking' begin
   select raise(abort, 'there is no such space') where not exists (select 1 from space where 'space/' || id = new.doc);
-  select raise(abort, 'a booking starts at a day and a time')
-    where (new.fields ->> 'starts') is null
-       or strftime('%Y-%m-%dT%H:%M', new.fields ->> 'starts', '+0 minutes') is not (new.fields ->> 'starts');
-  select raise(abort, 'a booking ends at a day and a time')
-    where (new.fields ->> 'ends') is null
-       or strftime('%Y-%m-%dT%H:%M', new.fields ->> 'ends', '+0 minutes') is not (new.fields ->> 'ends');
+  select raise(abort, 'a booking starts at a day and a time') where new.fields ->> 'starts' is null;
+  select raise(abort, 'a booking ends at a day and a time') where new.fields ->> 'ends' is null;
   insert into booking (space, by, starts, ends)
     select s.id, a.member, new.fields ->> 'starts', new.fields ->> 'ends' from asks a, space s
       where a.who = new.who and 'space/' || s.id = new.doc;
 end;
 create trigger booking_moved instead of update on doc_space when new.kind = 'a-booking' begin
   select raise(abort, 'only who booked it moves it') where not (old.fields ->> 'mine');
-  select raise(abort, 'a booking starts at a day and a time')
-    where (new.fields ->> 'starts') is null
-       or strftime('%Y-%m-%dT%H:%M', new.fields ->> 'starts', '+0 minutes') is not (new.fields ->> 'starts');
-  select raise(abort, 'a booking ends at a day and a time')
-    where (new.fields ->> 'ends') is null
-       or strftime('%Y-%m-%dT%H:%M', new.fields ->> 'ends', '+0 minutes') is not (new.fields ->> 'ends');
+  select raise(abort, 'a booking starts at a day and a time') where new.fields ->> 'starts' is null;
+  select raise(abort, 'a booking ends at a day and a time') where new.fields ->> 'ends' is null;
   update booking set starts = new.fields ->> 'starts', ends = new.fields ->> 'ends'
     where id = old.key and (starts is not new.fields ->> 'starts' or ends is not new.fields ->> 'ends');
 end;

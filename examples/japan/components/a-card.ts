@@ -1,17 +1,17 @@
 import { CLIP, define, drop, icon, template, Thing } from "catboat/thing";
 
-import { coords, duration, minutesOf, MODES } from "./format.ts";
+import { coords, dotted, duration, MODES, number, times } from "./format.ts";
 
 const MODE_OPTIONS = Object.entries(MODES)
-  .map(([k, v]) => `<option value="${k}">${v.label}</option>`)
+  .map(([mode, { label }]) => `<option value="${mode}">${label}</option>`)
   .join("");
 
 const display = template(
   `<div part="hero"><img part="pic" alt="" loading="lazy" hidden />` +
     `<div part="badges"><span part="seq"></span><span part="mode"></span><span part="time"></span></div>` +
-    `<small part="credit" hidden></small></div>` +
+    `<small part="credit"></small></div>` +
     `<div part="body"><div part="head"><button part="tick" role="checkbox" aria-label="Mark visited"></button>` +
-    `<span part="words"></span><a part="ext" target="_blank" rel="noopener" hidden>↗</a></div>` +
+    `<span part="words"></span><a part="ext" target="_blank" rel="noopener">↗</a></div>` +
     `<div part="meta"><span part="area"></span><span part="geo"></span></div>` +
     `<p part="notes"></p>` +
     `<div part="bar"><button part="control swap"></button><button part="control toggle-edit">Edit</button>` +
@@ -30,147 +30,86 @@ const display = template(
     `<label part="field wide">Notes<textarea part="control writes f-notes" name="notes" rows="2"></textarea></label>` +
     `<label part="field wide">Photo URL<input part="control writes f-photo" name="photo" placeholder="https://…" /></label>` +
     `<div part="editor-actions"><button type="submit" part="control primary save">Save</button>` +
-    `<button type="button" part="control unphoto" hidden>Clear photo</button>` +
+    `<button type="button" part="control unphoto">Clear photo</button>` +
     `<button type="reset" part="control cancel">Cancel</button></div></form></div>`,
 );
 
-/** One travel stop card: renders as a photo card (Deck), a timed block (Timeline), or a pinned detail (Map). */
+/** A stop of a deck: a card with its picture, a line of the day's timeline, or what is said of a pin on the map, as the
+ * page's stylesheet has it. */
 export class ACard extends Thing {
+  readonly #editor = this.$<HTMLFormElement>("editor");
+
   constructor() {
     super(display);
-    this.$("tick").addEventListener("click", (e) => {
-      e.stopPropagation();
+    this.$("tick").addEventListener("click", () => {
       if (this.yes("edit")) void this.write({ done: this.yes("done") ? 0 : 1 });
     });
-    this.$("swap").addEventListener("click", (e) => {
-      e.stopPropagation();
-      void this.write({ opt: this.yes("opt") ? 0 : 1 });
+    this.$("swap").addEventListener("click", () => void this.write({ opt: this.yes("opt") ? 0 : 1 }));
+    this.$("unphoto").addEventListener("click", () => void this.write({ file: null, photo: null, credit: null }));
+
+    // left without a Save, what was written goes
+    this.$("toggle-edit").addEventListener("click", () => {
+      if (this.#editor.hidden) this.#editor.hidden = false;
+      else this.#editor.reset();
     });
-    const editor = this.$<HTMLFormElement>("editor");
-    this.$("toggle-edit").addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (editor.hidden) editor.hidden = false;
-      else editor.reset();
-    });
-    this.$("cancel").addEventListener("click", (e) => e.stopPropagation());
-    editor.addEventListener("reset", () => (editor.hidden = true));
-    this.$("unphoto").addEventListener("click", (e) => {
-      e.stopPropagation();
-      void this.write({ file: null, photo: null, credit: null });
-    });
-    editor.addEventListener("submit", (e) => {
+    this.#editor.addEventListener("reset", () => (this.#editor.hidden = true));
+    this.#editor.addEventListener("submit", (e) => {
       e.preventDefault();
-      e.stopPropagation();
-      const num = (v: string) => (v.trim() === "" ? null : Number(v));
-      void this.write({
-        name: this.$<HTMLInputElement>("f-name").value.trim(),
-        mode: this.$<HTMLSelectElement>("f-mode").value,
-        day: this.$<HTMLInputElement>("f-day").value.trim() || null,
-        start: this.$<HTMLInputElement>("f-start").value.trim() || null,
-        mins: Number(this.$<HTMLInputElement>("f-mins").value || 60),
-        area: this.$<HTMLInputElement>("f-area").value.trim() || null,
-        lat: num(this.$<HTMLInputElement>("f-lat").value),
-        lng: num(this.$<HTMLInputElement>("f-lng").value),
-        notes: this.$<HTMLTextAreaElement>("f-notes").value.trim() || null,
-        photo: this.$<HTMLInputElement>("f-photo").value.trim() || null,
-      }).then((no) => {
-        if (!no) editor.hidden = true;
-      });
+      const { mins, lat, lng, ...words } = Object.fromEntries(new FormData(this.#editor)) as Record<string, string>;
+      void this.write({ ...words, mins: number(mins) ?? 60, lat: number(lat), lng: number(lng) }).then(
+        (no) => no || (this.#editor.hidden = true),
+      );
     });
+
     const pick = this.$<HTMLInputElement>("pick");
-    this.$("attach").addEventListener("click", (e) => {
-      e.stopPropagation();
-      pick.click();
-    });
+    this.$("attach").addEventListener("click", () => pick.click());
     pick.addEventListener("change", () => {
-      const [file] = pick.files!;
+      const [photo] = pick.files!;
       pick.value = "";
-      if (file)
-        void this.doc.keep(file).then((name) => {
-          if (name) void this.write({ file: name });
-        });
-    });
-    this.addEventListener("click", () => {
-      this.dispatchEvent(new CustomEvent("focus-card", { detail: this.getAttribute("key"), bubbles: true }));
+      if (photo) void this.doc.keep(photo).then((file) => file && this.write({ file }));
     });
   }
 
   render() {
-    const modeKey = this.field("mode") ?? "see";
-    const mode = MODES[modeKey] ?? MODES.see!;
-    const opt = this.yes("opt");
-    const done = this.yes("done");
-    const editable = this.yes("edit");
-
-    // Set CSS custom properties so Timeline view positions and sizes this element purely in CSS
-    const startMin = minutesOf(this.field("start"));
-    const mins = Number(this.field("mins") ?? 60);
+    const [mine, option, done] = [this.yes("edit"), this.yes("opt"), this.yes("done")];
+    const mode = MODES[this.field("mode")!]!;
     this.style.setProperty("--mode", mode.color);
-    this.style.setProperty("--start", String(Math.max(0, (startMin ?? 540) - 360)));
-    this.style.setProperty("--span", String(Math.max(30, mins)));
-
-    const seq = this.field("seq");
-    this.$("seq").textContent = opt ? "Option" : seq ? `#${seq}` : "";
-    this.$("mode").textContent = mode.label;
-    const start = this.field("start");
-    const end = this.field("end");
-    const dur = duration(mins);
-    this.$("time").textContent = start ? `${start}${end ? `–${end}` : ""} · ${dur}` : dur;
 
     const file = this.field("file");
-    const photo = this.field("photo");
-    const src = file ? this.doc.href(file) : photo;
-    const img = this.$<HTMLImageElement>("pic");
-    img.hidden = !src;
-    if (src) {
-      img.src = src;
-      img.alt = this.field("name") ?? "";
-    } else img.removeAttribute("src");
-    const credit = this.field("credit") ?? "";
-    const creditEl = this.$("credit");
-    creditEl.textContent = !file && credit ? credit : "";
-    creditEl.hidden = !creditEl.textContent;
+    const src = file ? this.doc.href(file) : this.field("photo");
+    const pic = this.$<HTMLImageElement>("pic");
+    pic.hidden = !src;
+    pic.alt = this.field("name")!;
+    if (src) pic.src = src;
+    this.#say("credit", file ? "" : this.field("credit"));
 
-    const tick = this.$("tick");
-    tick.ariaChecked = String(done);
-    tick.hidden = !editable && !done;
-    this.$("words").textContent = this.field("name") ?? "";
-
+    this.$("seq").textContent = option ? "Option" : `#${this.field("seq")}`;
+    this.$("mode").textContent = mode.label;
+    this.$("time").textContent = dotted(times(this.dataset), duration(Number(this.field("mins"))));
+    this.$("words").textContent = this.field("name");
+    this.#say("area", this.field("area"));
+    this.#say("geo", coords(this.field("lat"), this.field("lng")));
+    this.#say("notes", this.field("notes"));
     const url = this.field("url");
     const ext = this.$<HTMLAnchorElement>("ext");
     ext.hidden = !url;
     if (url) ext.href = url;
 
-    const area = this.field("area") ?? "";
-    const areaEl = this.$("area");
-    areaEl.textContent = area;
-    areaEl.hidden = !area;
-    const geo = coords(this.field("lat"), this.field("lng"));
-    const geoEl = this.$("geo");
-    geoEl.textContent = geo;
-    geoEl.hidden = !geo;
-
-    const notes = this.field("notes") ?? "";
-    const notesEl = this.$("notes");
-    notesEl.textContent = notes;
-    notesEl.hidden = !notes;
-
-    this.$("bar").hidden = !editable;
-    this.$("swap").textContent = opt ? "Add to plan" : "Move to options";
+    const tick = this.$("tick");
+    tick.ariaChecked = String(done);
+    tick.hidden = !mine && !done;
+    this.$("bar").hidden = !mine;
+    this.$("swap").textContent = option ? "Add to plan" : "Move to options";
     this.$("unphoto").hidden = !src;
-    if (!editable) this.$("editor").hidden = true;
+    if (!mine) this.#editor.hidden = true;
+    for (const field of this.#editor.querySelectorAll<HTMLInputElement>("[name]"))
+      this.fillIn(field, this.field(field.name) ?? "");
+  }
 
-    // Keep editor inputs in sync without overwriting what someone has written and not saved
-    this.fillIn(this.$("f-name"), this.field("name") ?? "");
-    this.fillIn(this.$("f-mode"), modeKey);
-    this.fillIn(this.$("f-day"), this.field("day") ?? "");
-    this.fillIn(this.$("f-start"), start ?? "");
-    this.fillIn(this.$("f-mins"), String(mins));
-    this.fillIn(this.$("f-area"), area);
-    this.fillIn(this.$("f-lat"), this.field("lat") ?? "");
-    this.fillIn(this.$("f-lng"), this.field("lng") ?? "");
-    this.fillIn(this.$("f-notes"), notes);
-    this.fillIn(this.$("f-photo"), photo ?? "");
+  /** Say `words` in one of its parts, which is there only where there are some. */
+  #say(part: string, words: string | null) {
+    this.$(part).textContent = words;
+    this.$(part).hidden = !words;
   }
 }
 define("a-card", ACard);

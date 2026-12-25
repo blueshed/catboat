@@ -1,4 +1,3 @@
-import { Database } from "bun:sqlite";
 // Lists' page, in happy-dom, against the real server: each component, and the page's own script. One page for
 // the file, walked in order as a person would. (The doc element's own tests are tests/core/doc.test.ts.)
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
@@ -84,7 +83,7 @@ test("inviting, an agent's link, copying a link and replacing one", async () => 
   // a refusal is said in the page's one line
   type(invite, "Sam");
   await until(() => said() === "somebody has that name", "the refusal");
-  // refused, what was typed stays, to be put right (todo 15)
+  // refused, what was typed stays, to be put right
   expect(invite.value).toBe("Sam");
   invite.value = "";
 
@@ -140,7 +139,7 @@ test("inviting, an agent's link, copying a link and replacing one", async () => 
 });
 
 test("a list is made, opened by its link, and worked", async () => {
-  type($<HTMLInputElement>("#new-list"), "Shopping");
+  type($<HTMLInputElement>("#new-list input"), "Shopping");
   await until(() => $("#lists > a-list"), "the list");
   const among = $("#lists > a-list");
   const link = part<HTMLAnchorElement>(among, "open");
@@ -161,7 +160,7 @@ test("a list is made, opened by its link, and worked", async () => {
   const head = $("#list > the-list");
   expect([part<HTMLInputElement>(head, "name").value, part(head, "whose").hidden]).toEqual(["Shopping", true]);
 
-  type($<HTMLInputElement>("#new-item"), "milk");
+  type($<HTMLInputElement>("#new-item input"), "milk");
   await until(() => $("#list > an-item"), "milk");
   const milk = $("#list > an-item");
   const tick = part(milk, "toggle");
@@ -180,26 +179,30 @@ test("a list is made, opened by its link, and worked", async () => {
   await until(() => milk.getAttribute("data-done") === "0", "the tick taken off");
 
   // a file for it: the paperclip asks the browser for one; it is kept, and then the item holds it
-  const pick = part<HTMLInputElement>(milk, "pick");
+  const pick = milk.shadowRoot!.querySelector<HTMLInputElement>("[data-keeps]")!;
   const picking = spyOn(pick, "click").mockImplementation(() => {});
-  part(milk, "attach").click();
+  part(milk, "file-add").click();
   expect(picking).toHaveBeenCalledTimes(1);
   const give = (...files: File[]) => {
     Object.defineProperty(pick, "files", { value: files, configurable: true });
     pick.dispatchEvent(new Event("change"));
   };
   give(); // none chosen after all: nothing is asked
-  expect(part(milk, "file")).toBeNull();
+  expect(part(milk, "file-link").hidden).toBe(true);
   give(new File([new Uint8Array([137, 80, 78, 71])], "carton.png"));
   await until(() => milk.hasAttribute("data-file"), "the picture");
   // a picture is shown small, named by the item's words, and opens: read through the list, which holds it
-  const [file, picture, kind] = [part<HTMLAnchorElement>(milk, "file"), part(milk, "picture"), part(milk, "type")];
+  const [file, picture, kind] = [
+    part<HTMLAnchorElement>(milk, "file-link"),
+    part(milk, "file-picture"),
+    part(milk, "file-kind"),
+  ];
   const at = `/file/${milk.getAttribute("data-file")!}?doc=list%2F1`;
   expect([file.getAttribute("href"), picture.hidden, picture.getAttribute("src"), picture.getAttribute("alt")]).toEqual(
     [at, false, at, "milk"],
   );
-  const unclip = part(milk, "unclip");
-  expect([kind.textContent, unclip.previousElementSibling, part(milk, "attach").previousElementSibling]).toEqual([
+  const unclip = part(milk, "file-off");
+  expect([kind.textContent, unclip.previousElementSibling, part(milk, "file-add").previousElementSibling]).toEqual([
     "",
     file,
     unclip,
@@ -216,17 +219,16 @@ test("a list is made, opened by its link, and worked", async () => {
   const list = $<CatboatDoc>("#list");
   void list.write("an-item", milk.getAttribute("key"), { file: "https://elsewhere.example/a.png" });
   await until(() => said() === "a file is one that was kept here", "the app's refusal");
-  // × beside the file takes it off, tapped twice (todo 38): once, it asks
+  // × beside the file takes it off, tapped twice: once, it asks
   unclip.click();
   expect([unclip.textContent, unclip.getAttribute("part"), milk.hasAttribute("data-file")]).toEqual([
     "Take off?",
-    "does unclip armed",
+    "does file-off armed",
     true,
   ]);
   unclip.click();
   await until(() => !milk.hasAttribute("data-file"), "the file to go");
-  expect(part(milk, "file")).toBeNull();
-  expect(part(milk, "unclip")).toBeNull();
+  expect([part(milk, "file-link").hidden, unclip.hidden]).toEqual([true, true]);
 
   // Share asks who with: a button for each member it isn't shared with yet
   const sharing = $<HTMLDialogElement>("#sharing");
@@ -242,7 +244,7 @@ test("a list is made, opened by its link, and worked", async () => {
   sharing.close();
   expect(part($("#list > a-share"), "words").textContent).toBe("Sam");
   // shared after its items were, it stands in the page where it is drawn, before them: the keyboard goes as the
-  // eye does (todo 11)
+  // eye does
   expect([...$("#list").children].map((c) => c.localName).slice(0, 3)).toEqual(["the-list", "a-share", "an-item"]);
   part($("#list > a-share"), "drop").click();
   await until(() => !$("#list > a-share"), "the share to go");
@@ -347,37 +349,6 @@ test("another's list says whose it is, and offers no name to change", async () =
   expect(part<HTMLButtonElement>(other, "words").disabled).toBe(true);
   other.remove();
   head.remove();
-});
-
-test("a store from before an item could hold a file is brought forward", async () => {
-  const file = `${tmpdir()}/catboat-lists-old-${process.pid}.sqlite`;
-  const old = new Database(file);
-  old.run(`create table list (id integer primary key, name, maker integer)`);
-  old.run(`insert into list (id, name, maker) values (1, 'Shopping', 1)`);
-  old.run(`create table item (id integer primary key, list integer, text, done integer default 0)`);
-  old.run(`insert into item (list, text) values (1, 'milk')`);
-  old.close();
-  const again = lists(file, 0, "foo", "a key", folder(dir));
-  expect(again.db.query(`select text, file from item`).all()).toEqual([{ text: "milk", file: null }]);
-  await again.server.stop(true);
-  again.db.close();
-  rmSync(file, { force: true });
-
-  // upgrading a legacy lists store whose item points at an unkept file refuses before altering `item`
-  const bad = `${tmpdir()}/catboat-lists-unkept-${process.pid}.sqlite`;
-  const badDb = new Database(bad);
-  badDb.run(`create table list (id integer primary key, name, maker integer)`);
-  badDb.run(`insert into list (id, name, maker) values (1, 'Shopping', 1)`);
-  badDb.run(`create table item (id integer primary key, list integer, text, done integer default 0, file)`);
-  badDb.run(`insert into item (list, text, file) values (1, 'milk', 'file:ghost.png')`);
-  badDb.close();
-  try {
-    expect(() => lists(bad, 0, "foo", "a key", folder(dir))).toThrow(
-      "items hold unkept files (file:ghost.png): clear or keep them before upgrading",
-    );
-  } finally {
-    rmSync(bad, { force: true });
-  }
 });
 
 test("my own link replaced by me, the browser goes in by the new one", async () => {

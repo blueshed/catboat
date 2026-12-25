@@ -1,6 +1,6 @@
 // The page inside a frame trying an assembly (`src/frame.ts`), in happy-dom: its socket is the page that holds it
 // (`src/relay.ts`), here the window itself, and once its docs are said whole and all planned ES modules settle, it
-// reports whether it runs, what failed (including an undefined page element, todo 271), and the order its scripts
+// reports whether it runs, what failed (including an undefined page element), and the order its scripts
 // loaded in.
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
@@ -39,7 +39,7 @@ afterAll(async () => {
   await modServer.stop(true);
 });
 
-test("what it asks is said to the page that holds it, bound to its draw nonce, and mismatched draws are ignored (review 056, finding 7)", async () => {
+test("what it asks is said to the page that holds it, bound to its draw nonce, and mismatched draws are ignored", async () => {
   await until(() => heard.length >= 2, "booted and the doc asked for");
   expect(heard.splice(0)).toEqual([
     { draw: "draw-1", booted: 1 },
@@ -65,10 +65,10 @@ const runs = ((globalThis as { runs?: string[] }).runs = [] as string[]);
 const putMod = (name: string, code: string) =>
   modules.set(name, `${code}\nglobalThis.runs.push(${JSON.stringify(name)});`);
 
-test("once its docs (including slow docs opened during module evaluation) settle, it reports faults (including undefined page element) and module order (todo 271; review 056, findings 5 & 9)", async () => {
+test("once its docs (including slow docs opened during module evaluation) settle, it reports faults (including undefined page element) and module order", async () => {
   const error = spyOn(console, "error").mockImplementation(() => {});
   // a.js imports c.js (so c.js runs before a.js); b.js imports missing d.js; main.js opens a slow doc AND forgets to
-  // define <home-page> (catches non-*-page.js filenames too, review 056 finding 9)
+  // define <home-page> (catches non-*-page.js filenames too)
   putMod("a.js", `import "./c.js";`);
   putMod("b.js", `import "./d.js";`);
   putMod("c.js", "");
@@ -106,7 +106,7 @@ test("once its docs (including slow docs opened during module evaluation) settle
   ]);
 });
 
-test("told a plan that what ran isn't how it begins, the page is loaded again, once, and runs none of it first (todo 224)", async () => {
+test("told a plan that what ran isn't how it begins, the page is loaded again, once, and runs none of it first", async () => {
   const reload = spyOn(location, "reload").mockImplementation(() => {});
   // Replacing a.js (assembly 2) triggers reload once; appending e.js after reload doesn't run e.js
   told("a-plan", "scripts", {

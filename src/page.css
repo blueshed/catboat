@@ -305,6 +305,46 @@ catboat-doc ::part(does) {
   min-block-size: var(--target);
   text-align: center;
 }
+/* the file a thing holds, a picture small and anything else by its kind, and the × that takes it off are one chip, so it
+   is plain which × is the file's */
+catboat-doc ::part(file-link) {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-inline-size: 2rem;
+  min-block-size: 2rem;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--line);
+  border-inline-end: 0;
+  border-radius: 0.4rem 0 0 0.4rem;
+  font-size: 0.75rem;
+  color: inherit;
+}
+catboat-doc ::part(file-picture) {
+  inline-size: 2rem;
+  block-size: 2rem;
+  object-fit: cover;
+  border-radius: 0.25rem;
+}
+catboat-doc ::part(file-off) {
+  box-sizing: border-box;
+  align-self: center;
+  min-block-size: 2rem;
+  margin-inline-start: -0.5rem;
+  border: 1px solid var(--line);
+  border-inline-start: 0;
+  border-radius: 0 0.4rem 0.4rem 0;
+}
+catboat-doc ::part(file-add) {
+  min-inline-size: 2rem;
+  min-block-size: 2rem;
+}
+catboat-doc ::part(file-icon) {
+  inline-size: 1.05rem;
+  block-size: 1.05rem;
+}
 /* what a tap does something with, and where the keyboard is */
 @media (hover: hover) {
   a-member[data-path]:hover {
@@ -339,6 +379,7 @@ catboat-doc ::part(does) {
 }
 catboat-doc ::part(words):focus-visible,
 catboat-doc ::part(open):focus-visible,
+catboat-doc ::part(file-link):focus-visible,
 catboat-doc ::part(toggle):focus-visible,
 catboat-doc ::part(name):focus-visible,
 catboat-doc ::part(does):focus-visible,
@@ -554,7 +595,7 @@ catboat-doc ::part(action) {
   border-color: transparent;
 }
 an-assembly:not([data-mine="1"])::part(drop),
-/* Approve is offered to whoever approves, and to nobody the store would refuse (todo 134) */
+/* Approve is offered to whoever approves, and to nobody the store would refuse */
 an-assembly:not([data-approves="1"])::part(approve) {
   display: none;
 }
@@ -680,8 +721,7 @@ an-assembly::part(agent):popover-open {
     position-area: block-end span-inline-start;
     position-try-fallbacks: flip-inline;
   }
-  /* on a phone it is as wide as the screen leaves, beneath its button: from the button it would run off an edge
-     (review 067, finding 6) */
+  /* on a phone it is as wide as the screen leaves, beneath its button: from the button it would run off an edge */
   @media (max-width: 30rem) {
     an-assembly::part(agent):popover-open {
       position-area: none;

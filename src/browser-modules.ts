@@ -1,8 +1,6 @@
-// In-memory browser ES module bundler for `/_catboat/*` (import map targets, blank's own page's, and Preview's
-// `frame.js`).
-// Embeds browser `.ts` sources via `with { type: "bytes" }` rather than reading from disk, using a Bun macro, or
-// `with { type: "text" }` (which Bun 1.5 `--parallel --coverage` merges as uncovered), so `/_catboat/*` builds
-// identically from source, inside `node_modules`, and in `bun build --compile` binaries (todos 248, 272, 293).
+// The modules a page loads from `/_catboat/`, built in memory: those an import map names, blank's own page's, and
+// Preview's `frame.js`. Their sources are in the program itself, as bytes, so they are built the same from source, inside
+// `node_modules` and in an app compiled to one file; not as text, which Bun 1.5's merged coverage counts as code never run.
 import aLink from "./a-link.ts" with { type: "bytes" };
 import aMember from "./a-member.ts" with { type: "bytes" };
 import aWrite from "./a-write.ts" with { type: "bytes" };
@@ -35,7 +33,7 @@ import thing from "./thing.ts" with { type: "bytes" };
 
 const utf8 = new TextDecoder();
 
-/** Browser `.ts` sources (reused by trial validation so `catboat/*` library exports are checked). */
+/** Each source, by its path. A trial reads them too, for what a `catboat/*` module exports. */
 export const BROWSER_SOURCES: Record<string, string> = {
   "/doc.ts": `export * from "./catboat-doc.ts";\n`,
   "/a-link.ts": utf8.decode(aLink),
@@ -76,8 +74,7 @@ type BuiltModule = { code: string; etag: string; chunk: boolean };
 
 let built: Promise<Map<string, BuiltModule>> | undefined;
 
-/** Build and cache all browser ES modules (and shared split chunks) in memory. Clears the cached promise on failure
- * so a transient build error never poisons subsequent requests (review 056, finding 11). */
+/** The modules, and the chunks they share, by name: built once, and again after a build that failed. */
 export function browserModules(build: typeof Bun.build = Bun.build): Promise<Map<string, BuiltModule>> {
   if (build !== Bun.build) built = undefined;
   return (built ??= (async () => {

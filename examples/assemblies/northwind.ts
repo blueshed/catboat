@@ -3,7 +3,7 @@
 // customer's page beside it, `customer-page.js`) and styles. Its scripts keep their imports (from catboat, and from
 // each other, as `./fields.js`): a web component's script is a module, run once what it imports from has run.
 // `write(door)` writes it through an agent's link, as an agent would.
-import { apart, callTool, exampleCss, module, page } from "./as-code.ts";
+import { apart, exampleCss, module, page, parted, propose } from "./as-code.ts";
 
 const from = (path: string) => Bun.file(new URL(`../northwind/${path}`, import.meta.url)).text();
 
@@ -16,7 +16,7 @@ const body = (html: string) => html.slice(html.indexOf("<nav>"), html.indexOf(`<
 /** Northwind: its tables and rows first (a migration), then all the rest. Written again, a fix to a
  *  look or a script, the migration finds its tables and rows there, and leaves them as they are. */
 export async function written() {
-  const [tables, sql] = await Promise.all([from("northwind.tables.sql"), from("northwind.sql")]);
+  const [tables, sql] = parted(await from("northwind.migration.sql"));
   const { sql: own, instructions } = apart(sql, "northwind", await from("northwind.md"));
   const code: Record<string, string> = {
     "northwind.migration.sql": [
@@ -35,6 +35,7 @@ export async function written() {
     // a customer's page is narrower, and has no corner of who's in: they aren't one of us
     "customer.css": `:root:has(customer-page) {\n  body { --page: 46rem; }\n  #shell-members { display: none; }\n}`,
     "route.js": await js("route.ts"),
+    "choices.js": await js("../choices.ts"),
   };
   for (const file of await Array.fromAsync(
     new Bun.Glob("*.ts").scan(new URL("../northwind/components/", import.meta.url).pathname),
@@ -47,6 +48,4 @@ export async function written() {
 }
 
 /** Write it through a door (`http://…/mcp/<link>`), in one call; answers what the door said. */
-export async function write(door: string) {
-  return callTool(door, "add_thing", { doc: "assemblies", kind: "an-assembly", fields: await written() });
-}
+export const write = async (door: string) => propose(door, await written());

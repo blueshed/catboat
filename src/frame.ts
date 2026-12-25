@@ -22,8 +22,7 @@ addEventListener("click", (e) => {
   location.hash = href;
 });
 
-// Install all monitoring listeners BEFORE importing catboat-doc so an early `opened` or fault during parallel
-// bootstrap can never be missed (review 056, finding 5).
+// heard from before catboat-doc is imported, so nothing that fails early is missed
 const failed: string[] = [];
 addEventListener("error", (e) => {
   const { message, filename } = e as ErrorEvent;
@@ -41,9 +40,8 @@ addEventListener("no", (e) => {
   if (name && MONITORED.has(name)) failed.push((e as CustomEvent<string>).detail);
 });
 
-// Relay has already replaced globalThis.WebSocket; dynamic imports guarantee relay.ts ran before catboat-doc
-// upgrades existing <catboat-doc> elements even under code splitting (todos 243, 272). Register `opened` BEFORE
-// awaiting so an early `opened` during parallel bootstrap is never missed (review 056, finding 5).
+// Imported here, not above: `relay.ts` has to have taken the place of `WebSocket` before catboat-doc draws the docs on
+// the page, whatever order the build puts them in. They are waited for last, as `opened` may come before they are done.
 const imports = Promise.all([
   import("./catboat-doc.ts"),
   import("./said.ts"),
@@ -54,33 +52,26 @@ const imports = Promise.all([
 
 let said = false;
 const idle = globalThis.requestIdleCallback ?? ((then: () => void) => setTimeout(then));
-addEventListener("opened", () => {
+/** Say what ran here and what failed, once every doc is said and every script has run. */
+async function report() {
   if (said) return;
-  void imports.then(([, , { order, page, planGeneration, ready }]) =>
-    Promise.resolve()
-      .then(() => ready())
-      .then(() => {
-        const gen = planGeneration();
-        idle(() => {
-          // Recheck that no slow doc opened during module evaluation is still pending and no newer plan arrived
-          // before reporting final status (review 056, finding 5).
-          if (said || pendingOpens() > 0 || planGeneration() !== gen) return;
-          said = true;
-          // Check that this route's page element was defined when scripts ran: catches both missing `<home-page>` from
-          // `main.js` and `home-page.js`, while allowing intentionally blank apps (`ran = []`) and partial builds that
-          // only define a `*-page.js` for a different route (todo 271; review 056, finding 9).
-          const tag = page();
-          const ran = order();
-          const otherRouteOnly = tag != null && ran.some((n) => n.endsWith("-page.js")) && !ran.includes(`${tag}.js`);
-          if (tag && ran.length > 0 && !otherRouteOnly && !customElements.get(tag))
-            failed.push(`nothing defined <${tag}> for this page`);
-          // each once, and how often, as one thing that fails for every row it draws is one fault
-          const times = new Map<string, number>();
-          for (const f of failed) times.set(f, (times.get(f) ?? 0) + 1);
-          const report = { ran: [...times].map(([f, n]) => (n > 1 ? `${f} (${n} times)` : f)), order: ran };
-          post(report);
-        });
-      }),
-  );
-});
+  const [, , { order, page, planGeneration, ready }] = await imports;
+  await ready();
+  const gen = planGeneration();
+  idle(() => {
+    // a doc a script opened may not have been said yet, or more scripts have come: this is heard again then
+    if (said || pendingOpens() > 0 || planGeneration() !== gen) return;
+    said = true;
+    const [tag, ran] = [page(), order()];
+    const pages = ran.filter((name) => name.endsWith("-page.js"));
+    // scripts ran, and none defined this page's element: said, unless they draw only pages at other paths
+    if (tag && ran.length && (!pages.length || pages.includes(`${tag}.js`)) && !customElements.get(tag))
+      failed.push(`nothing defined <${tag}> for this page`);
+    // each once, and how often, as one thing that fails for every row it draws is one fault
+    const times = new Map<string, number>();
+    for (const f of failed) times.set(f, (times.get(f) ?? 0) + 1);
+    post({ ran: [...times].map(([f, n]) => (n > 1 ? `${f} (${n} times)` : f)), order: ran });
+  });
+}
+addEventListener("opened", () => void report());
 await imports;

@@ -17,8 +17,8 @@ A SQL file, a server and its page, each on a port of its own.
 The five in code (these two, Lists, the café and Northwind) share [`examples.css`](examples.css), over `catboat/page.css`:
 copy it beside one you lift out of here. Lists and the café share their title, rows, fields and buttons with the patterns
 below, in [`columns.css`](columns.css). Japan, Calendar and Northwind share their bar, buttons and boxes, in
-[`controls.css`](controls.css), and Japan and Calendar the look of a week and a month, in [`week-and-month.css`](week-and-month.css), and how
-an event there is dragged, in [`week-and-month.ts`](week-and-month.ts).
+[`controls.css`](controls.css). Japan and Calendar share a week and a month, drawn by [`week-and-month.ts`](week-and-month.ts)
+(its look is [`week-and-month.css`](week-and-month.css)), whose events are dragged by [`dragging.ts`](dragging.ts).
 
 ## Written into Blank
 

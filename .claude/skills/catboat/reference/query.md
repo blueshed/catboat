@@ -12,10 +12,10 @@
 - [Files](#files)
 - [Speed](#speed)
 
-In catboat's repository, this is shown working in `examples/northwind/northwind.sql`, and the smallest is
-`examples/lists/lists.sql`. An app of its own gives its views and triggers to `members()` or `app()`, which drop every
-view and trigger and make them again at each start; its tables, indexes and first rows are run-once migrations
-(`forward(db)`, as `lists.tables.sql`). `bun run bench` says what a write costs.
+In catboat's repository, this is shown working in `examples/northwind/northwind.migration.sql`, and the smallest is
+`examples/lists/lists.migration.sql`. An app of its own is its migrations, its tables, views and triggers together:
+`app(db, { lists: migration })` runs each once on a database, and a change is another (server.md, Migrations). It has no view
+`approvers` unless it has assemblies: for the owner alone, ask `a.member = 1`. `bun run bench` says what a write costs.
 
 ## A doc is a view
 

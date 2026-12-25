@@ -13,7 +13,7 @@ const KIND = { css: "a-style", js: "a-component", sql: "a-migration" } as const;
 const CODE = Object.values(KIND).join(", ");
 /** The scripts' own doc: a script run stays on the page, as the plan names it, while the styles beside it come and go. */
 let scripts: HTMLElement;
-/** Mock module server for ES module imports in happy-dom (todos 248, 289). */
+/** Mock module server for ES module imports in happy-dom. */
 const modules = new Map<string, string>();
 let modServer: ReturnType<typeof Bun.serve>;
 let lastModPath = "";
@@ -68,7 +68,7 @@ test("code is drawn as its name says: a style as its look, a web component run, 
   const { ready } = await import("catboat/code");
   const css = put("lists.css", `nav { color: red }`);
   // the page's own element is placed before the doc, for a web component to draw, taking no place of its own; a
-  // style's sheet is inside it (review 041)
+  // style's sheet is inside it
   expect(document.body.innerHTML).toBe(
     `<home-page data-catboat-page=""></home-page><catboat-doc>` +
       `<a-style key="lists.css" data-code="nav { color: red }"><style>nav { color: red }</style></a-style></catboat-doc>` +
@@ -80,13 +80,13 @@ test("code is drawn as its name says: a style as its look, a web component run, 
   expect(document.querySelector("style")).toBe(style);
   css.setAttribute("data-code", `nav { color: blue }`);
   expect([...document.querySelectorAll("style")].map((s) => s.textContent)).toEqual(["nav { color: blue }"]);
-  // changed, a style stays where it stood among the others, as the doc orders them (review 019)
+  // changed, a style stays where it stood among the others, as the doc orders them
   const after = put("more.css", `nav { color: green }`);
   css.setAttribute("data-code", `nav { color: red }`);
   const sheets = () => [...document.querySelectorAll("style")].map((s) => s.textContent);
   expect(sheets()).toEqual(["nav { color: red }", "nav { color: green }"]);
   expect(document.querySelector("style")).toBe(style);
-  // moved in the doc, its sheet moves with it, not drawn again (review 041)
+  // moved in the doc, its sheet moves with it, not drawn again
   doc.prepend(after);
   expect([sheets(), css.querySelector("style")]).toEqual([["nav { color: green }", "nav { color: red }"], style]);
   after.remove();
@@ -117,7 +117,7 @@ test("code is drawn as its name says: a style as its look, a web component run, 
   look.remove();
   document.querySelector("customer-page")!.remove();
   history.pushState({}, "", "/");
-  // a page element already present in HTML is marked with `data-catboat-page` too (review 073, finding 2)
+  // a page element already present in HTML is marked with `data-catboat-page` too
   const existing = document.createElement("home-page");
   doc.before(existing);
   const marked = put("b.css", `p { color: green }`);
@@ -132,7 +132,7 @@ test("code is drawn as its name says: a style as its look, a web component run, 
   expect(document.querySelector("guest-page")).not.toBeNull();
   look.remove();
   document.querySelector("guest-page")!.remove();
-  // a page's name may be words joined, as an element's is (review 019)
+  // a page's name may be words joined, as an element's is
   document.documentElement.dataset.page = "/my-orders";
   doc.append(look);
   expect(document.querySelector("my-orders-page")).not.toBeNull();
@@ -146,7 +146,7 @@ test("code is drawn as its name says: a style as its look, a web component run, 
   expect(document.body.innerHTML).toBe("<catboat-doc></catboat-doc><footer></footer>");
 });
 
-test("the last assembly approved says what it does as a notice, once in a browser, for the page to show (todo 51)", () => {
+test("the last assembly approved says what it does as a notice, once in a browser, for the page to show", () => {
   localStorage.clear();
   const notices: string[] = [];
   const hear = (e: Event) => notices.push((e as CustomEvent).detail);
@@ -156,7 +156,7 @@ test("the last assembly approved says what it does as a notice, once in a browse
   change.setAttribute("data-says", "Items go in aisles");
   change.remove();
   // made with its words before it is put on the page, or drawn from the page's own text, it says them once it is
-  // there, and once: moved, it doesn't again (review 023)
+  // there, and once: moved, it doesn't again
   const made = document.createElement("a-change");
   made.setAttribute("data-says", "Steps wait on steps");
   doc.append(made);
@@ -206,7 +206,7 @@ test("what is run is run once as a native ES module, with no global catboat", as
   reload.mockRestore();
 
   // one that fails says so, under its name; throwing a non-Error value reports it cleanly without stopping others
-  // in the same batch; appending onto a failed prefix reloads coherently (review 056, finding 2)
+  // in the same batch; appending onto a failed prefix reloads coherently
   const { resetCode } = await import("catboat/code");
   const error = spyOn(console, "error").mockImplementation(() => {});
   put("broken.js", `nothing.here()`);
@@ -307,7 +307,7 @@ define("an-entry", class extends F.Fields { constructor() { super(template("<b p
   await ready();
   expect(runs).toEqual(["three", "one", "two"]);
 
-  // guest ?link= page awaits codePass and requests /code/p/<pass>/v/<version>/<name> (todo 289)
+  // guest ?link= page awaits codePass and requests /code/p/<pass>/v/<version>/<name>
   history.pushState({}, "", "/?link=guest-tok");
   modules.set("guest-mod.js", `globalThis.__guestLoaded = true;`);
   planned("guest-mod.js");
@@ -326,7 +326,7 @@ define("an-entry", class extends F.Fields { constructor() { super(template("<b p
   await Bun.sleep(0);
   await ready();
   expect((globalThis as { __guestLoaded2?: boolean }).__guestLoaded2).toBe(true);
-  // reconnecting with a rotated codePass triggers a coherent reload rather than splitting module identity (review 056, finding 2)
+  // reconnecting with a rotated codePass triggers a coherent reload rather than splitting module identity
   const guestReload = spyOn(location, "reload").mockImplementation(() => {});
   document.documentElement.dataset.codePass = "rotated-code-pass";
   modules.set("guest-mod3.js", `globalThis.__guestLoaded3 = true;`);
@@ -346,7 +346,7 @@ define("an-entry", class extends F.Fields { constructor() { super(template("<b p
   for (const it of doc.querySelectorAll(CODE)) it.remove();
 });
 
-test("an open page told a new plan runs only what follows what ran, unchanged; else it is loaded again, once, running none of it first (todo 224)", async () => {
+test("an open page told a new plan runs only what follows what ran, unchanged; else it is loaded again, once, running none of it first", async () => {
   const { ready } = await import("catboat/code");
   const runs = ((globalThis as { runs?: string[] }).runs = [] as string[]);
   const reload = spyOn(location, "reload").mockImplementation(() => {});
@@ -369,7 +369,7 @@ test("an open page told a new plan runs only what follows what ran, unchanged; e
   await Bun.sleep(0);
   expect(reload).toHaveBeenCalledTimes(1);
   reload.mockRestore();
-  // the change that came with it is said by the page loaded again, not kept as told by this one (review 024)
+  // the change that came with it is said by the page loaded again, not kept as told by this one
   localStorage.clear();
   const notices: string[] = [];
   const hear = (e: Event) => notices.push((e as CustomEvent).detail);
@@ -400,7 +400,7 @@ Not tried yet: its page." data-fails="0" data-code='{"an-item.js":"1 + 1","old.c
     "Not tried yet: its page.",
   ]);
   expect(shown(sams)).toEqual(["", "Sam", "", "", ""]);
-  // pending row has list Approve disabled until its store trial passes (todo 258; review 056)
+  // pending row has list Approve disabled until its store trial passes
   expect(part<HTMLButtonElement>(sams, "approve").disabled).toBe(true);
   // one that fails says why where whoever approves it looks, on as many lines as it takes
   sams!.setAttribute("data-tested", "It fails on a copy: a job needs words\nsay them in `words`");
@@ -413,7 +413,7 @@ Not tried yet: its page." data-fails="0" data-code='{"an-item.js":"1 + 1","old.c
   await drawn();
   expect(part<HTMLButtonElement>(sams, "approve").disabled).toBe(false);
   // an edited draft (draft > 1) is previewed before it is approved, as its Approve says, until seen on the current
-  // version (todo 299)
+  // version
   expect([
     part<HTMLButtonElement>(mine, "approve").disabled,
     part(mine, "approve").textContent,
@@ -438,7 +438,7 @@ Not tried yet: its page." data-fails="0" data-code='{"an-item.js":"1 + 1","old.c
   expect(asked.splice(0)).toEqual([approve(3, 0), approve(1, 0), null]);
 });
 
-test("the Agent panel: offered while there is a trial ID, which its words and its button copy; shut with the ID, and by a click in the frame (review 067)", async () => {
+test("the Agent panel: offered while there is a trial ID, which its words and its button copy; shut with the ID, and by a click in the frame", async () => {
   document.body.innerHTML = `<an-assembly key="6" data-says="A desk." data-draft="1" data-version="0" data-tested="It runs." data-fails="0"></an-assembly>`;
   await drawn();
   const row = document.querySelector("an-assembly") as HTMLElement & { show(): void; hide(): void };
@@ -451,7 +451,7 @@ test("the Agent panel: offered while there is a trial ID, which its words and it
   panel.hidePopover = shut;
   row.show();
   // Agent is offered only while there is an ID to give; its panel is no menu, and its button is named for what it
-  // does (findings 1 and 2)
+  // does
   expect([toggle.hidden, toggle.hasAttribute("aria-haspopup"), copy.getAttribute("aria-label")]).toEqual([
     true,
     false,
@@ -464,7 +464,7 @@ test("the Agent panel: offered while there is a trial ID, which its words and it
   const copied: string[] = [];
   const clipboard = spyOn(navigator.clipboard, "writeText").mockImplementation(async (t) => void copied.push(t));
   // the clipboard answers in turns of the same task: a wait by the clock would let happy-dom's frame load again, which
-  // Preview takes for the draft leaving (review 060), and shuts
+  // Preview takes for the draft leaving, and shuts
   const answered = async () => {
     for (let turn = 0; turn < 4; turn++) await Promise.resolve();
   };
@@ -481,7 +481,7 @@ test("the Agent panel: offered while there is a trial ID, which its words and it
   expect(says.textContent).toBe("It couldn’t be copied here: select it, and copy it");
   clipboard.mockRestore();
   // the window's keys lost to another window leave the panel open, to paste the ID where the agent is; lost to the
-  // frame, by a click in it, they shut it (finding 3)
+  // frame, by a click in it, they shut it
   open = true;
   dispatchEvent(new Event("blur"));
   expect([shut.mock.calls.length, open]).toEqual([0, true]);
@@ -489,7 +489,7 @@ test("the Agent panel: offered while there is a trial ID, which its words and it
   Object.defineProperty(row.shadowRoot, "activeElement", { configurable: true, get: () => frame });
   dispatchEvent(new Event("blur"));
   expect([shut.mock.calls.length, open]).toEqual([1, false]);
-  // the copy ended: its ID is no longer given, nor what was said of copying it, and the panel is shut (finding 1)
+  // the copy ended: its ID is no longer given, nor what was said of copying it, and the panel is shut
   open = true;
   told({ expired: 1 });
   expect([toggle.hidden, id.textContent, says.textContent, open]).toEqual([true, "", "", false]);
@@ -553,7 +553,7 @@ test("a row says what the assembly needs of each member: its sources, cells and 
   );
 });
 
-test("review 040: a row says what it adds, replaces and takes away, and where it stands against the app's version", async () => {
+test("a row says what it adds, replaces and takes away, and where it stands against the app's version", async () => {
   document.body.innerHTML = `<an-assembly key="6" data-says="A desk." data-draft="2" data-against="1" data-version="3"
     data-tested="It runs." data-fails="0" data-changed="home-page.js, old.css" data-replaces='{"home-page.js":"Workings.","old.css":""}'
     data-code='{"home-page.js":"1","cal.js":"2","old.css":"","dates.migration.sql":"create table d (x)"}'></an-assembly>`;
@@ -597,7 +597,7 @@ test("review 040: a row says what it adds, replaces and takes away, and where it
   expect([part(row, "version").hidden, approveBtn.disabled, approveBtn.textContent]).toEqual([true, false, "Approve"]);
 });
 
-test("Preview draws the page an assembly adds, wherever it is opened from, and approved there, it is gone to (review 096, finding 5)", async () => {
+test("Preview draws the page an assembly adds, wherever it is opened from, and approved there, it is gone to", async () => {
   document.body.innerHTML = `<catboat-doc><an-assembly key="8" data-says="Chat." data-draft="1" data-against="6" data-version="6"
     data-tested="It runs." data-fails="0" data-approves="1"
     data-code='{"chat.css":"p{}","chat-page.js":"1","old-page.js":""}'></an-assembly></catboat-doc>`;
@@ -630,7 +630,7 @@ test("Preview draws the page an assembly adds, wherever it is opened from, and a
     await drawn();
     part(row, "try").click();
     expect(runs()).toEqual(["/", "It runs on the page."]);
-    // the other is chosen, and drawn; chosen still as it is written again, while it draws it (review 097, finding 5)
+    // the other is chosen, and drawn; chosen still as it is written again, while it draws it
     const at = part<HTMLSelectElement>(row, "at");
     expect([at.hidden, Array.from(at.options, (o) => o.value)]).toEqual([false, ["/chat", "/"]]);
     at.value = "/chat";
@@ -646,7 +646,7 @@ test("Preview draws the page an assembly adds, wherever it is opened from, and a
     expect(runs()).toEqual(["/", "It runs on the page."]);
     expect(await approves()).toEqual([[approve(1, 6)], []]);
     // written again with other pages while Preview is open, in one change: it draws, says and goes to one of those it
-    // has now (todo 462)
+    // has now
     row.setAttribute("data-code", '{"chat-page.js":"1","home-page.js":"2"}');
     await drawn();
     part(row, "try").click();
@@ -701,13 +701,13 @@ const didNotStart =
 const shown = (frame: HTMLIFrameElement) => frame.srcdoc && holder(frame).querySelector("iframe")!.srcdoc;
 const holder = (frame: HTMLIFrameElement) => new DOMParser().parseFromString(frame.srcdoc, "text/html");
 
-test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 import map, per-draw nonce, and trial progress (todos 243, 258, 272; review 056)", async () => {
-  // pure-JS SHA-256 matches WebCrypto/Bun.CryptoHasher so Preview works on plain HTTP LAN without crypto.subtle (review 056, finding 8)
+test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 import map, per-draw nonce, and trial progress", async () => {
+  // pure-JS SHA-256 matches WebCrypto/Bun.CryptoHasher so Preview works on plain HTTP LAN without crypto.subtle
   const { sha256Base64 } = await import("../../src/sha256.ts");
   for (const sample of ["", "abc", `{"imports":{"catboat/thing":"http://192.168.1.5:3433/_catboat/thing.js"}}`])
     expect(sha256Base64(sample)).toBe(new Bun.CryptoHasher("sha256").update(sample).digest("base64"));
 
-  // host page's external stylesheet is forwarded as a `<link rel="stylesheet">` (todo 272)
+  // host page's external stylesheet is forwarded as a `<link rel="stylesheet">`
   const linkEl = document.head.appendChild(document.createElement("link"));
   linkEl.setAttribute("rel", "stylesheet");
   linkEl.setAttribute("href", "/style.css");
@@ -734,10 +734,10 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   expect(shown(frame())).toContain(
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${origin}/_catboat/ ${origin}/code/ 'sha256-`,
   );
-  // a code cell's runner, whose frame takes Preview's policy as well as its own (review 087, finding 5)
+  // a code cell's runner, whose frame takes Preview's policy as well as its own
   const { RUNS } = await import("../../src/series.ts");
   expect(shown(frame())).toContain(` '${RUNS}'; worker-src blob:;`);
-  // a worker from a Blob alone (todo 314): the frame's origin is its own, so none starts from an address
+  // a worker from a Blob alone: the frame's origin is its own, so none starts from an address
   expect(shown(frame())).toContain(
     `'; worker-src blob:; style-src ${origin} 'unsafe-inline'; img-src ${origin}/file/ data:; media-src ${origin}/file/ data:; connect-src 'none'; form-action 'none'`,
   );
@@ -760,7 +760,7 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   const draw1 = drawMatch![1]!;
   expect(shown(frame())).toContain(`<html lang="en" data-page="/" data-origin="${origin}" data-draw="${draw1}">`);
 
-  // what the frame says is said as the assembly's ONLY when matching the active draw nonce (review 056, finding 7)
+  // what the frame says is said as the assembly's ONLY when matching the active draw nonce
   const from = (source: unknown, data: unknown) =>
     dispatchEvent(new MessageEvent("message", { source: source as Window, data }));
   from(frame().contentWindow, { draw: "stale-draw", say: { open: "code" } });
@@ -785,7 +785,7 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
     "It runs on the page.",
     "ran",
   ]);
-  // and where its scripts loaded, in plan load order (todo 223; review 056, finding 12)
+  // and where its scripts loaded, in plan load order
   from(frame().contentWindow, { draw: draw1, ran: [], order: ["c.js", "a.js", "b.js"] });
   expect(part(row, "ran").textContent).toBe("It runs on the page. Its scripts loaded in plan order: c.js, a.js, b.js.");
   from(frame().contentWindow, {
@@ -826,7 +826,7 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   framed.click();
   expect(asked.splice(0)).toEqual([approve(2, 0)]);
   // another approved while it is open: what it shows is an app that is no longer, and isn't approved from it, nor
-  // is what it says of that app heard; tried again, it is drawn anew, its copy let go first (review 040)
+  // is what it says of that app heard; tried again, it is drawn anew, its copy let go first
   expect(part(row, "again").hidden).toBe(true);
   row.setAttribute("data-version", "1");
   await drawn();
@@ -847,7 +847,7 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   expect(framed.disabled).toBe(false);
   framed.click();
   expect(asked.splice(0)).toEqual([approve(2, 1)]);
-  // expired preview: server `expired: 1` event or framed Approve after 24h disables Approve and offers Preview again (todo 301)
+  // expired preview: server `expired: 1` event or framed Approve after 24h disables Approve and offers Preview again
   dispatchEvent(new CustomEvent("try", { detail: { try: 99, expired: 1 } }));
   expect(framed.disabled).toBe(false);
   dispatchEvent(new CustomEvent("try", { detail: { try: 4, expired: 1, no: "Server says preview ended." } }));
@@ -885,7 +885,7 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
     setSystemTime();
   }
   part(row, "again").click();
-  // so too when it is written again then: its copy let go first, it is drawn anew on the app as it is (review 041)
+  // so too when it is written again then: its copy let go first, it is drawn anew on the app as it is
   row.setAttribute("data-version", "2");
   row.setAttribute("data-draft", "3");
   await drawn();
@@ -907,13 +907,13 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   await drawn();
   from(frame().contentWindow, { draw: draw2, say: { open: "again" } });
   expect(said).toHaveBeenCalledTimes(15);
-  // taken off the page while it is open, it says so all the same, by the doc it was tried from (review 023)
+  // taken off the page while it is open, it says so all the same, by the doc it was tried from
   part(row, "try").click();
   expect(shown(frame())).toContain("/_catboat/frame.js");
   row.remove();
   expect(said.mock.calls.at(-1)).toEqual([{ try: 4, shut: 1 }]);
 
-  // pending-trial progress UI (todo 258): opening Preview before `tested` arrives waits without drawing a broken frame
+  // pending-trial progress UI: opening Preview before `tested` arrives waits without drawing a broken frame
   const pFrame = () => part<HTMLIFrameElement>(pending, "page");
   const pApprove = pending.shadowRoot!.querySelectorAll(`[part~="approve"]`)[1] as HTMLButtonElement;
   part(pending, "try").click();
@@ -950,7 +950,7 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   await drawn();
   expect([pApprove.disabled, shown(pFrame())]).toEqual([true, expect.stringContaining("/_catboat/frame.js")]);
   const pDraw = /data-draw="([^"]+)"/.exec(shown(pFrame()))![1]!;
-  // Review 060 finding 3: initial srcdoc load keeps Preview open; any subsequent load (draft self-navigation) tears it down
+  // initial srcdoc load keeps Preview open; any subsequent load (draft self-navigation) tears it down
   pFrame().dispatchEvent(new Event("load"));
   expect([pApprove.disabled, shown(pFrame())]).toEqual([true, expect.stringContaining("/_catboat/frame.js")]);
   from(pFrame().contentWindow, { draw: pDraw, ran: [] });
@@ -965,7 +965,7 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   linkEl.remove();
 });
 
-test("Preview holds Approve until the frame reports ran, times out if it never starts, and ignores late ran after expiry (todo 315)", async () => {
+test("Preview holds Approve until the frame reports ran, times out if it never starts, and ignores late ran after expiry", async () => {
   document.body.innerHTML = `<catboat-doc><an-assembly key="7" data-says="Slow." data-draft="1" data-tested="It runs." data-fails="0" data-code="{}"></an-assembly></catboat-doc>`;
   const host = document.querySelector("catboat-doc") as HTMLElement & { say: (m: object) => Promise<boolean> };
   const sent = mock(async (_m: object) => true);
@@ -1001,7 +1001,7 @@ test("Preview holds Approve until the frame reports ran, times out if it never s
     from(frame().contentWindow, { draw: draw1, ran: [] });
     expect([framed.disabled, part(row, "ran").textContent]).toEqual([true, didNotStart]);
 
-    // Frame reports ran: [] -> cancels startup timeout, enables Approve, and records seen (todo 319)
+    // Frame reports ran: [] -> cancels startup timeout, enables Approve, and records seen
     part(row, "again").click();
     const draw2 = drawOf();
     expect(framed.disabled).toBe(true);
@@ -1029,7 +1029,7 @@ test("Preview holds Approve until the frame reports ran, times out if it never s
       false,
     ]);
 
-    // Frame boots early then takes >10s -> shows slow message without tearing down frame (todo 320)
+    // Frame boots early then takes >10s -> shows slow message without tearing down frame
     sent.mockClear();
     part(row, "again").click();
     const drawSlow = drawOf();
@@ -1069,7 +1069,7 @@ test("Preview holds Approve until the frame reports ran, times out if it never s
     ]);
     part(row, "close").click();
 
-    // Late booted: 1 after #gone() does not arm a 10s timer that overwrites the stale-version banner (review 075).
+    // Late booted: 1 after #gone() does not arm a 10s timer that overwrites the stale-version banner.
     part(row, "try").click();
     const drawGone = drawOf();
     const doc = document.querySelector("catboat-doc")!;

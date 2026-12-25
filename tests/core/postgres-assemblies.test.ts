@@ -160,7 +160,8 @@ define("home-page", class extends HTMLElement { connectedCallback() { this.inner
 pgTest(
   "full Blank-on-Postgres loop: MCP authoring, JS+schema trial, Preview + MCP trial join, two-replica DDL approval, module routes, and revert",
   async () => {
-    const { blankPostgres, remadePg } = await import("../../src/postgres.ts");
+    const { remadePg } = await import("../../src/postgres-assemblies.ts");
+    const { blankPostgres } = await import("../../src/postgres.ts");
     const blankHtml = (await import("../../examples/blank/index.html")).default;
 
     // Direct `remadePg` validation checks.
@@ -182,7 +183,7 @@ pgTest(
     expect(() => remadePg("drop table x")).toThrow(/drop table/);
     expect(() => remadePg("alter table x add column y int")).toThrow(/alter table/);
     expect(() => remadePg("insert into x values (1)")).toThrow(/not `insert`/);
-    expect(() => remadePg("123")).toThrow(/not `1`/);
+    expect(() => remadePg("123")).toThrow(/not `123`/);
 
     const sql = new SQL(POSTGRES_URL!);
     const schema = freshSchema();
@@ -1176,7 +1177,7 @@ pgTest(
   async () => {
     const { blankPostgres } = await import("../../src/postgres.ts");
     const { folder } = await import("../../src/files.ts");
-    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { mkdtempSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
     const schema = freshSchema();
@@ -1500,7 +1501,6 @@ pgTest(
       await dropSchema(sql, schema);
       await trial.cleanup();
       await sql.close();
-      rmSync(filesDir, { recursive: true, force: true });
     }
   },
 );

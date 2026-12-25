@@ -10,14 +10,15 @@ import "catboat/the-members";
 import "catboat/the-undo";
 import type { CatboatDoc } from "catboat/doc";
 import { route } from "catboat/route";
-import { sent, text } from "catboat/thing";
+import { adds } from "catboat/thing";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const lists = $<CatboatDoc>("lists");
 const list = $<CatboatDoc>("list");
 
 // a list opens beside the lists, its row marked there
 route({
-  places: { here: list, list: $("lists") },
+  places: { here: list, list: lists },
   home: "lists",
   beside: { list: { list: "lists", row: "a-list" } },
 });
@@ -26,18 +27,9 @@ list.addEventListener("gone", (e) => {
   if ((e as CustomEvent<{ kind: string }>).detail.kind === "the-list") location.hash = "";
 });
 
-/** A form whose input's words, on submit, add a thing of that kind in that doc. */
-function adds(id: string, doc: CatboatDoc, kind: string, field = "name") {
-  const input = $<HTMLInputElement>(id);
-  const form = input.form!;
-  form.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const words = text(form, field).trim();
-    if (words) void sent(doc.add(kind, { [field]: words }), input);
-  });
-}
-adds("new-list", $("lists"), "a-list");
-adds("new-item", list, "an-item", "text");
+// what is typed in each form's fields, by their names, are the new thing's
+adds($("new-list"), (says) => lists.add("a-list", says));
+adds($("new-item"), (says) => list.add("an-item", says));
 
 // who to share it with: whoever is in and hasn't got it, a button each
 const sharing = $<HTMLDialogElement>("sharing");

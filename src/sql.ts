@@ -25,8 +25,8 @@ export function uncommented(sql: string) {
   return out;
 }
 
-/** Where a quoted word or a comment that begins at `i` ends; `i` itself, where neither does. Unclosed quotes,
- * bracketed identifiers, and `/*` comments are refused so one file cannot consume the next (review 054, finding 6). */
+/** Where a quoted word or a comment that begins at `i` ends; `i` itself, where neither does. One never closed
+ * is refused, as it would take in whatever is run after it. */
 export function past(sql: string, i: number) {
   const c = sql[i]!;
   if (c === "[") {
@@ -57,159 +57,152 @@ export function past(sql: string, i: number) {
   return i;
 }
 
-/** A word or a name as SQLite reads one: it may hold a dollar sign, not begin with it. */
-const NAME = /[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*/y;
+/** A piece of SQL: a word (lowercased), a name in quotes (without them), what a string says, a number, or any other
+ * mark; and where it stands. */
+export type Token = { kind: "word" | "name" | "string" | "number" | "mark"; value: string; from: number; to: number };
 
-/** The word each statement begins with, as a trigger's own do inside it; the `end` that closes a trigger begins
- * none. Comments and quotes left open are refused: SQLite reads them to the end, and what is put after them would be
- * read as part of them. So is a parameter, as nothing gives this SQL one: in the brackets of one (`$a(')`) SQLite reads a
- * quote as a letter, and what follows, read here as a string, is a statement there. */
-export function begins(sql: string) {
-  const words: string[] = [];
-  let fresh = true;
-  // the first words of this statement, and whether it makes a trigger, whose body holds no `end` but its own
-  let said = "";
-  let trigger = false;
-  for (let i = 0; i < sql.length;) {
-    const end = past(sql, i);
+/** A word as SQLite reads one (it may hold a dollar sign, not begin with it), or a number. */
+const WORD = /([A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*)|\d+(?:\.\d+)?/y;
+
+/** What SQL is made of, its spaces and comments apart. */
+export function* tokens(sql: string, skip = past): Generator<Token> {
+  for (let i = 0, to: number; i < sql.length; i = to) {
     const c = sql[i]!;
-    if (end > i) {
-      // a comment is between words; a quoted word is one
-      if (c !== "-" && c !== "/") fresh = false;
-      i = end;
-    } else if (c === ";") {
-      i++;
-      fresh = true;
-    } else if (/\s/.test(c)) i++;
-    else if ("$@:#".includes(c))
-      throw new Error(`an assembly doesn't say \`${c}\` outside quotes: nothing gives its SQL a parameter`);
-    else {
-      NAME.lastIndex = i;
-      const word = NAME.exec(sql)?.[0] ?? c;
-      const w = word.toLowerCase();
-      if (fresh) said = w;
-      else if (said.length < 24) said += ` ${w}`;
-      if (fresh && trigger && w === "end") trigger = false;
-      else if (fresh) words.push(w);
-      else if (/^create (temp |temporary )?trigger$/.test(said)) trigger = true;
-      fresh = false;
-      i += word.length;
+    to = skip(sql, i);
+    if (to > i) {
+      if (c === "'" || c === "$")
+        yield { kind: "string", value: sql.slice(i + 1, to - 1).replaceAll("''", "'"), from: i, to };
+      else if (c !== "-" && c !== "/") yield { kind: "name", value: unquote(sql.slice(i, to)), from: i, to };
+      continue;
     }
+    to = i + 1;
+    if (/\s/.test(c)) continue;
+    WORD.lastIndex = i;
+    const [text, word] = WORD.exec(sql) ?? [c];
+    to = i + text.length;
+    yield word
+      ? { kind: "word", value: word.toLowerCase(), from: i, to }
+      : { kind: /\d/.test(c) ? "number" : "mark", value: text, from: i, to };
   }
-  return words;
 }
 
-/** A top-level SQL statement, with its first up to eight tokens (raw quoted identifiers kept as-is, single-quoted
- * strings as `""`, unquoted words lowercased) and its source slice. */
-export type Statement = { head: string[]; text: string };
+const SELECT_END = new Set(["from", "where", "group", "having", "union", "except", "intersect", "order", "limit"]);
 
-/** Split SQL into top-level statements, skipping `create trigger ... begin ... end` bodies (including `case ... end`
- * expressions inside them) and refusing unclosed quotes, brackets, or `/*` comments. */
-export function statements(sql: string): Statement[] {
+/** What each outermost `select` of a view says in its column `at` (the first is 0), as the tokens it is written in. */
+export function* columns(sql: string, at: number): Generator<Token[]> {
+  let depth = 0;
+  // which column is being read; none, outside a select's columns
+  let column: number | undefined;
+  let said: Token[] = [];
+  for (const t of tokens(sql)) {
+    const mark = t.kind === "mark" ? t.value : "";
+    if (mark === "(") depth++;
+    else if (mark === ")") depth--;
+    const word = depth === 0 && t.kind === "word" ? t.value : "";
+    if (word === "select") [column, said] = [0, []];
+    else if (column === undefined) continue;
+    else if (depth === 0 && (mark === ";" || SELECT_END.has(word))) {
+      yield said;
+      column = undefined;
+    } else if (depth === 0 && mark === ",") column++;
+    else if (column === at) said.push(t);
+  }
+  if (column !== undefined) yield said;
+}
+
+/** A top-level statement: its first up to eight tokens (words lowercased, quoted names as they are, a string as `""`);
+ * the word it begins with, and each statement in a trigger's body; and its text. */
+export type Statement = { head: string[]; begins: string[]; text: string };
+
+/** Split SQL into its statements, a trigger with its body as one (the `end` that closes it begins none). A quote,
+ * bracket or `/*` comment left open is refused: SQLite reads it to the end, with whatever is put after it. */
+export function statements(sql: string, skip = past): Statement[] {
   const out: Statement[] = [];
-  let fresh = true;
-  let hasToken = false;
-  let trigger: "none" | "head" | "body" = "none";
   let head: string[] = [];
+  let begins: string[] = [];
   let start = 0;
+  let fresh = true;
+  let trigger: "none" | "head" | "body" = "none";
   const flush = (end: number) => {
-    if (hasToken) out.push({ head, text: sql.slice(start, end).trim() });
+    if (head.length) out.push({ head, begins, text: sql.slice(start, end).trim() });
     head = [];
-    hasToken = false;
+    begins = [];
     start = end;
   };
-  for (let i = 0; i < sql.length;) {
-    const end = past(sql, i);
-    const c = sql[i]!;
-    if (end > i) {
-      if (c !== "-" && c !== "/") {
-        hasToken = true;
-        if (trigger !== "body" && head.length < 8) head.push(c === "'" ? "" : sql.slice(i, end));
-        fresh = false;
-      }
-      i = end;
-    } else if (c === ";") {
-      i++;
+  for (const { kind, value, from, to } of tokens(sql, skip)) {
+    if (kind === "mark" && value === ";") {
       if (trigger !== "body") {
         trigger = "none";
-        flush(i);
+        flush(to);
       }
       fresh = true;
-    } else if (/\s/.test(c)) {
-      i++;
-    } else {
-      const word = /^[A-Za-z_]+/.exec(sql.slice(i, i + 32))?.[0] ?? c;
-      const w = word.toLowerCase();
-      hasToken = true;
-      if (trigger === "body") {
-        if (fresh && w === "end") trigger = "none";
-      } else {
-        if (head.length < 8) head.push(w);
-        if (trigger === "head") {
-          if (w === "begin") trigger = "body";
-        } else if (/^create( temp| temporary)? trigger$/.test(head.join(" "))) {
-          trigger = "head";
-        }
-      }
-      fresh = false;
-      i += word.length;
+      continue;
     }
+    const word = kind === "word" ? value : "";
+    if (trigger === "body" && fresh && word === "end") trigger = "none";
+    else {
+      if (fresh && word) begins.push(word);
+      if (trigger !== "body" && head.length < 8)
+        head.push(kind === "name" ? sql.slice(from, to) : kind === "string" ? "" : value);
+      if (trigger === "head" && word === "begin") trigger = "body";
+      else if (trigger === "none" && /^create( temp| temporary)? trigger$/.test(head.join(" "))) trigger = "head";
+    }
+    fresh = false;
   }
   flush(sql.length);
   return out;
 }
 
-/** Extract a non-`main` schema qualifier on a `create`/`drop` view or trigger header (e.g. `temp.v`, `"temp".v`), or
- * `null` when targeting `main` (explicitly or implicitly). */
-function foreignSchema(head: string[]) {
-  const idx =
-    head[0] === "create" && head[2] === "if" && head[3] === "not" && head[4] === "exists"
-      ? 5
-      : head[0] === "drop" && head[2] === "if" && head[3] === "exists"
-        ? 4
-        : 2;
-  if (head[idx + 1] !== ".") return null;
-  const schema = unquote(head[idx]!).toLowerCase();
-  return schema === "main" ? null : schema;
+/** Which database's SQL is read: where a quoted word or a comment in it ends (`skip`); what a start makes again of it
+ * (`remade`); and the schema those are in, where it has a name (`home`). */
+export type Dialect = { skip: typeof past; remade: string[]; home?: string };
+const SQLITE: Dialect = { skip: past, remade: ["view", "trigger"], home: "main" };
+
+/** What a `create` or a `drop` that begins so (`head`) names, past `or replace` and `if exists`: its kind, and its name, in
+ * the schema it is said to be in. */
+function named(head: string[]): { kind: string; name: string; schema?: string } {
+  const [kind = "", ...rest] = head.slice(head[1] === "or" ? 3 : 1);
+  const said = rest[0] === "if" ? rest.slice(rest.indexOf("exists") + 1) : rest;
+  const [first = "", dot, second = ""] = said.map((word) => unquote(word).toLowerCase());
+  return dot === "." ? { kind, schema: first, name: second } : { kind, name: first };
 }
 
-/** Whether a top-level statement's opening words remake a persistent view or trigger in `main` (the only SQL run at
- * every start). Temp views and triggers (including `temp.<name>` schema qualifiers) are refused because `dropViews()`
- * only drops persistent objects in `main` (review 054, finding 8). */
-export function remadeHead(head: string[]) {
-  return (
-    (head[0] === "create" || head[0] === "drop") &&
-    (head[1] === "view" || head[1] === "trigger") &&
-    foreignSchema(head) === null
-  );
+/** The views and triggers some SQL leaves made, by their names in lower case: each it makes, but one it then drops. */
+export function leaves(sql: string[]) {
+  const left = new Set<string>();
+  for (const { head } of sql.flatMap((text) => statements(text))) {
+    const { kind, name } = named(head);
+    if (kind !== "view" && kind !== "trigger") continue;
+    if (head[0] === "create") left.add(name);
+    if (head[0] === "drop") left.delete(name);
+  }
+  return left;
 }
 
-/** A short label for a disallowed top-level statement's opening words. */
-export function statementKind(head: string[]) {
-  if (head[0] === "create" || head[0] === "drop" || head[0] === "alter") {
-    const schema = head[1] === "view" || head[1] === "trigger" ? foreignSchema(head) : null;
-    if (schema !== null) return `${head[0]} ${head[1]} ${schema}.…`;
-    const mod = head[1] === "temp" || head[1] === "temporary" || head[1] === "unique" || head[1] === "virtual";
+/** What a statement that begins so (`head`) does that a start doesn't do again, in a few words; or nothing, where it makes
+ * or drops what a start does. One in another schema isn't that: a temporary view isn't dropped before it is made again. */
+export function unmade(head: string[], { remade, home }: Dialect = SQLITE) {
+  const [verb, next = ""] = head;
+  if (verb !== "create" && verb !== "drop" && verb !== "alter") return verb || "that statement";
+  const { kind, schema } = named(head);
+  if (verb === "alter" || !remade.includes(kind))
     return head
-      .slice(0, mod ? 3 : 2)
+      .slice(0, ["temp", "temporary", "unique", "virtual", "or"].includes(next) ? 3 : 2)
       .filter(Boolean)
       .join(" ");
-  }
-  return head[0] || "that statement";
+  return !schema || schema === home ? undefined : `${verb} ${kind} ${schema}.…`;
 }
 
-/** Validate SQL run at every start: classifies top-level statement openings so only persistent `create`/`drop` of
- * views and triggers in `main` is allowed (leaving full syntax validation to SQLite inside `remake()`'s transaction).
- * Statements inside a `create trigger ... begin ... end` body are skipped properly (including `case ... end`
- * expressions). Refuses unclosed comments/quotes and returns `sql` unchanged when valid. */
-export function remade(sql: string, label?: string) {
-  for (const { head } of statements(sql)) {
-    if (!remadeHead(head)) {
-      const prefix = label ? `${label}: ` : "";
-      throw new Error(
-        `${prefix}only views and triggers run at every start, not \`${statementKind(head)}\`: put tables, indexes and seeds in a run-once migration`,
-      );
-    }
+/** SQL run at every start, as it is given: refused where it does anything but make and drop views and triggers (on
+ * PostgreSQL, functions too), which would be done again each time. What is wrong within them is the database's to say. */
+export function remade(sql: string, label?: string, dialect = SQLITE) {
+  for (const { head } of statements(sql, dialect.skip)) {
+    const what = unmade(head, dialect);
+    if (what === undefined) continue;
+    const kinds = new Intl.ListFormat("en-GB").format(dialect.remade.map((kind) => `${kind}s`));
+    throw new Error(
+      `${label ? `${label}: ` : ""}only ${kinds} run at every start, not \`${what}\`: put tables, indexes and seeds in a run-once migration`,
+    );
   }
   return sql;
 }

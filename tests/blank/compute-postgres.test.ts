@@ -2,20 +2,19 @@
 // the same files as on SQLite, the harbour's SQL said again for it (`harbour/postgres/`): approved, set up in Needs, and
 // opened in happy-dom, their answers worked out by each member's cells. `harbour.test.ts` and `headcount.test.ts` walk
 // all of each on SQLite.
-import { afterAll, expect } from "bun:test";
-import { rmSync } from "node:fs";
+import { expect } from "bun:test";
 import { tmpdir } from "node:os";
 
 import { folder } from "catboat/files";
 
 import { write } from "../../examples/assemblies/carry.ts";
 import page from "../../examples/blank/index.html";
-import { browser, enter, leave, loaded, until } from "../dom.ts";
+import { browser, enter, leave, until } from "../dom.ts";
 import { loadPg, onPostgres, pgTest } from "../pg.ts";
+import { reopened } from "./started.ts";
 
 const { sql, fresh, rows, trialRole } = onPostgres();
 const dir = `${tmpdir()}/catboat-blank-compute-pg-${process.pid}`;
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const weather = {
   current: {
@@ -87,8 +86,7 @@ pgTest("the harbour and the headcount, on PostgreSQL, are set up in Needs and wo
     browser.link = "foo";
     enter(`${at}/`);
     onPage = true;
-    const entry = new URL("../../examples/blank/page.ts", import.meta.url).pathname;
-    await loaded(`${at}/harbour`, entry);
+    await reopened(`${at}/harbour`);
     const says = () => $("#says")?.textContent;
     const why = () => $("#why")?.textContent;
     await until(() => says() === "Not set up yet", "not set up");
@@ -109,7 +107,7 @@ pgTest("the harbour and the headcount, on PostgreSQL, are set up in Needs and wo
     $("#limit").dispatchEvent(new Event("change", { bubbles: true }));
     await until(() => why() === "12 knots is over Peter's 10.", "over my limit");
 
-    await loaded(`${at}/headcount`, entry);
+    await reopened(`${at}/headcount`);
     await until(() => $("#unset")?.hidden === false, "not set up");
     await setUp(1, "headcount", []);
     await setUp(2, "headcount", ["guests"]);

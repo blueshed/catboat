@@ -11,6 +11,8 @@ import { until } from "../until.ts";
 const POSTGRES_URL = process.env.POSTGRES_URL;
 const pgTest = POSTGRES_URL ? test : test.skip;
 const SECRET = "catboat-pg-extras-secret";
+const UNDO = { doc: "undo", kind: "the-undo", fields: { step: "undo" } };
+const REDO = { doc: "undo", kind: "the-undo", fields: { step: "redo" } };
 
 // Minimal valid 1x1 PNG bytes for testing MCP image blocks & inline file serving.
 const PNG_1X1 = Buffer.from(
@@ -327,8 +329,8 @@ pgTest(
 
       // Undo/redo on live Blank Postgres (exercises `applyInTx` invoking sibling `around` hooks like assemblies!).
       await started.s.writeAsync(1, { doc: "notes", kind: "a-note", fields: { name: "LiveUndoCheck" } });
-      await started.undo!.undoAsync(1);
-      await started.undo!.redoAsync(1);
+      await started.s.writeAsync(1, UNDO);
+      await started.s.writeAsync(1, REDO);
 
       // File upload validation & edge cases: 403 origin, 401 unauth, 405 method, 400 empty, 413 header & streamed, concurrent dedup!
       expect(
@@ -678,12 +680,9 @@ pgTest(
 pgTest(
   "Postgres trail & undo: full add/edit/remove undo/redo, key remapping, cascade spend, savepoint probes, spent conflicts, member cleanup, and trail sweep",
   async () => {
-    const { postgresApp, postgresTrail, postgresUndo } = await import("../../src/postgres.ts");
+    const { postgresApp, postgresTrail } = await import("../../src/postgres.ts");
     const { sealer } = await import("../../src/seal.ts");
     expect(() => postgresTrail("", { limit: 0 })).toThrow("trail limit is a whole number above zero");
-    const unservedUndo = postgresUndo();
-    await expect(unservedUndo.undoAsync(1)).rejects.toThrow("call postgresUndo.serve(s, store) first");
-    await expect(unservedUndo.redoAsync(1)).rejects.toThrow("call postgresUndo.serve(s, store) first");
 
     const sql = new SQL(POSTGRES_URL!);
     const schema = freshSchema();
@@ -700,7 +699,7 @@ pgTest(
         union all
         select '${sealedGuest}', 'guest/1', 0;
       `;
-      appObj = await postgresApp(sql, appSql, {
+      const options = {
         schema,
         root: ROOT,
         secret: SECRET,
@@ -708,12 +707,13 @@ pgTest(
           maxFields: 60,
           keep: { rows: 4, days: 1 },
           limit: 50,
-          redact: (w) => (w.kind === "a-child" ? null : undefined),
+          redact: (w: { kind: string }) => (w.kind === "a-child" ? null : undefined),
         },
         undo: { max: 4, skip: ["readonly"] },
         guestLinks: true,
-      });
-      const { s, store, trail, undo } = appObj;
+      };
+      appObj = await postgresApp(sql, appSql, options);
+      const { s, store } = appObj;
 
       // 1. Trail: add, edit, remove, redact=null, truncation, guest write (by=null), agent write (via!=null), sweep!
       await s.writeAsync("guest/1", { doc: "notes", kind: "a-note", fields: { name: "Guest Note" } });
@@ -741,15 +741,19 @@ pgTest(
         ),
       ).toBe(true);
 
-      // Trail sweep trims by days & rows.
-      await store.mutate(async (tx) => {
-        await tx`update catboat_trail set at = '2020-01-01T00:00:00Z' where id = (select min(id) from catboat_trail)`;
-      });
-      expect(await trail!.sweep()).toBeGreaterThanOrEqual(1);
+      // What is past `keep` goes as a server starts: here by its age, and then by how many there are.
+      const entries = () =>
+        sql.unsafe(`select id from "${schema}".catboat_trail order by id`) as Promise<{ id: number }[]>;
+      const [, second] = await entries();
+      await sql.unsafe(`update "${schema}".catboat_trail set at = '2020-01-01T00:00:00Z' where id = ${second!.id}`);
+      await (await postgresApp(sql, appSql, options)).stop();
+      expect((await entries()).map((e) => e.id)).not.toContain(second!.id);
+      await (await postgresApp(sql, appSql, { ...options, trail: { keep: { rows: 1 } } })).stop();
+      expect(await entries()).toHaveLength(1);
 
       // 2. Undo / Redo full lifecycle:
       //    a) Nothing to redo yet; bad step refused; non-the-undo ignored.
-      await expect(undo!.redoAsync(1)).rejects.toThrow("nothing to redo");
+      await expect(s.writeAsync(1, REDO)).rejects.toThrow("nothing to redo");
       await expect(s.writeAsync(1, { doc: "undo", kind: "the-undo", fields: { step: "bogus" } })).rejects.toThrow(
         'write {"step": "undo"} or {"step": "redo"} to undo',
       );
@@ -769,19 +773,19 @@ pgTest(
       expect((undoDoc[0]!.fields as { undo: number; last: string }).undo).toBeGreaterThanOrEqual(2);
       expect((undoDoc[0]!.fields as { last: string }).last).toBe("notes");
 
-      await undo!.undoAsync(1); // undoes edit -> back to "Alpha" (extra removed!)
+      await s.writeAsync(1, UNDO); // undoes edit -> back to "Alpha" (extra removed!)
       expect(
         (await s.readAsync(1, "notes")).find((t) => t.key === alpha.key)!.fields as { name: string; extra?: string },
       ).toEqual({ name: "Alpha" });
 
-      await undo!.undoAsync(1); // undoes add -> Alpha deleted!
+      await s.writeAsync(1, UNDO); // undoes add -> Alpha deleted!
       expect((await s.readAsync(1, "notes")).find((t) => t.key === alpha.key)).toBeUndefined();
 
-      await undo!.redoAsync(1); // redoes add -> Alpha recreated with NEW id, remapping pending edit key!
+      await s.writeAsync(1, REDO); // redoes add -> Alpha recreated with NEW id, remapping pending edit key!
       const alphaAgain = (await s.readAsync(1, "notes")).find((t) => (t.fields as { name: string }).name === "Alpha")!;
       expect(alphaAgain.key).not.toBe(alpha.key);
 
-      await undo!.redoAsync(1); // redoes edit on NEW remapped key!
+      await s.writeAsync(1, REDO); // redoes edit on NEW remapped key!
       expect(
         (await s.readAsync(1, "notes")).find((t) => t.key === alphaAgain.key)!.fields as {
           name: string;
@@ -792,10 +796,10 @@ pgTest(
       //    c) Remove -> Undo Remove (re-inserts + restores `extra` via savepoint diffPatch + remaps key!) -> Redo Remove!
       await s.writeAsync(1, { doc: "notes", kind: "a-note", key: alphaAgain.key, fields: null });
       expect((await s.readAsync(1, "notes")).find((t) => t.key === alphaAgain.key)).toBeUndefined();
-      await undo!.undoAsync(1); // restores Alpha 2 WITH extra: "hello"!
+      await s.writeAsync(1, UNDO); // restores Alpha 2 WITH extra: "hello"!
       const restored = (await s.readAsync(1, "notes")).find((t) => (t.fields as { name: string }).name === "Alpha 2")!;
       expect((restored.fields as { extra?: string }).extra).toBe("hello");
-      await undo!.redoAsync(1); // deletes restored Alpha 2 again!
+      await s.writeAsync(1, REDO); // deletes restored Alpha 2 again!
       expect((await s.readAsync(1, "notes")).find((t) => t.key === restored.key)).toBeUndefined();
 
       //    d) Extra-field restore refusal during remove-undo (savepoint rollback keeps re-inserted row without forbidden extra).
@@ -805,7 +809,7 @@ pgTest(
         await tx`update note set extra = 'FORBID' where id = ${Number(fe.key)}`;
       });
       await s.writeAsync(1, { doc: "notes", kind: "a-note", key: fe.key, fields: null });
-      await undo!.undoAsync(1);
+      await s.writeAsync(1, UNDO);
       const feBack = (await s.readAsync(1, "notes")).find(
         (t) => (t.fields as { name: string }).name === "ForbidExtra",
       )!;
@@ -845,7 +849,7 @@ pgTest(
       await store.mutate(async (tx) => {
         await tx`update note set name = 'ChangedExternally' where id = ${Number(cn.key)}`;
       });
-      await expect(undo!.undoAsync(1)).rejects.toThrow("that can't be undone any more");
+      await expect(s.writeAsync(1, UNDO)).rejects.toThrow("that can't be undone any more");
 
       // Edit removing `extra`, then add `extra` back externally -> `add`-on-existing check triggers SpentError!
       await s.writeAsync(1, { doc: "notes", kind: "a-note", key: cn.key, fields: { extra: "v1" } });
@@ -853,56 +857,38 @@ pgTest(
       await store.mutate(async (tx) => {
         await tx`update note set extra = 'v2' where id = ${Number(cn.key)}`;
       });
-      await expect(undo!.undoAsync(1)).rejects.toThrow("that can't be undone any more");
+      await expect(s.writeAsync(1, UNDO)).rejects.toThrow("that can't be undone any more");
 
       // Stale entry (deleted externally) followed by empty stack -> drops stale & throws "that can't be undone any more"!
       await store.mutate(async (tx) => {
         await tx`delete from catboat_undo where who = '1'`;
       });
-      await expect(undo!.undoAsync(1)).rejects.toThrow("nothing to undo");
+      await expect(s.writeAsync(1, UNDO)).rejects.toThrow("nothing to undo");
       await s.writeAsync(1, { doc: "notes", kind: "a-note", fields: { name: "Vanished" } });
       const van = (await s.readAsync(1, "notes")).find((t) => (t.fields as { name: string }).name === "Vanished")!;
       await store.mutate(async (tx) => {
         await tx`delete from note where id = ${Number(van.key)}`;
       });
-      await expect(undo!.undoAsync(1)).rejects.toThrow("that can't be undone any more");
+      await expect(s.writeAsync(1, UNDO)).rejects.toThrow("that can't be undone any more");
 
       // Inject synthetic undo rows: missing view, non-updatable view, app refusal on replay (kept!), and non-app DB error on replay (dropped & rethrown!).
       await store.mutate(async (tx) => {
         await tx`insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data) values ('1', 'ghost_doc', 'a-note', '1'::jsonb, 'remove', '{"name":"G"}', null)`;
       });
-      await expect(undo!.undoAsync(1)).rejects.toThrow("that can't be undone any more");
+      await expect(s.writeAsync(1, UNDO)).rejects.toThrow("that can't be undone any more");
       await store.mutate(async (tx) => {
         await tx`insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data) values ('1', 'readonly', 'a-note', '1'::jsonb, 'remove', '{"name":"R"}', null)`;
       });
-      await expect(undo!.undoAsync(1)).rejects.toThrow("that can't be undone any more");
+      await expect(s.writeAsync(1, UNDO)).rejects.toThrow("that can't be undone any more");
       await store.mutate(async (tx) => {
         await tx`insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data) values ('1', 'notes', 'a-note', '1'::jsonb, 'remove', '{"name":""}', null)`;
       });
-      await expect(undo!.undoAsync(1)).rejects.toThrow("a note needs a name");
+      await expect(s.writeAsync(1, UNDO)).rejects.toThrow("a note needs a name");
       await store.mutate(async (tx) => {
         await tx`delete from catboat_undo where who = '1'`;
         await tx`insert into catboat_undo (who, doc, kind, key, op, undo_data, redo_data) values ('1', 'notes', 'a-child', '1'::jsonb, 'remove', '{"note":999999,"body":"orphan"}', null)`;
       });
-      await expect(undo!.undoAsync(1)).rejects.toThrow();
-
-      // Trail sweep error catch branch on closed pool (deterministic: serve after closing dedicated pool).
-      const sqlClosed = new SQL(POSTGRES_URL!);
-      const schemaClosed = freshSchema();
-      try {
-        const appClosed = await postgresApp(sqlClosed, "", {
-          schema: schemaClosed,
-          root: ROOT,
-          secret: SECRET,
-        });
-        await sqlClosed.close();
-        const failingTrail = postgresTrail("", { keep: { rows: 1 } });
-        failingTrail.serve(appClosed.s, appClosed.store);
-        await Bun.sleep(25);
-        await appClosed.stop();
-      } finally {
-        await dropSchema(sql, schemaClosed);
-      }
+      await expect(s.writeAsync(1, UNDO)).rejects.toThrow();
 
       //    h) Removing an agent's link gives its rows to its member; removing the member deletes them!
       await s.writeAsync(bobId, { doc: "members", kind: "a-link", key: bobLinkId, fields: null });

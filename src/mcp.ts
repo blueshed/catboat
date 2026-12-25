@@ -1,26 +1,38 @@
-// The MCP endpoint: `/mcp/:token`, an agent's way in. Named verbs over the one message a page sends.
+// The MCP endpoint: `/mcp/:token`, an agent's way in. Named verbs over the one message a page sends, each request
+// answered by itself: nothing is kept between them.
 import type { BunRequest } from "bun";
 
 import { version } from "../package.json";
 import { every } from "./attrs.ts";
-import { type Catboat, orUnavailable, unavailableResponse, Unchanged, type Who, type Write } from "./catboat.ts";
+import {
+  type Catboat,
+  orUnavailable,
+  secure,
+  unavailableResponse,
+  Unchanged,
+  type Who,
+  type Write,
+} from "./catboat.ts";
 import compute from "./compute.md" with { type: "text" };
 import { pair, type Thing } from "./delta.ts";
 import skill from "./door.md" with { type: "text" };
 import { openKept, readBounded, type Store } from "./files.ts";
-import type { PatchOp } from "./patch.ts";
 import { FencedError } from "./snapshot.ts";
 import { RevokedError } from "./store.ts";
 
+/** The version whose every request says it, and those before it, which say it once, in `initialize`. */
 const MODERN = "2026-07-28";
-const LEGACY_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-const VERSIONS = [MODERN, ...LEGACY_VERSIONS];
+const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const VERSIONS = [MODERN, ...LEGACY];
 const PROTO_META = "io.modelcontextprotocol/protocolVersion";
-const SERVER_INFO_META = "io.modelcontextprotocol/serverInfo";
-const CACHE_TTL_MS = 300_000;
+/** What `MODERN` says of an answer that is the whole of it, and of one an agent may keep a while. */
+const COMPLETE = { resultType: "complete" };
+const CACHED = { ...COMPLETE, ttlMs: 300_000, cacheScope: "private" };
+
+/** The images `read_doc` shows: how large each may be, and all of them, and how many are looked for. */
 const MAX_IMAGE_BYTES = 1024 * 1024;
 const MAX_IMAGE_TOTAL_BYTES = 2 * 1024 * 1024;
-const MAX_IMAGE_ATTEMPTS = 8;
+const MAX_IMAGES = 8;
 const IMAGE_FILE = /^file:([0-9a-f]{64}\.(?:png|jpe?g|gif|webp|avif))$/;
 
 const doc = { type: "string", description: "the doc's name, as list_docs gives it" };
@@ -43,107 +55,77 @@ const patch = {
   },
 };
 
-const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
-const CLOSED = { openWorldHint: false } as const;
-const DESTRUCTIVE = { destructiveHint: true, openWorldHint: false } as const;
+/** What a tool does, as MCP hints it: none reaches past the app. */
+const CLOSED = { openWorldHint: false };
+const READ_ONLY = { readOnlyHint: true, ...CLOSED };
 
-const thingsSchema = (fieldType: string | string[]) => ({
-  type: "object",
-  properties: {
-    things: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: { kind: { type: "string" }, key: { type: ["integer", "string"] }, fields: { type: fieldType } },
-      },
-    },
-  },
-  required: ["things"],
-});
-const READ_THINGS_SCHEMA = thingsSchema("object");
-const WRITE_THINGS_SCHEMA = thingsSchema(["object", "null"]);
-
+/** A tool: what it takes, all of it but what is `optional`, and what it answers. */
 const tool = (
   name: string,
   description: string,
-  properties: object,
-  annotations: Record<string, boolean>,
-  outputSchema: object,
+  takes: object,
+  answers: object,
+  annotations: object,
+  optional: string[] = [],
 ) => ({
   name,
   description,
-  inputSchema: { type: "object", properties, required: Object.keys(properties) },
-  outputSchema,
+  inputSchema: { type: "object", properties: takes, required: Object.keys(takes).filter((f) => !optional.includes(f)) },
+  outputSchema: { type: "object", properties: answers, required: Object.keys(answers) },
   annotations,
 });
 
-// read_instructions alone takes what it may be given: a name from the list its first answer ends with
-const READ_INSTRUCTIONS = {
-  name: "read_instructions",
-  description:
-    "How this MCP endpoint is used, and what this app is. Read it before a first write; a name its list gives reads that reference.",
-  inputSchema: {
-    type: "object",
-    properties: {
-      name: { type: "string", description: "a name its first answer lists; leave it out for the first answer" },
+const string = { type: "string" };
+const thingsWith = (fields: string | string[]) => ({
+  things: {
+    type: "array",
+    items: {
+      type: "object",
+      properties: { kind: string, key: { type: ["integer", "string"] }, fields: { type: fields } },
     },
-    required: [] as string[],
   },
-  outputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
-  annotations: READ_ONLY,
-};
+});
+/** What a write answers: a thing that has gone has `null` for its fields. */
+const CHANGED = thingsWith(["object", "null"]);
 
-const TOOLS = [
-  READ_INSTRUCTIONS,
-  tool("list_docs", "The docs you can read.", {}, READ_ONLY, {
-    type: "object",
-    properties: { docs: { type: "array", items: { type: "string" } } },
-    required: ["docs"],
-  }),
+const DOC_TOOLS = [
+  tool(
+    "read_instructions",
+    "How this MCP endpoint is used, and what this app is. Read it before a first write; a name its list gives reads that reference.",
+    { name: { type: "string", description: "a name its first answer lists; leave it out for the first answer" } },
+    { text: string },
+    READ_ONLY,
+    ["name"],
+  ),
+  tool("list_docs", "The docs you can read.", {}, { docs: { type: "array", items: string } }, READ_ONLY),
   tool(
     "read_doc",
     "A doc as you see it: its things, each a kind, a key and its fields.",
     { doc },
+    thingsWith("object"),
     READ_ONLY,
-    READ_THINGS_SCHEMA,
   ),
+  tool("add_thing", "Add a thing to a doc. Answers what changed there.", { doc, kind, fields }, CHANGED, CLOSED),
   tool(
-    "add_thing",
-    "Add a thing to a doc. Answers what changed there.",
-    { doc, kind, fields },
+    "edit_thing",
+    "Change some of a thing's fields (or apply RFC 6902 patch ops). Answers what changed there.",
+    { doc, kind, key, fields, patch },
+    CHANGED,
     CLOSED,
-    WRITE_THINGS_SCHEMA,
+    ["fields", "patch"],
   ),
-  {
-    name: "edit_thing",
-    description: "Change some of a thing's fields (or apply RFC 6902 patch ops). Answers what changed there.",
-    inputSchema: {
-      type: "object",
-      properties: { doc, kind, key, fields, patch },
-      required: ["doc", "kind", "key"],
-    },
-    outputSchema: WRITE_THINGS_SCHEMA,
-    annotations: CLOSED,
-  },
-  tool(
-    "remove_thing",
-    "Take a thing out of a doc. Answers what changed there.",
-    { doc, kind, key },
-    DESTRUCTIVE,
-    WRITE_THINGS_SCHEMA,
-  ),
+  tool("remove_thing", "Take a thing out of a doc. Answers what changed there.", { doc, kind, key }, CHANGED, {
+    destructiveHint: true,
+    ...CLOSED,
+  }),
 ];
 
-const FILE = tool(
+const FILE_PATH = tool(
   "file_path",
   "Where to keep a file and read one, for a few minutes. PUT a file's bytes to `keep` (NAME is its name, as photo.jpg): the answer is its name as kept (`file:<sha256>.<ext>`), to write into a thing's field. GET `read` (NAME as returned by `keep`; DOC the doc that holds it).",
   {},
+  { keep: string, read: string, until: string },
   READ_ONLY,
-  {
-    type: "object",
-    properties: { keep: { type: "string" }, read: { type: "string" }, until: { type: "string" } },
-    required: ["keep", "read", "until"],
-  },
 );
 
 /** What a server tells every agent: words, said in `read_instructions`'s first answer; or words and references, each
@@ -162,55 +144,88 @@ export function briefing(told: Briefing, keeps: boolean): Instructions {
   return { instructions, named: { ...named, compute } };
 }
 
-const heading = (text: string) => text.match(/^# (.+)$/m)?.[1];
-
-/** Collect unique image file keys (`<sha256>.<ext>`) held in a doc's things so `read_doc` can attach image blocks
- * (bounded per image, in total bytes, and in object attempts; failures isolated per image — todo 277, review 057). */
-async function imageBlocks(things: Thing[], store?: Store) {
-  if (!store) return [];
+/** The images a doc's things hold, for an agent to see with the doc: those that can be read, within bounds. */
+async function imagesIn(things: Thing[], store: Store) {
   const keys = new Set<string>();
-  for (const [t] of every(things)) {
+  for (const [t] of every(things))
     for (const v of Object.values(t.fields ?? {})) {
-      if (typeof v !== "string") continue;
-      const m = IMAGE_FILE.exec(v);
-      if (m) keys.add(m[1]!);
+      const key = typeof v === "string" && IMAGE_FILE.exec(v)?.[1];
+      if (key) keys.add(key);
     }
+  const images: { type: "image"; data: string; mimeType: string }[] = [];
+  let left = MAX_IMAGE_TOTAL_BYTES;
+  for (const key of [...keys].slice(0, MAX_IMAGES)) {
+    const bytes = await openKept(store, key)
+      .then((file) => file && readBounded(file.stream() as ReadableStream<Uint8Array>, Math.min(MAX_IMAGE_BYTES, left)))
+      .catch(() => null);
+    if (!bytes) continue;
+    left -= bytes.byteLength;
+    images.push({ type: "image", data: bytes.toString("base64"), mimeType: Bun.file(key).type });
   }
-  const blocks: { type: "image"; data: string; mimeType: string }[] = [];
-  let remaining = MAX_IMAGE_TOTAL_BYTES;
-  let attempts = 0;
-  for (const k of keys) {
-    if (remaining <= 0 || attempts >= MAX_IMAGE_ATTEMPTS) break;
-    attempts++;
-    try {
-      const f = await openKept(store, k);
-      if (!f) continue;
-      const bytes = await readBounded(f.stream() as ReadableStream<Uint8Array>, Math.min(MAX_IMAGE_BYTES, remaining));
-      if (!bytes) continue;
-      remaining -= bytes.byteLength;
-      blocks.push({ type: "image", data: bytes.toString("base64"), mimeType: Bun.file(k).type });
-    } catch {
-      continue;
-    }
-  }
-  return blocks;
+  return images;
 }
 
-/** Lookup returning a member's active Preview copy and its refusal policy for an agent's `trial` calls. */
-export type Preview = (
-  agent: Who,
-  id: string,
-) =>
-  | { t: Catboat; refuses: (name: string, doc: string) => boolean }
-  | undefined
-  | Promise<{ t: Catboat; refuses: (name: string, doc: string) => boolean } | undefined>;
+/** A member's Preview: its copy of the app, and what is not done there. */
+type Trial = { t: Catboat; refuses: (name: string, doc: string) => boolean };
+/** The Preview that an agent's member has open by this id (a tool's `trial`), if they have. */
+export type Preview = (agent: Who, id: string) => Trial | undefined | Promise<Trial | undefined>;
 
-/** The app's own words for an agent go after the endpoint's: first its `instructions` doc, as the member the link
- * stands for reads it (each thing's `text`, in order), so the agent is told whom it works for and what they may
- * do, not what someone might; then `instructions`, and any server references listed by their `#` heading and read by
- * name. An app that keeps files says where an agent may (`file`: `paths(s)`, of `catboat/files`), and when `store`
- * is passed, `read_doc` includes image content blocks for images held by the doc (todo 277). When `preview` is
- * passed, document tools accept an optional `trial` ID to join the member's active Preview copy. */
+/** A message, as JSON-RPC has it. */
+type Message = {
+  id?: unknown;
+  method?: string;
+  params?: {
+    _meta?: Record<string, unknown>;
+    protocolVersion?: string;
+    name?: string;
+    arguments?: Record<string, unknown>;
+  };
+};
+
+/** What is wrong with the version, method and tool a request says, in its headers and in its message: `MODERN` wants each
+ * in both. */
+function faultIn(headers: Headers, m: Message): { code: number; message: string; data?: object } | undefined {
+  const mismatch = (message: string) => ({ code: -32020, message: `HeaderMismatch: ${message}` });
+  const version = headers.get("mcp-protocol-version");
+  const inMeta = m.params?._meta?.[PROTO_META] as string | undefined;
+  if (version && inMeta && version !== inMeta) return mismatch("MCP-Protocol-Version differs from params._meta");
+  const requested = inMeta ?? version;
+  if (requested && !VERSIONS.includes(requested))
+    return { code: -32022, message: "Unsupported protocol version", data: { supported: VERSIONS, requested } };
+  if (m.id === undefined) return;
+  const method = headers.get("mcp-method");
+  const name = m.method === "tools/call" ? headers.get("mcp-name") : undefined;
+  if (requested === MODERN) {
+    if (!version) return mismatch("missing MCP-Protocol-Version header");
+    if (!inMeta) return { code: -32602, message: `missing params._meta["${PROTO_META}"]` };
+    if (!method) return mismatch("missing Mcp-Method header");
+    if (name === null) return mismatch("missing Mcp-Name header");
+  }
+  if (method && method !== m.method) return mismatch("Mcp-Method differs from body method");
+  if (name && name !== m.params?.name) return mismatch("Mcp-Name differs from tool name");
+}
+
+/** Why a write did nothing, from what the doc holds for the agent, who can't see a page: so they know what to do next. */
+async function whyNothing(on: Catboat, me: Who, name: string, { doc, kind, key }: Write, things: Thing[]) {
+  if (!things.length && !(await on.listAsync(me)).includes(doc))
+    return `no doc called ${doc} is yours to write: see list_docs`;
+  if (name === "add_thing")
+    return doc === "code" && (await on.hasAssembliesForAsync(me))
+      ? "nothing was added: code is read, not written; a change to the app is an an-assembly added to assemblies"
+      : `nothing was added: ${doc} takes no such ${kind} from you`;
+  // it may stand at the top, or be held inside a thing there
+  if (!every(things).some(([t]) => t.kind === kind && String(t.key) === String(key)))
+    return `there is no ${kind} ${key} in ${doc}`;
+  return name === "remove_thing"
+    ? `${kind} ${key} isn't taken away through ${doc}`
+    : "nothing changed: it is already so, or those fields are read, not written";
+}
+
+/** The route of the MCP endpoint. The app's own words for an agent go after the endpoint's: first its `instructions` doc,
+ * as the member the link stands for reads it (each thing's `text`, in order), so the agent is told whom it works for and
+ * what they may do, not what someone might; then `instructions`. An app that keeps files says where an agent may (`file`:
+ * `paths(s)`, of `catboat/files`), and by `store` the images a doc holds are shown with it. By `preview` an agent may
+ * work in its member's Preview, which each tool names as `trial`. */
 export function mcp(
   s: Catboat,
   instructions: Instructions = "",
@@ -222,35 +237,33 @@ export function mcp(
     type: "string",
     description: "Private trial ID from the member's open Preview. Omit for live data.",
   };
-  const docs = preview
-    ? TOOLS.map((t) => ({
-        ...t,
-        inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, trial } },
-      }))
-    : TOOLS;
-  const tools = file ? [...docs, FILE] : docs;
+  const docTools = DOC_TOOLS.map((t) => ({
+    ...t,
+    inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, ...(preview && { trial }) } },
+  }));
+  const tools = file ? [...docTools, FILE_PATH] : docTools;
   const { instructions: words, named } = typeof instructions === "string" ? { instructions, named: {} } : instructions;
   const references = new Map(
     Object.entries(named).map(([name, text]) => {
-      const about = heading(text);
+      const about = /^# (.+)$/m.exec(text)?.[1];
       if (!about) throw new Error(`a reference is listed by its # heading, and ${name} has none`);
       return [name, { about, text }];
     }),
   );
 
-  async function readInstructions(s: Catboat, me: Who, name: unknown) {
-    if (name !== undefined && name !== null && name !== "") {
+  async function readInstructions(on: Catboat, me: Who, name: unknown) {
+    // some agents say what they leave out, as null or ""
+    if (name != null && name !== "") {
       if (typeof name !== "string") throw new Error("read_instructions takes a name as its list says it, in words");
       const found = references.get(name);
-      if (!found)
-        throw new Error(
-          `no instructions called ${name}: read_instructions names ${[...references.keys()].join(", ") || "none"}; without a name it says how this app works`,
-        );
-      return found.text;
+      if (found) return found.text;
+      throw new Error(
+        `no instructions called ${name}: read_instructions names ${[...references.keys()].join(", ") || "none"}; without a name it says how this app works`,
+      );
     }
     const index = [...references].map(([n, { about }]) => `- \`${n}\`: ${about}`);
     const told = [
-      ...(await s.readAsync(me, "instructions")).map((t) => (t.fields as { text?: string } | null)?.text),
+      ...(await on.readAsync(me, "instructions")).map((t) => (t.fields as { text?: string } | null)?.text),
       words,
       index.length &&
         `Each of these is read by its name (\`read_instructions\` with \`{"name": "…"}\`):\n\n${index.join("\n")}`,
@@ -261,61 +274,19 @@ export function mcp(
     return told ? `${skill}\n${told.startsWith("## ") ? "" : "## This app\n\n"}${told}\n` : skill;
   }
 
-  async function call(
-    target: Catboat,
-    me: Who,
-    name: string,
-    a: Record<string, unknown>,
-    at: string,
-    link: string,
-    refuses?: (name: string, doc: string) => boolean,
-  ): Promise<unknown> {
-    const tool = tools.find((t) => t.name === name);
-    if (!tool) throw new Error(`no tool called ${name}`);
-    // a verb takes just what its schema says, so an edit without its key is never an add
-    for (const f of tool.inputSchema.required) if (a[f] == null) throw new Error(`${name} needs ${f}`);
-    if (name === "read_instructions") return readInstructions(target, me, a.name);
-    if (name === "list_docs") return (await target.listAsync(me)).filter((doc) => !refuses?.("read_doc", doc));
-    if (name === "file_path") return file!(me, at, link);
-    if (typeof a.doc !== "string") throw new Error("a doc is named in words");
-    // a doc is its view's rows: one whose view answers nothing is empty, but one with no view is no doc
-    if (!(await target.hasViewAsync(a.doc))) throw new Error(`no doc called ${a.doc}: see list_docs`);
-    if (name === "read_doc") return target.readAsync(me, a.doc);
-    let msg: Write;
-    if (name === "edit_thing") {
-      const hasFields = Object.hasOwn(a, "fields");
-      const hasPatch = Object.hasOwn(a, "patch");
-      if (hasFields === hasPatch) throw new Error("edit_thing needs fields or patch");
-      if (hasPatch) {
-        if (!Array.isArray(a.patch)) throw new Error("edit_thing patch must be an array");
-      } else if (a.fields === null || typeof a.fields !== "object" || Array.isArray(a.fields)) {
-        throw new Error("edit_thing fields must be an object");
-      }
-      msg = {
-        doc: a.doc,
-        kind: a.kind as string,
-        key: a.key as string | number,
-        ...(hasPatch ? { patch: a.patch as PatchOp[] } : { fields: a.fields as object }),
-      };
-    } else {
-      msg = Object.fromEntries(tool.inputSchema.required.map((f) => [f, a[f]])) as unknown as Write;
-    }
-    // the doc is open for the length of the write, so it answers what changed in it; re-authorize against the live
-    // store `s` (reusing `tx` on live writes so Postgres never nests a second pool connection; preview copies check
-    // live auth before entering their trial transaction)
-    const things = await target.openAsync(me, a.doc);
+  /** Write, and answer what changed in the doc, which is open to the agent for as long. The link is asked for again as the
+   * write is made, of the live app: a write that waited may come after the link was replaced. */
+  async function write(on: Catboat, me: Who, link: string, name: string, msg: Write) {
+    const isMe = (who: Who | null) => String(who) === String(me);
+    const things = await on.openAsync(me, msg.doc);
     try {
-      if (target !== s && String(await s.whoAsync(link, true)) !== String(me)) throw new RevokedError();
-      const told = (
-        await target.writeAsync(
-          me,
-          msg,
-          undefined,
-          target === s ? async (tx) => String(await s.whoAsync(link, true, tx)) === String(me) : undefined,
-        )
-      ).filter((t) => String(t.who) === String(me) && t.doc === a.doc);
+      // a Preview's copy is written in a transaction of its own, which can't ask the live app: it is asked before
+      if (on !== s && !isMe(await s.whoAsync(link, true))) throw new RevokedError();
+      const told = (await on.writeAsync(me, msg, undefined, on === s ? link : undefined)).filter(
+        (t) => isMe(t.who) && t.doc === msg.doc,
+      );
       // a page puts some of a thing's fields where it has the rest; an agent has none, so it is answered the thing whole
-      const now = told.some((t) => t.some) ? every(await target.readAsync(me, a.doc)) : [];
+      const now = told.some((t) => t.some) ? every(await on.readAsync(me, msg.doc)) : [];
       const whole = new Map(now.map(([t]) => [pair(t.kind, t.key), t.fields]));
       return told.map(({ kind, key, fields, some }) => ({
         kind,
@@ -323,170 +294,127 @@ export function mcp(
         fields: some ? (whole.get(pair(kind, key)) ?? null) : fields,
       }));
     } catch (e) {
-      // a write that did nothing: which nothing is said from what the doc holds for them, so an agent
-      // (who can't see a page) knows what to do next
-      if (!(e instanceof Unchanged)) throw e;
-      const { doc, kind, key } = a as { doc: string; kind: string; key: string | number };
-      if (!things.length && !(await target.listAsync(me)).includes(doc))
-        throw new Error(`no doc called ${doc} is yours to write: see list_docs`, { cause: e });
-      if (name === "add_thing" && doc === "code" && (await target.hasAssembliesForAsync(me)))
-        throw new Error(
-          "nothing was added: code is read, not written; a change to the app is an an-assembly added to assemblies",
-          { cause: e },
-        );
-      if (name === "add_thing")
-        throw new Error(`nothing was added: ${doc} takes no such ${kind} from you`, { cause: e });
-      // it may stand at the top, or be held inside a thing there
-      if (!every(things).some(([t]) => t.kind === kind && String(t.key) === String(key)))
-        throw new Error(`there is no ${kind} ${key} in ${doc}`, { cause: e });
-      if (name === "remove_thing") throw new Error(`${kind} ${key} isn't taken away through ${doc}`, { cause: e });
-      throw new Error("nothing changed: it is already so, or those fields are read, not written", { cause: e });
+      throw e instanceof Unchanged ? new Error(await whyNothing(on, me, name, msg, things), { cause: e }) : e;
     } finally {
-      target.close(me, [a.doc]);
+      on.close(me, [msg.doc]);
     }
   }
 
-  return async function handle(req: BunRequest<"/mcp/:token">) {
+  /** What a tool answers: in words, and as its schema has it. */
+  async function use(me: Who, link: string, at: string, name: string | undefined, a: Record<string, unknown>) {
+    const said = (answer: unknown, structuredContent: object, images: object[] = []) => ({
+      content: [{ type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) }, ...images],
+      structuredContent,
+    });
+    const tool = tools.find((t) => t.name === name);
+    if (!tool) throw new Error(`no tool called ${name}`);
+    let on = s;
+    let refuses: Trial["refuses"] = () => false;
+    if (a.trial !== undefined) {
+      if (!preview) throw new Error("This app doesn't expose preview trials over MCP.");
+      const found = await preview(me, a.trial as string);
+      if (!found) throw new Error("This trial ended or is unavailable. Ask the member to open Preview again.");
+      ({ t: on, refuses } = found);
+      if (tool === FILE_PATH || (typeof a.doc === "string" && refuses(tool.name, a.doc)))
+        throw new Error("That operation is unavailable in a trial.");
+    }
+    const { properties, required } = tool.inputSchema;
+    const missing = required.find((f) => a[f] == null);
+    if (missing) throw new Error(`${tool.name} needs ${missing}`);
+
+    if (tool === FILE_PATH) {
+      const paths = await file!(me, at, link);
+      return said(paths, paths);
+    }
+    if (tool.name === "read_instructions") {
+      const text = await readInstructions(on, me, a.name);
+      return said(text, { text });
+    }
+    if (tool.name === "list_docs") {
+      const docs = (await on.listAsync(me)).filter((d) => !refuses("read_doc", d));
+      return said(docs, { docs });
+    }
+    if (typeof a.doc !== "string") throw new Error("a doc is named in words");
+    // a doc is its view's rows: one whose view answers nothing is empty, but one with no view is no doc
+    if (!(await on.hasViewAsync(a.doc))) throw new Error(`no doc called ${a.doc}: see list_docs`);
+    if (tool.name === "read_doc") {
+      const things = await on.readAsync(me, a.doc);
+      return said(things, { things }, store && on === s ? await imagesIn(things, store) : []);
+    }
+    if (tool.name === "edit_thing") {
+      const isPatch = Object.hasOwn(a, "patch");
+      if (Object.hasOwn(a, "fields") === isPatch) throw new Error("edit_thing needs fields or patch");
+      if (isPatch && !Array.isArray(a.patch)) throw new Error("edit_thing patch must be an array");
+      // a write with no fields takes a thing away
+      if (!isPatch && (a.fields === null || typeof a.fields !== "object" || Array.isArray(a.fields)))
+        throw new Error("edit_thing fields must be an object");
+    }
+    // just what its schema says, so an edit without its key is never an add
+    const msg = Object.fromEntries(
+      Object.keys(properties).flatMap((f) => (f !== "trial" && Object.hasOwn(a, f) ? [[f, a[f]]] : [])),
+    ) as unknown as Write;
+    const things = await write(on, me, link, tool.name, msg);
+    return said(things, { things });
+  }
+
+  async function answer(req: BunRequest<"/mcp/:token">) {
     const rpc = (id: unknown, answer: object, status = 200) =>
       Response.json({ jsonrpc: "2.0", id, ...answer }, { status });
-    const fail = (id: unknown, code: number, message: string, status = 200, data?: object) =>
-      rpc(id, { error: { code, message, ...(data ? { data } : {}) } }, status);
+    const fail = (id: unknown, code: number, message: string, status: number) =>
+      rpc(id, { error: { code, message } }, status);
+    const shut = () => fail(null, -32001, "That link opens nothing.", 404);
+
+    const token = req.params.token;
+    const me = await s.whoAsync(token, true);
+    if (me == null) return shut();
+    // where this door is, as whoever asks sees it: a page of another site isn't let in
+    const at = `${secure(req) ? "https" : "http"}://${new URL(req.url).host}`;
+    const origin = req.headers.get("origin");
+    if (origin && origin !== at) return fail(null, -32001, "not from here", 403);
+    const m = (await req.json().catch(() => null)) as Message | null;
+    // asked again once the message has come: a link replaced while it was on its way opens nothing
+    if (String(await s.whoAsync(token, true)) !== String(me)) return shut();
+    if (!m || typeof m !== "object" || Array.isArray(m))
+      return fail(null, -32700, "one JSON-RPC message at a time", 400);
+    const fault = faultIn(req.headers, m);
+    if (fault) return rpc(m.id ?? null, { error: fault }, 400);
+    if (m.id === undefined) return new Response(null, { status: 202 });
+
+    const modern = req.headers.get("mcp-protocol-version") === MODERN;
+    const done = (result: object) => rpc(m.id, { result });
+    const about = {
+      capabilities: { tools: {} },
+      instructions: `Docs, read and written by name. Your who here is ${me}. Before anything else, read_instructions: it says how this endpoint is used and what this app is, and lists what more it says, each read by read_instructions with its name.`,
+    };
+    const serverInfo = { name: "catboat", version };
+    if (m.method === "server/discover") {
+      const _meta = { "io.modelcontextprotocol/serverInfo": serverInfo };
+      return done({ ...CACHED, supportedVersions: VERSIONS, ...about, _meta });
+    }
+    if (m.method === "initialize" && !modern) {
+      const protocolVersion = LEGACY.find((v) => v === m.params?.protocolVersion) ?? LEGACY[0];
+      return done({ protocolVersion, ...about, serverInfo });
+    }
+    if (m.method === "ping" && !modern) return done({});
+    if (m.method === "tools/list") return done({ ...(modern && CACHED), tools });
+    if (m.method === "tools/call") {
+      const complete = modern && COMPLETE;
+      try {
+        return done({ ...complete, ...(await use(me, token, at, m.params?.name, m.params?.arguments ?? {})) });
+      } catch (e) {
+        if (e instanceof FencedError) throw e;
+        if (e instanceof RevokedError) return shut();
+        // a refusal changes nothing and says why, in the app's words
+        return done({ ...complete, content: [{ type: "text", text: (e as Error).message }], isError: true });
+      }
+    }
+    return fail(m.id, -32601, `no method called ${m.method}`, modern ? 404 : 200);
+  }
+
+  return async function handle(req: BunRequest<"/mcp/:token">) {
     if (req.method !== "POST")
       return new Response("this door is POST alone", { status: 405, headers: { allow: "POST" } });
     if (s.unavailable()) return unavailableResponse();
-    try {
-      // an agent's link alone opens the door (404 when unknown because the token is part of the path, todo 277)
-      const token = req.params.token;
-      const me = await s.whoAsync(token, true);
-      if (me == null) return fail(null, -32001, "That link opens nothing.", 404);
-      // where this door is, as whoever asks sees it: behind a proxy that ends TLS, the proxy says
-      const here = new URL(req.url);
-      const at = `${req.headers.get("x-forwarded-proto") ?? here.protocol.slice(0, -1)}://${here.host}`;
-      // reject cross-origin browser calls before reading the body (review 060, finding 5)
-      const origin = req.headers.get("origin");
-      if (origin && origin !== at) return fail(null, -32001, "not from here", 403);
-      type RpcMessage = {
-        id?: unknown;
-        method?: string;
-        params?: {
-          _meta?: Record<string, unknown>;
-          protocolVersion?: string;
-          name?: string;
-          arguments?: Record<string, unknown>;
-        };
-      };
-      const m = (await req.json().catch(() => null)) as RpcMessage | null;
-      // asked again once the message has come: a link replaced while it was on its way opens nothing (review 039,
-      // finding 4)
-      if (String(await s.whoAsync(token, true)) !== String(me))
-        return fail(null, -32001, "That link opens nothing.", 404);
-      if (!m || typeof m !== "object" || Array.isArray(m))
-        return fail(null, -32700, "one JSON-RPC message at a time", 400);
-      // MCP 2026-07-28 carries the version in both MCP-Protocol-Version and params._meta (plus Mcp-Method / Mcp-Name);
-      // check after parsing so HeaderMismatch (-32020) and UnsupportedProtocolVersionError (-32022) carry the request id (todo 313, review 069)
-      const headerProto = req.headers.get("mcp-protocol-version");
-      const metaProto = typeof m.params?._meta?.[PROTO_META] === "string" ? m.params._meta[PROTO_META] : null;
-      if (headerProto && metaProto && headerProto !== metaProto)
-        return fail(m.id ?? null, -32020, "HeaderMismatch: MCP-Protocol-Version differs from params._meta", 400);
-      const proto = metaProto ?? headerProto;
-      if (proto && !VERSIONS.includes(proto))
-        return fail(m.id ?? null, -32022, "Unsupported protocol version", 400, {
-          supported: VERSIONS,
-          requested: proto,
-        });
-      if (m.id === undefined) return new Response(null, { status: 202 });
-      const modern = proto === MODERN;
-      const headerMethod = req.headers.get("mcp-method");
-      const headerName = req.headers.get("mcp-name");
-      if (modern && !headerProto) return fail(m.id, -32020, "HeaderMismatch: missing MCP-Protocol-Version header", 400);
-      if (modern && !metaProto) return fail(m.id, -32602, `missing params._meta["${PROTO_META}"]`, 400);
-      if (modern && !headerMethod) return fail(m.id, -32020, "HeaderMismatch: missing Mcp-Method header", 400);
-      if (headerMethod && headerMethod !== m.method)
-        return fail(m.id, -32020, "HeaderMismatch: Mcp-Method differs from body method", 400);
-      if (modern && m.method === "tools/call" && !headerName)
-        return fail(m.id, -32020, "HeaderMismatch: missing Mcp-Name header", 400);
-      if (headerName && m.method === "tools/call" && headerName !== m.params?.name)
-        return fail(m.id, -32020, "HeaderMismatch: Mcp-Name differs from tool name", 400);
-      const instructions = `Docs, read and written by name. Your who here is ${me}. Before anything else, read_instructions: it says how this endpoint is used and what this app is, and lists what more it says, each read by read_instructions with its name.`;
-      const done = (result: object) => rpc(m.id, { result });
-
-      switch (m.method) {
-        case "server/discover":
-          return done({
-            resultType: "complete",
-            supportedVersions: VERSIONS,
-            capabilities: { tools: {} },
-            instructions,
-            _meta: { [SERVER_INFO_META]: { name: "catboat", version } },
-            ttlMs: CACHE_TTL_MS,
-            cacheScope: "private",
-          });
-        case "initialize": {
-          if (modern) break;
-          const legacyProto = m.params?.protocolVersion;
-          return done({
-            protocolVersion: legacyProto && LEGACY_VERSIONS.includes(legacyProto) ? legacyProto : LEGACY_VERSIONS[0],
-            capabilities: { tools: {} },
-            serverInfo: { name: "catboat", version },
-            instructions,
-          });
-        }
-        case "ping":
-          if (modern) break;
-          return done({});
-        case "tools/list":
-          return done(
-            modern ? { resultType: "complete", tools, ttlMs: CACHE_TTL_MS, cacheScope: "private" } : { tools },
-          );
-        case "tools/call": {
-          const complete = modern ? { resultType: "complete" } : {};
-          try {
-            const name = m.params?.name;
-            const args = m.params?.arguments ?? {};
-            const tool = tools.find((t) => t.name === name);
-            if (!tool) throw new Error(`no tool called ${String(name)}`);
-            let target = s;
-            let refuses: ((name: string, doc: string) => boolean) | undefined;
-            if (args.trial !== undefined) {
-              if (!preview) throw new Error("This app doesn't expose preview trials over MCP.");
-              const found = await preview(me, args.trial as string);
-              if (!found) throw new Error("This trial ended or is unavailable. Ask the member to open Preview again.");
-              const doc = typeof args.doc === "string" ? args.doc : "";
-              if (!TOOLS.some((t) => t.name === tool.name) || (doc && found.refuses(tool.name, doc)))
-                throw new Error("That operation is unavailable in a trial.");
-              target = found.t;
-              refuses = found.refuses;
-            }
-            const answer = await call(target, me, tool.name, args, at, token, refuses);
-            const structuredContent =
-              name === "read_instructions"
-                ? { text: answer }
-                : name === "list_docs"
-                  ? { docs: answer }
-                  : name === "file_path"
-                    ? (answer as Record<string, unknown>)
-                    : { things: answer };
-            const images =
-              name === "read_doc" ? await imageBlocks(answer as Thing[], target === s ? store : undefined) : [];
-            return done({
-              ...complete,
-              content: [
-                { type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) },
-                ...images,
-              ],
-              structuredContent,
-            });
-          } catch (e) {
-            if (e instanceof FencedError) throw e;
-            if (e instanceof RevokedError) return fail(null, -32001, "That link opens nothing.", 404);
-            // a refusal changes nothing and says why, in the app's words
-            return done({ ...complete, content: [{ type: "text", text: (e as Error).message }], isError: true });
-          }
-        }
-      }
-      return fail(m.id, -32601, `no method called ${String(m.method)}`, modern ? 404 : 200);
-    } catch (e) {
-      return orUnavailable(e);
-    }
+    return answer(req).catch(orUnavailable);
   };
 }

@@ -61,7 +61,7 @@ holds the 256-page case to 384 calls.
 
 ## Let the caller finish checking the pages
 
-The page already keeps [each outstanding write by its mark](../../docs/guide.md#one-message-both-ways).
+The page already keeps [each outstanding write by its mark](../../docs/spec.md#6-the-write).
 The server can combine requests to check who's present without queuing each departure. Every
 close must still release its docs and any trial, and remove the person from `present` only when
 their last page goes.

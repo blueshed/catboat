@@ -88,7 +88,7 @@ test("a store's process gone, or another machine's, or said in no words, is take
   expect(existsSync(":memory:.pid")).toBe(false);
 });
 
-test("a store's process that ends takes its own away, and leaves one another has (review 024)", async () => {
+test("a store's process that ends takes its own away, and leaves one another has", async () => {
   const end = async (file: string, then = "") => {
     const run = `const { database } = await import("catboat/app"); database(${JSON.stringify(file)}); ${then}`;
     expect(await Bun.spawn(["bun", "-e", run]).exited).toBe(0);
@@ -131,7 +131,7 @@ async function told(signal: "SIGTERM" | "SIGINT", listen = "") {
   };
 }
 
-test("a server told to stop by a signal takes its own away, and ends as the signal ends it; started again, it has the store (todo 246)", async () => {
+test("a server told to stop by a signal takes its own away, and ends as the signal ends it; started again, it has the store", async () => {
   const file = `${dir}/signalled.sqlite`;
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
     const server = Bun.spawn(["bun", "examples/blank/main.ts"], {
@@ -151,7 +151,7 @@ test("a server told to stop by a signal takes its own away, and ends as the sign
     expect(await told(signal)).toEqual({ ended: [null, signal], did: null, left: [false, "another"] });
 });
 
-test("an app listening for the signal itself says when it ends, and how: its stores are let go first (review 050)", async () => {
+test("an app listening for the signal itself says when it ends, and how: its stores are let go first", async () => {
   expect(await told("SIGTERM", "process.exit(3)")).toEqual({ ended: [3, null], did: "done", left: [false, "another"] });
   // here, as the process is told: with the app listening, its own goes, and nothing more is done
   const [mine, theirs] = [`${dir}/here-mine.sqlite`, `${dir}/here-theirs.sqlite`];
@@ -180,7 +180,7 @@ test("an app listening for the signal itself says when it ends, and how: its sto
   }
 });
 
-test("unified app() wires owner, trail, files (inheriting guest from s.page), and mcp (todos 260, 267)", async () => {
+test("unified app() wires owner, trail, files (inheriting guest from s.page), and mcp", async () => {
   const db = database(":memory:");
   db.run(`create table note (id integer primary key, text, file, token)`);
   const sql = `

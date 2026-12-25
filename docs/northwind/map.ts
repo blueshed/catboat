@@ -358,7 +358,7 @@ arrow(cx[3]! + 120, cy[2]!, cx[3]! + 120, bot(1), ["opens"], "right");
 
   const c2 = 420;
   text(c2, y + 28, "To measure", "h3");
-  text(c2, y + 50, "After every write each open document is asked again (todo 12).", "rule");
+  text(c2, y + 50, "After a write, each open document that reads what changed is asked again.", "rule");
   text(c2, y + 66, "Classic Northwind is 830 orders and 2,155 lines: the first test bigger", "rule");
   text(c2, y + 82, "than a few lists. Check the counts in the copy we load; ports differ.", "rule");
 

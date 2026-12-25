@@ -1,15 +1,12 @@
 import { asks, define, drop, template, Thing } from "catboat/thing";
 
-import { COLOURS } from "./format.ts";
-
-const opts = Object.entries(COLOURS)
-  .map(([v, label]) => `<option value="${v}">${label}</option>`)
-  .join("");
+const COLOURS = ["Terracotta", "Violet", "Teal", "Rose", "Blue", "Amber"];
+const options = COLOURS.map((name, n) => `<option value="${n + 1}">${name}</option>`).join("");
 
 const display = template(
   `<span part="swatch"></span>` +
     `<input part="name" aria-label="Calendar name" />` +
-    `<select part="control writes chooses colour" aria-label="Calendar colour">${opts}</select>` +
+    `<select part="control writes chooses colour" aria-label="Calendar colour">${options}</select>` +
     `<span part="meta"></span>` +
     `${drop("Delete calendar")}${asks("Delete {name} and all its events?", "Delete")}`,
 );

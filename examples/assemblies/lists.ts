@@ -2,7 +2,7 @@
 // web components (its page among them, `home-page.js`) and styles, from lists' own files, made what a store keeps (a
 // script is a module, run once what it imports from has run). `write(door)` writes it through an agent's link, as an
 // agent would: an assembly, its writer's member's alone until approved.
-import { callTool, exampleCss, instructions, module, page } from "./as-code.ts";
+import { exampleCss, instructions, module, page, parted, propose } from "./as-code.ts";
 
 const from = (path: string) => Bun.file(new URL(`../lists/${path}`, import.meta.url)).text();
 /** A script of lists', as an assembly holds it: its imports kept, from catboat and from each other. */
@@ -12,16 +12,13 @@ const js = async (path: string) => module(await from(path));
  * page among it. */
 export async function written() {
   const html = await from("index.html");
-  // lists' words for an agent, whole: they quote names in backticks, each written `\``
-  const words = (await from("server.ts"))
-    .match(/export const words = `((?:\\.|[^`\\])*)`/)![1]!
-    .replace(/\\(.)/g, "$1");
+  const [tables, sql] = parted(await from("lists.migration.sql"));
   // who's in is the blank page's own (`catboat/the-members`): lists is lists, and items
   const kinds = ["a-list", "the-list", "an-item", "a-share"];
   const code: Record<string, string> = {
-    "lists.migration.sql": await from("lists.tables.sql"),
-    "lists.sql": await from("lists.sql"),
-    "instructions.sql": instructions([["lists", words]]),
+    "lists.migration.sql": tables,
+    "lists.sql": sql,
+    "instructions.sql": instructions([["lists", (await from("lists.md")).trim()]]),
     // what the patterns share too, in its own file as theirs is, so a store keeps it once
     "columns.css": await from("../columns.css"),
     "lists.css": await exampleCss((await from("lists.css")).replace(/^@import "\.\.\/columns\.css";\n/m, "")),
@@ -44,6 +41,4 @@ export async function written() {
 }
 
 /** Write it through a door (`http://…/mcp/<link>`), in one call; answers what the door said. */
-export async function write(door: string) {
-  return callTool(door, "add_thing", { doc: "assemblies", kind: "an-assembly", fields: await written() });
-}
+export const write = async (door: string) => propose(door, await written());

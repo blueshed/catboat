@@ -26,10 +26,25 @@
     <main>
       <section id="lists">
         <div class="head"><h1>Decks</h1></div>
-        <japan-calendar id="calendar" for="list"></japan-calendar>
-        <p class="hint">
-          Drag a stop to move it (on a phone, press and hold it first), or drag its foot to make it longer. Esc lets go.
-        </p>
+        <section id="calendar">
+          <div class="head">
+            <h1></h1>
+            <div class="group" role="group" aria-label="Calendar view">
+              <button type="button" data-mode="week" aria-pressed="true">Week</button>
+              <button type="button" data-mode="month" aria-pressed="false">Month</button>
+            </div>
+            <div class="group" role="group" aria-label="Move through time">
+              <button type="button" class="prev" aria-label="Previous">‹</button>
+              <button type="button" class="jump">Trip</button>
+              <button type="button" class="next" aria-label="Next">›</button>
+            </div>
+          </div>
+          <week-and-month one-day></week-and-month>
+          <p class="hint">
+            Drag a stop to move it (on a phone, press and hold it first), or drag its foot to make it longer. Esc lets
+            go.
+          </p>
+        </section>
         <catboat-doc id="list" doc="decks"></catboat-doc>
         <dialog id="new-deck-dialog" closedby="any" aria-labelledby="new-deck-title">
           <h2 id="new-deck-title">New deck</h2>
@@ -48,11 +63,11 @@
                 <input name="day" type="date" />
               </label>
             </div>
-            <p class="why" role="alert"></p>
-            <div class="dialog-actions">
-              <button type="button">Cancel</button>
-              <button class="primary" type="submit">Add deck</button>
-            </div>
+          </form>
+          <p role="alert"></p>
+          <form method="dialog" class="dialog-actions">
+            <button>Cancel</button>
+            <button class="primary" form="add-deck">Add deck</button>
           </form>
         </dialog>
       </section>
@@ -66,7 +81,7 @@
           </div>
           <button id="new-stop" type="button">+ Add stop</button>
         </div>
-        <japan-map id="map" for="here"></japan-map>
+        <japan-map></japan-map>
         <catboat-doc id="here"></catboat-doc>
         <dialog id="new-stop-dialog" closedby="any" aria-labelledby="new-stop-title">
           <h2 id="new-stop-title">Add a stop</h2>
@@ -112,11 +127,11 @@
             <label class="check"
               ><input name="opt" type="checkbox" /> <span>An option, not yet in the plan</span></label
             >
-            <p class="why" role="alert"></p>
-            <div class="dialog-actions">
-              <button type="button">Cancel</button>
-              <button class="primary" type="submit">Add stop</button>
-            </div>
+          </form>
+          <p role="alert"></p>
+          <form method="dialog" class="dialog-actions">
+            <button>Cancel</button>
+            <button class="primary" form="add-card">Add stop</button>
           </form>
         </dialog>
       </section>

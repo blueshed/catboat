@@ -64,7 +64,7 @@ test("a new thing in the middle is told after the one before it", () => {
 });
 
 test("where a thing holds another, one at the top whose place changes is told where it goes, though nothing else changed", () => {
-  // aisles in their places, each holding its items (todo 167)
+  // aisles in their places, each holding its items
   const shop = new Database(":memory:");
   shop.run(`create table if not exists aisle (id integer primary key, name, place real);
     create table if not exists item (id integer primary key, text, aisle integer);`);
@@ -129,7 +129,7 @@ test("on the page, a thing told where it goes now is moved there", () => {
   expect(order()).toEqual(["1", "2", "3"]);
 });
 
-test("a thing someone is in is never taken out of the page to be moved: the others are moved past it (todo 447)", () => {
+test("a thing someone is in is never taken out of the page to be moved: the others are moved past it", () => {
   const things = (...keys: number[]) => keys.map((key) => ({ kind: "an-item", key, fields: { text: String(key) } }));
   const doc = document.body.appendChild(document.createElement("catboat-doc")) as CatboatDoc;
   const order = () => [...doc.children].map((el) => el.getAttribute("key"));
@@ -166,7 +166,7 @@ test("a thing someone is in is never taken out of the page to be moved: the othe
   doc.remove();
 });
 
-test("a thing taken away is let go: the doc keeps no hold on it, nor on what it held (review 025)", async () => {
+test("a thing taken away is let go: the doc keeps no hold on it, nor on what it held", async () => {
   const gone: WeakRef<Element>[] = [];
   for (let key = 100; key < 400; key++) {
     doc.hear({ doc: "list", kind: "an-item", key, fields: { text: String(key) } });

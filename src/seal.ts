@@ -15,7 +15,7 @@ type Seal = (link: string | null) => string | null;
 /** SQL written with `encrypt(…)` / `decrypt(…)` (or legacy `seal(…)` / `unseal(…)`), as it reads where no secret
  * is said: without them. So a store with no secret is plain SQLite, and anything that reads SQLite reads it. */
 export function plain(sql: string) {
-  // the name goes and its brackets stay; a string, a quoted name or a comment is left as it is (review 024)
+  // the name goes and its brackets stay; a string, a quoted name or a comment is left as it is
   return sql.replace(
     /'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\/|\b(?:(?:en|de)crypt|(?:un)?seal)\s*\(/gi,
     (m) => (/^(?:(?:en|de)crypt|(?:un)?seal)\s*\($/i.test(m) ? "(" : m),
@@ -42,8 +42,8 @@ export function seals(db: Database, secret?: string) {
 /** Until a store is told its secret, SQL has the four names and they answer nothing. A store whose links are sealed
  * says them in its views and triggers, and a rename reads every one of those: a step asked before `app()` (a store
  * from before brought forward) would stop on a name SQL didn't have. Reading one needs the name, not the secret; a
- * step that asks one for an answer is refused, and no link is kept or said by a secret nobody gave (review 062,
- * finding 1). `seals` puts the real ones in their place. */
+ * step that asks one for an answer is refused, and no link is kept or said by a secret nobody gave. `seals` puts the
+ * real ones in their place. */
 export function untold(db: Database) {
   if (told.has(db)) return;
   const refuse = (_: unknown): never => {
@@ -56,6 +56,24 @@ export function untold(db: Database) {
 export const SEALED_BUT_NO_KEY = "This store's links are sealed: say LINK_KEY, the secret they were sealed with.";
 export const sealedWithAnother = (lost: number) =>
   `LINK_KEY isn't the secret ${lost} of this store's links were sealed with. Say the one they were, or take those links away: each member is given a new one at the start.`;
+
+/** What is said of a `link` that hasn't what opens a page: an app may say that view itself, and nobody would get in. */
+export const NO_LINK = `"link" does not have the columns catboat expects (token, who, agent)`;
+
+/** Whether `link` can be asked who a token opens a page as. */
+export function linkOpens(db: Database) {
+  try {
+    db.prepare(`select token, who, agent from link`).finalize();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Stop where it can't. */
+export function checkLink(db: Database) {
+  if (!linkOpens(db)) throw new Error(NO_LINK);
+}
 
 /** Pure in-process link sealer/unsealer (`LINK_KEY` never leaves the server process; shared by SQLite and Postgres). */
 export function sealer(secret = "") {

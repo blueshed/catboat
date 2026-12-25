@@ -1,5 +1,51 @@
--- Japan: views and triggers remade at every start (its tables are created once from japan.tables.sql).
+-- Japan, as one migration: its tables, who sees what (the views), and what a write means (the triggers). It is run once on
+-- a store and never changed: a change is another migration, after it.
 -- One doc per deck (`deck/<id>`) powers Deck, Timeline and Map views over the same elements.
+
+-- A rule a row must keep is on its table, named in the words a refusal says.
+create table deck (
+  id integer primary key,
+  name constraint "a deck needs a name" check (name is not null and trim(name) <> ''),
+  place,
+  day constraint "a day is YYYY-MM-DD" check (day is null or day glob '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'),
+  summary,
+  maker integer references member,
+  -- pocket link for carrying a deck on a phone with no sign-in, encrypted where LINK_KEY is set
+  token unique default (encrypt(lower(hex(randomblob(16)))))
+);
+
+create table card (
+  id integer primary key,
+  deck integer not null references deck on delete cascade,
+  name constraint "a card needs a name" check (name is not null and trim(name) <> ''),
+  mode not null default 'see'
+    constraint "mode is see, bike, walk, ferry, train, eat or stay"
+    check (mode in ('see', 'bike', 'walk', 'ferry', 'train', 'eat', 'stay')),
+  day constraint "a day is YYYY-MM-DD" check (day is null or day glob '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'),
+  start constraint "a time is HH:MM" check (
+    start is null or (start glob '[0-2][0-9]:[0-5][0-9]' and cast(substr(start, 1, 2) as integer) < 24)
+  ),
+  mins integer not null default 60
+    constraint "duration is a whole number of minutes, at least 5"
+    check (typeof(mins) = 'integer' and mins >= 5),
+  lat real constraint "latitude is between -90 and 90"
+    check (lat is null or (typeof(lat) in ('integer', 'real') and lat >= -90 and lat <= 90)),
+  lng real constraint "longitude is between -180 and 180"
+    check (lng is null or (typeof(lng) in ('integer', 'real') and lng >= -180 and lng <= 180)),
+  area,
+  notes,
+  photo constraint "a photo link starts with https://" check (photo is null or photo glob 'https://*'),
+  credit,
+  url constraint "a link starts with https://" check (url is null or url glob 'https://*'),
+  file constraint "a file is one that was kept here"
+    check (file is null or (file glob 'file:*.*' and file not glob '*[^0-9a-z:.]*')),
+  opt integer not null default 0 constraint "option is 0 or 1" check (opt in (0, 1)),
+  done integer not null default 0 constraint "visited is 0 or 1" check (done in (0, 1))
+);
+
+create index deck_maker on deck (maker);
+create index card_deck on card (deck);
+create index card_day_start on card (day, start);
 
 -- A who is a bearer: a member's own link, a member's agent link, or a deck's pocket link (not a member).
 create view link (token, who, agent) as
@@ -130,9 +176,9 @@ when new.doc = 'decks' and new.kind = 'a-deck' and exists (select 1 from asks wh
   insert into deck (name, place, day, summary, maker, token)
   values (
     trim(new.fields ->> 'name'),
-    nullif(trim(coalesce(new.fields ->> 'place', '')), ''),
-    nullif(trim(coalesce(new.fields ->> 'day', '')), ''),
-    nullif(trim(coalesce(new.fields ->> 'summary', '')), ''),
+    nullif(trim(new.fields ->> 'place'), ''),
+    nullif(trim(new.fields ->> 'day'), ''),
+    nullif(trim(new.fields ->> 'summary'), ''),
     (select member from asks where who = new.who),
     encrypt(lower(hex(randomblob(16))))
   );
@@ -143,14 +189,14 @@ create trigger edit_deck instead of update on doc_deck
 when old.kind = 'the-deck' and old.fields ->> 'edit' = 1 begin
   update deck set
     name = trim(new.fields ->> 'name'),
-    place = nullif(trim(coalesce(new.fields ->> 'place', '')), ''),
-    day = nullif(trim(coalesce(new.fields ->> 'day', '')), ''),
-    summary = nullif(trim(coalesce(new.fields ->> 'summary', '')), '')
+    place = nullif(trim(new.fields ->> 'place'), ''),
+    day = nullif(trim(new.fields ->> 'day'), ''),
+    summary = nullif(trim(new.fields ->> 'summary'), '')
   where id = old.key and (
     name is not trim(new.fields ->> 'name')
-    or place is not nullif(trim(coalesce(new.fields ->> 'place', '')), '')
-    or day is not nullif(trim(coalesce(new.fields ->> 'day', '')), '')
-    or summary is not nullif(trim(coalesce(new.fields ->> 'summary', '')), '')
+    or place is not nullif(trim(new.fields ->> 'place'), '')
+    or day is not nullif(trim(new.fields ->> 'day'), '')
+    or summary is not nullif(trim(new.fields ->> 'summary'), '')
   );
 end;
 
@@ -166,56 +212,57 @@ when new.kind = 'a-card'
   insert into card (deck, name, mode, day, start, mins, lat, lng, area, notes, photo, credit, url, file, opt, done)
   select r.deck,
     trim(new.fields ->> 'name'),
-    coalesce(nullif(trim(coalesce(new.fields ->> 'mode', '')), ''), 'see'),
-    nullif(trim(coalesce(new.fields ->> 'day', '')), ''),
-    nullif(trim(coalesce(new.fields ->> 'start', '')), ''),
+    coalesce(nullif(trim(new.fields ->> 'mode'), ''), 'see'),
+    nullif(trim(new.fields ->> 'day'), ''),
+    nullif(trim(new.fields ->> 'start'), ''),
     coalesce(new.fields ->> 'mins', 60),
     new.fields ->> 'lat',
     new.fields ->> 'lng',
-    nullif(trim(coalesce(new.fields ->> 'area', '')), ''),
-    nullif(trim(coalesce(new.fields ->> 'notes', '')), ''),
-    nullif(trim(coalesce(new.fields ->> 'photo', '')), ''),
-    nullif(trim(coalesce(new.fields ->> 'credit', '')), ''),
-    nullif(trim(coalesce(new.fields ->> 'url', '')), ''),
-    nullif(trim(coalesce(new.fields ->> 'file', '')), ''),
+    nullif(trim(new.fields ->> 'area'), ''),
+    nullif(trim(new.fields ->> 'notes'), ''),
+    nullif(trim(new.fields ->> 'photo'), ''),
+    nullif(trim(new.fields ->> 'credit'), ''),
+    nullif(trim(new.fields ->> 'url'), ''),
+    nullif(trim(new.fields ->> 'file'), ''),
     coalesce(new.fields ->> 'opt', 0),
     coalesce(new.fields ->> 'done', 0)
   from deck_reader r where r.who = new.who and r.doc = new.doc and r.edit = 1;
 end;
 
--- What a card must have, said to be nothing, is written as '', which the table's own words refuse.
+-- What a card must have, said to be nothing, is written as '', which the table's own words refuse. A card with no day of
+-- its own says its deck's, and has none still where its day is as it was.
 create trigger edit_card instead of update on doc_deck
 when old.kind = 'a-card' and old.fields ->> 'edit' = 1 begin
   update card set
     name = trim(new.fields ->> 'name'),
     mode = coalesce(new.fields ->> 'mode', ''),
-    day = nullif(trim(coalesce(new.fields ->> 'day', '')), ''),
-    start = nullif(trim(coalesce(new.fields ->> 'start', '')), ''),
+    day = iif(new.fields ->> 'day' is old.fields ->> 'day', day, nullif(trim(new.fields ->> 'day'), '')),
+    start = nullif(trim(new.fields ->> 'start'), ''),
     mins = coalesce(new.fields ->> 'mins', ''),
     lat = new.fields ->> 'lat',
     lng = new.fields ->> 'lng',
-    area = nullif(trim(coalesce(new.fields ->> 'area', '')), ''),
-    notes = nullif(trim(coalesce(new.fields ->> 'notes', '')), ''),
-    photo = nullif(trim(coalesce(new.fields ->> 'photo', '')), ''),
-    credit = nullif(trim(coalesce(new.fields ->> 'credit', '')), ''),
-    url = nullif(trim(coalesce(new.fields ->> 'url', '')), ''),
-    file = nullif(trim(coalesce(new.fields ->> 'file', '')), ''),
+    area = nullif(trim(new.fields ->> 'area'), ''),
+    notes = nullif(trim(new.fields ->> 'notes'), ''),
+    photo = nullif(trim(new.fields ->> 'photo'), ''),
+    credit = nullif(trim(new.fields ->> 'credit'), ''),
+    url = nullif(trim(new.fields ->> 'url'), ''),
+    file = nullif(trim(new.fields ->> 'file'), ''),
     opt = coalesce(new.fields ->> 'opt', ''),
     done = coalesce(new.fields ->> 'done', '')
   where id = old.key and (
     name is not trim(new.fields ->> 'name')
     or mode is not new.fields ->> 'mode'
-    or day is not nullif(trim(coalesce(new.fields ->> 'day', '')), '')
-    or start is not nullif(trim(coalesce(new.fields ->> 'start', '')), '')
+    or new.fields ->> 'day' is not old.fields ->> 'day'
+    or start is not nullif(trim(new.fields ->> 'start'), '')
     or mins is not new.fields ->> 'mins'
     or lat is not new.fields ->> 'lat'
     or lng is not new.fields ->> 'lng'
-    or area is not nullif(trim(coalesce(new.fields ->> 'area', '')), '')
-    or notes is not nullif(trim(coalesce(new.fields ->> 'notes', '')), '')
-    or photo is not nullif(trim(coalesce(new.fields ->> 'photo', '')), '')
-    or credit is not nullif(trim(coalesce(new.fields ->> 'credit', '')), '')
-    or url is not nullif(trim(coalesce(new.fields ->> 'url', '')), '')
-    or file is not nullif(trim(coalesce(new.fields ->> 'file', '')), '')
+    or area is not nullif(trim(new.fields ->> 'area'), '')
+    or notes is not nullif(trim(new.fields ->> 'notes'), '')
+    or photo is not nullif(trim(new.fields ->> 'photo'), '')
+    or credit is not nullif(trim(new.fields ->> 'credit'), '')
+    or url is not nullif(trim(new.fields ->> 'url'), '')
+    or file is not nullif(trim(new.fields ->> 'file'), '')
     or opt is not new.fields ->> 'opt'
     or done is not new.fields ->> 'done'
   );
@@ -229,16 +276,12 @@ end;
 -- Writes to `calendar`: move a planned stop to another day/start time or resize its duration.
 create trigger edit_plan instead of update on doc_calendar begin
   update card set
-    day = iif(
-      nullif(trim(coalesce(new.fields ->> 'day', '')), '') is old.fields ->> 'day',
-      day,
-      nullif(trim(coalesce(new.fields ->> 'day', '')), '')
-    ),
-    start = nullif(trim(coalesce(new.fields ->> 'start', '')), ''),
+    day = iif(new.fields ->> 'day' is old.fields ->> 'day', day, nullif(trim(new.fields ->> 'day'), '')),
+    start = nullif(trim(new.fields ->> 'start'), ''),
     mins = coalesce(new.fields ->> 'mins', '')
   where id = old.key and (
-    nullif(trim(coalesce(new.fields ->> 'day', '')), '') is not old.fields ->> 'day'
-    or nullif(trim(coalesce(new.fields ->> 'start', '')), '') is not old.fields ->> 'start'
+    new.fields ->> 'day' is not old.fields ->> 'day'
+    or new.fields ->> 'start' is not old.fields ->> 'start'
     or new.fields ->> 'mins' is not old.fields ->> 'mins'
   );
 end;

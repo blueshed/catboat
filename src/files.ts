@@ -1,18 +1,19 @@
-import type { Database } from "bun:sqlite";
-
-// Files. A thing holds one by its name, `file:<sha256>.<ext>`, one of its fields like any other; and a file
-// is let out through a doc that holds it, to whoever that doc is said to. So who reads a file is
-// the view's to say, as who reads anything is: said to `anyone`, it is let out to whoever asks, with no link.
-// Where files are kept is a store: a folder (`folder(path)`), or S3 (`Bun.s3`, or an `S3Client` of your own).
-// Physical objects keep `<sha256>.<ext>` behind the storage adapter so existing files survive unchanged while SQL,
-// routes and MCP use the one `file:<sha256>.<ext>` form everywhere.
+// Files. A thing holds one by its name, `file:<sha256>.<ext>`, one of its fields like any other; and a file is let out
+// through a doc that holds it, to whoever that doc is said to. So who reads a file is the view's to say, as who reads
+// anything is: said to `anyone`, it is let out to whoever asks, with no link.
+// Where files are kept is a store: a folder (`folder(path)`), or S3 (`Bun.s3`, or an `S3Client` of your own). There a file
+// is `<sha256>.<ext>`; everywhere else it goes by its one name.
 // Each file kept is recorded in `catboat_file`, by whom and when: one that no doc holds counts against its keeper,
 // so far and no further. It is kept for good, unless SWEEP_FILES says how many days after it was last held (or kept)
 // it is swept.
+import type { Database } from "bun:sqlite";
+import { randomBytes } from "node:crypto";
+
 import type { BunRequest } from "bun";
 
 import { ANYONE, type Catboat, here, orUnavailable, unavailableResponse, type Who } from "./catboat.ts";
-import { forward, has } from "./forward.ts";
+import { hourly } from "./hourly.ts";
+import { has, migrations } from "./migrations.ts";
 import { isLocalDocStore, type SqliteDocStore } from "./store.ts";
 
 /** A file as it is kept: what a store gives for a name, and what Bun's own files and S3's are. */
@@ -29,59 +30,42 @@ export type Store = { file(name: string): Kept };
 /** A folder to keep files in, made when the first is kept. */
 export const folder = (path: string): Store => ({ file: (name) => Bun.file(`${path}/${name}`) });
 
-/** A file's one public and relational name: `file:` followed by its content's sha256 and extension. */
+/** A file's name: `file:`, its content's sha256, and how the name it came with ended. */
 const NAME = /^file:[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
-/** The physical key used in the underlying folder or S3 bucket (`<sha256>.<ext>`), keeping existing objects intact. */
-const raw = (name: string) => name.slice(5);
-const staging = (key: string) => `${key}.sweeping`;
+/** What the store calls it. */
+const keyOf = (name: string) => name.slice(5);
+/** Where the store has its copy, while it is swept. */
+const copyOf = (key: string) => `${key}.sweeping`;
+const typeOf = (key: string) => Bun.file(key).type;
 
-/** Look up a kept object in `store`, falling back to its staged `.sweeping` copy if a sweep was interrupted. */
+/** A file in the store, or its copy where a sweep was stopped before it put the file back. */
 export async function openKept(store: Store, key: string): Promise<Kept | null> {
-  const kept = store.file(key);
-  if (await kept.exists()) return kept;
-  const copy = store.file(staging(key));
-  return (await copy.exists()) ? copy : null;
+  for (const file of [store.file(key), store.file(copyOf(key))]) if (await file.exists()) return file;
+  return null;
 }
 
-/** Read up to `max` bytes from a stream, cancelling the reader immediately on overflow (review 057, finding 2). */
+/** What a stream gives, read no further than `max` bytes: `null` where there are more. */
 export async function readBounded(stream: ReadableStream<Uint8Array>, max: number): Promise<Buffer | null> {
+  // a reader of its own: `for await` asks for a chunk more than it gives
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return Buffer.concat(chunks, total);
-      total += value.byteLength;
-      if (total > max) {
-        await reader.cancel();
-        return null;
-      }
-      chunks.push(value);
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks);
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel();
+      return null;
     }
-  } finally {
-    reader.releaseLock();
+    chunks.push(value);
   }
 }
 
-/** RFC 9110 weak comparison for `If-None-Match` (handles `*`, weak `W/"..."`, comma lists, and commas inside quotes). */
-export function ifNoneMatch(header: string | null, etag: string): boolean {
-  if (!header) return false;
-  let i = 0;
-  while (i < header.length) {
-    while (i < header.length && /[\s,]/.test(header[i]!)) i++;
-    if (i >= header.length) break;
-    const start = i;
-    let inQuote = false;
-    while (i < header.length && (inQuote || header[i] !== ",")) {
-      if (header[i] === '"') inQuote = !inQuote;
-      i++;
-    }
-    const token = header.slice(start, i).trim();
-    if (token === "*" || (token.startsWith("W/") ? token.slice(2) : token) === etag) return true;
-  }
-  return false;
-}
+/** Whether what a browser has (`If-None-Match`: `*`, or a list of tags, weak ones too) is this. */
+const ifNoneMatch = (header: string, etag: string) =>
+  header.trim() === "*" || !!header.match(/"[^"]*"/g)?.includes(etag);
+
 /** What a browser may show where it stands: anything else is taken down to be opened. */
 const SHOWN = /^(image|audio|video)\//;
 /** What a name may not have in it, where it is a header's and then a file's: a control character, one that turns the
@@ -90,12 +74,11 @@ const SHOWN = /^(image|audio|video)\//;
 const UNSAFE = /[\p{Cc}\p{Bidi_Control}"/\\\s]+/gu;
 /** The most characters of a name that are sent. */
 const LONG = 120;
-/** An hour, and a day. */
-const HOUR = 60 * 60_000;
-const DAY = 24 * HOUR;
+const MiB = 1024 * 1024;
+const DAY = 24 * 60 * 60_000;
 
 /** How long a file no doc holds is kept before it is swept: the days SWEEP_FILES says, or for good, unsaid. */
-export function wait(days = process.env.SWEEP_FILES) {
+function wait(days = process.env.SWEEP_FILES) {
   if (!days) return Infinity;
   if (!(Number(days) > 0 && Number.isFinite(Number(days))))
     throw new Error(`SWEEP_FILES is a number of days, more than none: it says "${days}"`);
@@ -104,8 +87,8 @@ export function wait(days = process.env.SWEEP_FILES) {
 
 /** How a file is let out: shown or taken down, and by what name, where its doc says one (`called`). It ends as the
  * file does, whatever the name says. Sent twice (RFC 6266): in ASCII, and whole, which a browser takes first. */
-export function disposition(how: "inline" | "attachment", called: string | null, file: string) {
-  const ext = file.slice(file.indexOf("."));
+function disposition(how: "inline" | "attachment", called: string | null, key: string) {
+  const ext = key.slice(key.indexOf("."));
   let name = (called ?? "").replace(UNSAFE, " ").trim();
   if (name.toLowerCase().endsWith(ext)) name = name.slice(0, -ext.length).trim();
   if (!name) return how;
@@ -114,12 +97,10 @@ export function disposition(how: "inline" | "attachment", called: string | null,
   return `${how}; filename="${name.replace(/[^ -~]|%/gu, "_")}"; filename*=UTF-8''${whole}`;
 }
 
-/** Ensure `catboat_file` and `catboat_sweeping` exist and bring 0.3.x `kept_file` / `sweeping_file` forward.
- * Call before `app()` when the app's tables declare `references catboat_file(name)`; `files()` also calls it. */
+/** Make `catboat_file` and `catboat_sweeping`, or bring forward a store that has them by the names they had before 0.4.
+ * An app whose own tables say `references catboat_file (name)` calls this before `app()`; `files()` calls it too. */
 export function fileTables(db: Database) {
-  const step = forward(db);
-  // a file was swept a day after it was kept, if no doc held it then: one a view stopped saying for a moment went
-  // (todo 109)
+  const step = migrations(db);
   step("a kept file says since when nothing holds it", () => {
     if (has(db, "kept_file") && !has(db, "kept_file", "unheld") && !has(db, "catboat_file"))
       db.run(`alter table kept_file add column unheld integer`);
@@ -137,20 +118,20 @@ export function fileTables(db: Database) {
   });
   step("catboat's file tables", () => {
     // each file kept: who kept it first, how big, and when; and since when no doc has held it, as a sweep found
-    // (kept, none yet; null, one does). A file kept before this record was is never swept
+    // (kept, none yet; null, one does)
     db.run(`create table if not exists catboat_file (name text primary key, who not null, size integer not null,
       at integer not null, unheld integer)`);
     db.run(`create index if not exists catboat_file_who on catboat_file (who)`);
-    // a file being taken away is copied here first, so a failure or stop before it is restored leaves its bytes
+    // each file a sweep has copied and not done with, so one that stops partway is finished by the next
     db.run(`create table if not exists catboat_sweeping (name text primary key)`);
   });
 }
 
-/** Explicit scope restricting which routes may accept an issued pass (review 056, finding 6). */
-export type PassScope = "file" | "code" | "try";
+/** What a pass opens: files, the code of an app's page, or the copy of the store an assembly is tried on. */
+type PassScope = "file" | "code" | "try";
 
-/** A pass given: who it is for, whether what gave it holds still (`holds`), when it ends, its permitted scope, and
- * the copy of the store it is for, if it is a copy's (`copy`). */
+/** A pass given: who it is for, whether what gave it holds still (`holds`), when it ends, what it opens, and the copy
+ * of the app it is for, if it is a copy's. */
 type Given = { who: Who; holds: () => boolean; until: number; scope: PassScope; copy?: Catboat };
 /** The passes given, for each app. Kept here and nowhere else: a start forgets them. */
 const given = new WeakMap<Catboat, Map<string, Given>>();
@@ -158,327 +139,226 @@ const passes = (s: Catboat) => given.get(s) ?? given.set(s, new Map()).get(s)!;
 
 /** A pass: words that say who asks for a file or module, put in an address in place of a link (a link is never put in
  * another address), good while what gave it `holds`, for a while (minutes). Answers it, and when it ends. A copy's
- * (`scope = "try"`) reads a file or preview module through the copy's docs, and keeps none (review 023, review 056). */
+ * reads through the copy's docs, and keeps nothing. */
 export function pass(
   s: Catboat,
-  me: Who,
+  who: Who,
   holds: () => boolean,
   minutes = 10,
   copy?: Catboat,
-  scope: PassScope = copy ? "try" : "file",
+  scope: PassScope = "file",
 ) {
   const all = passes(s);
   for (const [p, { until }] of all) if (until < Date.now()) all.delete(p);
-  const p = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex");
+  const p = randomBytes(16).toString("hex");
   const until = Date.now() + minutes * 60_000;
-  all.set(p, { who: me, holds, until, scope, copy });
+  all.set(p, { who, holds, until, scope, copy });
   return { pass: p, until };
 }
 
-/** Look up a still-valid pass issued for `s` matching `scope`, or undefined if unknown, expired, unheld, or wrong scope. */
-export function heldPass(s: Catboat, token: string, scope?: PassScope) {
+/** What a pass was given for, while it is good, if it opens one of these. */
+export function heldPass(s: Catboat, token: string, ...scopes: PassScope[]) {
   const held = passes(s).get(token);
-  return held && held.until > Date.now() && held.holds() && (!scope || held.scope === scope) ? held : undefined;
+  return held && held.until > Date.now() && held.holds() && scopes.includes(held.scope) ? held : undefined;
 }
 
-/** For the door (`mcp(s, words, paths(s))`): where an agent keeps a file and reads one. A path of its own,
- * good for a while (ten minutes) while the agent's link opens the door, that says who asks without saying their
- * link: a link is never put in another address. In it `NAME` is the file's name (`file:…`) and `DOC` the doc that holds it. */
+/** Where a pass keeps a file and reads one: `NAME` is the file's name, and `DOC` the doc that holds it. */
+export const addresses = (at: string, { pass, until }: { pass: string; until: number }) => ({
+  keep: `${at}/file/NAME?pass=${pass}`,
+  read: `${at}/file/NAME?doc=DOC&pass=${pass}`,
+  until: new Date(until).toISOString(),
+});
+
+/** For the door (`mcp(s, words, paths(s))`): where an agent keeps a file and reads one, by a pass good for a while
+ * (ten minutes) while the agent's link opens the door. */
 export const paths =
   (s: Catboat, minutes = 10) =>
-  (me: Who, at: string, link: string) => {
-    // an agent's: good while its link opens the door
-    const { pass: p, until } = pass(s, me, () => s.who(link, true) === me, minutes);
-    return {
-      keep: `${at}/file/NAME?pass=${p}`,
-      read: `${at}/file/NAME?doc=DOC&pass=${p}`,
-      until: new Date(until).toISOString(),
-    };
-  };
+  (me: Who, at: string, link: string) =>
+    addresses(
+      at,
+      pass(s, me, () => s.who(link, true) === me, minutes),
+    );
 
 /** Options for `files()`. */
 export type FilesOptions = {
+  /** The most bytes one file may be (default: 8 MiB). */
   max?: number;
+  /** Whether a link in the address (`?link=…`) is taken (default: where any page is a guest's, `s.guest()`). */
   guest?: boolean;
-  /** Override whether `who = 'anyone'` files are served without auth (defaults to `s.publicFiles()`). */
+  /** Whether a file said to `anyone` is given to whoever asks (default: `s.publicFiles()`). */
   publicFiles?: boolean;
+  /** The most bytes one person may have kept that no doc holds yet (default: 64 MiB). */
   unheld?: number;
+  /** How long (ms) a file no doc holds is kept before it is swept, at a start and every hour after (default: as
+   * SWEEP_FILES says). */
   after?: number;
 };
 
-/** The route to spread into `Bun.serve({ routes: { ...files(s, store) } })` (or pass via `app(db, sql, { files })`).
- * `max` is the most bytes one file may be. `guest` defaults to `s.guest()` (set automatically whenever any page calls
- * `s.page(..., { guest: true })`), so `?link=…` only needs to be configured once (todo 267). `unheld` is the most
- * bytes one person may have kept that no doc holds yet, and `after` how long (ms) a file no doc holds is kept before
- * it is swept, at a start and every hour after: as SWEEP_FILES says, unless said here. */
-export function files(
+/** Whose a pass is, and the copy of the app it reads through, if it is a copy's. */
+type Bearer = { who: Who; copy?: Catboat };
+
+/** The record of the files kept, and the passes to them, as SQLite (`files`) or PostgreSQL (`postgresFiles`) has it. A
+ * file is needed while a doc holds it, or one has since `before`. */
+export type FileRecords = {
+  /** Say a file is kept, before its bytes are, so that all someone keeps at once counts towards what they may keep that no
+   * doc holds. Answers when, and whether for the first time; nothing, where there is no room. */
+  claim(name: string, who: Who, size: number, unheld: number): Promise<{ at: number; fresh: boolean } | undefined>;
+  /** Take back a claim whose bytes couldn't be kept. */
+  unclaim(name: string, at: number): Promise<unknown>;
+  /** Find which files no doc holds, and since when. Answers those to sweep, and those a sweep left half done. */
+  due(before: number): Promise<string[]>;
+  needed(name: string, before: number): boolean | Promise<boolean>;
+  /** Take a file's record away, unless it is needed. Answers whether it is gone. */
+  forget(name: string, before: number): Promise<boolean>;
+  /** Whether a sweep has copied a file; `copied` says it has, and `swept` that the copy is gone. */
+  isCopied(name: string): boolean | Promise<boolean>;
+  copied(name: string): Promise<unknown>;
+  swept(name: string): Promise<unknown>;
+  /** Sweep, where no other server is sweeping. */
+  alone(sweep: () => Promise<void>): Promise<void>;
+  bearer(pass: string): Bearer | undefined | Promise<Bearer | undefined>;
+};
+
+/** `/file/:name`, over either database's record: PUT keeps a file and answers its name; GET (or HEAD), with `?doc=…`,
+ * gives one that doc holds, to them or to anyone. Who asks is the browser's link, the page's own carried one
+ * (`?link=…`), or a pass (`?pass=…`). */
+export function fileRoutes(
   s: Catboat,
   store: Store,
-  { max = 8 * 1024 * 1024, guest, publicFiles, unheld = 64 * 1024 * 1024, after = wait() }: FilesOptions = {},
+  { max = 8 * MiB, guest, publicFiles = s.publicFiles(), unheld = 64 * MiB, after = wait() }: FilesOptions,
+  records: FileRecords,
 ) {
-  const allowPublic = publicFiles ?? s.publicFiles();
   const no = (status: number, words: string) => new Response(words, { status });
   const shut = () => no(401, "That link opens nothing.");
-  const db = () => s.db;
-  const sqliteStore = s.store as SqliteDocStore;
-  const isLocal = isLocalDocStore(s.store);
-  if (isLocal) fileTables(db());
-  const run = <T>(work: (on: Database) => T): Promise<T> =>
-    isLocal
-      ? Promise.resolve(db().transaction(() => work(db()))())
-      : sqliteStore.mutate(work as (on: Database) => never);
-  /** The names of the files some doc holds, as anyone sees it: read once, of every doc. */
-  const held = (cur: Database = db()) =>
-    new Set(
-      cur
-        .query<{ name: string }, []>(
-          `select distinct f.atom name from docs d, json_tree(d.fields) f where f.atom glob 'file:*'`,
-        )
-        .all()
-        .map((f) => f.name),
-    );
-  /** How many bytes someone has kept, held or not: read of their own files alone. */
-  const keeps = (me: Who) =>
-    db().query<{ n: number }, [Who]>(`select coalesce(sum(size), 0) n from catboat_file where who = ?`).get(me)!.n;
-  /** How many bytes someone has kept that no doc holds. */
-  const loose = (me: Who) => {
-    const holding = held();
-    return db()
-      .query<{ name: string; size: number }, [Who]>(`select name, size from catboat_file where who = ?`)
-      .all(me)
-      .reduce((n, f) => (holding.has(f.name) ? n : n + f.size), 0);
-  };
-  /** What is waited on the store for, by name: one upload per content name, and a sweep in flight. A sweep leaves
-   * a file being kept be, and concurrent identical uploads share one reservation and one write (review 039). */
-  const uploading = new Map<string, { keeper: string; size: number; done: Promise<boolean> }>();
-  const sweeping = new Map<string, Promise<void>>();
-  /** How many bytes a keeper has on their way to the store: they count against what they may keep unheld. */
-  const coming = (keeper: string) => {
-    let n = 0;
-    for (const u of uploading.values()) if (u.keeper === keeper) n += u.size;
-    return n;
-  };
-  const neededIn = (cur: Database, name: string, now: number) => {
-    const row = cur
-      .query<{ unheld: number | null }, [string]>(`select unheld from catboat_file where name = ?`)
-      .get(name);
-    return row != null && (held(cur).has(name) || row.unheld == null || row.unheld > now - after);
-  };
-  const isSweeping = (name: string) =>
-    db().query<unknown, [string]>(`select 1 from catboat_sweeping where name = ?`).get(name);
 
-  /** Take away each file no doc has held for long enough, as sweeps have found: one held again meanwhile stays.
-   * Where none is taken away, since when is found all the same: said later, SWEEP_FILES goes by what is so. */
-  async function sweep() {
-    if (s.unavailable()) return;
-    const now = Date.now();
-    const { old, pending } = await run((cur) => {
-      const old: string[] = [];
-      // what the docs hold is read of everyone: not where no file is kept
-      const holding = cur.query(`select 1 from catboat_file limit 1`).get() ? held(cur) : new Set<string>();
-      const since = cur.query<unknown, [number | null, string]>(`update catboat_file set unheld = ? where name = ?`);
-      for (const { name, unheld } of cur
-        .query<{ name: string; unheld: number | null }, []>(`select name, unheld from catboat_file`)
-        .all()) {
-        if (holding.has(name)) unheld != null && since.run(null, name);
-        else if (unheld == null) since.run(now, name);
-        else if (unheld <= now - after) old.push(name);
-      }
-      const pending = cur
-        .query<{ name: string }, []>(`select name from catboat_sweeping`)
-        .all()
-        .map((r) => r.name);
-      return { old, pending };
-    });
-    for (const name of new Set([...pending, ...old])) {
-      if (uploading.has(name) || sweeping.has(name)) continue;
-      const key = raw(name);
-      const kept = store.file(key);
-      const copy = store.file(staging(key));
-      const needed = () => neededIn(db(), name, now);
-      let swept!: () => void;
-      sweeping.set(name, new Promise<void>((done) => (swept = done)));
-      let gone = false;
-      try {
-        // copy to a staging key and record it before deleting, so a failed restore or crash can recover
-        if (!isSweeping(name)) {
-          if (!(await kept.exists())) {
-            await run((cur) => {
-              if (!neededIn(cur, name, now)) cur.run(`delete from catboat_file where name = ?`, [name]);
-            });
-            continue;
-          }
-          if (needed()) continue;
-          await copy.write(await new Response(kept.stream()).bytes(), { type: Bun.file(key).type });
-          await run((cur) => cur.run(`insert into catboat_sweeping values (?)`, [name]));
-        }
-        if (!needed() && (await kept.exists())) {
-          await kept.delete();
-          gone = true;
-        }
-        let deleted = false;
-        if (!needed()) {
-          deleted = await run((cur) => {
-            if (neededIn(cur, name, now)) return false;
-            cur.run(`delete from catboat_file where name = ?`, [name]);
-            return true;
-          });
-        }
-        if (!deleted) {
-          // re-open through store.file so a deleted handle (such as BunFile) cannot report stale existence
-          const restore = store.file(key);
-          const staged = store.file(staging(key));
-          if ((gone || !(await restore.exists())) && (await staged.exists()))
-            await restore.write(await new Response(staged.stream()).bytes(), { type: Bun.file(key).type });
-        }
-        const staged = store.file(staging(key));
-        if (await staged.exists()) await staged.delete();
-        await run((cur) => cur.run(`delete from catboat_sweeping where name = ?`, [name]));
-      } catch (e) {
-        console.error(`sweeping ${name} failed, to be tried again:`, e);
-      } finally {
-        sweeping.delete(name);
-        swept();
-      }
+  /** What is being done to a file at the store, by its name: kept, or swept. Answers whether it is kept after. */
+  const underWay = new Map<string, Promise<boolean>>();
+  async function during(name: string, work: () => Promise<boolean>) {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    underWay.set(name, promise);
+    let kept = false;
+    try {
+      return (kept = await work());
+    } finally {
+      underWay.delete(name);
+      resolve(kept);
     }
   }
-  // a sweep that fails is said, and tried again in an hour: nobody hears a timer's error, and it would stop the
-  // server (review 021)
-  let activeSweep: Promise<void> | undefined;
-  const swept = () => {
-    activeSweep = sweep()
-      .catch((e) => console.error("sweeping the files failed, to be tried again:", e))
-      .finally(() => (activeSweep = undefined));
-  };
-  swept();
-  const timer = setInterval(swept, HOUR);
-  timer.unref();
-  s.onStop(async () => {
-    clearInterval(timer);
-    await activeSweep;
-  });
 
-  /** Keep what's sent, and answer its name (`file:<sha256>.<ext>`): for the page to write into a thing. Its name is
-   * its content's, so the same file sent twice is kept once. */
+  /** Take away a file nothing needs. It is copied beside first, and that recorded, so if a doc comes to hold it
+   * meanwhile it is put back, by this sweep or, where this one fails or stops, by the next. */
+  async function sweepOne(name: string, before: number) {
+    const key = keyOf(name);
+    const copy = (from: string, to: string) =>
+      new Response(store.file(from).stream()).bytes().then((b) => store.file(to).write(b, { type: typeOf(key) }));
+    // a file is asked for anew each time: one of Bun's remembers whether it was there
+    const has = (at: string) => store.file(at).exists();
+    if (!(await records.isCopied(name))) {
+      if (!(await has(key))) return void (await records.forget(name, before));
+      if (await records.needed(name, before)) return;
+      await copy(key, copyOf(key));
+      await records.copied(name);
+    }
+    if (!(await records.needed(name, before)) && (await has(key))) await store.file(key).delete();
+    const gone = await records.forget(name, before);
+    if (await has(copyOf(key))) {
+      if (!gone) await copy(copyOf(key), key);
+      await store.file(copyOf(key)).delete();
+    }
+    await records.swept(name);
+  }
+  async function sweep() {
+    // for good (`Infinity`) is before any file was kept
+    const before = Math.max(Math.floor(Date.now() - after), -1);
+    for (const name of await records.due(before)) {
+      if (underWay.has(name)) continue;
+      await during(name, async () => {
+        await sweepOne(name, before).catch((e) => console.error(`sweeping ${name} failed, to be tried again:`, e));
+        return false;
+      });
+    }
+  }
+  hourly(s, "sweeping the files", () => records.alone(sweep));
+
+  /** Keep what's sent, and answer its name, for the page to write into a thing. Its name is its content's, so the same
+   * file sent twice is kept once. */
   async function keep(req: BunRequest<"/file/:name">, me: Who) {
     if (!here(req)) return no(403, "not from here");
-    if (Number(req.headers.get("content-length")) > max) return no(413, "that file is too big");
-    // read as it comes, and no further than it may be: what it says of its own length may be nothing
-    const parts: Uint8Array[] = [];
-    let size = 0;
-    for await (const part of req.body ?? []) {
-      if ((size += part.length) > max) return no(413, "that file is too big");
-      parts.push(part);
-    }
-    const bytes = Buffer.concat(parts);
+    const bytes = await readBounded(req.body ?? new Blob().stream(), max);
+    if (!bytes) return no(413, "that file is too big");
     if (!bytes.length) return no(400, "there is nothing in that file");
     const ext = /\.([a-z0-9]{1,8})$/i.exec(req.params.name)?.[1]?.toLowerCase() ?? "bin";
-    const key = `${new Bun.CryptoHasher("sha256").update(bytes).digest("hex")}.${ext}`;
+    const key = `${Bun.SHA256.hash(bytes, "hex")}.${ext}`;
     const name = `file:${key}`;
-    const keeper = String(me);
-    while (true) {
-      // wait for any sweep first, so expiring another keeper's file cannot skip quota admission
-      if (sweeping.has(name)) {
-        await sweeping.get(name);
-        continue;
-      }
-      // concurrent identical uploads share one reservation and wait for the same store write
-      const active = uploading.get(name);
-      if (active) {
-        if (await active.done) break;
-        continue;
-      }
-      // a file new to the store counts against who keeps it, until a doc holds it. Which are held is read of every
-      // doc, so only when all they have kept would be past the limit (todo 115)
-      const fresh = !db().query(`select 1 from catboat_file where name = ?`).get(name);
-      const more = coming(keeper) + bytes.length;
-      if (fresh && keeps(me) + more > unheld && loose(me) + more > unheld)
-        return no(413, "you have kept that much that nothing holds yet: put what you have kept in a thing first");
-      let finish!: (ok: boolean) => void;
-      const done = new Promise<boolean>((resolve) => (finish = resolve));
-      uploading.set(name, { keeper, size: fresh ? bytes.length : 0, done });
-      let ok = false;
+    const kept = () => new Response(name, { status: 201, headers: { location: `/file/${name}` } });
+    // the same file on its way does for this one too, unless it fails; and one being swept is kept again after
+    while (underWay.has(name)) if (await underWay.get(name)) return kept();
+    const done = await during(name, async () => {
+      const claim = await records.claim(name, me, bytes.length, unheld);
+      if (!claim) return false;
       try {
-        const kept = store.file(key);
-        if (!(await kept.exists())) await kept.write(bytes, { type: Bun.file(key).type });
-        // recorded once it is kept: one the store failed to keep counts against nobody. Kept again while no doc
-        // holds it, it is unheld from now, so it isn't swept as its name is given back (review 023)
-        await run((cur) =>
-          cur.run(
-            `insert into catboat_file (name, who, size, at, unheld) values (?1, ?2, ?3, ?4, ?4)
-               on conflict (name) do update set unheld = ?4 where unheld is not null`,
-            [name, me, bytes.length, Date.now()],
-          ),
-        );
-        ok = true;
-      } finally {
-        uploading.delete(name);
-        finish(ok);
+        const file = store.file(key);
+        if (!(await file.exists())) await file.write(bytes, { type: typeOf(key) });
+      } catch (e) {
+        if (claim.fresh) await records.unclaim(name, claim.at);
+        throw e;
       }
-      break;
-    }
-    return new Response(name, { status: 201, headers: { location: `/file/${name}` } });
+      return true;
+    });
+    if (done) return kept();
+    return no(413, "you have kept that much that nothing holds yet: put what you have kept in a thing first");
   }
 
-  /** A file, through a doc that holds it (`?doc=…`), as the store (or its copy, `on`) says the doc: to them, or to
-   * anyone. Not there, or not theirs, is the one answer; and whoever has no link (`me`, null) is told that alone. */
+  /** A file, through a doc that holds it, as the store (or its copy, `on`) says the doc: to them, or to anyone. Not
+   * there, or not theirs, is the one answer; and whoever has no link (`me`, null) is told that alone. */
   async function give(req: BunRequest<"/file/:name">, me: Who | null, doc: string, on = s) {
     const { name } = req.params;
     const none = () => (me == null ? shut() : no(404, "there is no such file"));
-    const said = (who: Who) => on.holds(who, doc, name);
     if (!NAME.test(name)) return none();
-    const theirs = me != null && said(me);
-    if (!theirs && (!allowPublic || !said(ANYONE))) return none();
+    const theirs = me != null && (await on.holdsAsync(me, doc, name));
+    if (!theirs && !(publicFiles && (await on.holdsAsync(ANYONE, doc, name)))) return none();
     // called what the doc says to whom it is let out: a member's own words, or anyone's. Asked before the store is, as
     // a copy may be closed while it answers
-    const called = on.called(theirs ? me : ANYONE, doc, name);
-    const key = raw(name);
+    const called = await on.calledAsync(theirs ? me : ANYONE, doc, name);
+    const key = keyOf(name);
     const kept = await openKept(store, key);
     if (!kept) return none();
-    const type = Bun.file(key).type;
-    const disp = disposition(SHOWN.test(type) ? "inline" : "attachment", called, key);
-    // Include custom Content-Disposition in the public ETag so a doc rename invalidates stale cached filenames (review 057)
-    const etag = disp === "inline" || disp === "attachment" ? `"${key}"` : `"${key}-${Bun.hash(disp).toString(16)}"`;
-    // One said to `anyone` revalidates with ETag + no-cache so revoked public files stop serving immediately while
-    // unchanged ones answer 304 without resending bytes (todo 278, review 057)
-    if (!theirs && ifNoneMatch(req.headers.get("if-none-match"), etag))
-      return new Response(null, {
-        status: 304,
-        headers: { "cache-control": "no-cache", etag, "content-disposition": disp },
-      });
-    const headers: Record<string, string> = {
-      "content-type": type,
-      // its name is its content: it never changes, so the browser that has it needn't ask again. One said to
-      // anyone revalidates on each open via ETag
-      "cache-control": theirs ? "private, max-age=31536000, immutable" : "no-cache",
-      ...(!theirs ? { etag } : {}),
-      // whatever it is, it is never this site's own page: it runs nothing, and is what its name says
-      "content-security-policy": "sandbox; default-src 'none'",
-      "x-content-type-options": "nosniff",
-      // and where it was asked from is nobody else's to learn: its address may say a link, or a pass
-      "referrer-policy": "no-referrer",
-      "content-disposition": disp,
-    };
-    return new Response(req.method === "HEAD" ? null : kept.stream(), { headers });
+    const type = typeOf(key);
+    const how = SHOWN.test(type) ? "inline" : "attachment";
+    const disp = disposition(how, called, key);
+    const headers: Record<string, string> = { "content-disposition": disp };
+    // its name is its content: it never changes, so the browser that has it needn't ask again
+    if (theirs) headers["cache-control"] = "private, max-age=31536000, immutable";
+    else {
+      // one said to anyone is asked for each time, so it is given no more once it isn't said; its tag is of what it is
+      // called too, so a new name is heard
+      const etag = disp === how ? `"${key}"` : `"${key}-${Bun.hash(disp).toString(16)}"`;
+      Object.assign(headers, { "cache-control": "no-cache", etag });
+      if (ifNoneMatch(req.headers.get("if-none-match") ?? "", etag))
+        return new Response(null, { status: 304, headers });
+    }
+    return new Response(req.method === "HEAD" ? null : kept.stream(), {
+      headers: {
+        ...headers,
+        "content-type": type,
+        // whatever it is, it is never this site's own page: it runs nothing, and is what its name says
+        "content-security-policy": "sandbox; default-src 'none'",
+        "x-content-type-options": "nosniff",
+        // and where it was asked from is nobody else's to learn: its address may say a link, or a pass
+        "referrer-policy": "no-referrer",
+      },
+    });
   }
 
   return {
-    /** `/file/:name`: PUT keeps a file and answers its name; GET/HEAD, with `?doc=…`, gives one that doc
-     * holds, to them or to anyone. Who asks is the browser's link, the page's own carried one (`?link=…`), or a
-     * pass (`?pass=…`). */
     async "/file/:name"(req: BunRequest<"/file/:name">) {
       if (s.unavailable()) return unavailableResponse();
       try {
         const at = new URL(req.url).searchParams;
-        // who asks: a pass (an agent's, or a frame's trying an assembly, for a while), or the browser's link, or
-        // the page's own
-        const given = at.get("pass");
-        const raw = given == null ? undefined : heldPass(s, given);
-        const held = raw && (raw.scope === "file" || raw.scope === "try") ? raw : undefined;
-        const me = given == null ? s.whoOf(req, guest ?? s.guest()) : (held?.who ?? null);
-        // a pass that opens nothing is no pass: what is said to anyone is asked of the store, not of the pass's copy
-        if (req.method === "GET" || req.method === "HEAD")
-          return await give(req, me, at.get("doc") ?? "", me == null ? s : held?.copy);
+        const pass = at.get("pass");
+        const held = pass == null ? undefined : await records.bearer(pass);
+        const me = pass == null ? await s.whoOfAsync(req, guest ?? s.guest()) : (held?.who ?? null);
+        if (req.method === "GET" || req.method === "HEAD") return await give(req, me, at.get("doc") ?? "", held?.copy);
         if (me == null) return shut();
         if (req.method === "PUT")
           return held?.copy ? no(403, "a file isn't kept while an assembly is tried") : await keep(req, me);
@@ -488,4 +368,89 @@ export function files(
       }
     },
   };
+}
+
+/** The route to spread into `Bun.serve({ routes: { ...files(s, store) } })` (or pass via `app(db, sql, { files })`). */
+export function files(s: Catboat, store: Store, options: FilesOptions = {}) {
+  if (isLocalDocStore(s.store)) fileTables(s.db);
+  const run = <T>(work: (db: Database) => T) => (s.store as SqliteDocStore).mutate(work as (db: Database) => never);
+  /** The names of the files some doc holds, as anyone sees it: read of every doc, so asked for once. */
+  const heldIn = (db: Database) =>
+    db
+      .query<{ name: string }, []>(
+        `select distinct f.atom name from docs d, json_tree(d.fields) f where f.atom glob 'file:*'`,
+      )
+      .all()
+      .map((f) => f.name);
+  /** How many bytes someone has kept, but for these files. */
+  const keeps = (db: Database, who: Who, but: string[]) =>
+    db
+      .query<{ n: number }, [Who, string]>(
+        `select coalesce(sum(size), 0) n from catboat_file
+         where who = ? and name not in (select value from json_each(?))`,
+      )
+      .get(who, JSON.stringify(but))!.n;
+  const needed = (db: Database, name: string, before: number) => {
+    const file = db
+      .query<{ unheld: number | null }, [string]>(`select unheld from catboat_file where name = ?`)
+      .get(name);
+    if (!file) return false;
+    return file.unheld == null || file.unheld > before || heldIn(db).includes(name);
+  };
+  return fileRoutes(s, store, options, {
+    claim: (name, who, size, unheld) =>
+      run((db) => {
+        const at = Date.now();
+        if (db.query(`select 1 from catboat_file where name = ?`).get(name)) {
+          // kept again while no doc holds it, it is unheld from now
+          db.run(`update catboat_file set unheld = ? where name = ? and unheld is not null`, [at, name]);
+          return { at, fresh: false };
+        }
+        // which are held is asked only where all they have kept would come to too much
+        if (keeps(db, who, []) + size > unheld && keeps(db, who, heldIn(db)) + size > unheld) return undefined;
+        db.run(`insert into catboat_file (name, who, size, at, unheld) values (?1, ?2, ?3, ?4, ?4)`, [
+          name,
+          who,
+          size,
+          at,
+        ]);
+        return { at, fresh: true };
+      }),
+    unclaim: (name, at) =>
+      run((db) => void db.run(`delete from catboat_file where name = ? and unheld = ?`, [name, at])),
+    due: (before) =>
+      run((db) => {
+        // a store that keeps no file has nothing to ask its docs
+        const held = JSON.stringify(db.query(`select 1 from catboat_file limit 1`).get() ? heldIn(db) : []);
+        const names = db
+          .query<{ name: string }, [string, number]>(
+            `select name from catboat_file where unheld <= ?2 and name not in (select value from json_each(?1))
+             union select name from catboat_sweeping`,
+          )
+          .all(held, before);
+        db.run(
+          `update catboat_file set unheld = null
+           where unheld is not null and name in (select value from json_each(?))`,
+          [held],
+        );
+        db.run(
+          `update catboat_file set unheld = ?2 where unheld is null and name not in (select value from json_each(?1))`,
+          [held, Date.now()],
+        );
+        return names.map((f) => f.name);
+      }),
+    needed: (name, before) => needed(s.db, name, before),
+    forget: (name, before) =>
+      run((db) => {
+        if (needed(db, name, before)) return false;
+        db.run(`delete from catboat_file where name = ?`, [name]);
+        return true;
+      }),
+    isCopied: (name) => s.db.query(`select 1 from catboat_sweeping where name = ?`).get(name) != null,
+    copied: (name) => run((db) => void db.run(`insert into catboat_sweeping values (?)`, [name])),
+    swept: (name) => run((db) => void db.run(`delete from catboat_sweeping where name = ?`, [name])),
+    // a store on SQLite is one server's
+    alone: (sweep) => sweep(),
+    bearer: (pass) => heldPass(s, pass, "file", "try"),
+  });
 }

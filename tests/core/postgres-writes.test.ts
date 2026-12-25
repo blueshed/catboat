@@ -5,7 +5,7 @@ import { expect, spyOn } from "bun:test";
 import { SQL } from "bun";
 import type { Store } from "catboat/files";
 
-import { asyncHooks } from "../../src/store.ts";
+import { hooksOf } from "../../src/store.ts";
 import { loadPg, NOTES, onPostgres, pgTest, POSTGRES_URL, slowed } from "../pg.ts";
 import { until } from "../until.ts";
 
@@ -198,7 +198,13 @@ pgTest("a step back that couldn't be taken just then can be taken after", async 
   const { postgresApp } = await loadPg();
   const schema = fresh();
   const app = await postgresApp(sql, NOTES, { schema, root: ROOT, undo: true });
-  const back = () => said(app.undo!.undoAsync(1));
+  const step = { doc: "undo", kind: "the-undo", fields: { step: "undo" } };
+  const back = () => said(app.s.writeAsync(1, step));
+  const steps = async (n: number) =>
+    until(
+      async () => (await rows(`select 1 from "${schema}".catboat_undo where undone = 0`)).length === n,
+      `${n} steps`,
+    );
   try {
     await app.s.writeAsync(1, note("a cup"));
     await app.s.writeAsync(1, note("a jug"));
@@ -217,11 +223,11 @@ pgTest("a step back that couldn't be taken just then can be taken after", async 
     // one the data itself won't have is spent: the step before it is next
     await app.s.writeAsync(1, note("a jug"));
     await set("perform 1 / 0; return old;");
-    expect([await back(), await back(), await back()]).toEqual([
-      "that couldn't be written",
-      "that couldn't be written",
-      "nothing to undo",
-    ]);
+    for (const left of [1, 0]) {
+      expect(await back()).toBe("that couldn't be written");
+      await steps(left);
+    }
+    expect(await back()).toBe("nothing to undo");
   } finally {
     await app.stop();
   }
@@ -254,26 +260,16 @@ pgTest("a member named by no number is nobody", async () => {
   }
 });
 
-pgTest("a write is kept, and told, though telling its own pages failed", async () => {
+pgTest("a write is told to whoever watches the store, but not to the one that made it", async () => {
   const { postgresApp } = await loadPg();
   const app = await postgresApp(sql, NOTES, { schema: fresh(), root: ROOT });
   try {
-    const told: string[][] = [];
-    const mine = (tables: string[]) => void told.push(tables);
+    const told: string[] = [];
+    const mine = () => void told.push("mine");
     app.store.watch(mine);
-    const write = (fails: boolean) =>
-      asyncHooks(app.store)!.writeAsync(
-        1,
-        note("a cup"),
-        async () => {
-          if (fails) throw new Error("gone");
-        },
-        mine,
-      );
-    expect(await write(false)).toMatchObject({ changed: true });
-    expect(told).toEqual([]);
-    expect(await write(true)).toMatchObject({ changed: true });
-    expect(told).toEqual([["note"]]);
+    app.store.watch((tables) => void told.push(...tables));
+    expect(await hooksOf(app.store)!.write(1, note("a cup"), mine)).toMatchObject({ wrote: { tables: ["note"] } });
+    expect(told).toEqual(["note"]);
   } finally {
     await app.stop();
   }
@@ -290,7 +286,7 @@ pgTest("somebody here and gone at once is gone", async () => {
   });
   const app = await postgresApp(slow, NOTES, { schema, root: ROOT });
   try {
-    const hooks = asyncHooks(app.store)!;
+    const hooks = hooksOf(app.store)!;
     wait = 100; // the first to begin is the last to be done
     await Promise.all([hooks.present(1, true), hooks.present(1, false)]);
     expect((await rows(`select who from "${schema}".catboat_present_instance`)).length).toBe(0);
@@ -313,7 +309,7 @@ pgTest("a doc's view is read as Postgres writes it, and on the connection asking
     { schema: fresh(), root: ROOT },
   );
   try {
-    const hooks = asyncHooks(app.store)!;
+    const hooks = hooksOf(app.store)!;
     expect((await app.s.readAsync(1, "marks")).map((t) => t.key)).toEqual([1, 2]);
     expect((await hooks.partsOf("doc_marks")).length).toBe(2);
     expect((await app.s.readAsync(1, "later")).length).toBe(1);
@@ -322,7 +318,7 @@ pgTest("a doc's view is read as Postgres writes it, and on the connection asking
     const { openPostgresDocStore } = await loadPg();
     const one = new SQL(POSTGRES_URL!, { max: 1 });
     const alone = await openPostgresDocStore(one, { schema: app.store.schema, listen: false });
-    const its = asyncHooks(alone)!;
+    const its = hooksOf(alone)!;
     expect(await its.snapshot((isolate) => isolate(async (tx) => (await its.partsOf("doc_notes", tx)).length))).toBe(1);
     await alone.close();
     await one.close();
@@ -335,7 +331,7 @@ pgTest("what a snapshot read of a view that has changed since isn't kept", async
   const { postgresApp } = await loadPg();
   const app = await postgresApp(sql, NOTES, { schema: fresh(), root: ROOT });
   try {
-    const hooks = asyncHooks(app.store)!;
+    const hooks = hooksOf(app.store)!;
     await hooks.snapshot((isolate) =>
       isolate(async (tx) => {
         await hooks.partsOf("doc_undone", tx); // the snapshot is of now
@@ -382,12 +378,12 @@ pgTest("what changed is told at the next tick, not a minute later, wherever the 
     await s.writeAsync(1, note("lost for a moment"));
     await until(() => heard.some((m) => m.includes("lost for a moment")), "it is told");
     expect(logged).toHaveBeenCalledWith("what changed couldn't be told:", "connection closed");
-    // its views asked for anew, and that failing, before it was known which docs are behind (todo 466): who may read is
+    // its views asked for anew, and that failing, before it was known which docs are behind: who may read is
     // known already, so what is read next is what its views read
     logged.mockClear();
     where = "read only";
-    asyncHooks(store)!.invalidateParts();
-    await asyncHooks(store)!.authTouched({ whole: false, blind: false, tables: ["note"] });
+    hooksOf(store)!.invalidateParts!();
+    await hooksOf(store)!.authTouched({ whole: false, blind: false, tables: ["note"] });
     failing = 1;
     await store.mutate((tx) => tx.unsafe("insert into note (text) values ('lost before it was marked')"));
     await until(() => heard.some((m) => m.includes("lost before it was marked")), "it is told too");

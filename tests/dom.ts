@@ -32,7 +32,7 @@ export const browser = { link: "", down: false };
 export const asked: string[] = [];
 
 // Register one Bun plugin to load HTTP ES modules (`/code/...`) in happy-dom tests with per-page cache isolation,
-// mirroring a real browser's native `<script type="module">` + `<script type="importmap">` loader (todo 248).
+// mirroring a real browser's native `<script type="module">` + `<script type="importmap">` loader.
 let pageGen = 0;
 let pluginRegistered = false;
 const imports = new Set<Promise<unknown>>();
@@ -129,7 +129,7 @@ export function enter(url: string) {
   // happy-dom upgrades pre-existing custom elements without calling attributeChangedCallback for observed attributes
   const define = customElements.define.bind(customElements);
   // and it keeps the elements waiting to be upgraded newest first, so it upgrades them in reverse: a browser upgrades
-  // them in the page's order (where an order of styles and scripts is the page's, todo 222)
+  // them in the page's order (where an order of styles and scripts is the page's)
   const waiting = Object.getOwnPropertySymbols(customElements).find((s) => s.description === "callbacks");
   customElements.define = (name, kind, options) => {
     (customElements as unknown as Record<symbol, Map<string, unknown[]>>)[waiting!]?.get(name)?.reverse();
@@ -146,7 +146,7 @@ export function enter(url: string) {
   };
 
   // a browser refuses an element made by `createElement` that has children or attributes as its constructor ends: it
-  // reports a NotSupportedError, and makes one that does nothing (review 087, finding 9). happy-dom makes it all the
+  // reports a NotSupportedError, and makes one that does nothing. happy-dom makes it all the
   // same, so it is thrown here, where a test sees it
   const create = document.createElement.bind(document);
   const registry = customElements;
@@ -164,8 +164,11 @@ export async function leave() {
   // Wait for any in-flight HTTP module import from `src/code.ts` while happy-dom globals still exist;
   // subsequent queued imports see the incremented `pageGen` and resolve as no-ops before teardown.
   while (imports.size) await Promise.allSettled([...imports]);
-  // what the sockets closing sets going on the page ends while there is still a page (review 016)
+  // what the sockets closing sets going on the page ends while there is still a page
   await Bun.sleep(10);
+  // happy-dom tells each element left in a page it closes that it is disconnected, while it says it is connected: taken
+  // out first, each is told as a browser tells it
+  document.body.replaceChildren();
   await GlobalRegistrator.unregister();
   delete (globalThis as { __catboatImport?: unknown }).__catboatImport;
   globalThis.WebSocket = Native;
@@ -174,7 +177,7 @@ export async function leave() {
 
 /** The page loaded again, as a browser does it: a window of its own, its body as the server gives it, and its script
  * (`entry`) run anew, bundled, so nothing that ran on the page before is kept. An open page is loaded again where
- * what ran can't be taken back (todo 224); a test's modules are run once, so the page's are bundled here. */
+ * what ran can't be taken back; a test's modules are run once, so the page's are bundled here. */
 export async function loaded(url: string, entry: string) {
   // a module, as a browser runs one: it may wait at its top (for what it loads), and imports nothing by name
   const built = await Bun.build({ entrypoints: [entry], target: "browser", format: "esm" });

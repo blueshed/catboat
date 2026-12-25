@@ -1,22 +1,20 @@
-// Bringing a store forward to 0.4.0, held as strictly as Linux holds it (`legacy_alter_table = off`): review 046's
-// findings 3 and 14, and its minimum migration acceptance tests. A store is started fresh; as 0.3.16 left it
+// Bringing a store forward to 0.4.0, held as strictly as Linux holds it (`legacy_alter_table = off`). A store is started fresh; as 0.3.16 left it
 // (`before/store-0.3.16.sql`); the same with its links sealed (LINK_KEY); and without the trail and files, then with
 // them. Each is started again. After every start the store is whole, no row points at one that isn't there, every
 // view reads, no step is run or recorded twice, each caller (the owner, a member, an agent member, an agent of each,
 // a link past its end, and nobody) reads, writes and is refused as before, and the file a note holds is let out. A
 // take-back reaches what was replaced, and what was taken away. An account signs in, and a session goes on, as
-// before. The record of steps (todo 286) is one, `catboat_forward`, from every store it can start from; a step
+// before. The record of steps is one, `catboat_forward`, from every store it can start from; a step
 // that fails takes back what it did and its record. The stages of 0.4.0 that change the store add what they change
 // here.
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 
-import { database } from "catboat/app";
+import { app, database } from "catboat/app";
 import { fileTables } from "catboat/files";
-import { forward, has } from "catboat/forward";
+import { has, migrations } from "catboat/migrations";
 import type { SignIn } from "catboat/sign-in";
 
-import { cafe } from "../../examples/cafe/server.ts";
 import { spread } from "../dom.ts";
 import {
   createForwardHarness,
@@ -32,6 +30,19 @@ import {
 
 const { dir, restore, start, callers, walk, fetched } = await createForwardHarness("catboat-forward-0.4-");
 type Started = ReturnType<typeof start>;
+
+/** Steps of 0.3.16's for a store from before the first release: they stay in the record of one that ran them, and are
+ * run on no other. */
+const UNRELEASED = [
+  "lists' SQL is a change of its own",
+  "views are kept as changes",
+  "assemblies, not views and drafts",
+  "code is named as the library names it",
+  "things say key and fields",
+  "an assembly says it failed apart from its words",
+];
+/** The library's steps, of those a store's record says. */
+const libraryOwn = (steps: string[]) => steps.filter((s) => !s.startsWith("assembly ") && !UNRELEASED.includes(s));
 
 test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held, and starts again the same", async () => {
   const file = restore("old");
@@ -61,7 +72,7 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
       files: was.held.files,
     });
     // approved assemblies had fails backfilled to 0; waiting assembly 4 had tags.sql split to tags.migration.sql,
-    // advancing its draft revision from 1 to 2 and clearing tested/fails for automatic re-trial (review 054, finding 3)
+    // advancing its draft revision from 1 to 2 and clearing tested/fails for automatic re-trial
     expect(now.assemblies.slice(0, 3)).toEqual(was.held.assemblies.slice(0, 3).map((a: any) => ({ ...a, fails: 0 })));
     expect(now.assemblies[3]).toEqual({ ...(was.held.assemblies[3] as any), draft: 2, tested: null, fails: null });
     expect(now.code.map((c: any) => [c.assembly, c.name])).toEqual([
@@ -127,7 +138,7 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
   } finally {
     second.stop();
   }
-  // review 049, finding 5 (todo 263): an upgraded unencrypted store stays plain SQLite for standalone sqlite3
+  // an upgraded unencrypted store stays plain SQLite for standalone sqlite3
   const cli = Bun.spawnSync([
     "sqlite3",
     file,
@@ -326,7 +337,7 @@ test("its links sealed: they open as before, a seal itself opens nothing, and an
 
 test("a sealed store is brought forward before its secret is said: SQL has the names, and no answer from them", async () => {
   // a rename reads every view and trigger, and a sealed store's say `seal(` and `unseal(`. Whoever opened the
-  // store, a step asked before `app()` finds the names (reviews 061 and 062, finding 1 of each)
+  // store, a step asked before `app()` finds the names
   const file = restore("sealed-own", SECRET);
   const own = new Database(file);
   fileTables(own);
@@ -349,7 +360,7 @@ test("a sealed store is brought forward before its secret is said: SQL has the n
   // as a start of 0.4.1 left one: its record of steps moved, and the rename taken back
   const left = restore("sealed-left", SECRET);
   const was = new Database(left);
-  forward(was);
+  migrations(was);
   expect([has(was, "catboat_forward"), has(was, "brought_forward"), has(was, "kept_file")]).toEqual([
     true,
     false,
@@ -376,7 +387,7 @@ test("the trail and files absent at the start, and there later: what was kept is
     await walk(bare, false);
     // without the trail, nothing is added to it
     expect(db(bare, `select count(*) n from trail_entry`)).toBe(was.held.trail.length);
-    // and trial + frame copies clear the historical trail_entry table too (review 052, finding 3 / todo 295)
+    // and trial + frame copies clear the historical trail_entry table too
     bare.s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
@@ -430,7 +441,7 @@ test("a fresh store has every step run on it, each doing nothing there, and star
     const before = raw(restore("steps")).history.map((h: any) => h.name);
     expect(steps).toEqual(
       [
-        ...before.filter((step) => !step.startsWith("assembly ")),
+        ...libraryOwn(before),
         "an assembly says what it needs",
         "assemblies use draft, version, tested, and migrations",
         "catboat's assembly tables",
@@ -525,7 +536,8 @@ test("a café as 0.4.2 left it starts with what it held, and so does one a start
     const was = rows(old);
     old.close();
     for (let n = 0; n < 2; n++) {
-      const { db, server } = cafe(file, 0, "foo", "");
+      const db = database(file);
+      const { s } = app(db, "", { root: "foo", secret: "" });
       try {
         sound(db);
         expect(rows(db)).toEqual(was);
@@ -536,7 +548,7 @@ test("a café as 0.4.2 left it starts with what it held, and so does one a start
           ["idle", "1800000"],
         ]);
       } finally {
-        await server.stop(true);
+        await s.drain();
         db.close();
       }
     }
@@ -545,7 +557,7 @@ test("a café as 0.4.2 left it starts with what it held, and so does one a start
 
 test("a store with nothing in it: its record of steps is made, and its first step is the first in it", () => {
   const db = new Database(":memory:");
-  const step = forward(db);
+  const step = migrations(db);
   expect(record(db)).toEqual({ tables: ["catboat_forward"], columns: ["name", "at"], rows: [] });
   expect(db.query(`pragma legacy_alter_table`).get()).toEqual({ legacy_alter_table: 0 });
   step("a thing is kept", `create table thing (id integer primary key)`);
@@ -559,7 +571,7 @@ test("a store from before 0.4.0: brought_forward becomes catboat_forward, every 
   db.run(`create table brought_forward (step text primary key, at text not null default (datetime('now')));
     insert into brought_forward values ('the second written first', '2026-01-02 03:04:05'), ('a step', '2025-12-31 23:59:59');
     create view broken as select * from gone`); // a view from the last start that no longer reads is let be
-  forward(db);
+  migrations(db);
   expect(record(db)).toEqual({
     tables: ["catboat_forward"],
     columns: ["name", "at"],
@@ -569,7 +581,7 @@ test("a store from before 0.4.0: brought_forward becomes catboat_forward, every 
     ],
   });
   // started again, it is the same
-  forward(db)("a step", () => {
+  migrations(db)("a step", () => {
     throw new Error("a step had is never run again");
   });
   expect(record(db).rows).toHaveLength(2);
@@ -577,11 +589,11 @@ test("a store from before 0.4.0: brought_forward becomes catboat_forward, every 
 
 test("a store that keeps catboat_forward already: it is used as it is, and brought_forward never made again", () => {
   const db = new Database(":memory:");
-  forward(db)("a step", () => {});
+  migrations(db)("a step", () => {});
   const was = record(db);
   let runs = 0;
-  forward(db)("a step", () => void runs++);
-  forward(db)("another", () => void runs++);
+  migrations(db)("a step", () => void runs++);
+  migrations(db)("another", () => void runs++);
   expect([runs, record(db)]).toEqual([1, { ...was, rows: [...was.rows, { name: "another", at: expect.any(String) }] }]);
 });
 
@@ -591,7 +603,7 @@ test("a store kept steps twice, in brought_forward and catboat_forward, isn't st
     create table catboat_forward (name text primary key, at text not null default current_timestamp);
     insert into brought_forward (step) values ('one'); insert into catboat_forward (name) values ('two')`);
   const was = db.query(`select * from sqlite_master order by name`).all();
-  expect(() => forward(db)).toThrow(
+  expect(() => migrations(db)).toThrow(
     "This store keeps its steps twice, in brought_forward and catboat_forward, so which it has had isn't known: " +
       "on a copy of it, keep the one that is right and drop the other",
   );
@@ -605,12 +617,12 @@ test("a bootstrap that fails mid-copy rolls back catboat_forward, leaves brought
   db.run(`create table brought_forward (step text, at text not null default (datetime('now')));
     insert into brought_forward values ('first', '2026-01-01 00:00:00'), ('first', '2026-01-02 00:00:00')`);
   const was = db.query(`select rowid, step, at from brought_forward order by rowid`).all();
-  expect(() => forward(db)).toThrow();
+  expect(() => migrations(db)).toThrow();
   expect(record(db)).toEqual({ tables: ["brought_forward"], columns: [], rows: [] });
   expect(db.query(`select rowid, step, at from brought_forward order by rowid`).all()).toEqual(was);
   // remove the duplicate and bootstrap succeeds cleanly
   db.run(`delete from brought_forward where rowid = 2`);
-  forward(db)("second", () => {});
+  migrations(db)("second", () => {});
   expect(record(db)).toEqual({
     tables: ["catboat_forward"],
     columns: ["name", "at"],
@@ -637,7 +649,7 @@ test("a store with the tables 0.3.16 made and no record of its steps: each step 
     const all = raw(restore("all-steps")).history.map((h: any) => h.name);
     expect(steps).toEqual(
       [
-        ...all.filter((step) => !step.startsWith("assembly ")),
+        ...libraryOwn(all),
         "an assembly says what it needs",
         "assemblies use draft, version, tested, and migrations",
         "assembly 1: notes.sql (tables)",
@@ -673,7 +685,7 @@ test("a store with the tables 0.3.16 made and no record of its steps: each step 
 test("a step that fails takes back what it made and wrote, and its record, and the next start succeeds", async () => {
   const file = restore("fails");
   const db = database(file);
-  const step = forward(db);
+  const step = migrations(db);
   const shape = () => db.query(`select type, name, sql from sqlite_master order by type, name`).all();
   const was = { shape: shape(), held: held(db), history: history(db) };
   const tags = (on: Database, fail: boolean) => () => {
@@ -699,8 +711,8 @@ test("a step that fails takes back what it made and wrote, and its record, and t
   // mended, the step runs, and is recorded once
   const mended = database(file);
   try {
-    forward(mended)("notes are tagged", tags(mended, false));
-    forward(mended)("notes are tagged", tags(mended, false));
+    migrations(mended)("notes are tagged", tags(mended, false));
+    migrations(mended)("notes are tagged", tags(mended, false));
     expect(mended.query(`select count(*) n from catboat_forward where name = 'notes are tagged'`).get()).toEqual({
       n: 1,
     });
@@ -803,7 +815,7 @@ test("an account signs in as before, and a session from before goes on", async (
 
 /** Inspected schema metadata of catboat's own tables, indexes (all origins, sort direction, collation, partial
  * predicates), grouped foreign keys, views and triggers (excluding app-specific objects from the 0.3.16 Notes
- * assembly), for comparing a fresh store against an upgraded 0.3.16 store (reviews 046 & 053). */
+ * assembly), for comparing a fresh store against an upgraded 0.3.16 store. */
 function librarySchema(db: Database) {
   const isLibTable = (name: string) => name === "member" || name.startsWith("catboat_");
   const predicate = (indexName: string) => {
@@ -900,7 +912,7 @@ function librarySchema(db: Database) {
   return { tables, views, triggers };
 }
 
-/** Exercise core table constraints and foreign keys inside a rolled-back savepoint so neither store changes (review 053, finding 4). */
+/** Exercise core table constraints and foreign keys inside a rolled-back savepoint so neither store changes. */
 function constraintBehaviour(db: Database) {
   const probe = (fn: () => void) => {
     db.run(`savepoint probe`);
@@ -935,7 +947,7 @@ function constraintBehaviour(db: Database) {
   };
 }
 
-test("fresh store and upgraded 0.3.16 store match across schema metadata and constraint behaviour, and a second start changes neither data nor history (todo 265, reviews 046 & 053)", async () => {
+test("fresh store and upgraded 0.3.16 store match across schema metadata and constraint behaviour, and a second start changes neither data nor history", async () => {
   const freshFile = `${dir}/equiv-fresh.sqlite`;
   const upgradedFile = restore("equiv-upgraded");
   const fresh = start(freshFile);
@@ -993,7 +1005,7 @@ test("fresh store and upgraded 0.3.16 store match across schema metadata and con
 const SEALED_0316_DUMP = await Bun.file(new URL("before/store-0.3.16-sealed.sql", import.meta.url)).text();
 const SEALED_0316_SECRET = "test-0316-secret";
 
-test("an authentic v0.3.16 sealed Blank store refuses the wrong secret keeping ciphertexts intact, upgrades under legacy_alter_table = off, and keeps decrypted links working (todo 298)", async () => {
+test("an authentic v0.3.16 sealed Blank store refuses the wrong secret keeping ciphertexts intact, upgrades under legacy_alter_table = off, and keeps decrypted links working", async () => {
   const restoreSealed = (name: string) => {
     const file = `${dir}/${name}.sqlite`;
     const seed = new Database(file);
@@ -1012,7 +1024,7 @@ test("an authentic v0.3.16 sealed Blank store refuses the wrong secret keeping c
   pre.close();
   expect(() => start(preFile, { secret: "wrong-secret" })).toThrow("LINK_KEY isn't the secret");
   const preAfter = new Database(preFile, { readonly: true });
-  // Refused before any rename or remake runs: member_link is untouched and catboat_link does not exist (review 072, finding 1).
+  // Refused before any rename or remake runs: member_link is untouched and catboat_link does not exist.
   expect(has(preAfter, "catboat_link")).toBe(false);
   expect(preAfter.query(`select id, token from member_link order by id`).all()).toEqual(preLinks);
   preAfter.close();

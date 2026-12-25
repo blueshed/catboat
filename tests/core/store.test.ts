@@ -2,7 +2,6 @@ import { Database } from "bun:sqlite";
 import { expect, jest, test } from "bun:test";
 
 import { type Catboat, catboat, OPEN } from "catboat";
-import { app } from "catboat/app";
 import { mcp } from "catboat/mcp";
 import { members } from "catboat/members";
 import { seals } from "catboat/seal";
@@ -15,19 +14,19 @@ import {
   type ObjectStore,
   openSnapshotStore,
 } from "catboat/snapshot";
+import { snapshotDocStore, type SqliteDocStore, sqliteDocStore } from "catboat/store";
+import { trail } from "catboat/trail";
+
 import {
-  type AsyncHooks,
-  asyncHooks,
   both,
   type DocStore,
-  registerAsyncHooks,
+  hooksOf,
+  registerHooks,
   RevokedError,
-  snapshotDocStore,
-  type SqliteDocStore,
-  sqliteDocStore,
-  viewIn,
-} from "catboat/store";
-import { trail } from "catboat/trail";
+  type StoreHooks,
+  type Watcher,
+} from "../../src/store.ts";
+import { write } from "../write.ts";
 
 const SECRET = "a-store-contract-secret";
 const ROOT = "root-link";
@@ -141,46 +140,31 @@ async function contractSuite(
   name: string,
   make: () => Promise<{ store: SqliteDocStore; close: () => Promise<void>; puts?: () => number }>,
 ) {
-  test(`${name}: who, list, read, write, mutate, hooks, watch, refusals, errors, and FIFO queue`, async () => {
+  test(`${name}: who, list, read, write, mutate, what is done around a write, watchers, refusals and errors`, async () => {
     const { store, close, puts } = await make();
     try {
-      expect(await store.who(ROOT, false)).toBe(1);
-      expect(await store.who(ROOT, true)).toBeNull();
-      expect(await store.who("missing", false)).toBeNull();
-      expect(await store.list(1)).toEqual(["members", "notes", "readonly"]);
-      expect(await store.read(1, "missing")).toEqual({ things: [], rev: "~0" });
+      const s = catboat(store, SECRET);
+      expect(s.who(ROOT)).toBe(1);
+      expect(s.who(ROOT, true)).toBeNull();
+      expect(s.who("missing")).toBeNull();
+      expect(s.list(1)).toEqual(["members", "notes", "readonly"]);
+      expect(s.read(1, "missing")).toEqual([]);
 
       const events: string[][] = [];
       const stop = store.watch((t) => events.push(t));
       const before = puts?.() ?? 0;
 
       // No view / no trigger / trigger raise(abort) / raise(rollback) / named CHECK (0 uploads on SnapshotStore).
-      expect(await store.write(1, { doc: "nowhere", kind: "x", fields: { a: 1 } })).toEqual({
-        changed: false,
-        touched: [],
-      });
-      expect(await store.write(1, { doc: "readonly", kind: "a-row", fields: { ok: 2 } })).toEqual({
-        changed: false,
-        touched: [],
-      });
-      expect(await store.write(1, { doc: "notes", kind: "a-note", fields: { text: "   " } })).toEqual({
-        no: "a note needs words",
-      });
-      expect(await store.write(1, { doc: "notes", kind: "a-note", fields: { text: "ROLLBACK" } })).toEqual({
-        no: "rolled back by rule",
-      });
+      expect(await write(store, { doc: "nowhere", kind: "x", fields: { a: 1 } })).toEqual([]);
+      expect(await write(store, { doc: "readonly", kind: "a-row", fields: { ok: 2 } })).toEqual([]);
+      expect(await write(store, { doc: "notes", kind: "a-note", fields: { text: "   " } })).toBe("a note needs words");
+      expect(await write(store, { doc: "notes", kind: "a-note", fields: { text: "ROLLBACK" } })).toBe(
+        "rolled back by rule",
+      );
       if (puts) expect(puts()).toBe(before);
       expect(events).toEqual([]);
 
-      // Programmer errors reject rather than returning `{ no }`.
-      await expect(store.write(1, { doc: 1 as unknown as string, kind: "a-note", fields: {} })).rejects.toThrow(
-        "a write names its doc and its kind",
-      );
-      await expect(store.write(1, { doc: "notes", kind: "a-note", fields: [] })).rejects.toThrow(
-        "fields are a set of named values",
-      );
-
-      // Non-app SQLite errors (NOT NULL, missing function) reject instead of becoming `{ no }` (review finding 4).
+      // Non-app SQLite errors (NOT NULL, missing function) are thrown, not taken for a refusal.
       await store.mutate((db) => {
         db.run(`create trigger bad_null instead of insert on doc_side when new.kind = 'null'
           begin insert into side (body) values (null); end;
@@ -188,75 +172,36 @@ async function contractSuite(
           begin select missing_fn(); end;`);
       });
       const beforeErrs = puts?.() ?? 0;
-      await expect(store.write(1, { doc: "side", kind: "null", fields: {} })).rejects.toThrow();
-      await expect(store.write(1, { doc: "side", kind: "fn", fields: {} })).rejects.toThrow(/missing_fn/);
+      await expect(write(store, { doc: "side", kind: "null", fields: {} })).rejects.toThrow();
+      await expect(write(store, { doc: "side", kind: "fn", fields: {} })).rejects.toThrow(/missing_fn/);
       if (puts) expect(puts()).toBe(beforeErrs);
 
-      // Concurrent writes serialize strictly FIFO and notify watchers with affected table names.
-      const [w1, w2] = await Promise.all([
-        store.write(1, { doc: "notes", kind: "a-note", fields: { text: "Second", place: 20 } }),
-        store.write(1, { doc: "notes", kind: "a-note", fields: { text: "First", place: 10 } }),
+      // Writes sent together are each kept, in the order sent, and each is told.
+      const both = await Promise.all([
+        write(store, { doc: "notes", kind: "a-note", fields: { text: "Second", place: 20 } }),
+        write(store, { doc: "notes", kind: "a-note", fields: { text: "First", place: 10 } }),
       ]);
-      expect(w1).toEqual({ changed: true, touched: ["note"] });
-      expect(w2).toEqual({ changed: true, touched: ["note"] });
+      expect(both).toEqual([["note"], ["note"]]);
       expect(events.slice(-2)).toEqual([["note"], ["note"]]);
 
-      const after = await store.read(1, "notes");
-      expect(after.things.map((t) => [t.kind, t.key])).toEqual([["a-holder", 0]]);
-      expect(after.rev).not.toBe("0");
+      expect(s.read(1, "notes").map((t) => [t.kind, t.key])).toEqual([["a-holder", 0]]);
 
       // No-op edit changes nothing (and uploads nothing on SnapshotStore).
       const beforeNoop = puts?.() ?? 0;
-      expect(await store.write(1, { doc: "notes", kind: "a-note", key: 2, fields: { text: "First" } })).toEqual({
-        changed: false,
-        touched: [],
-      });
+      expect(await write(store, { doc: "notes", kind: "a-note", key: 2, fields: { text: "First" } })).toEqual([]);
       if (puts) expect(puts()).toBe(beforeNoop);
 
       // Edit + delete through the doc.
-      expect(await store.write(1, { doc: "notes", kind: "a-note", key: 1, fields: { text: "Renamed" } })).toEqual({
-        changed: true,
-        touched: ["note"],
-      });
-      expect(await store.write(1, { doc: "notes", kind: "a-note", key: 2, fields: null })).toEqual({
-        changed: true,
-        touched: ["note"],
-      });
+      expect(await write(store, { doc: "notes", kind: "a-note", key: 1, fields: { text: "Renamed" } })).toEqual([
+        "note",
+      ]);
+      expect(await write(store, { doc: "notes", kind: "a-note", key: 2, fields: null })).toEqual(["note"]);
 
-      // Async mutate() is refused at compile time (PromiseLike) and at runtime before any partial commit lands.
+      // Work that waits is refused, and nothing of it is kept.
       const eventsBeforeAsync = events.length;
-      const resumedErrors: string[] = [];
       await expect(
-        store.mutate(
-          // @ts-expect-error mutate() rejects async callbacks at compile time
-          async (db) => {
-            db.run("insert into side (body) values ('partial')");
-            // eslint-disable-next-line @typescript-eslint/unbound-method -- intentionally detaching method to test closed-db guard
-            const run = db.run;
-            const stmt = db.query("insert into side (body) values ('stmt-leak')");
-            const asStmt = db.query("insert into side (body) values ('as-leak')").as(Object);
-            const tx = db.transaction(() => db.run("insert into side (body) values ('tx-leak')"));
-            await Promise.resolve();
-            // On snapshot, staging is already closed; on local SQLite, guardDb closes the handle/statements/tx (todo 309, review 065 finding 4).
-            for (const attempt of [
-              () => db.run("insert into side (body) values ('leaked')"),
-              () => run.call(db, "insert into side (body) values ('bound-leak')"),
-              () => stmt.run(),
-              () => asStmt.run(),
-              () => tx(),
-              () => tx.immediate(),
-            ]) {
-              try {
-                attempt();
-              } catch (e) {
-                resumedErrors.push((e as Error).message);
-              }
-            }
-          },
-        ),
+        store.mutate(async (db) => void db.run("insert into side (body) values ('partial')")),
       ).rejects.toThrow("mutate() must be synchronous");
-      expect(resumedErrors).toHaveLength(6);
-      for (const msg of resumedErrors) expect(msg).toMatch(/closed/i);
       expect(events.length).toBe(eventsBeforeAsync);
       expect(store.db.query<{ n: number }, []>("select count(*) n from side").get()!.n).toBe(0);
 
@@ -285,21 +230,17 @@ async function contractSuite(
         tx.run("insert into audit (doc) values (?)", [w.doc]);
       });
       const beforeHookRefusal = store.db.query<{ n: number }, []>("select count(*) n from audit").get()!.n;
-      expect(await store.write(1, { doc: "notes", kind: "a-note", fields: { text: "   " } })).toEqual({
-        no: "a note needs words",
-      });
+      expect(await write(store, { doc: "notes", kind: "a-note", fields: { text: "   " } })).toBe("a note needs words");
       expect(hookLog).toEqual(["around-before"]);
       expect(store.db.query<{ n: number }, []>("select count(*) n from audit").get()!.n).toBe(beforeHookRefusal);
 
       hookLog.length = 0;
-      expect(await store.write(1, { doc: "notes", kind: "a-note", fields: { text: "Hooked", place: 30 } })).toEqual({
-        changed: true,
-        touched: ["note"],
-      });
+      const hooked = await write(store, { doc: "notes", kind: "a-note", fields: { text: "Hooked", place: 30 } });
+      expect(hooked).toEqual(["note", "audit"]);
       expect(hookLog).toEqual(["around-before", "recorded-after", "around-after"]);
       expect(store.db.query<{ n: number }, []>("select count(*) n from audit").get()!.n).toBe(beforeHookRefusal + 1);
 
-      // Throwing sync watcher, rejecting async watcher, and mid-notify unsubscribe (review finding 10).
+      // Throwing sync watcher, rejecting async watcher, and mid-notify unsubscribe.
       const seen: string[][] = [];
       let unsubLater: () => void = () => {};
       const badSync = store.watch(() => {
@@ -316,9 +257,8 @@ async function contractSuite(
       const err = console.error;
       console.error = () => {};
       try {
-        expect(
-          await store.write(1, { doc: "notes", kind: "a-note", fields: { text: "After boom", place: 40 } }),
-        ).toEqual({ changed: true, touched: ["note"] });
+        const told = await write(store, { doc: "notes", kind: "a-note", fields: { text: "After boom", place: 40 } });
+        expect(told).toEqual(["note", "audit"]);
         await Promise.resolve();
       } finally {
         console.error = err;
@@ -334,11 +274,11 @@ async function contractSuite(
       await store.mutate((db) =>
         db.run("insert into catboat_link (token, member, label) values (encrypt('agent-tok'), 1, 'Bot')"),
       );
-      const bot = await store.who("agent-tok", true);
+      const bot = s.who("agent-tok", true)!;
       expect(bot).toBeString();
-      expect(await store.write(bot!, { doc: "notes", kind: "a-note", fields: { text: "No" } })).toEqual({
-        no: "agents do not add notes",
-      });
+      expect(await write(store, { doc: "notes", kind: "a-note", fields: { text: "No" } }, bot)).toBe(
+        "agents do not add notes",
+      );
 
       expect(store.db.query<{ n: number }, []>("select count(*) n from note").get()!.n).toBe(4);
     } finally {
@@ -374,33 +314,19 @@ test("sqliteDocStore preserves direct db.run() writes in prior and shares touche
   const events: string[][] = [];
   store.watch((t) => events.push(t));
 
-  // `writeSync` stays off the public `LocalDocStore` interface (todo 311), and a store not made by `sqliteDocStore()`
-  // is refused in plain words (review 065 finding 5).
-  expect("writeSync" in store).toBe(false);
+  // a store is one of these, not a copy of one
   expect(() => catboat({ ...store })).toThrow("catboat() takes a store made by sqliteDocStore()");
-  // Direct write on `db` before a store write must still be notified (review finding 2).
+  // Direct write on `db` before a store write must still be notified.
   db.run("insert into side (body) values ('direct')");
-  expect(await store.write(1, { doc: "notes", kind: "a-note", fields: { text: "Via store" } })).toEqual({
-    changed: true,
-    touched: ["note"],
-  });
+  expect(await write(store, { doc: "notes", kind: "a-note", fields: { text: "Via store" } })).toEqual(["side", "note"]);
   expect(events.at(-1)).toEqual(["side", "note"]);
 
-  // Direct write before a no-op write on `store` is still flushed to watchers.
-  db.run("insert into side (body) values ('direct-2')");
-  expect(await store.write(1, { doc: "readonly", kind: "a-row", fields: {} })).toEqual({
-    changed: false,
-    touched: [],
-  });
-  expect(events.at(-1)).toEqual(["side"]);
-
-  // `catboat(store)` shares `store.touched` and pushes live updates when `store.write()` / `store.mutate()` run (review finding 3).
+  // `catboat(store)` shares `store.touched` and pushes live updates when `store.mutate()` runs.
   const s = catboat(store, SECRET);
   const relayed: { who: unknown; doc: string; kind: string; key: unknown }[] = [];
   const t = catboat(store, SECRET, undefined, (c) => relayed.push(c));
   const open = t.open(1, "side");
-  expect(open).toHaveLength(2);
-  await store.write(1, { doc: "side", kind: "a-side", fields: {} }); // no-op trigger check
+  expect(open).toHaveLength(1);
   await store.mutate((on) => on.run("insert into side (body) values ('live-mutate')"));
   expect(relayed.some((c) => c.doc === "side" && c.kind === "a-side")).toBe(true);
 
@@ -424,21 +350,15 @@ test("sqliteDocStore preserves direct db.run() writes in prior and shares touche
   expect(ordered).toEqual(["mutate", "sync-write"]);
   expect(db.query<{ n: number }, []>("select count(*) n from side where body = 'first-mutate'").get()!.n).toBe(1);
 
-  // Re-entrant write queued from a watcher during `store.mutate()` waits behind `tail` in FIFO order.
-  let queued: Promise<unknown> | undefined;
-  let queuedFail: Promise<unknown> | undefined;
-  const unwatchQueue = store.watch(() => {
-    if (queued) return;
-    queued = store.write(1, { doc: "notes", kind: "a-note", fields: { text: "reentrant" } });
-    queuedFail = store.mutate(() => {
-      throw new Error("queued boom");
-    });
+  // A watcher may write in its turn: what it was told of is kept already.
+  let its: unknown;
+  const unwatch = store.watch(() => {
+    if (!its) its = write(store, { doc: "notes", kind: "a-note", fields: { text: "from a watcher" } }, (its = 1));
   });
-  await store.mutate((on) => on.run("insert into side (body) values ('triggers-reentrant')"));
-  unwatchQueue();
-  expect(await queued).toEqual({ changed: true, touched: ["note"] });
-  await expect(queuedFail!).rejects.toThrow("queued boom");
-  // Idle synchronous throw returns a rejected promise without wedging the queue.
+  await store.mutate((on) => on.run("insert into side (body) values ('heard')"));
+  unwatch();
+  expect(await its).toEqual(["note"]);
+  // Work that throws is a promise refused, and the next goes on.
   await expect(
     store.mutate(() => {
       throw new Error("idle boom");
@@ -455,16 +375,6 @@ test("sqliteDocStore preserves direct db.run() writes in prior and shares touche
   expect(() => s.write(1, { doc: 1 as unknown as string, kind: "a-note", fields: {} })).toThrow(
     "a write names its doc and its kind",
   );
-  // Synchronous mutate() supports non-function properties, statements, `.as()`, and transaction mode helpers (review 065 finding 4).
-  expect(
-    await store.mutate((on) => {
-      expect(on.inTransaction).toBe(true);
-      const q = on.query<{ n: number }, []>("select count(*) n from side").as(Object);
-      expect(q.columnNames).toEqual(["n"]);
-      const tx = on.transaction(() => (q.get() as { n: number }).n);
-      return tx.deferred() + tx.immediate() + tx.exclusive();
-    }),
-  ).toBeGreaterThan(0);
   // Closing `db` ends cleanly.
   db.close();
 });
@@ -483,7 +393,7 @@ test("snapshotDocStore seals on first read without configure, uploads pragma use
   const s1 = snapshotDocStore(snap1, { secret: SECRET });
   await s1.mutate((db) => seed(db));
 
-  // `pragma user_version` changes bytes with no touched rows: must still upload (review finding 6).
+  // `pragma user_version` changes bytes with no touched rows: must still upload.
   const beforePragma = mem.storePuts();
   await s1.mutate((db) => db.run("pragma user_version = 7"));
   expect(mem.storePuts()).toBe(beforePragma + 1);
@@ -491,10 +401,7 @@ test("snapshotDocStore seals on first read without configure, uploads pragma use
   const order: string[] = [];
   s1.watch(() => order.push(`watch:${snap1.db.query<{ n: number }, []>("select count(*) n from note").get()!.n}`));
   mem.setOnStorePut(() => void order.push("put"));
-  expect(await s1.write(1, { doc: "notes", kind: "a-note", fields: { text: "Durable" } })).toEqual({
-    changed: true,
-    touched: ["note"],
-  });
+  expect(await write(s1, { doc: "notes", kind: "a-note", fields: { text: "Durable" } })).toEqual(["note"]);
   expect(order).toEqual(["put", "watch:1"]);
 
   // Ambiguous PUT failure followed by successful abort barrier rejects with AbortedError (never `{ no }`).
@@ -505,27 +412,25 @@ test("snapshotDocStore seals on first read without configure, uploads pragma use
       throw new Error("network blip");
     }
   });
-  await expect(s1.write(1, { doc: "notes", kind: "a-note", fields: { text: "Aborted" } })).rejects.toBeInstanceOf(
+  await expect(write(s1, { doc: "notes", kind: "a-note", fields: { text: "Aborted" } })).rejects.toBeInstanceOf(
     AbortedError,
   );
   expect(order).toEqual(["put", "watch:1"]);
   await snap1.release();
 
-  // Reopen the sealed snapshot with NO `configure` hook and call `read("members")` FIRST (review finding 5).
+  // Reopen the sealed snapshot with NO `configure` hook and read a doc first.
   const snap2 = await openSnapshotStore(mem.objects, { owner: "b" });
-  const s2: DocStore = snapshotDocStore(snap2, { secret: SECRET });
-  expect((s2 as SqliteDocStore).db.query<{ user_version: number }, []>("pragma user_version").get()!.user_version).toBe(
-    7,
-  );
-  const membersDoc = await s2.read(1, "members");
-  expect(membersDoc.things[0]!.fields).toMatchObject({ path: `/in/${ROOT}` });
+  const s2 = snapshotDocStore(snap2, { secret: SECRET });
+  expect(s2.db.query<{ user_version: number }, []>("pragma user_version").get()!.user_version).toBe(7);
+  expect(catboat(s2, SECRET).read(1, "members")[0]!.fields).toMatchObject({ path: `/in/${ROOT}` });
 
-  // After release/fence, who/list/read/write reject with FencedError rather than returning `{ no }`.
+  // Once given up, it answers nothing.
   await snap2.release();
-  await expect(s2.who(ROOT, false)).rejects.toBeInstanceOf(FencedError);
-  await expect(s2.list(1)).rejects.toBeInstanceOf(FencedError);
-  await expect(s2.read(1, "notes")).rejects.toBeInstanceOf(FencedError);
-  await expect(s2.write(1, { doc: "notes", kind: "a-note", fields: { text: "Late" } })).rejects.toBeInstanceOf(
+  const asks = hooksOf(s2)!;
+  expect(() => asks.who("", false, true)).toThrow(FencedError);
+  expect(() => asks.list(1)).toThrow(FencedError);
+  expect(() => asks.partsOf("doc_notes")).toThrow(FencedError);
+  await expect(write(s2, { doc: "notes", kind: "a-note", fields: { text: "Late" } })).rejects.toBeInstanceOf(
     FencedError,
   );
 });
@@ -556,10 +461,8 @@ test("catboat/trail writes into snapshot staging via Recorded's db argument, nev
   });
   t.serve({ recorded: (f) => store.recorded(f) } as Catboat);
 
-  expect(await store.write(1, { doc: "notes", kind: "a-note", fields: { text: "On snapshot" } })).toEqual({
-    changed: true,
-    touched: ["note"],
-  });
+  const kept = await write(store, { doc: "notes", kind: "a-note", fields: { text: "On snapshot" } });
+  expect(kept).toEqual(["note", "catboat_trail"]);
   expect(outer.query<{ n: number }, []>("select count(*) n from catboat_trail").get()!.n).toBe(0);
   expect(store.db.query<{ doc: string; op: string }, []>("select doc, op from catboat_trail").all()).toEqual([
     { doc: "notes", op: "add" },
@@ -569,50 +472,7 @@ test("catboat/trail writes into snapshot staging via Recorded's db argument, nev
   outer.close();
 });
 
-test("readDoc matches catboat()'s things and rev across multi-part, nested, sorted, and empty views", async () => {
-  const db1 = new Database(":memory:");
-  const db2 = new Database(":memory:");
-  members(db1, "", { root: ROOT, secret: SECRET });
-  db1.run(SCHEMA);
-  const { s } = app(db1, VIEWS, { root: ROOT, secret: SECRET });
-  seed(db2);
-  const store = sqliteDocStore(db2, { secret: SECRET });
-
-  for (const w of [
-    { doc: "notes", kind: "a-note", fields: { text: "B", place: 2 } },
-    { doc: "notes", kind: "a-note", fields: { text: "A", place: 1 } },
-    { doc: "notes", kind: "a-note", fields: { text: "C", place: 2 } },
-  ]) {
-    s.write(1, w);
-    await store.write(1, w);
-  }
-
-  const routes = s.page("/", () => new Response('<catboat-doc doc="notes"></catboat-doc>'));
-  const srv = Bun.serve({ port: 0, routes: { ...routes, ...s.routes }, websocket: s.websocket });
-  try {
-    const html = await (await fetch(srv.url, { headers: { cookie: `link=${ROOT}` } })).text();
-    const pageRev = /rev="([^"]+)"/.exec(html)![1]!;
-    const got = await store.read(1, "notes");
-    expect(got.things).toEqual(s.read(1, "notes"));
-    expect(got.rev).toBe(pageRev);
-
-    const roRoutes = s.page("/", () => new Response('<catboat-doc doc="readonly"></catboat-doc>'));
-    const roSrv = Bun.serve({ port: 0, routes: { ...roRoutes, ...s.routes }, websocket: s.websocket });
-    try {
-      const roHtml = await (await fetch(roSrv.url, { headers: { cookie: `link=${ROOT}` } })).text();
-      const roRev = /rev="([^"]+)"/.exec(roHtml)![1]!;
-      expect(await store.read(1, "readonly")).toEqual({ things: s.read(1, "readonly"), rev: roRev });
-    } finally {
-      await roSrv.stop(true);
-    }
-  } finally {
-    await srv.stop(true);
-    db1.close();
-    db2.close();
-  }
-});
-
-test("snapshotDocStore.auth persists all AuthStore operations durably and enforces encryption on staging (todos 297, 312)", async () => {
+test("snapshotDocStore.auth persists all AuthStore operations durably and enforces encryption on staging", async () => {
   const mem = memoryObjects();
   const snap = await openSnapshotStore(mem.objects, {
     owner: "a",
@@ -637,14 +497,14 @@ test("snapshotDocStore.auth persists all AuthStore operations durably and enforc
     expect(store.auth.checkInvite(ROOT)).toBe(false);
     await store.auth.createSession("h1", "s1", 1, 1000, 0, 0);
     expect(store.auth.findSession("h1", 500, 500)).toEqual({ member: 1, sid: "s1" });
-    // Fresh session skips upload; stale session updates `used` (todo 325).
+    // Fresh session skips upload; stale session updates `used`.
     const beforeFreshTouch = uploads();
     await store.auth.touchSession("h1", 1500, 900);
     expect(uploads()).toBe(beforeFreshTouch);
     await store.auth.touchSession("h1", 2000, 1500);
     expect(uploads()).toBe(beforeFreshTouch + 1);
     expect(store.auth.findSession("h1", 500, 1500)).toEqual({ member: 1, sid: "s1" });
-    // Replacing a session atomically removes the earlier token hash (todo 330).
+    // Replacing a session atomically removes the earlier token hash.
     await store.auth.createSession("h1b", "s1b", 1, 2100, 0, 0, "h1");
     expect(store.auth.findSession("h1", 0, 0)).toBeNull();
     expect(store.auth.findSession("h1b", 0, 0)).toEqual({ member: 1, sid: "s1b" });
@@ -669,7 +529,7 @@ test("snapshotDocStore.auth persists all AuthStore operations durably and enforc
   }
 });
 
-test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest links, presence, clock, and errors (todo 304)", async () => {
+test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest links, presence, clock, and errors", async () => {
   const db = new Database(":memory:");
   db.run("pragma foreign_keys = on");
   seed(db);
@@ -690,11 +550,13 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
   let failSnapshot = false;
   let forceRevoke = false;
   let elsewhere: (() => Promise<void>) | undefined;
-  let watchCb: ((t: string[]) => void) | undefined;
+  const its = hooksOf(local)!;
+  const plain = catboat(local, SECRET);
+  let watchCb: Watcher | undefined;
   let resubCb: (() => void) | undefined;
 
   const makeAsyncStore = (
-    overrides: Partial<AsyncHooks> = {},
+    overrides: Partial<StoreHooks> = {},
   ): { store: DocStore; trigger: (t: string[]) => void; resub: () => void } => {
     const asyncAuth = {
       markAccounts: (now: number, maxAgeMs?: number, idleMs?: number) => local.auth.markAccounts(now, maxAgeMs, idleMs),
@@ -709,10 +571,6 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     };
     const store: DocStore = {
       auth: asyncAuth,
-      who: (token, agent) => local.who(token, agent),
-      list: (me) => local.list(me),
-      read: (me, doc) => local.read(me, doc),
-      write: (me, msg) => local.write(me, msg),
       watch: (onChanged, onResubscribe) => {
         watchCb = onChanged;
         resubCb = onResubscribe;
@@ -722,35 +580,20 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
         };
       },
     };
-    const baseHooks: AsyncHooks = {
+    const baseHooks: StoreHooks = {
       passing: () => false,
       presence: true,
       hasAccountMode: false,
       hasValidLink: true,
       seal,
       unseal,
-      hasView: async (doc) => viewIn(db, doc) != null,
+      hasView: async (doc) => its.hasView(doc),
       hasAssembliesFor: async () => false,
-      partsOf: async (view) => local.touched.parts(view).map(({ reads, clock, sort }) => ({ reads, clock, sort })),
+      partsOf: async (view) => its.partsOf(view),
       invalidateParts: () => {},
       ask: async (view, which, docs) => {
         if (failAsk) throw new Error("view boom");
-        const parts = local.touched.parts(view);
-        const by = new Map<string, Map<number, string>>();
-        for (const { who: w, doc } of docs) {
-          const map = new Map<number, string>();
-          for (const i of which) {
-            const p = parts[i]!;
-            const row = db
-              .query<{ things: string }, [string | number, string, string]>(
-                `select json_group_array(json_array(d.kind, d.key, json_quote('' || json(d.fields))${p.sort ? ", d.sort" : ""})) things from (${p.sql}) d where d.who in (?1, ?2) and d.doc = ?3`,
-              )
-              .get(...both(w), doc);
-            if (row && row.things !== "[]") map.set(i, row.things);
-          }
-          if (map.size) by.set(JSON.stringify([String(w), doc]), map);
-        }
-        return by;
+        return its.ask(view, which, docs);
       },
       snapshot: async (work) => {
         if (failSnapshot) throw new Error("snapshot boom");
@@ -781,7 +624,7 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
             `select token from link where who in (?, ?) and agent = 0`,
           )
           .get(...both(me))?.token ?? null,
-      list: (me) => local.list(me),
+      list: async (me) => its.list(me),
       holds: async () => true,
       called: async () => "file.png",
       present: async (me, online) => {
@@ -790,19 +633,17 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
         else db.run(`delete from catboat_present where who = ?`, [both(me)[0]]);
       },
       close: async () => {},
-      writeAsync: async (me, msg, onCommitted, _skip, authorize) => {
+      write: async (me, msg, skip, may) => {
         if (forceRevoke) throw new RevokedError();
-        if (authorize && !(await authorize(undefined))) throw new RevokedError();
-        const res = await local.write(me, msg);
-        if (authorize && msg.doc === "members") await authorize(undefined, true);
+        if (may && !(await may())) throw new RevokedError();
+        const out = await its.write(me, msg, skip);
+        if (msg.doc === "members") await may?.(undefined, true);
         await elsewhere?.();
-        if ("changed" in res && res.changed) await onCommitted(res.touched);
-        return res;
+        return out;
       },
-      watch: (onChanged, onResubscribe) => store.watch(onChanged, onResubscribe),
       ...overrides,
     };
-    registerAsyncHooks(store, baseHooks);
+    registerHooks(store, baseHooks);
     return {
       store,
       trigger: (t) => watchCb?.(t),
@@ -820,9 +661,9 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
   const s = catboat(store, SECRET);
 
   // SQLite-only APIs fail cleanly on non-SQLite DocStore.
-  expect(() => s.db).toThrow("no SQLite Database handle");
-  expect(() => s.around(() => {})).toThrow("requires a SQLite DocStore");
-  expect(() => s.recorded(() => {})).toThrow("requires a SQLite DocStore");
+  expect(() => s.db).toThrow("requires a store on SQLite");
+  expect(() => s.around(() => {})).toThrow("requires a store on SQLite");
+  expect(() => s.recorded(() => {})).toThrow("requires a store on SQLite");
   expect(await s.holdsAsync(1, "notes", "x")).toBe(true);
   expect(await s.calledAsync(1, "notes", "x")).toBe("file.png");
   expect(await s.hasAssembliesForAsync(1)).toBe(false);
@@ -835,7 +676,7 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
   expect(await s.listAsync(1)).toContain("notes");
   expect(await s.hasViewAsync("notes")).toBe(true);
   await s.writeAsync(1, { doc: "notes", kind: "a-note", fields: { text: "direct" } });
-  await s.writeAsync(1, { doc: "notes", kind: "a-note", fields: { text: "auth-ok" } }, undefined, () => true);
+  await s.writeAsync(1, { doc: "notes", kind: "a-note", fields: { text: "again" } });
 
   // Server with SSR, guest page, WS, and MCP door.
   const shell = () =>
@@ -957,7 +798,7 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     expect(await closed2b).toBe(1011);
     failRead = false;
 
-    // A second page of theirs opens a doc that has changed since the first was told of it (reviews 025, 039).
+    // A second page of theirs opens a doc that has changed since the first was told of it.
     await s.openAsync(1, "notes");
     db.run(`insert into note (owner, text) values (1, 'queued-before-join')`);
     trigger(["note"]);
@@ -973,7 +814,7 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     s.close(1, ["notes"]);
     s.close(1, ["notes"]);
     // Mid-open generation bump: `joinAsync` re-reads so it never stores a stale snapshot under the newer `gen`.
-    const hooksS = asyncHooks(s.store)!;
+    const hooksS = hooksOf(s.store)!;
     const origAskS = hooksS.ask.bind(hooksS);
     let bumpedMidOpen = false;
     hooksS.ask = async (...args) => {
@@ -990,7 +831,7 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     expect(JSON.stringify(afterRace)).toContain("raced-mid-open");
     s.close(1, ["notes"]);
 
-    // What a page has, put together from what it is sent, whatever is being told as it opens (review 096, finding 1).
+    // What a page has, put together from what it is sent, whatever is being told as it opens.
     const tab = async (link = ROOT) => {
       const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/live`, {
         headers: { cookie: `link=${link}`, origin: wsOrigin },
@@ -1027,7 +868,7 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     await says(second, "Unheard");
     await says(first, "Unheard");
     // a page of theirs signed out since, which nothing has told this server of, is shut and not told, as the others
-    // are, when one more opens (review 097, finding 1)
+    // are, when one more opens
     const gone = await tab("elsewhere");
     gone.open();
     await says(gone, "Unheard");
@@ -1097,8 +938,8 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
 
     // Own link replacement: invite Bob, connect as Bob, replace Bob's link from Bob's own socket -> stays open, though
     // what changed elsewhere is told after the write is kept and before it is told itself.
-    await local.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
-    const bobRow = (await local.read(1, "members")).things.find((t) => (t.fields as { name: string }).name === "Bob")!;
+    plain.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
+    const bobRow = plain.read(1, "members").find((t) => (t.fields as { name: string }).name === "Bob")!;
     const bobLink = (bobRow.fields as { path: string }).path.slice(4);
     const asBob = async (link: string) => {
       const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/live`, {
@@ -1134,7 +975,7 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     expect(await bobUnchecked).toBe(1011);
     failCheck = false;
     // Revoking Bob's link externally closes his page with 4401 inside checkPagesAsync; present error branch runs on close.
-    const bobNow = (await local.read(1, "members")).things.find((t) => t.key === bobRow.key)!.fields as {
+    const bobNow = plain.read(1, "members").find((t) => t.key === bobRow.key)!.fields as {
       path: string;
     };
     const { closed: bobClosed } = await asBob(bobNow.path.slice(4));

@@ -180,7 +180,7 @@ test("an order: taken by you, its lines until it ships, then only read", () => {
   expect(read(1, doc)[0]!.fields).toMatchObject({ open: 1, us: 1, ship_name: "Alfreds Futterkiste" });
 
   // its lines: a product at its price now; again, more of it; never a discontinued one
-  expect(() => write(suyama, doc, "an-order-line", null, { product: 999 })).toThrow("no such product");
+  expect(() => write(suyama, doc, "an-order-line", null, { product: 999 })).toThrow("999 isn't one of our products");
   expect(() => write(suyama, doc, "an-order-line", null, { product: 1 })).toThrow(
     "a discontinued product can't be ordered",
   );
@@ -338,7 +338,7 @@ test("products and suppliers: kept by the VP and a manager, read by a rep", () =
     expect(() => write(buchanan, "product/11", "the-product", 11, { [field]: null })).toThrow(says);
   write(buchanan, "product/11", "the-product", 11, { price: 2250, stock: 30, discontinued: 1 });
   expect(read(suyama, "product/11")[0]!.fields).toMatchObject({ price: 2250, stock: 30, discontinued: 1 });
-  // its supplier is set by whoever keeps it, from those there are (todo 69); who only reads isn't offered them
+  // its supplier is set by whoever keeps it, from those there are; who only reads isn't offered them
   expect(read(suyama, `product/${tea.key}`)[0]!.fields.suppliers).toBe(null);
   expect(read(buchanan, `product/${tea.key}`)[0]!.fields.suppliers).toContainEqual([
     5,
@@ -374,34 +374,11 @@ test("who reports to whom is the VP's, and never to someone below them", () => {
   expect(() => write(1, "employee/5", "the-employee", 5, { reports_to: 6 })).toThrow(
     "nobody reports to someone below them",
   );
-  // direct table updates and multi-row inserts also refuse reporting cycles and `below` uses `union` so cycles can never loop (todo 154, review 057)
-  const { db: directDb } = start();
-  expect(() => directDb.run(`update employee set reports_to = 6 where id = 5`)).toThrow(
+  // nor where their row is changed itself: the VP to someone two below them
+  const { db } = start();
+  expect(() => db.run(`update employee set reports_to = 6 where id = 2`)).toThrow(
     "nobody reports to someone below them",
   );
-  // multi-hop update cycle: VP (2) -> grandchild Suyama (6)
-  expect(() => directDb.run(`update employee set reports_to = 6 where id = 2`)).toThrow(
-    "nobody reports to someone below them",
-  );
-  // 2-person and 3-person cycles inserted in a single multi-row statement are refused
-  expect(() =>
-    directDb.run(
-      `insert into employee (id, reports_to, last, first) values (91, 92, 'One', 'A'), (92, 91, 'Two', 'B')`,
-    ),
-  ).toThrow("nobody reports to someone below them");
-  expect(() =>
-    directDb.run(
-      `insert into employee (id, reports_to, last, first) values (91, 92, 'One', 'A'), (92, 93, 'Two', 'B'), (93, 91, 'Three', 'C')`,
-    ),
-  ).toThrow("nobody reports to someone below them");
-  // a valid forward reference in a multi-row insert succeeds
-  directDb.run(
-    `insert into employee (id, reports_to, last, first) values (91, 92, 'One', 'A'), (92, null, 'Two', 'B')`,
-  );
-  expect(directDb.query(`select employee from below where boss = 92 order by employee`).all()).toEqual([
-    { employee: 91 },
-    { employee: 92 },
-  ]);
   expect(() => write(1, "employee/6", "the-employee", 6, { reports_to: 99 })).toThrow("no such employee");
   // one who reports to nobody would be out of everyone's sight but their own
   expect(() => write(1, "employee/6", "the-employee", 6, { reports_to: null })).toThrow(

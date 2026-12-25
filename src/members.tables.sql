@@ -46,7 +46,7 @@ create table if not exists catboat_session (
   sid not null default ''
 ) without rowid;
 create index if not exists catboat_session_member on catboat_session (member);
--- records when a store uses external accounts (AUTH), so a start in link mode refuses it (todo 208)
+-- records when a store uses external accounts (AUTH), so a start in link mode refuses it
 create table if not exists catboat_auth (
   mode primary key,
   at integer not null,

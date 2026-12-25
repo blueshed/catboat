@@ -1,30 +1,25 @@
+// The café's server is Bun's own `Bun.serve`: Bun bundles the page, and Bun carries the websocket. catboat gives it
+// routes to spread among its own, and what the websocket does.
 import { app, database, dev } from "catboat/app";
-import { fileTables, folder, type Store } from "catboat/files";
-import { forward, has } from "catboat/forward";
+import { folder, type Store } from "catboat/files";
 
-import sql from "./cafe.sql" with { type: "text" };
-import tables from "./cafe.tables.sql" with { type: "text" };
+// What agents are told, and the app's migration, each as its text.
+import words from "./cafe.md" with { type: "text" };
+import migration from "./cafe.migration.sql" with { type: "text" };
+// An HTML file, imported: Bun bundles the scripts and styles it names, and serves them. There is no build step.
 import page from "./index.html";
 import orderPage from "./order.html";
 
-const words = `The café: front of house, kitchen, and each customer's own order.
-
-- \`menu\` (front of house and kitchen): dishes (a-dish: name; price in whole pence; count, where 0 is 86'd). Both roles add, rename, reprice, set count, or remove dishes not on an active order.
-- \`orders\` (front of house): active orders (an-order: label, status, total, dishes, path — the customer's link). Add one to open an order.
-- \`order/<id>\` (front of house): one order itself (the-order: label, status, total, path; edit \`label\` or \`status\`, never both; status moves \`open\` -> \`in\` -> [kitchen] -> \`run\` -> \`paid\`, or \`void\` before fired) and its lines (an-order-line: dish, name, qty, price, subtotal).
-- \`kitchen\` (kitchen): tickets rung in, fired, or up (a-ticket: label, status) and their lines (a-ticket-line: ticket, name, qty).
-- \`brochure\` (staff read, front of house write; files downloadable publicly via \`?doc=brochure\`): named public downloads (a-brochure: name, file). Upload a file via \`file_path\` first, then add or remove entries.
-- \`members\`: staff (a-member: name, front, kitchen, by, me, yours, path) and your own agent links (a-link: name, path). Front of house invites.
-
-Worked calls:
-- Add a dish: \`add_thing {"doc": "menu", "kind": "a-dish", "fields": {"name": "Croissant", "price": 320, "count": 6}}\`.
-- Open an order: \`add_thing {"doc": "orders", "kind": "an-order", "fields": {"label": "Window"}}\`.
-- Put a dish on it: \`add_thing {"doc": "order/1", "kind": "an-order-line", "fields": {"dish": 1, "qty": 2}}\`.
-- Ring it in: \`edit_thing {"doc": "order/1", "kind": "the-order", "key": 1, "fields": {"status": "in"}}\`.
-- Fire / bump (kitchen): \`edit_thing {"doc": "kitchen", "kind": "a-ticket", "key": 1, "fields": {"status": "fired"}}\` then \`"up"\`.
-
-An agent stands for the member who made its link: it sees and does what they may, but it is told no link, doesn't invite, names and removes no member, and doesn't make or change links.`;
-
+/**
+ * Start the café: front of house, the kitchen, and a customer who follows their own order.
+ *
+ * @param file The SQLite file its rows are in (`CAFE`), made if it isn't there. `:memory:` keeps nothing.
+ * @param port Where it listens (`PORT`).
+ * @param root The first member's sign-in link (`ROOT_TOKEN`): `foo` on your own machine.
+ * @param secret What links are sealed with in the store (`LINK_KEY`). Unsaid, they are kept as they are.
+ * @param kept Where its brochures are kept (`FILES`): a folder, or a bucket (`Bun.s3`).
+ * @returns The store, and Bun's server.
+ */
 export function cafe(
   file = process.env.CAFE ?? `${import.meta.dir}/cafe.sqlite`,
   port = Number(process.env.PORT ?? 3450),
@@ -33,48 +28,25 @@ export function cafe(
   kept: Store = folder(process.env.FILES ?? `${import.meta.dir}/files`),
 ) {
   const db = database(file);
-  fileTables(db);
-  const step = forward(db);
-  // a store from when the café's members were its own: their roles in columns of their own, their links by
-  // `member`, and a customer's link kept as it is. Each keeps their role and their link
-  step("members are catboat's", () => {
-    if (!has(db, "member", "front")) return;
-    // every view goes, whatever it was (each is made again at the start): a rename checks them all
-    for (const { name } of db.query<{ name: string }, []>(`select name from sqlite_master where type = 'view'`).all())
-      db.run(`drop view "${name}"`);
-    db.run(`
-      create table member_now (
-        id integer primary key,
-        name unique constraint "a member needs a name" check (name is not null and trim(name) <> ''),
-        inviter integer references member,
-        agent integer default 0,
-        said default '{}'
-      );
-      insert into member_now (id, name, inviter, said)
-        select id, name, inviter, json_object('front', front, 'kitchen', kitchen) from member;
-      drop table member;
-      alter table member_now rename to member;
-      drop index if exists member_link_member;
-      drop index if exists member_link_own;
-      alter table member_link rename column member to who;
-    `);
-  });
-  step("cafe tables", () => {
-    db.run(tables);
-  });
-  step("cafe brochure", () => {
-    db.run(tables);
-  });
-  // the first member is front of house
-  const { s } = app(db, sql, { root, secret, owner: { front: 1 }, files: kept, mcp: words });
+  // The app is its migration: its tables, who sees what, and what a write means. It is run once on a store, which
+  // remembers that it was; a change is another migration, after it.
+  // With it come members and their links, files, and the door for agents. The first member is front of house.
+  const { s } = app(db, { cafe: migration }, { root, secret, owner: { front: 1 }, files: kept, mcp: words });
 
   const server = Bun.serve({
     port,
     routes: {
+      // `/`: index.html as Bun bundled it, with each `<catboat-doc>` in it filled for whoever asks. While you work
+      // (`dev`) it is read again each time.
       ...s.page("/", page, { fresh: dev }),
+      // `/order?link=…`: a customer's page. Their link says who they are, so they need no account.
       ...s.page("/order", orderPage, { fresh: dev, guest: true }),
+      // What every catboat app answers: signing in and out (`/in/…`, `/out`), files (`/file/…`), agents
+      // (`/mcp/…`), and the way in for a page's websocket (`/live`).
       ...s.routes,
     },
+    // Bun's own handler, `{ open, message, close }`: a page's write comes in as a message, and what it changed is
+    // published to every page that has it open.
     websocket: s.websocket,
   });
   return { db, server };

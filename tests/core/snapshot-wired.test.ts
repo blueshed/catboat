@@ -1,4 +1,4 @@
-// End-to-end tests for wired `catboat/snapshot` (`snapshotApp`, todos 297 & 303):
+// An app on a store kept as a snapshot (`snapshotApp`), end to end:
 // startup commit before readiness, async WS commit-before-publish, MCP/files/trail/sign-in/assemblies durability
 // across reopen, Cloud Run 503 readiness gating, WS 1001 close on `onFence`, and graceful `stop()`/`SIGTERM`.
 import type { Database } from "bun:sqlite";
@@ -16,9 +16,12 @@ import { ConflictError, FencedError, type ObjectMeta, type ObjectStore, openSnap
 import { snapshotDocStore } from "catboat/store";
 import { trail } from "catboat/trail";
 
-import sql from "../../examples/lists/lists.sql" with { type: "text" };
-import tables from "../../examples/lists/lists.tables.sql" with { type: "text" };
+import sql from "../../examples/lists/lists.migration.sql" with { type: "text" };
 import { until } from "../until.ts";
+import { write } from "../write.ts";
+
+/** Lists' SQL for `assemblies`, which runs what it is given at every start. */
+const everyStart = sql.replace(/^create (table|index) /gm, "create $1 if not exists ");
 
 const stops: (() => unknown)[] = [];
 afterEach(async () => {
@@ -100,28 +103,31 @@ const openWs = async (port: number, cookie: string, path = "/live") => {
   };
 };
 
-test("snapshotApp runs startup prepare, live WS/MCP/files/trail durability across reopen, 503 gate, and 1001 onFence (todos 297, 303)", async () => {
+test("snapshotApp runs startup prepare, live WS/MCP/files/trail durability across reopen, 503 gate, and 1001 onFence", async () => {
   const mem = memoryObjects();
   const dir = `${tmpdir()}/catboat-snap-${crypto.randomUUID()}`;
   let prepared = false;
   let fencedReason: Error | undefined;
-  const started = await snapshotApp(mem.objects, sql, {
-    root: "root-tok",
-    secret: "snap-secret",
-    trail: { keep: { rows: 1 } },
-    files: folder(dir),
-    mcp: true,
-    signals: false,
-    prepare: (db) => {
-      prepared = true;
-      db.run(tables);
+  const started = await snapshotApp(
+    mem.objects,
+    { lists: sql },
+    {
+      root: "root-tok",
+      secret: "snap-secret",
+      trail: { keep: { rows: 1 } },
+      files: folder(dir),
+      mcp: true,
+      signals: false,
+      prepare: () => {
+        prepared = true;
+      },
+      snapshot: {
+        owner: "inst-1",
+        leaseTtlMs: 300_000,
+        onFence: (err) => (fencedReason = err),
+      },
     },
-    snapshot: {
-      owner: "inst-1",
-      leaseTtlMs: 300_000,
-      onFence: (err) => (fencedReason = err),
-    },
-  });
+  );
   expect(prepared).toBe(true);
   await started.store.mutate((db) => {
     db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1);
@@ -147,7 +153,7 @@ test("snapshotApp runs startup prepare, live WS/MCP/files/trail durability acros
   expect((await fetch(new URL("/_ready", srv.url))).status).toBe(200);
   // Sync s.write() is rejected on an async snapshot store.
   expect(() => started.s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "no" } })).toThrow(
-    "use writeAsync() on an async store",
+    "use writeAsync() on this store",
   );
 
   // Two sockets opening the same doc maintain in-memory refcount (`Open.n`), presence persists, and >=3 docs batch via catboat_asking.
@@ -179,7 +185,7 @@ test("snapshotApp runs startup prepare, live WS/MCP/files/trail durability acros
   setSystemTime(new Date(now + 61_000));
   await Bun.sleep(10);
 
-  // MCP write commits durably (plus trail entry and sweepAsync).
+  // MCP write commits durably (plus trail entry).
   const mcpRes = await fetch(new URL("/mcp/bot-tok", srv.url), {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -191,7 +197,6 @@ test("snapshotApp runs startup prepare, live WS/MCP/files/trail durability acros
     }),
   });
   expect(mcpRes.status).toBe(200);
-  expect(await started.trail!.sweepAsync()).toBe(1);
 
   // Files PUT/GET/sweep persist `catboat_file` on snapshot.
   const putFile = await fetch(new URL("/file/note.txt", srv.url), {
@@ -212,19 +217,22 @@ test("snapshotApp runs startup prepare, live WS/MCP/files/trail durability acros
   await started.stop();
   // Drain/close happens BEFORE lease deletion.
   expect(mem.events.at(-1)).toBe("delete:store.lease");
-  const reopened = await snapshotApp(mem.objects, sql, {
-    root: "root-tok",
-    secret: "snap-secret",
-    trail: { keep: { rows: 1 } },
-    files: folder(dir),
-    mcp: true,
-    signals: false,
-    prepare: (db) => {
-      fileTables(db);
-      db.run(tables);
+  const reopened = await snapshotApp(
+    mem.objects,
+    { lists: sql },
+    {
+      root: "root-tok",
+      secret: "snap-secret",
+      trail: { keep: { rows: 1 } },
+      files: folder(dir),
+      mcp: true,
+      signals: false,
+      prepare: (db) => {
+        fileTables(db);
+      },
+      snapshot: { owner: "inst-2", onFence: (err) => (fencedReason = err) },
     },
-    snapshot: { owner: "inst-2", onFence: (err) => (fencedReason = err) },
-  });
+  );
   const srv2 = Bun.serve({
     port: 0,
     routes: {
@@ -249,7 +257,8 @@ test("snapshotApp runs startup prepare, live WS/MCP/files/trail durability acros
       .filter((t) => t.kind === "an-item")
       .map((t) => (t.fields as { text: string }).text),
   ).toEqual(["eggs"]);
-  expect(reopened.s.db.query<{ n: number }, []>(`select count(*) n from catboat_trail`).get()!.n).toBe(1);
+  // the last entry alone is kept, as a start sees to
+  await until(() => reopened.s.db.query<{ n: number }, []>(`select count(*) n from catboat_trail`).get()!.n === 1);
   expect(reopened.s.db.query(`select name from catboat_file where name = ?`).get(fileName)).toEqual({ name: fileName });
 
   // Fence mid-flight: PUT returns 503 and open WS closes with 1001 (never 4401).
@@ -276,13 +285,12 @@ test("snapshotApp runs startup prepare, live WS/MCP/files/trail durability acros
     const res = await fetch(new URL(path, srv2.url), init);
     expect([path, res.status]).toEqual([path, 503]);
   }
-  expect(await reopened.trail!.sweepAsync()).toBe(0);
 });
 
-test("snapshotApp persists sign-in sessions, handles assemblies + /code/* 503, and drains on SIGTERM (todos 297, 303)", async () => {
+test("snapshotApp persists sign-in sessions, handles assemblies + /code/* 503, and drains on SIGTERM", async () => {
   const mem2 = memoryObjects();
   let a: ReturnType<typeof assemblies> | undefined;
-  const composedSql = (db: Database) => (a ??= assemblies(db, sql)).sql(db);
+  const composedSql = (db: Database) => (a ??= assemblies(db, everyStart)).sql(db);
   const app2 = await snapshotApp(mem2.objects, composedSql, {
     root: "root-tok",
     secret: "snap-secret",
@@ -290,7 +298,6 @@ test("snapshotApp persists sign-in sessions, handles assemblies + /code/* 503, a
     signals: true,
     prepare: (db) => {
       fileTables(db);
-      db.run(tables);
     },
     snapshot: { owner: "inst-b" },
   });
@@ -377,13 +384,17 @@ test("snapshotApp persists sign-in sessions, handles assemblies + /code/* 503, a
   // Startup failure in prepare() releases the lease cleanly.
   const mem3 = memoryObjects();
   await expect(
-    snapshotApp(mem3.objects, sql, {
-      root: "root-tok",
-      signals: false,
-      prepare: () => {
-        throw new Error("boom");
+    snapshotApp(
+      mem3.objects,
+      { lists: sql },
+      {
+        root: "root-tok",
+        signals: false,
+        prepare: () => {
+          throw new Error("boom");
+        },
       },
-    }),
+    ),
   ).rejects.toThrow("boom");
   expect(mem3.data.has("store.lease")).toBe(false);
 
@@ -410,25 +421,28 @@ test("snapshotApp persists sign-in sessions, handles assemblies + /code/* 503, a
   }
 });
 
-test("snapshot covers default options, clock ticks, changed(), and mid-flight FencedError/non-app errors (todos 297, 303)", async () => {
+test("snapshot covers default options, clock ticks, changed(), and mid-flight FencedError/non-app errors", async () => {
   // 2-argument snapshotApp() uses default options (requires ROOT_TOKEN or dev default).
   const memDefault = memoryObjects();
-  const def = await snapshotApp(memDefault.objects, sql);
+  const def = await snapshotApp(memDefault.objects, { lists: sql });
   await def.stop();
 
   // Clock tick (1s interval -> 60s clock) and s.changed() on a snapshot store with an open doc.
   const mem = memoryObjects();
-  const app1 = await snapshotApp(mem.objects, sql, {
-    root: "root-tok",
-    secret: "snap-secret",
-    mcp: true,
-    signals: false,
-    prepare: (db) => {
-      fileTables(db);
-      db.run(tables);
+  const app1 = await snapshotApp(
+    mem.objects,
+    { lists: sql },
+    {
+      root: "root-tok",
+      secret: "snap-secret",
+      mcp: true,
+      signals: false,
+      prepare: (db) => {
+        fileTables(db);
+      },
+      snapshot: { owner: "c1", leaseTtlMs: 300_000 },
     },
-    snapshot: { owner: "c1", leaseTtlMs: 300_000 },
-  });
+  );
   await app1.store.mutate((db) =>
     db.run(`insert into catboat_link (token, member, label) values (encrypt('bot-tok'), 1, 'Bot');
       insert into list (id, name, maker) values (1, 'Shared', 1)`),
@@ -491,8 +505,7 @@ test("snapshot covers default options, clock ticks, changed(), and mid-flight Fe
   let remake2!: ReturnType<typeof members>;
   await store2.mutate((db) => {
     fileTables(db);
-    db.run(tables);
-    a2 = assemblies(db, sql);
+    a2 = assemblies(db, everyStart);
     t2 = trail(db, a2.sql, { keep: { rows: 1 } });
     remake2 = members(db, t2.sql, { root: "root-tok" });
     return undefined as never;
@@ -504,9 +517,9 @@ test("snapshot covers default options, clock ticks, changed(), and mid-flight Fe
     touch: () => (touchErr ? Promise.reject(touchErr) : undefined),
     routes: { "/sign-in": () => new Response("login") },
   });
+  t2!.serve(s2);
   const origMutate = store2.mutate.bind(store2);
   store2.mutate = () => Promise.reject(new FencedError("fenced-mutate"));
-  t2!.serve(s2);
   a2!.serve(s2, remake2);
   const pageRoutes = s2.page("/", () => new Response('<catboat-doc doc="lists"></catboat-doc>'));
   const srv2 = Bun.serve({
@@ -565,7 +578,7 @@ test("snapshot covers default options, clock ticks, changed(), and mid-flight Fe
     };
     ws3.ws.close();
     await until(() => closeCalls >= 1);
-    // Non-FencedError trail sweep rejection logs cleanly (FencedError stays quiet above).
+    // A trail sweep that fails is said.
     store2.mutate = () => Promise.reject(new Error("trail-fail"));
     t2!.serve(s2);
     await until(() =>
@@ -581,11 +594,11 @@ test("snapshot covers default options, clock ticks, changed(), and mid-flight Fe
   }
 });
 
-test("review 075: FK table-rebuild migration, RevokedError on queued WS/MCP writes, mid-flight FencedError 503/1001, touch errors, trail.sweep guard, and lease release on catboat() throw", async () => {
+test("FK table-rebuild migration, RevokedError on queued WS/MCP writes, mid-flight FencedError 503/1001, touch errors, and lease release on catboat() throw", async () => {
   // 1. Table-rebuild assembly migration with FK succeeds on snapshotApp (PRAGMA foreign_keys = OFF works outside tx).
   const mem = memoryObjects();
   let a: ReturnType<typeof assemblies> | undefined;
-  const composed = (db: Database) => (a ??= assemblies(db, sql)).sql(db);
+  const composed = (db: Database) => (a ??= assemblies(db, everyStart)).sql(db);
   const started = await snapshotApp(mem.objects, composed, {
     root: "root-tok",
     secret: "snap-secret",
@@ -594,7 +607,6 @@ test("review 075: FK table-rebuild migration, RevokedError on queued WS/MCP writ
     signals: false,
     prepare: (db) => {
       fileTables(db);
-      db.run(tables);
       db.run(`create table parent_r (id integer primary key, v text);
         create table child_r (id integer primary key, pid integer references parent_r(id));
         insert into parent_r values (1, 'a');
@@ -603,7 +615,6 @@ test("review 075: FK table-rebuild migration, RevokedError on queued WS/MCP writ
     snapshot: { owner: "r75" },
   });
   stops.push(() => started.stop());
-  expect(() => started.trail!.sweep()).toThrow("use sweepAsync() on an async store");
   a!.serve(started.s, started.remake);
   await started.store.mutate((db) =>
     db.run(`insert into catboat_link (token, member, label) values (encrypt('bot-tok'), 1, 'Bot');
@@ -638,15 +649,18 @@ test("review 075: FK table-rebuild migration, RevokedError on queued WS/MCP writ
   // 2. snapshotApp releases lease cleanly if catboat() throws (invalid cookie name on signIn).
   const memFail = memoryObjects();
   await expect(
-    snapshotApp(memFail.objects, sql, {
-      root: "root-tok",
-      signals: false,
-      signIn: { routes: () => ({}) },
-      prepare: (db) => {
-        fileTables(db);
-        db.run(tables);
+    snapshotApp(
+      memFail.objects,
+      { lists: sql },
+      {
+        root: "root-tok",
+        signals: false,
+        signIn: { routes: () => ({}) },
+        prepare: (db) => {
+          fileTables(db);
+        },
       },
-    }),
+    ),
   ).rejects.toThrow("begins at /sign-in");
   expect(memFail.data.has("store.lease")).toBe(false);
 
@@ -679,9 +693,9 @@ test("review 075: FK table-rebuild migration, RevokedError on queued WS/MCP writ
   expect((await mcpRevoked).status).toBe(404);
   expect((await ws.next()).closed).toBe(4401);
   expect(started.s.db.query(`select 1 from item where text in ('queued-revoked', 'late')`).all()).toEqual([]);
-  // Direct RevokedError via authorize returning false on writeAsync.
+  // an agent whose link was revoked before its write came to be kept
   await expect(
-    started.s.writeAsync(1, { doc: "list/1", kind: "an-item", fields: { text: "revoked" } }, undefined, () => false),
+    started.s.writeAsync(1, { doc: "list/1", kind: "an-item", fields: { text: "revoked" } }, undefined, "bot-tok"),
   ).rejects.toThrow("revoked");
   ws.ws.close();
 
@@ -691,8 +705,7 @@ test("review 075: FK table-rebuild migration, RevokedError on queued WS/MCP writ
   const storeP = snapshotDocStore(snapP);
   await storeP.mutate((db) => {
     fileTables(db);
-    db.run(tables);
-    members(db, sql, { root: "root-tok" });
+    members(db, "", { migrations: { lists: sql }, root: "root-tok" });
     db.run(`insert into list (id, name, maker) values (1, 'One', 1)`);
   });
   let whoErr: Error | undefined;
@@ -759,7 +772,62 @@ test("review 075: FK table-rebuild migration, RevokedError on queued WS/MCP writ
   }
 });
 
-test("review 076: queued WS writes survive close and stop(), touch grain avoids double uploads, and file sweep stays safe on TOCTOU/shutdown", async () => {
+test("a write that waits for another isn't made where its link was replaced by it: a page's, or an agent's", async () => {
+  const mem = memoryObjects();
+  const put = mem.objects.put.bind(mem.objects);
+  let held = Promise.resolve();
+  mem.objects.put = async (key, bytes, opts) => {
+    if (key === "store.sqlite") await held;
+    return put(key, bytes, opts);
+  };
+  const { s, store, stop } = await snapshotApp(
+    mem.objects,
+    { lists: sql },
+    {
+      root: "root-tok",
+      secret: "snap-secret",
+      mcp: true,
+      signals: false,
+      prepare: fileTables,
+    },
+  );
+  await store.mutate((db) =>
+    db.run(`insert into catboat_link (token, member, label) values (encrypt('bot-tok'), 1, 'Bot');
+      insert into list (id, name, maker) values (1, 'One', 1)`),
+  );
+  const srv = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
+  stops.push(async () => {
+    await srv.stop(true);
+    await stop();
+  });
+  const page = await openWs(srv.port!, "link=root-tok");
+  await until(() => !!s.db.query(`select 1 from catboat_present where who = 1`).get());
+
+  let letGo!: () => void;
+  held = new Promise((r) => (letGo = r));
+  const replaced = store.mutate((db) => db.run(`update catboat_link set token = encrypt(decrypt(token) || '-new')`));
+  const write = { doc: "list/1", kind: "an-item", fields: { text: "late" } };
+  page.ws.send(JSON.stringify(write));
+  // the agent's is let in by its link as it still is, and waits
+  const asked = spyOn(s, "openAsync");
+  const agent = fetch(new URL("/mcp/bot-tok", srv.url), {
+    method: "POST",
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "add_thing", arguments: write },
+    }),
+  });
+  await until(() => asked.mock.calls.length > 0);
+  letGo();
+  await replaced;
+  expect((await agent).status).toBe(404);
+  expect((await page.next()).closed).toBe(4401);
+  expect(s.db.query(`select text from item`).all()).toEqual([]);
+});
+
+test("queued WS writes survive close and stop(), touch grain avoids double uploads, and file sweep stays safe on TOCTOU/shutdown", async () => {
   // 1. Hold one put open, queue a WS write, close the socket -> write still commits.
   const mem = memoryObjects();
   let hold: Promise<void> | undefined;
@@ -769,15 +837,18 @@ test("review 076: queued WS writes survive close and stop(), touch grain avoids 
     if (key === "store.sqlite" && hold) await hold;
     return origPut(key, bytes, opts);
   };
-  const started = await snapshotApp(mem.objects, sql, {
-    root: "root-tok",
-    secret: "snap-secret",
-    prepare: (db) => {
-      fileTables(db);
-      db.run(tables);
+  const started = await snapshotApp(
+    mem.objects,
+    { lists: sql },
+    {
+      root: "root-tok",
+      secret: "snap-secret",
+      prepare: (db) => {
+        fileTables(db);
+      },
+      signals: false,
     },
-    signals: false,
-  });
+  );
   let wsQueued = 0;
   const origMessage = started.s.websocket.message.bind(started.s.websocket);
   const srv = Bun.serve({
@@ -835,17 +906,20 @@ test("review 076: queued WS writes survive close and stop(), touch grain avoids 
   const mem2 = memoryObjects();
   const base = Date.now();
   setSystemTime(new Date(base));
-  const authStarted = await snapshotApp(mem2.objects, sql, {
-    root: "root-tok",
-    secret: "snap-secret",
-    signIn: standIn,
-    snapshot: { leaseTtlMs: 300_000 },
-    prepare: (db) => {
-      fileTables(db);
-      db.run(tables);
+  const authStarted = await snapshotApp(
+    mem2.objects,
+    { lists: sql },
+    {
+      root: "root-tok",
+      secret: "snap-secret",
+      signIn: standIn,
+      snapshot: { leaseTtlMs: 300_000 },
+      prepare: (db) => {
+        fileTables(db);
+      },
+      signals: false,
     },
-    signals: false,
-  });
+  );
   const srv2 = Bun.serve({
     port: 0,
     routes: {
@@ -922,14 +996,17 @@ test("review 076: queued WS writes survive close and stop(), touch grain avoids 
       };
     },
   };
-  const seedApp = await snapshotApp(mem3.objects, sql, {
-    root: "root-tok",
-    prepare: (db) => {
-      fileTables(db);
-      db.run(tables);
+  const seedApp = await snapshotApp(
+    mem3.objects,
+    { lists: sql },
+    {
+      root: "root-tok",
+      prepare: (db) => {
+        fileTables(db);
+      },
+      signals: false,
     },
-    signals: false,
-  });
+  );
   await seedApp.store.mutate((db) => {
     db.run(`insert into list (id, name, maker) values (1, 'L', 1)`);
     db.run(`insert into catboat_file (name, who, size, at, unheld) values (?, 1, ?, ?, ?)`, [
@@ -940,11 +1017,15 @@ test("review 076: queued WS writes survive close and stop(), touch grain avoids 
     ]);
   });
   await seedApp.stop();
-  const sweepStarted = await snapshotApp(mem3.objects, sql, {
-    root: "root-tok",
-    files: { store: wrappedStore, after: 1 },
-    signals: false,
-  });
+  const sweepStarted = await snapshotApp(
+    mem3.objects,
+    { lists: sql },
+    {
+      root: "root-tok",
+      files: { store: wrappedStore, after: 1 },
+      signals: false,
+    },
+  );
   stops.push(async () => {
     releaseSweep?.();
     resumeDelete();
@@ -994,15 +1075,18 @@ test("compute on the snapshot store: formulas are worked out in the write, and d
     ...mem.objects,
     put: (...a) => Bun.sleep(25).then(() => mem.objects.put(...a)),
   };
-  const started = await snapshotApp(slow, sql, {
-    root: "root-tok",
-    secret: "snap-secret",
-    mcp: true,
-    compute: true,
-    signals: false,
-    prepare: (db) => db.run(tables),
-    snapshot: { owner: "inst-1", leaseTtlMs: 300_000 },
-  });
+  const started = await snapshotApp(
+    slow,
+    { lists: sql },
+    {
+      root: "root-tok",
+      secret: "snap-secret",
+      mcp: true,
+      compute: true,
+      signals: false,
+      snapshot: { owner: "inst-1", leaseTtlMs: 300_000 },
+    },
+  );
   await started.store.mutate((db) => {
     db.run(`insert into catboat_link (token, member, label) values (encrypt('bot-tok'), 1, 'Bot')`);
   });
@@ -1045,7 +1129,7 @@ test("compute on the snapshot store: formulas are worked out in the write, and d
     )?.fields.name;
   await until(async () => (await name()) === "Root");
   for (const renamed of ["Sam", "Pat"])
-    await started.store.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: renamed } });
+    await write(started.store, { doc: "members", kind: "a-member", key: 1, fields: { name: renamed } });
   await until(async () => (await name()) === "Pat");
   await Bun.sleep(100);
   expect(await name()).toBe("Pat");

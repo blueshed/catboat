@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Calendar: private and shared calendars, per-tab live range windows, cross-boundary moves, and keyset cursor paging on catboat."
+      content="Calendar: your own calendars and those shared with you, by month, week or agenda, made with catboat."
     />
     <title>Calendar</title>
     <link rel="icon" type="image/svg+xml" href="../../docs/artwork/favicon.svg" />
@@ -29,7 +29,7 @@
     <main>
       <section id="window-pane" data-mode="month">
         <catboat-doc id="win"></catboat-doc>
-        <calendar-grid id="grid" for="win"></calendar-grid>
+        <week-and-month></week-and-month>
         <p class="hint">
           Click a day or a time to add an event. Drag an event to move it (on a phone, press and hold it first), or drag
           its end to make it longer. Esc lets go.
@@ -59,11 +59,11 @@
               <span>Location</span>
               <input name="location" placeholder="Location" />
             </label>
-            <p class="why" role="alert"></p>
-            <div class="dialog-actions">
-              <button id="new-event-cancel" type="button">Cancel</button>
-              <button class="primary" type="submit">Add event</button>
-            </div>
+          </form>
+          <p role="alert"></p>
+          <form method="dialog" class="dialog-actions">
+            <button>Cancel</button>
+            <button class="primary" form="add-event">Add event</button>
           </form>
         </dialog>
       </section>

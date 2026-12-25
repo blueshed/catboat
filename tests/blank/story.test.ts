@@ -1,9 +1,7 @@
 // The blank page, in happy-dom, against the real server: lists is written into it through the door, as one
 // assembly, its migration and all; it is on nobody's page until the first member approves it, and then everyone's.
 // Then aisles: a column, its migration and an item's row, in one assembly, approved as one.
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, expect, spyOn, test } from "bun:test";
 
 import type { CatboatDoc } from "catboat/doc";
 import { folder } from "catboat/files";
@@ -13,12 +11,11 @@ import { words as said } from "../../examples/assemblies/as-code.ts";
 import { write, written } from "../../examples/assemblies/lists.ts";
 import { tasks as assembly, write as tasks } from "../../examples/assemblies/tasks.ts";
 import { blank, defaultDir, defaultStore } from "../../examples/blank/server.ts";
-import { words } from "../../examples/lists/server.ts";
-import { approve, browser, enter, leave, loaded, part, sockets, spread, type, until } from "../dom.ts";
+import words from "../../examples/lists/lists.md" with { type: "text" };
+import { approve, part, sockets, spread, type, until } from "../dom.ts";
+import { opened, reopened, started } from "./started.ts";
 
-const dir = `${tmpdir()}/catboat-blank-${process.pid}`;
-const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
-const door = `http://localhost:${server.port}${writer}`;
+const { dir, file, db, server, s, writer, at, door } = started("story");
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 const all = (q: string) => [...document.querySelectorAll(q)];
 const mine = (me: number, doc: string) => {
@@ -35,8 +32,7 @@ async function agent(name: string, args: object) {
   return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
 }
 /** The page loaded again, where it was. */
-const again = () =>
-  loaded(`http://localhost:${server.port}/${location.hash}`, `${import.meta.dir}/../../examples/blank/page.ts`);
+const again = () => reopened(`${at}/${location.hash}`);
 /** An assembly written through the door is answered before it is tried: read again a moment after, as an agent
  * does, it says what it did. */
 async function tried(told: string) {
@@ -51,23 +47,7 @@ async function tried(told: string) {
   }, "the assembly, tried");
 }
 
-beforeAll(async () => {
-  enter(`http://localhost:${server.port}/`);
-  const html = await Bun.file(new URL("../../examples/blank/index.html", import.meta.url)).text();
-  document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.lastIndexOf("<script"));
-  browser.link = "foo";
-  await import("../../examples/blank/page.ts");
-});
-afterAll(async () => {
-  await leave();
-  await server.stop(true);
-  db.close();
-  rmSync(dir, { recursive: true, force: true });
-  for (const at of [dir, `${dir}-writer`]) {
-    rmSync(at, { recursive: true, force: true });
-    for (const end of ["", "-wal", "-shm", ".pid"]) rmSync(`${at}.sqlite${end}`, { force: true });
-  }
-});
+beforeAll(() => opened(`${at}/`));
 
 test("the page is blank: nothing of lists is in it, and a refusal is said", async () => {
   await until(() => sockets.at(-1)?.readyState === WebSocket.OPEN, "the page's socket");
@@ -101,7 +81,7 @@ test("the page is blank: nothing of lists is in it, and a refusal is said", asyn
   $("#start-copy").click();
   await until(() => $("#no").textContent === "It couldn’t be copied here: select it, and copy it", "the copy refused");
   clipboard.mockRestore();
-  // and with no clipboard at all, on plain HTTP (review 024)
+  // and with no clipboard at all, on plain HTTP
   $("#no").textContent = "";
   const had = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
@@ -129,12 +109,12 @@ test("lists is written through the door in one call, and is on nobody's page unt
     "a-share.js",
     "home-page.js",
   ]);
-  // review 055, finding 3: blank's avatar owns member & agent-link invitations, so neither form survives into Lists' home-page.js
+  // blank's avatar owns member & agent-link invitations, so neither form survives into Lists' home-page.js
   expect(code["home-page.js"]).not.toContain("new-member");
   expect(code["home-page.js"]).not.toContain("new-link");
   // what an agent is told of lists is all of lists' own words, its quoted names and examples with it: its
   // instructions doc
-  expect(said(code["instructions.sql"])).toEqual([["lists", words]]);
+  expect(said(code["instructions.sql"])).toEqual([["lists", words.trim()]]);
   expect(JSON.parse(await write(door))).toMatchObject([
     { kind: "an-assembly", fields: { says, by: "Root", via: "Writer" } },
   ]);
@@ -174,7 +154,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   await until(() => all("#members > a-member").length === 2, "Sam");
   const theirs = (me: number) => mine(me, "code").filter((v) => !["a-table", "a-change", "a-plan"].includes(v.kind));
   expect([theirs(2), mine(2, "assemblies").length, mine(2, "trail")]).toEqual([[], 1, []]);
-  // Sam may not approve it, and isn't offered it (todo 134); nor may the agent that wrote it
+  // Sam may not approve it, and isn't offered it; nor may the agent that wrote it
   expect([mine(2, "assemblies")[0]!.fields!.approves, mine(1, "assemblies")[0]!.fields!.approves]).toEqual([0, 1]);
   expect($("#assemblies > an-assembly").getAttribute("data-approves")).toBe("1");
   expect(() =>
@@ -195,17 +175,17 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   // and the way in is gone: the page is lists'
   expect($("#start").hidden).toBe(true);
   expect(theirs(2).length).toBe(9);
-  // and what it says it does is said on the page, as a notice, at its top (todo 51)
+  // and what it says it does is said on the page, as a notice, at its top
   const says = db.query<{ says: string }, []>(`select says from catboat_assembly where id = 1`).get()!.says;
   expect($("#said").textContent).toBe(says);
   expect(await agent("read_instructions", {})).toContain("Lists, shared by their maker.");
   // it is lists: a list is made, opened, and an item ticked, by what was written
-  type($<HTMLInputElement>("#new-list"), "Shopping");
+  type($<HTMLInputElement>("#new-list input"), "Shopping");
   await until(() => $("#lists > a-list"), "the list");
   expect(part($("#lists > a-list"), "words").textContent).toBe("Shopping");
   location.hash = "#/list/1";
   await until(() => $("#list > the-list"), "the list, open");
-  type($<HTMLInputElement>("#new-item"), "milk");
+  type($<HTMLInputElement>("#new-item input"), "milk");
   await until(() => $("#list > an-item"), "the item");
   part($("#list > an-item"), "toggle").click();
   await until(() => $("#list > an-item").getAttribute("data-done") === "1", "the tick");
@@ -220,7 +200,7 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
     "It runs on a copy of the store, and a start after it. No row is lost. New tables: aisle.\n",
   );
   // approved: an item's element is new (its aisle beside it), and what ran can't be taken back, so the page
-  // is loaded again to run it, once, and runs none of it first (todo 224)
+  // is loaded again to run it, once, and runs none of it first
   const reload = spyOn(location, "reload").mockImplementation(() => {});
   await approve();
   await until(() => !$("#assemblies > an-assembly") && reload.mock.calls.length, "aisles, approved");
@@ -287,7 +267,7 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
   await approved(await aisles(door), "aisles, again");
   const back = mine(1, "list/1").find((t) => t.kind === "an-aisle")!.fields!;
   expect([back.name, (back.items as { fields: { text: string } }[])[0]!.fields.text]).toEqual(["Chilled", "oat milk"]);
-  // todo 292: aisles updates agent instructions for grouping & ungrouping while preserving lists' instructions
+  // aisles updates agent instructions for grouping & ungrouping while preserving lists' instructions
   const afterAisles = await agent("read_instructions", {});
   expect(afterAisles).toContain("Aisles group items inside a list");
   expect(afterAisles).toContain("ungroup it");
@@ -303,7 +283,7 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   // tasks say their own docs: lists' SQL is not touched
   const kept = JSON.parse(await agent("read_doc", { doc: "code" })) as { key: string; fields: { code: string } }[];
   const code = (id: string) => kept.find((v) => v.key === id)!.fields.code;
-  const rewritten = assembly(code("instructions.sql"), code("tasks.sql")).code;
+  const rewritten = (await assembly(code("instructions.sql"))).code;
   expect(rewritten).not.toHaveProperty("lists.sql");
   // nor lists' page: tasks' own script puts its places beside it; and written again, the instructions doc has tasks'
   // words once
@@ -460,23 +440,23 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   location.hash = "#task/1";
   await until(() => brick("Get mugs"), "the first, again");
   expect(mode()).toBe("run");
-  // review 012: how a step is done is read while running it
+  // how a step is done is read while running it
   const kettle = Number(brick("Fill kettle").getAttribute("key"));
   s.write(1, { doc: "task/1", kind: "a-step", key: kettle, fields: { how: "Cold water, to the line" } });
   await until(() => part(brick("Fill kettle"), "said-how").textContent, "how, said");
   expect(part(brick("Fill kettle"), "said-how").textContent).toBe("Cold water, to the line");
   expect(part(brick("Fill kettle"), "said-how").getAttribute("part")).toBe("said-how some");
-  // review 012: a step is next of, or while, one in this task, each
+  // a step is next of, or while, one in this task, each
   const other = s.open(1, "task/2").find((t) => t.kind === "a-step")!.key as number;
   s.close(1, ["task/2"]);
   expect(() =>
     s.write(1, { doc: "task/1", kind: "a-step", fields: { name: "Stray", next: kettle, while: other } }),
   ).toThrow("that step isn't in this task");
-  // review 012: a refusal goes when a task or a step is written again
+  // a refusal goes when a task or a step is written again
   $("#no").textContent = "an earlier refusal";
   type($<HTMLInputElement>("#new-task"), "Lawn");
   expect($("#no").textContent).toBe("");
-  // review 012: a member who made a task, and ticked a step, can leave: their task is their inviter's, and
+  // a member who made a task, and ticked a step, can leave: their task is their inviter's, and
   // what they ticked stays done
   const luke = s
     .write(1, { doc: "members", kind: "a-member", fields: { name: "Luke" } })
@@ -496,8 +476,7 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   expect(part(row, "when").textContent).not.toContain("null");
 });
 
-test("a file is kept with the page's own link in its address, as a carried page asks (review 024)", async () => {
-  const at = `http://localhost:${server.port}`;
+test("a file is kept with the page's own link in its address, as a carried page asks", async () => {
   const kept = await fetch(`${at}/file/a.png?link=foo`, { method: "PUT", body: new Uint8Array([137, 80, 78, 71, 1]) });
   expect(kept.status).toBe(201);
   expect((await fetch(`${at}/file/a.png?link=nobody`, { method: "PUT", body: new Uint8Array([1]) })).status).toBe(401);
@@ -515,7 +494,6 @@ test("a file may be as big as the app says, where it starts blank: 8 MiB, unless
 });
 
 test("a library: a leaflet its assembly says to `anyone` is given to whoever has its address, by the name it says, once it is approved", async () => {
-  const at = `http://localhost:${server.port}`;
   const put = { method: "PUT", body: new Uint8Array([37, 80, 68, 70]) };
   const file = await (await fetch(`${at}/file/leaflet.pdf?link=foo`, put)).text();
   // whoever asks, with no link, or with a pass
@@ -577,7 +555,7 @@ test("a library: a leaflet its assembly says to `anyone` is given to whoever has
 });
 
 test("started again, the store has what was written, and the writer's link is the one it was", async () => {
-  const again = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
+  const again = blank(file, { port: 0, root: "foo", store: folder(dir) });
   expect(again.writer).toBe(writer);
   expect(again.s.open(1, "list/1").find((t) => t.kind === "an-aisle")?.fields).toMatchObject({
     name: "Chilled",
@@ -588,7 +566,7 @@ test("started again, the store has what was written, and the writer's link is th
   // anywhere else the writer's link is said, as the first member's is: twice over, it is the one link
   const whose: (string | number | null)[][] = [];
   for (const _ of [1, 2]) {
-    const told = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir), writer: "quill" });
+    const told = blank(file, { port: 0, root: "foo", store: folder(dir), writer: "quill" });
     await told.server.stop(true);
     whose.push([told.writer, told.s.who("quill", true)]);
     told.db.close();
@@ -597,7 +575,7 @@ test("started again, the store has what was written, and the writer's link is th
   expect(whose).toEqual([whose[0]!, whose[0]!]);
 });
 
-test("the writer's link said anew replaces the one before, and an end given it is taken away (review 024)", async () => {
+test("the writer's link said anew replaces the one before, and an end given it is taken away", async () => {
   const start = async (token: string) => {
     const told = blank(`${dir}-writer.sqlite`, { port: 0, root: "foo", store: folder(`${dir}-writer`), writer: token });
     await told.server.stop(true);
@@ -625,7 +603,7 @@ test("the writer's link said anew replaces the one before, and an end given it i
   unsaid.db.close();
 });
 
-test("defaultDir falls back to process.cwd() inside a compiled binary (todo 293)", () => {
+test("defaultDir falls back to process.cwd() inside a compiled binary", () => {
   expect(defaultDir("/$bunfs/root")).toBe(process.cwd());
   expect(defaultDir("/tmp/x")).toBe("/tmp/x");
 });

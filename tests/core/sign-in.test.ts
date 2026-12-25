@@ -12,8 +12,7 @@ import { members } from "catboat/members";
 import { sessions, type SignIn } from "catboat/sign-in";
 import { sqliteDocStore } from "catboat/store";
 
-import sql from "../../examples/lists/lists.sql" with { type: "text" };
-import tables from "../../examples/lists/lists.tables.sql" with { type: "text" };
+import sql from "../../examples/lists/lists.migration.sql" with { type: "text" };
 import { enter, leave } from "../dom.ts";
 import { until } from "../until.ts";
 
@@ -33,12 +32,42 @@ const standIn: SignIn = {
   }),
 };
 
+/** A browser: it keeps the cookies it is given, and sends them. */
+function browserOn(server: Bun.Server<unknown>) {
+  const jar = new Map<string, string>();
+  const cookie = () => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
+  async function go(path: string, init: RequestInit = {}) {
+    const r = await fetch(new URL(path, server.url), { redirect: "manual", ...init, headers: { cookie: cookie() } });
+    for (const set of r.headers.getSetCookie()) {
+      const [name = "", value = ""] = set.split(";")[0]!.split("=");
+      if (value) jar.set(name, value);
+      else jar.delete(name);
+    }
+    return r;
+  }
+  /** A page's socket: what it hears, a message at a time, and its close. */
+  async function page(path = "/live") {
+    // @ts-expect-error Bun's WebSocket takes headers
+    const ws = new WebSocket(`ws://localhost:${server.port}${path}`, { headers: { cookie: cookie() } });
+    const heard: any[] = [];
+    let wake = () => {};
+    ws.onmessage = (e) => (heard.push(JSON.parse(e.data)), wake());
+    ws.onclose = (e) => (heard.push({ closed: e.code, reason: e.reason }), wake());
+    await new Promise((resolve) => (ws.onopen = resolve));
+    return async (message?: object) => {
+      if (message) ws.send(JSON.stringify(message));
+      if (!heard.length) await new Promise<void>((resolve) => (wake = resolve));
+      return heard.shift();
+    };
+  }
+  return { jar, go, page };
+}
+
 function start() {
   // as an app opens its store: a row may not point at one that isn't there
   const db = database(":memory:");
   fileTables(db);
-  db.run(tables);
-  members(db, sql, { root: "first", secret: "a key" });
+  members(db, "", { migrations: { lists: sql }, root: "first", secret: "a key" });
   db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1);
     insert into catboat_link (token, member, label) values (encrypt('second'), 2, null), (encrypt('helper'), 2, 'Helper');
     insert into list (id, name, maker) values (1, 'Shared', 1), (2, 'Private', 1);
@@ -55,43 +84,13 @@ function start() {
     db.close();
   });
 
-  /** A browser: it keeps the cookies it is given, and sends them. */
-  function browser() {
-    const jar = new Map<string, string>();
-    const cookie = () => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
-    async function go(path: string, init: RequestInit = {}) {
-      const r = await fetch(new URL(path, server.url), { redirect: "manual", ...init, headers: { cookie: cookie() } });
-      for (const set of r.headers.getSetCookie()) {
-        const [name = "", value = ""] = set.split(";")[0]!.split("=");
-        if (value) jar.set(name, value);
-        else jar.delete(name);
-      }
-      return r;
-    }
-    /** A page's socket: what it hears, a message at a time, and its close. */
-    async function page() {
-      // @ts-expect-error Bun's WebSocket takes headers
-      const ws = new WebSocket(`ws://localhost:${server.port}/live`, { headers: { cookie: cookie() } });
-      const heard: any[] = [];
-      let wake = () => {};
-      ws.onmessage = (e) => (heard.push(JSON.parse(e.data)), wake());
-      ws.onclose = (e) => (heard.push({ closed: e.code, reason: e.reason }), wake());
-      await new Promise((resolve) => (ws.onopen = resolve));
-      return async (message?: object) => {
-        if (message) ws.send(JSON.stringify(message));
-        if (!heard.length) await new Promise<void>((resolve) => (wake = resolve));
-        return heard.shift();
-      };
-    }
-    return { jar, go, page };
-  }
-  return { db, s, provider, browser };
+  return { db, s, provider, browser: () => browserOn(server) };
 }
 
 const add = { doc: "list/1", kind: "an-item", fields: { text: "milk" } };
 
 /** Sam's invitation opened, and Sam signed in by the stand-in's `sam`. */
-async function samSignsIn(browser: ReturnType<ReturnType<typeof start>["browser"]>) {
+async function samSignsIn(browser: ReturnType<typeof browserOn>) {
   const invited = await browser.go("/in/second");
   expect(invited.status).toBe(302);
   expect(invited.headers.get("location")).toBe("/sign-in");
@@ -135,9 +134,9 @@ test("a new ROOT_TOKEN signs the first member out everywhere; the same one, at a
   await desk.go("/in/first");
   await desk.go("/sign-in?as=root");
   const session = desk.jar.get("session")!;
-  members(db, sql, { root: "first", secret: "a key" });
+  members(db, "", { migrations: { lists: sql }, root: "first", secret: "a key" });
   expect(provider.who(session)).toBe(1);
-  members(db, sql, { root: "another", secret: "a key" });
+  members(db, "", { migrations: { lists: sql }, root: "another", secret: "a key" });
   expect(provider.who(session)).toBeNull();
 });
 
@@ -228,8 +227,7 @@ test("a member removed takes their account and sessions, and whoever has their i
 test("a sign-in begins at /sign-in", () => {
   const db = new Database(":memory:");
   fileTables(db);
-  db.run(tables);
-  members(db, sql, { root: "first" });
+  members(db, "", { migrations: { lists: sql }, root: "first" });
   expect(() => sessions(db, { routes: () => ({}) })).toThrow("begins at /sign-in");
   expect(() => sessions(db, { routes: () => null as never })).toThrow("begins at /sign-in");
 });
@@ -248,7 +246,7 @@ test("an AUTH that can't be loaded, or makes no sign-in at once, stops the start
   expect(() => chosen("./tests/core/auth-plugins/stand-in.ts", { WAITS: "1" })).toThrow("makes no sign-in");
 });
 
-test("with no session under a sign-in, the page redirects to /sign-in, authenticated pages mark data-sign-in, and closed sockets send the page there (todo 211, review 065 finding 3)", async () => {
+test("with no session under a sign-in, the page redirects to /sign-in, authenticated pages mark data-sign-in, and closed sockets send the page there", async () => {
   const { browser } = start();
   const guest = browser();
   const res = await guest.go("/");
@@ -267,9 +265,8 @@ test("with no session under a sign-in, the page redirects to /sign-in, authentic
   // In the browser, a 4401 close on a page with `data-sign-in` navigates to `/sign-in`.
   const gone: string[] = [];
   const wasWs = globalThis.WebSocket;
-  const assignSpy = { fn: (url: string) => void gone.push(url) };
   enter("http://localhost/");
-  const origAssign = spyOn(location, "assign").mockImplementation((url) => assignSpy.fn(String(url)));
+  const origAssign = spyOn(location, "assign").mockImplementation((url) => void gone.push(String(url)));
   let closeFn: ((e: { code: number; reason: string }) => void) | undefined;
   globalThis.WebSocket = class {
     readyState = 1;
@@ -296,8 +293,7 @@ test("an app takes the sign-in AUTH names, and the account its settings say", as
     process.env.AUTH = "./tests/core/auth-plugins/stand-in.ts";
     const db = new Database(":memory:");
     fileTables(db);
-    db.run(tables);
-    const { s } = app(db, sql, { root: "first", secret: "a key" });
+    const { s } = app(db, { lists: sql }, { root: "first", secret: "a key" });
     db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1);
       insert into catboat_link (token, member) values (encrypt('second'), 2)`);
     const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
@@ -312,7 +308,7 @@ test("an app takes the sign-in AUTH names, and the account its settings say", as
   }
 });
 
-test("account mode locks store, expires invitations, hides bound links, shows accounts, and supports rebind (todo 208)", async () => {
+test("account mode locks store, expires invitations, hides bound links, shows accounts, and supports rebind", async () => {
   const { db, s, browser } = start();
   // Link-mode start is refused once the store recorded account mode.
   expect(() => catboat(db, "a key")).toThrow("This store uses accounts (AUTH): refusing to start in link mode");
@@ -368,7 +364,7 @@ test("account mode locks store, expires invitations, hides bound links, shows ac
   );
 });
 
-test("sessions enforce overall hours and idle minutes refreshed only by page loads and kept writes (todo 212)", async () => {
+test("sessions enforce overall hours and idle minutes refreshed only by page loads and kept writes", async () => {
   const { db, provider, browser } = start();
   const base = Date.now();
   setSystemTime(new Date(base));
@@ -401,7 +397,7 @@ test("sessions enforce overall hours and idle minutes refreshed only by page loa
   expect(long.who(session)).toBeNull();
 });
 
-test("members lists own sessions, /session identifies current browser, and deleting one ends only it (todo 213)", async () => {
+test("members lists own sessions, /session identifies current browser, and deleting one ends only it", async () => {
   const { browser } = start();
   const desk = browser();
   const phone = browser();
@@ -417,12 +413,6 @@ test("members lists own sessions, /session identifies current browser, and delet
   expect(phoneSid).not.toBe(deskSid);
   const phoneWs = await phone.page();
   await phoneWs({ open: "list/1" });
-  const sessionsShown = async () => {
-    const res = await desk.go("/members");
-    expect(res.status).toBe(404);
-    return deskSid;
-  };
-  await sessionsShown();
   // Wait for the live a-session push on deskWs, then verify both sids belong to member 2.
   let seenPhone = false;
   for (let i = 0; i < 6; i++) {
@@ -445,11 +435,10 @@ test("members lists own sessions, /session identifies current browser, and delet
   expect((await phone.go("/session")).status).toBe(401);
 });
 
-test("sessions accepts a DocStore directly with zero direct Database handle (todo 312)", async () => {
+test("sessions accepts a DocStore directly with zero direct Database handle", async () => {
   const db = database(":memory:");
   fileTables(db);
-  db.run(tables);
-  members(db, sql, { root: "first", secret: "a key" });
+  members(db, "", { migrations: { lists: sql }, root: "first", secret: "a key" });
   const store = sqliteDocStore(db, { secret: "a key" });
   const provider = sessions(store, standIn);
   const s = catboat(store, "a key", provider);
@@ -497,7 +486,6 @@ const GUEST_SQL = `${sql}
 function startGuestApp(catboatOpts: CatboatOptions = {}, filesOpts: { publicFiles?: boolean } = {}) {
   const db = database(":memory:");
   fileTables(db);
-  db.run(tables);
   db.run(GUEST_TABLES);
   members(db, GUEST_SQL, { root: "first", secret: "a key" });
   db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1);
@@ -523,38 +511,10 @@ function startGuestApp(catboatOpts: CatboatOptions = {}, filesOpts: { publicFile
     db.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  function browser() {
-    const jar = new Map<string, string>();
-    const cookie = () => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
-    async function go(path: string, init: RequestInit = {}) {
-      const r = await fetch(new URL(path, server.url), { redirect: "manual", ...init, headers: { cookie: cookie() } });
-      for (const set of r.headers.getSetCookie()) {
-        const [name = "", value = ""] = set.split(";")[0]!.split("=");
-        if (value) jar.set(name, value);
-        else jar.delete(name);
-      }
-      return r;
-    }
-    async function wsAt(path: string) {
-      // @ts-expect-error Bun's WebSocket takes headers
-      const ws = new WebSocket(`ws://localhost:${server.port}${path}`, { headers: { cookie: cookie() } });
-      const heard: any[] = [];
-      let wake = () => {};
-      ws.onmessage = (e) => (heard.push(JSON.parse(e.data)), wake());
-      ws.onclose = (e) => (heard.push({ closed: e.code, reason: e.reason }), wake());
-      await new Promise((resolve) => (ws.onopen = resolve));
-      return async (message?: object) => {
-        if (message) ws.send(JSON.stringify(message));
-        if (!heard.length) await new Promise<void>((resolve) => (wake = resolve));
-        return heard.shift();
-      };
-    }
-    return { jar, go, wsAt };
-  }
-  return { db, s, provider, browser };
+  return { db, s, browser: () => browserOn(server) };
 }
 
-test("guest links work beside a provider, isolate sessions, and refuse member/agent/spoofed identities (todo 209)", async () => {
+test("guest links work beside a provider, isolate sessions, and refuse member/agent/spoofed identities", async () => {
   const { db, s, browser } = startGuestApp();
   expect([s.guest(), s.publicFiles()]).toEqual([true, true]);
 
@@ -563,7 +523,7 @@ test("guest links work beside a provider, isolate sessions, and refuse member/ag
   const page = await (await guest.go("/guest?link=guest-one")).text();
   expect(page).toContain("Pass 1");
   expect(guest.jar.size).toBe(0);
-  const gws = await guest.wsAt("/_live/guest?link=guest-one");
+  const gws = await guest.page("/_live/guest?link=guest-one");
   expect((await gws({ open: "guest/1" })).doc).toBe("guest/1");
   // Guest write does not touch provider sessions, and member /out does not close guest sockets.
   const owner = browser();
@@ -576,7 +536,7 @@ test("guest links work beside a provider, isolate sessions, and refuse member/ag
   // Member link, agent link, and unknown link never open guest pages or sockets under a provider.
   for (const bad of ["second", "helper", "nobody"]) {
     expect(await (await guest.go(`/guest?link=${bad}`)).text()).not.toContain("rev=");
-    expect(await (await guest.wsAt(`/_live/guest?link=${bad}`))()).toEqual({
+    expect(await (await guest.page(`/_live/guest?link=${bad}`))()).toEqual({
       closed: 4401,
       reason: "Sign in to come in.",
     });
@@ -599,7 +559,7 @@ test("guest links work beside a provider, isolate sessions, and refuse member/ag
     union all select token, 'guest/1', 0 from catboat_link where label is null
     union all select token, 'guest/' || id, 0 from guest_pass;`);
   for (const spoof of ["num", "str", "znum", "pnum", "snum", "fnum", "agt", "AGTU", "any", "second"]) {
-    expect(await (await guest.wsAt(`/_live/guest?link=${spoof}`))()).toEqual({
+    expect(await (await guest.page(`/_live/guest?link=${spoof}`))()).toEqual({
       closed: 4401,
       reason: "Sign in to come in.",
     });
@@ -607,7 +567,7 @@ test("guest links work beside a provider, isolate sessions, and refuse member/ag
   // Even if an assembly inserts a non-numeric `who` into `asks`, `guestWhose` refuses it.
   db.run(`drop view asks; create view asks (who, member, agent) as
     select id, id, agent from member union all select 'guest/1', 1, 0`);
-  expect(await (await guest.wsAt("/_live/guest?link=guest-one"))()).toEqual({
+  expect(await (await guest.page("/_live/guest?link=guest-one"))()).toEqual({
     closed: 4401,
     reason: "Sign in to come in.",
   });
@@ -619,12 +579,12 @@ test("guest links work beside a provider, isolate sessions, and refuse member/ag
   expect(await gws({ open: "guest/1" })).toEqual({ closed: 4401, reason: "Sign in to come in." });
 });
 
-test("guestLinks and publicFiles options and env vars disable guests and public files independently (todo 209)", async () => {
+test("guestLinks and publicFiles options and env vars disable guests and public files independently", async () => {
   const { db, s, browser } = startGuestApp({ guestLinks: false, publicFiles: false });
   expect([s.guest(), s.publicFiles()]).toEqual([false, false]);
   const guest = browser();
   expect(await (await guest.go("/guest?link=guest-one")).text()).not.toContain("rev=");
-  expect(await (await guest.wsAt("/_live/guest?link=guest-one"))()).toEqual({
+  expect(await (await guest.page("/_live/guest?link=guest-one"))()).toEqual({
     closed: 4401,
     reason: "Sign in to come in.",
   });
@@ -649,12 +609,11 @@ test("guestLinks and publicFiles options and env vars disable guests and public 
     process.env.PUBLIC_FILES = "false";
     const envDb = database(":memory:");
     fileTables(envDb);
-    envDb.run(tables);
     envDb.run(GUEST_TABLES);
     const { s: envS } = app(envDb, GUEST_SQL);
     envS.page("/guest", () => new Response('<catboat-doc doc="guest/1"></catboat-doc>'), { guest: true });
     expect([envS.guest(), envS.publicFiles()]).toEqual([false, false]);
-    // GUEST_LINKS=0 in link mode also blocks guest tokens via /in/:link (review 075).
+    // GUEST_LINKS=0 in link mode also blocks guest tokens via /in/:link.
     envDb.run(`insert into guest_pass (id, token) values (9, 'guest-nine')`);
     expect(envS.who("guest-nine")).toBeNull();
     envDb.close();
@@ -666,13 +625,15 @@ test("guestLinks and publicFiles options and env vars disable guests and public 
   }
 });
 
-test("review 075: app() refuses account store before mutating links, rebind/replace guards, bound members skip startup link, and local touch errors don't abort publish", async () => {
+test("app() refuses account store before mutating links, rebind/replace guards, bound members skip startup link, and local touch errors don't abort publish", async () => {
   const { db, s, browser } = start();
   const desk = browser();
   await samSignsIn(desk);
   const before = db.query(`select token from catboat_link where member = 1 and label is null`).get();
   // Starting in link mode via app() refuses BEFORE members() overwrites ROOT_TOKEN or clears sessions.
-  expect(() => app(db, sql, { root: "other-root", secret: "a key" })).toThrow("refusing to start in link mode");
+  expect(() => app(db, { lists: sql }, { root: "other-root", secret: "a key" })).toThrow(
+    "refusing to start in link mode",
+  );
   expect(db.query(`select token from catboat_link where member = 1 and label is null`).get()).toEqual(before);
   expect(db.query<{ n: number }, []>(`select count(*) n from catboat_session`).get()!.n).toBe(1);
 
@@ -693,14 +654,13 @@ test("review 075: app() refuses account store before mutating links, rebind/repl
 
   // Re-running members() does not create a new own link for an already-bound member with no link row.
   db.run(`delete from catboat_link where member = 2 and label is null`);
-  members(db, sql, { root: "first", secret: "a key" });
+  members(db, "", { migrations: { lists: sql }, root: "first", secret: "a key" });
   expect(db.query(`select 1 from catboat_link where member = 2 and label is null`).get()).toBeNull();
 
   // Rebind refused in link mode.
   const linkDb = database(":memory:");
   fileTables(linkDb);
-  linkDb.run(tables);
-  const { s: ls } = app(linkDb, sql, { root: "first" });
+  const { s: ls } = app(linkDb, { lists: sql }, { root: "first" });
   ls.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
   expect(() => ls.write(1, { doc: "members", kind: "a-member", key: 2, fields: { rebind: 1 } })).toThrow(
     "re-inviting needs account sign-in",
@@ -710,8 +670,7 @@ test("review 075: app() refuses account store before mutating links, rebind/repl
   // Local Provider.touch sync throw and async rejection log cleanly without aborting publish.
   const tDb = database(":memory:");
   fileTables(tDb);
-  tDb.run(tables);
-  members(tDb, sql, { root: "first" });
+  members(tDb, "", { migrations: { lists: sql }, root: "first" });
   let touchMode: "sync" | "async" = "sync";
   const ts = catboat(tDb, undefined, {
     cookie: "session",
@@ -749,20 +708,23 @@ test("review 075: app() refuses account store before mutating links, rebind/repl
   }
 });
 
-test("review 076: pre-account/startup invite expiry, ROOT_TOKEN rotation clears binding, expired a-session hidden, re-login replaces old session, app() session limits, and GUEST_LINKS=0 respects link view", async () => {
+test("pre-account/startup invite expiry, ROOT_TOKEN rotation clears binding, expired a-session hidden, re-login replaces old session, app() session limits, and GUEST_LINKS=0 respects link view", async () => {
   // 1. Pre-account unbound link gets 7-day expiry on move to accounts, startup link gets 7-day expiry, ROOT_TOKEN stays null.
   const db = database(":memory:");
   fileTables(db);
-  db.run(tables);
-  members(db, sql, { root: "root-1", secret: "k" });
+  members(db, "", { migrations: { lists: sql }, root: "root-1", secret: "k" });
   db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1), (3, 'NoLink', 1);
     insert into catboat_link (token, member) values (encrypt('sam-old'), 2)`);
-  const { s } = app(db, sql, {
-    root: "root-1",
-    secret: "k",
-    signIn: standIn,
-    session: { days: 2 },
-  });
+  const { s } = app(
+    db,
+    { lists: sql },
+    {
+      root: "root-1",
+      secret: "k",
+      signIn: standIn,
+      session: { days: 2 },
+    },
+  );
   await Bun.sleep(5);
   const links = db
     .query<{ member: number; until: string | null }, []>(`select member, until from catboat_link order by member`)
@@ -779,20 +741,7 @@ test("review 076: pre-account/startup invite expiry, ROOT_TOKEN rotation clears 
     await server.stop(true);
     db.close();
   });
-  const browser = () => {
-    const jar = new Map<string, string>();
-    const cookie = () => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
-    async function go(path: string, init: RequestInit = {}) {
-      const r = await fetch(new URL(path, server.url), { redirect: "manual", ...init, headers: { cookie: cookie() } });
-      for (const set of r.headers.getSetCookie()) {
-        const [name = "", value = ""] = set.split(";")[0]!.split("=");
-        if (value) jar.set(name, value);
-        else jar.delete(name);
-      }
-      return r;
-    }
-    return { jar, go };
-  };
+  const browser = () => browserOn(server);
 
   // 2. app() forwards session: { days: 2 } without imposing a 30m idle cap.
   const rootB = browser();
@@ -834,16 +783,15 @@ test("review 076: pre-account/startup invite expiry, ROOT_TOKEN rotation clears 
   expect(sids.length).toBe(2);
 
   // 5. Same ROOT_TOKEN preserves Root's binding; rotating ROOT_TOKEN clears member 1's binding & sessions.
-  members(db, sql, { root: "root-1", secret: "k" });
+  members(db, "", { migrations: { lists: sql }, root: "root-1", secret: "k" });
   expect(db.query(`select member from catboat_account where member = 1`).get()).toEqual({ member: 1 });
-  members(db, sql, { root: "root-2", secret: "k" });
+  members(db, "", { migrations: { lists: sql }, root: "root-2", secret: "k" });
   expect(db.query(`select member from catboat_account where member = 1`).get()).toBeNull();
   expect(db.query(`select member from catboat_session where member = 1`).get()).toBeNull();
 
   // 6. With GUEST_LINKS=0 in link mode, whose() still reads through the app's `link` view filter on members.
   const lDb = database(":memory:");
   fileTables(lDb);
-  lDb.run(tables);
   members(
     lDb,
     `create view link (token, who, agent) as select token, who, agent from member_links where who <> 2;

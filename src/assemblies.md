@@ -94,7 +94,7 @@ define("a-job", AJob);
 `home-page.js`, the page at `/`:
 
 ```js
-import { define, sent } from "catboat/thing";
+import { adds, define } from "catboat/thing";
 
 /** The jobs, and a field to add one. */
 class HomePage extends HTMLElement {
@@ -107,11 +107,7 @@ class HomePage extends HTMLElement {
       <form><input name="words" aria-label="A job" placeholder="Add a job" required></form>
     </main>`;
     const jobs = this.querySelector("catboat-doc");
-    this.querySelector("form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const { words } = e.target.elements;
-      sent(jobs.add("a-job", { words: words.value }), words);
-    });
+    adds(this.querySelector("form"), (says) => jobs.add("a-job", says));
   }
 }
 define("home-page", HomePage);
@@ -141,8 +137,8 @@ A name is lower-case letters, digits, dots and hyphens, starting with a letter. 
   one left out is gone. Tables are never dropped.
 - `*.js` is a browser module. It imports from `catboat/thing`, `catboat/route`, `catboat/said`, `catboat/patch`,
   `catboat/qr`, and from its siblings by name (`./fields.js`). `a-job.js` defines the element that draws each `a-job`.
-  `home-page.js` defines the page at `/`, and `chat-page.js` one at `/chat`. No page links to another unless you write the
-  link, so say its path.
+  `home-page.js` defines the page at `/`, and `chat-page.js` one at `/chat`. With no `home-page.js`,
+  `/` lists the pages there are. No page links to another unless you write the link, so say its path.
 - `*.css` is for every page. A later sheet comes after an earlier one. To order those of one assembly, put `places` beside
   `code`: `["base.css", "jobs.css"]`.
 - `*.needs.json` is what the app needs of each member's compute (`needs`).

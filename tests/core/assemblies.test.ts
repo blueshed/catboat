@@ -1,9 +1,8 @@
 // `catboat/assemblies`: assemblies kept in the store. Their core lifecycle on a shared store: writing,
 // approving, migrations, trial isolation, take-backs (reverts), blank's door budget, and trial frame copies.
-// Trial validation/SQL-sandboxing, ordering/upgrades, page components, and Stage 6/8 live in sibling files.
+// Trial validation/SQL-sandboxing, ordering/upgrades, page components, and module routes live in sibling files.
 import { Database } from "bun:sqlite";
 import { expect, spyOn, test } from "bun:test";
-import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { catboat } from "catboat";
@@ -11,9 +10,11 @@ import { assemblies, served } from "catboat/assemblies";
 import { files, folder } from "catboat/files";
 import { briefing, type Instructions, mcp } from "catboat/mcp";
 import { members } from "catboat/members";
+import type { SqliteDocStore } from "catboat/store";
 
 import skill from "../../src/door.md" with { type: "text" };
 import { spread } from "../dom.ts";
+import { until } from "../until.ts";
 import { approve, assembly, edit, makeAssemblyStore, no, ran, ranWithViews, shown } from "./assemblies-harness.ts";
 
 const sql = "";
@@ -55,7 +56,7 @@ test("an assembly written is on nobody's page, says which agent wrote it, and is
       .filter((t) => t.sql)
       .map((t) => t.key),
   ).toEqual(["member"]);
-  // writing back the code just read is unchanged (read-write symmetry, todo 269)
+  // writing back the code just read is unchanged (read-write symmetry)
   expect(no(() => s.write(1, edit(1, { code: last(2).code })))).toBe("nothing changed");
   // written again, by the person now, it merges into `code` (null drops a file from the draft)
   s.write(1, edit(1, { code: { "page.css": "<p>hello</p>", "hi.css": null } }));
@@ -94,7 +95,7 @@ test("approving is a person's, of the draft shown; then every page has it", asyn
     "another assembly has been approved since it was shown: look at it again",
   );
 
-  // draft 3 on the same version was edited, so approving requires previewing it first (todo 299)
+  // draft 3 on the same version was edited, so approving requires previewing it first
   expect(no(() => s.write(2, edit(1, approve(3, 0))))).toBe("it has been edited: preview it before approving");
   db.run(`insert into catboat_assembly_seen (assembly, member, draft, version) values (1, 2, 3, 0)`);
   s.write(2, edit(1, approve(3, 0)));
@@ -104,7 +105,7 @@ test("approving is a person's, of the draft shown; then every page has it", asyn
   expect(db.query(`select by, approver, version, approved is not null a from catboat_assembly`).all()).toEqual([
     { by: 1, approver: 2, version: 1, a: 1 },
   ]);
-  // and for a day, what the last approved says it does is said to every member's page (todo 51)
+  // and for a day, what the last approved says it does is said to every member's page
   const change = () => read(2, "code").filter((t) => t.says);
   expect(change()).toEqual([{ key: 1, says: "hello, said better" }]);
   db.run(`update catboat_assembly set approved = '2026-01-01T00:00:00Z' where id = 1`);
@@ -160,7 +161,7 @@ test("an assembly's migration: its migrations run once when it is approved, and 
   );
   await settled();
   expect(last().tested).toEqual(ranWithViews("No row is lost. Rows added: note 0 → 2."));
-  // scoped health reports doc_notes and omits built-in views (todo 270)
+  // scoped health reports doc_notes and omits built-in views
   expect(last().tested).toContain("doc_notes:");
   expect(last().tested).not.toContain("doc_assemblies:");
   expect(last().tested).not.toContain("doc_code:");
@@ -216,7 +217,7 @@ test("an assembly tried can't say a link: every token in the copy is the copy's 
   db.run(`drop table guest`);
 });
 
-test("review 016: an assembly that hides the assemblies waiting is refused", async () => {
+test("an assembly that hides the assemblies waiting is refused", async () => {
   const hide = `drop view if exists doc_assemblies;
     create view doc_assemblies (who, doc, kind, key, fields) as select 1, 'assemblies', 'an-assembly', 1, '{}' where 0;`;
   s.write(1, assembly({ "hide.sql": hide }));
@@ -228,8 +229,9 @@ test("review 016: an assembly that hides the assemblies waiting is refused", asy
 });
 
 test("an assembly is tried after its write is answered, and what it did is told as any change is", async () => {
-  const changed = spyOn(s, "changed");
-  // answered, it is not yet tried; two written together are tried in one turn, and told once
+  const told: string[][] = [];
+  const unwatch = s.store.watch((tables) => told.push(tables));
+  // answered, it is not yet tried
   s.write(1, assembly({ "later.css": "p{}" }));
   s.write(1, assembly({ "later-too.css": "p{}" }));
   expect(
@@ -241,8 +243,10 @@ test("an assembly is tried after its write is answered, and what it did is told 
     [null, null],
   ]);
   await settled();
-  expect([last().tested, last().fails, changed.mock.calls.length]).toEqual([ran("No row is lost."), 0, 1]);
-  changed.mockRestore();
+  expect([last().tested, last().fails]).toEqual([ran("No row is lost."), 0]);
+  // each written, and each tried
+  expect(told).toEqual(Array(4).fill(expect.arrayContaining(["catboat_assembly"])));
+  unwatch();
   for (const t of read(1, "assemblies").slice(-2)) s.write(1, edit(t.key, null));
   await settled();
 });
@@ -262,7 +266,7 @@ test("written again, an assembly is tried again only if its code changed: what i
   await settled();
 });
 
-test("review 023: where the app's approvers are nobody yet, approving says so; an agent is said to approve none", async () => {
+test("where the app's approvers are nobody yet, approving says so; an agent is said to approve none", async () => {
   const none = new Database(":memory:");
   const w = assemblies(none, "create view approvers (member) as select null where 0;");
   const r = members(none, w.sql, { root: "foo" });
@@ -276,7 +280,7 @@ test("review 023: where the app's approvers are nobody yet, approving says so; a
   none.close();
 });
 
-test("review 010: approve and write again aren't one write; an assembly written again still holds its code", async () => {
+test("approve and write again aren't one write; an assembly written again still holds its code", async () => {
   s.write(1, assembly({ "safe.css": "a{}" }, "safe"));
   await settled();
   const { key: id, version: ver } = last();
@@ -303,7 +307,7 @@ test("review 010: approve and write again aren't one write; an assembly written 
   await settled();
 });
 
-test("review 010: an assembly that takes the code from the page fails on the copy", async () => {
+test("an assembly that takes the code from the page fails on the copy", async () => {
   // who's in can't be taken: its view is made again after any assembly's migration, with its rules
   s.write(
     1,
@@ -317,7 +321,7 @@ test("review 010: an assembly that takes the code from the page fails on the cop
   await settled();
 });
 
-test("review 010: approving one assembly tries the others again; a comment at the end of SQL ends there", async () => {
+test("approving one assembly tries the others again; a comment at the end of SQL ends there", async () => {
   s.write(1, assembly({ "c1.migration.sql": "create table clash (x)" }));
   await settled();
   const first = last().key;
@@ -392,7 +396,7 @@ test("a member removed: their assemblies go, and what they wrote that is everyon
   expect(told).toBeFunction();
 });
 
-test("review 042: blank's door keeps assemblies.md inline, lists its references by name, and stays under budget", async () => {
+test("blank's door keeps assemblies.md inline, lists its references by name, and stays under budget", async () => {
   const { instructions: said, named } = briefing(assemblies.told, true) as Exclude<Instructions, string>;
   expect(Object.keys(named)).toEqual([
     "modelling",
@@ -520,7 +524,7 @@ test("a doc that says a thing twice, differently, fails on the copy, and is said
   fresh.close();
 });
 
-test("review 016: an assembly taken back takes its docs, and their rules, with it", async () => {
+test("an assembly taken back takes its docs, and their rules, with it", async () => {
   const said = `create view doc_jots (who, doc, kind, key, fields) as select a.who, 'jots', 'a-jot', j.id, json_object('text', j.text)
       from asks a, jot j;
     create trigger add_jot instead of insert on doc_jots begin insert into jot (text) values (new.fields ->> 'text'); end;`;
@@ -544,7 +548,7 @@ test("review 016: an assembly taken back takes its docs, and their rules, with i
   expect(no(() => s.write(1, { doc: "jots", kind: "a-jot", fields: { text: "two" } }))).toBe("nothing changed");
 });
 
-test("review 010: an assembly taken back leaves none of its views or triggers, and every row it kept", async () => {
+test("an assembly taken back leaves none of its views or triggers, and every row it kept", async () => {
   const objects = () =>
     db
       .query<{ name: string }, []>(
@@ -578,7 +582,7 @@ test("review 010: an assembly taken back leaves none of its views or triggers, a
   expect(db.query(`select text from scrap`).all()).toEqual([{ text: "kept" }]);
 });
 
-test("review 016: a doc said alone takes no write under another name; an assembly not tried isn't approved", async () => {
+test("a doc said alone takes no write under another name; an assembly not tried isn't approved", async () => {
   const bad = { says: "broken", code: { "bad.js": "function (((" } };
   expect(no(() => s.write(AGENT, { doc: "assemblies/round", kind: "an-assembly", fields: bad }))).toBe(
     "nothing changed",
@@ -596,7 +600,7 @@ test("review 016: a doc said alone takes no write under another name; an assembl
   expect(no(() => s.write(1, edit(id, approve(1, last().version))))).toBe(
     "it is being tested on a copy of the store: look again in a moment",
   );
-  // edited draft (draft > 1) still reports pending and failed trial refusals before requiring a preview (todo 299)
+  // edited draft (draft > 1) still reports pending and failed trial refusals before requiring a preview
   db.run(`update catboat_assembly set draft = 2 where id = ?`, [id]);
   expect(no(() => s.write(1, edit(id, approve(2, last().version))))).toBe(
     "it is being tested on a copy of the store: look again in a moment",
@@ -633,7 +637,7 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   expect(heard()).toEqual([{ no: "that isn't a message" }]);
   s.websocket.message(socket("nobody"), JSON.stringify({ try: 1, open: "notes" }));
   expect(heard()).toEqual([{ closed: "nobody" }]);
-  // a guest, by an app's own link (a customer's), is no member: they try nothing (review 023)
+  // a guest, by an app's own link (a customer's), is no member: they try nothing
   const links = (more: string) =>
     db.run(`drop view link; create view link (token, who, agent) as select * from member_links${more}`);
   links(` union all select 'guest', 'customer/1', 0`);
@@ -646,7 +650,7 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   const id = last().key;
   const notes = () => db.query(`select count(*) n from note`).get();
   const before = notes();
-  // who's in is read in a frame, from the copy, as the page will have it (todo 132); the assemblies are nothing
+  // who's in is read in a frame, from the copy, as the page will have it; the assemblies are nothing
   // there (opened, and empty); neither is written there
   say({ try: id, open: "members" });
   const membersList = heard();
@@ -660,7 +664,7 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   expect(heard()).toEqual([{ try: id, doc: "assemblies", opened: 1 }]);
   say({ try: id, doc: "members", kind: "a-member", fields: { name: "Sam" } });
   say({ try: id, doc: "assemblies", kind: "an-assembly", key: id, fields: approve(1, 0) });
-  // nor by a write that says it opens something it doesn't name (review 023)
+  // nor by a write that says it opens something it doesn't name
   say({ try: id, doc: "members", open: 0, kind: "a-member", fields: { name: "Ghost" } });
   expect(heard()).toEqual([
     { try: id, doc: "members", no: "an assembly is tried without writing who's in, or the assemblies" },
@@ -679,114 +683,116 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   const pass = String(given?.pass);
   expect(pass).toMatch(/^[0-9a-f]{32}$/);
   // it says who asks for a file while the frame is open: a file no doc holds is none, not "opens nothing"
-  const kept = `${tmpdir()}/catboat-try-${process.pid}`;
-  try {
-    const fileRoutes = files(s, folder(kept));
-    const file = (req: any) => fileRoutes["/file/:name"](req);
-    const readFile = async (p: string, name = `file:${"0".repeat(64)}.png`) => {
-      const req = Object.assign(new Request(`http://localhost/file/${name}?doc=notes&pass=${p}`), {
-        params: { name },
-      });
-      return (await file(req as any)).status;
-    };
-    expect(await readFile(pass)).toBe(404);
-    expect(opened.map((m) => [m.try, m.doc, m.kind ?? m.opened])).toEqual([
-      [id, "notes", "a-note"],
-      [id, "notes", "a-note"],
-      [id, "notes", "a-note"],
-      [id, "notes", 1],
-    ]);
-    expect(wholes.splice(0)).toEqual(["members", "notes"]);
-    // a write is answered by its mark, done or refused, as a page's is (todo 113)
-    say({ try: id, doc: "notes", kind: "a-note", fields: { text: "tried" }, mark: 1 });
-    expect(heard()).toMatchObject([
-      { try: id, doc: "notes", kind: "a-note", fields: { text: "tried" } },
-      { try: id, doc: "notes", done: 1 },
-    ]);
-    expect(notes()).toEqual(before);
-    // and refused there as anywhere
-    say({ try: id, doc: "notes", kind: "a-note", key: 1, fields: { text: "changed" }, mark: 2 });
-    expect(heard()).toEqual([{ try: id, doc: "notes", no: "nothing changed", mark: 2 }]);
-    // a file the copy's doc holds is read by its pass, though the store's holds it nowhere; and none is kept by it
-    // (review 023)
-    const shown = `${"1".repeat(64)}.png`;
-    await Bun.write(`${kept}/${shown}`, "a picture");
-    say({ try: id, doc: "notes", kind: "a-note", fields: { text: `file:${shown}` }, mark: 3 });
-    heard();
-    expect([await readFile(pass, `file:${shown}`), s.holds(1, "notes", `file:${shown}`)]).toEqual([200, false]);
-    const put = new Request(`http://localhost/file/x.txt?pass=${pass}`, { method: "PUT", body: "x" });
-    expect((await file(Object.assign(put, { params: { name: "x.txt" } }) as any)).status).toBe(403);
-    // another page of the same person's has a copy of its own, without what was written in this one's
-    const other = socket("foo");
-    const tried = (pageWs: typeof ws) => {
-      s.websocket.message(pageWs, JSON.stringify({ try: id, open: "notes" }));
-      s.websocket.message(pageWs, JSON.stringify({ try: id, close: "notes" }));
-      return heard().filter((m) => m.fields?.text === "tried").length;
-    };
-    expect([tried(other), tried(ws)]).toEqual([0, 1]);
-    s.websocket.close(other);
-    // its frame closed, its copy goes, and its pass opens nothing: opened again, what was written there is gone
-    say({ try: id, shut: 1 });
-    expect(await readFile(pass)).toBe(401);
-    expect(tried(ws)).toBe(0);
-    // written again, it is a new copy, with nothing of what was tried before
-    s.write(1, edit(id, { says: "a look, again" }));
-    await settled();
-    say({ try: id, open: "notes" });
-    expect(heard().length).toBe(5);
-    say({ try: id, close: "notes" });
-    // another approved, it is a new copy too, of what is everyone's now (review 019)
-    s.write(1, assembly({ "more.migration.sql": "insert into note (text) values ('approved')" }));
-    await settled();
-    s.write(1, edit(last().key, approve(1, last().version)));
-    await settled();
-    // once its frame is shut and tried again (review 040)
-    say({ try: id, shut: 1 });
-    say({ try: id, open: "notes" });
-    expect(
-      heard()
-        .filter((m) => m.kind === "a-note")
-        .map((m) => m.fields.text),
-    ).toContain("approved");
-    say({ try: id, close: "notes" });
-    // one that fails on a copy says so in the frame
-    s.write(1, assembly({ "bad.migration.sql": "select * from nowhere" }));
-    await settled();
-    say({ try: last().key, open: "notes" });
-    expect(heard()).toEqual([
-      { try: last().key, doc: "notes", no: "bad.migration.sql: no such table: nowhere" },
-      { try: last().key, doc: "notes", opened: 1 },
-    ]);
-    s.write(1, edit(last().key, null));
-    await settled();
-    s.write(1, edit(id, null));
-    await settled();
-    // the page gone, its copy goes too
-    s.websocket.close(ws);
-    // and the frame's script is served as a browser ES module from `/_catboat/frame.js`
-    const frameReq = Object.assign(new Request("http://localhost/_catboat/frame.js"), { params: { name: "frame.js" } });
-    const script = await (await routes["/_catboat/:name"](frameReq as never)).text();
-    expect(script).toContain("postMessage");
-  } finally {
-    rmSync(kept, { recursive: true, force: true });
-  }
-});
-
-test("review 021: a trial's timer that fails says so, and the server goes on", async () => {
-  const error = spyOn(console, "error").mockImplementation(() => {});
-  const changed = spyOn(s, "changed").mockImplementation(() => {
-    throw new Error("a doc can't be read");
-  });
-  s.write(1, assembly({ "z.css": "p {}" }));
+  const kept = `${tmpdir()}/catboat-try`;
+  const fileRoutes = files(s, folder(kept));
+  const file = (req: any) => fileRoutes["/file/:name"](req);
+  const readFile = async (p: string, name = `file:${"0".repeat(64)}.png`) => {
+    const req = Object.assign(new Request(`http://localhost/file/${name}?doc=notes&pass=${p}`), {
+      params: { name },
+    });
+    return (await file(req as any)).status;
+  };
+  expect(await readFile(pass)).toBe(404);
+  expect(opened.map((m) => [m.try, m.doc, m.kind ?? m.opened])).toEqual([
+    [id, "notes", "a-note"],
+    [id, "notes", "a-note"],
+    [id, "notes", "a-note"],
+    [id, "notes", 1],
+  ]);
+  expect(wholes.splice(0)).toEqual(["members", "notes"]);
+  // a write is answered by its mark, done or refused, as a page's is
+  say({ try: id, doc: "notes", kind: "a-note", fields: { text: "tried" }, mark: 1 });
+  expect(heard()).toMatchObject([
+    { try: id, doc: "notes", kind: "a-note", fields: { text: "tried" } },
+    { try: id, doc: "notes", done: 1 },
+  ]);
+  expect(notes()).toEqual(before);
+  // and refused there as anywhere
+  say({ try: id, doc: "notes", kind: "a-note", key: 1, fields: { text: "changed" }, mark: 2 });
+  expect(heard()).toEqual([{ try: id, doc: "notes", no: "nothing changed", mark: 2 }]);
+  // a file the copy's doc holds is read by its pass, though the store's holds it nowhere; and none is kept by it
+  //
+  const shown = `${"1".repeat(64)}.png`;
+  await Bun.write(`${kept}/${shown}`, "a picture");
+  say({ try: id, doc: "notes", kind: "a-note", fields: { text: `file:${shown}` }, mark: 3 });
+  heard();
+  expect([await readFile(pass, `file:${shown}`), await s.holdsAsync(1, "notes", `file:${shown}`)]).toEqual([
+    200,
+    false,
+  ]);
+  const put = new Request(`http://localhost/file/x.txt?pass=${pass}`, { method: "PUT", body: "x" });
+  expect((await file(Object.assign(put, { params: { name: "x.txt" } }) as any)).status).toBe(403);
+  // another page of the same person's has a copy of its own, without what was written in this one's
+  const other = socket("foo");
+  const tried = (pageWs: typeof ws) => {
+    s.websocket.message(pageWs, JSON.stringify({ try: id, open: "notes" }));
+    s.websocket.message(pageWs, JSON.stringify({ try: id, close: "notes" }));
+    return heard().filter((m) => m.fields?.text === "tried").length;
+  };
+  expect([tried(other), tried(ws)]).toEqual([0, 1]);
+  s.websocket.close(other);
+  // its frame closed, its copy goes, and its pass opens nothing: opened again, what was written there is gone
+  say({ try: id, shut: 1 });
+  expect(await readFile(pass)).toBe(401);
+  expect(tried(ws)).toBe(0);
+  // written again, it is a new copy, with nothing of what was tried before
+  s.write(1, edit(id, { says: "a look, again" }));
   await settled();
-  expect(error).toHaveBeenCalledWith("trying an assembly, or telling what it did, failed:", expect.any(Error));
-  changed.mockRestore();
-  error.mockRestore();
+  say({ try: id, open: "notes" });
+  expect(heard().length).toBe(5);
+  say({ try: id, close: "notes" });
+  // another approved, it is a new copy too, of what is everyone's now
+  s.write(1, assembly({ "more.migration.sql": "insert into note (text) values ('approved')" }));
+  await settled();
+  s.write(1, edit(last().key, approve(1, last().version)));
+  await settled();
+  // once its frame is shut and tried again
+  say({ try: id, shut: 1 });
+  say({ try: id, open: "notes" });
+  expect(
+    heard()
+      .filter((m) => m.kind === "a-note")
+      .map((m) => m.fields.text),
+  ).toContain("approved");
+  say({ try: id, close: "notes" });
+  // one that fails on a copy says so in the frame
+  s.write(1, assembly({ "bad.migration.sql": "select * from nowhere" }));
+  await settled();
+  say({ try: last().key, open: "notes" });
+  expect(heard()).toEqual([
+    { try: last().key, doc: "notes", no: "bad.migration.sql: no such table: nowhere" },
+    { try: last().key, doc: "notes", opened: 1 },
+  ]);
   s.write(1, edit(last().key, null));
   await settled();
+  s.write(1, edit(id, null));
+  await settled();
+  // the page gone, its copy goes too
+  s.websocket.close(ws);
+  // and the frame's script is served as a browser ES module from `/_catboat/frame.js`
+  const frameReq = Object.assign(new Request("http://localhost/_catboat/frame.js"), { params: { name: "frame.js" } });
+  const script = await (await routes["/_catboat/:name"](frameReq as never)).text();
+  expect(script).toContain("postMessage");
 });
 
-test("served strips reference chrome and prose links while preserving code and failing loudly on drift (todo 257)", () => {
+test("a trial that can't be kept says so, and the server goes on", async () => {
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  const full = new Error("the disk is full");
+  const mutate = spyOn(s.store as SqliteDocStore, "mutate").mockRejectedValueOnce(full);
+  s.write(1, assembly({ "z.css": "p {}" }));
+  await until(() => error.mock.calls.length > 0, "what failed, said");
+  expect(error).toHaveBeenCalledWith("trying an assembly, or telling what it did, failed:", full);
+  mutate.mockRestore();
+  error.mockRestore();
+  // the next change tries it again
+  s.write(1, assembly({ "y.css": "p {}" }));
+  await settled();
+  expect(read(1, "assemblies").map((t) => t.fails)).toEqual([0, 0]);
+  for (const { key } of read(1, "assemblies")) s.write(1, edit(key, null));
+  await settled();
+});
+
+test("served strips reference chrome and prose links while preserving code and failing loudly on drift", () => {
   const sample = [
     "---",
     "name: demo",
@@ -818,7 +824,7 @@ test("served strips reference chrome and prose links while preserving code and f
   expect(served(sample, "demo")).toBe(
     "# Title\n\n## One\n\nSee Wiki, Diagram, `catboat/thing` and `[inline](https://keep.test)`.\n\n```md\n[fenced](https://keep.test)\n```\n\n~~~md\n[tilde-fenced](https://keep.test)\n~~~",
   );
-  // Real bundled MCP references contain zero leftover Contents, wrapped repo lines, or prose markdown links (review 075).
+  // Real bundled MCP references contain zero leftover Contents, wrapped repo lines, or prose markdown links.
   for (const [name, text] of Object.entries(assemblies.words.named)) {
     const prose = text
       .split(/```[\s\S]*?```/g)
@@ -836,4 +842,12 @@ test("served strips reference chrome and prose links while preserving code and f
   expect(() => served("## Contents (extra)\n", "demo")).toThrow("demo: unstripped ## Contents");
   expect(() => served("In catboat's repository note.\n", "demo")).toThrow("demo: unstripped repository paragraph");
   expect(() => served("Bad [link](https://example.com/a(b)c\n", "demo")).toThrow("demo: unstripped markdown link");
+});
+
+test("an app with an `assembly` table of its own takes assemblies up later, and keeps its rows", () => {
+  const own = new Database(":memory:");
+  own.run(`create table assembly (id integer primary key, part text); insert into assembly (part) values ('hinge')`);
+  members(own, assemblies(own, "").sql, { root: "foo" });
+  expect(own.query(`select part from assembly`).all()).toEqual([{ part: "hinge" }]);
+  own.close();
 });

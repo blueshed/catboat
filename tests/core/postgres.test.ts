@@ -4,8 +4,9 @@ import { randomBytes } from "node:crypto";
 import { SQL } from "bun";
 
 import type { SignIn } from "../../src/sign-in.ts";
-import { asyncHooks, No, Unchanged } from "../../src/store.ts";
+import { hooksOf, No, Unchanged } from "../../src/store.ts";
 import { until } from "../until.ts";
+import { write } from "../write.ts";
 
 const PG_URL = process.env.POSTGRES_URL ?? "";
 
@@ -306,13 +307,11 @@ test.if(!!PG_URL)(
         expect((addedItem.fields as { text: string }).text).toBe("Oat milk");
         expect(await annWs.next()).toEqual({ doc: "list/1", done: 2 });
 
-        // Verify holdsAsync and calledAsync over nested JSONB + sorted DocStore.read()!
+        // Verify holdsAsync and calledAsync over nested JSONB, and a sorted doc read once
         expect(await started.s.holdsAsync(1, "list/1", fileRef)).toBe(true);
         expect(await started.s.holdsAsync(1, "list/1", "file:missing")).toBe(false);
         expect(await started.s.calledAsync(1, "list/1", fileRef)).toBe("carton.png");
-        const directRead = await started.store.read(1, "list/1");
-        expect(directRead.things.length).toBe(2);
-        expect(directRead.rev).not.toBe("0");
+        expect((await started.s.readAsync(1, "list/1")).length).toBe(2);
 
         // Verify SSR fills <catboat-doc> with real Postgres data and matching rev!
         const ssrHtml = await (await fetch(srv.url.toString(), { headers: { cookie } })).text();
@@ -593,6 +592,8 @@ test.if(!!PG_URL)(
 test.if(!!PG_URL)(
   "PostgresDocStore: isolated trial_<id> schemas, Preview, and transactional DDL approval across replicas",
   async () => {
+    const { rebuildPgDocsView } = await import("../../src/postgres-members.ts");
+    const { ownPg } = await import("../../src/postgres-sql.ts");
     const pg = await loadPg();
     await withSchema(async (sqlA, schema) => {
       const sqlB = new SQL(PG_URL, { connection: { idle_session_timeout: 0 }, max: 6 });
@@ -621,26 +622,24 @@ test.if(!!PG_URL)(
       `;
 
       // 1. Hardened `ownPg()` blocks DO blocks, set_config, role/search_path changes, cross-schema qualifiers, server I/O, and security definer!
-      expect(() => pg.ownPg("do $$ begin perform 1; end $$;")).toThrow("doesn't say `do`");
-      expect(() => pg.ownPg("set search_path to public;")).toThrow("doesn't say `set`");
+      expect(() => ownPg("do $$ begin perform 1; end $$;")).toThrow("doesn't say `do`");
+      expect(() => ownPg("set search_path to public;")).toThrow("doesn't say `set`");
       expect(() =>
-        pg.ownPg(
+        ownPg(
           "create function f() returns int language sql as $$ -- comment\n select set_config('search_path','public',true); select 1; $$;",
         ),
       ).toThrow("set_config");
+      expect(() => ownPg("create function f() returns void language plpgsql as $$ begin reset role; end $$;")).toThrow(
+        "change roles",
+      );
       expect(() =>
-        pg.ownPg("create function f() returns void language plpgsql as $$ begin reset role; end $$;"),
-      ).toThrow("change roles");
-      expect(() =>
-        pg.ownPg(
-          "create function f() returns void language plpgsql as $$ begin set local search_path to public; end $$;",
-        ),
+        ownPg("create function f() returns void language plpgsql as $$ begin set local search_path to public; end $$;"),
       ).toThrow("change `search_path`");
-      expect(() => pg.ownPg("select pg_read_file('/etc/passwd');")).toThrow("doesn't name `pg_read_file`");
-      expect(() => pg.ownPg(`delete from "${schema}".member;`, [schema])).toThrow("doesn't name another schema");
-      expect(() => pg.ownPg("select * from public.member;")).toThrow("doesn't name another schema");
+      expect(() => ownPg("select pg_read_file('/etc/passwd');")).toThrow("doesn't name `pg_read_file`");
+      expect(() => ownPg(`delete from "${schema}".member;`, [schema])).toThrow("doesn't name another schema");
+      expect(() => ownPg("select * from public.member;")).toThrow("doesn't name another schema");
       expect(() =>
-        pg.ownPg("create function evil() returns int security definer language sql as $$ select 1 $$;"),
+        ownPg("create function evil() returns int security definer language sql as $$ select 1 $$;"),
       ).toThrow("security definer");
 
       // 2. Concurrent writes serialize via advisory lock with zero lost updates & zero pool deadlock on a tiny pool (`max: 3`)!
@@ -650,13 +649,18 @@ test.if(!!PG_URL)(
         const smallCat = catboat(smallStore, "trial-secret");
         const smallSrv = Bun.serve({ port: 0, routes: smallCat.routes, websocket: smallCat.websocket });
         try {
-          // 12 simultaneous writes to different JSON keys on the same item through a 3-connection pool!
+          // 12 simultaneous writes to different JSON keys on the same item through a 3-connection pool, by an agent,
+          // whose link is asked for again as each is kept
+          await smallCat.writeAsync(1, { doc: "members", kind: "a-link", fields: { name: "Bot" } });
+          const its = (await smallCat.readAsync(1, "members")).find((t) => t.kind === "a-link")!;
+          const link = (its.fields as { path: string }).path.split("/").at(-1)!;
+          const bot = (await smallCat.whoAsync(link, true))!;
           const writes = Array.from({ length: 12 }, (_, idx) =>
             smallCat.writeAsync(
-              1,
+              bot,
               { doc: "list/1", kind: "an-item", key: 1, fields: { meta: { [`k${idx}`]: idx } } },
               undefined,
-              async (tx) => String(await smallCat.whoAsync("ann-trial", false, tx)) === "1",
+              link,
             ),
           );
           await Promise.all(writes);
@@ -703,7 +707,7 @@ test.if(!!PG_URL)(
             create view doc_simplero (who, doc, kind, key, fields) as
             select '1'::text, 'simplero'::text, 'a-ro'::text, id, jsonb_build_object('label', label) from simple_ro
           `);
-          await pg.rebuildPgDocsView(tx, schema);
+          await rebuildPgDocsView(tx, schema);
         },
         { ddl: true },
       );
@@ -721,7 +725,7 @@ test.if(!!PG_URL)(
       const srvB = Bun.serve({ port: 0, routes: sB.routes, websocket: sB.websocket });
       try {
         // Verify `joinAsync` captures `gen` before `await wholeAsync` and catches up even when it's the first socket to open a view!
-        const hooksB = asyncHooks(sB.store)!;
+        const hooksB = hooksOf(sB.store)!;
         const origAsk = hooksB.ask.bind(hooksB);
         let injected = false;
         hooksB.ask = async (...args) => {
@@ -772,7 +776,7 @@ test.if(!!PG_URL)(
                 jsonb_build_object('text', i.text, 'done', i.done, 'meta', i.meta, 'aisle', i.aisle), 10 + i.id
               from asks a join sees s on s.who = a.member join item i on i.list = s.list;
             `);
-            await pg.rebuildPgDocsView(tx, schema);
+            await rebuildPgDocsView(tx, schema);
           },
           { ddl: true },
         );
@@ -796,94 +800,93 @@ test.if(!!PG_URL)(
 test.if(!!PG_URL)(
   "PostgresDocStore: hooks (around/recorded), int/jsonb/text typed views, UNNEST batching, guest links, SERIAL+trialRole, and guards",
   async () => {
+    const { rebuildPgDocsView } = await import("../../src/postgres-members.ts");
+    const { ownPg } = await import("../../src/postgres-sql.ts");
+    const { analyzePgPlan, pgRefusal } = await import("../../src/postgres-store.ts");
+    const { cloneTrialSchema, dropTrialSchema, makeTrialSchemaName, sweepTrialSchemas } =
+      await import("../../src/postgres-trial.ts");
     const pg = await loadPg();
     const { catboat } = await import("../../src/catboat.ts");
 
     // Pure helper guards: checkIdent, ownPg (comments, nested comments, E-strings, dollar-quotes, barred pairs/bodies, schema qualifiers), pgRefusal, analyzePgPlan.
-    expect(() => pg.ownPg("select 'unclosed")).toThrow("unclosed quote");
-    expect(() => pg.ownPg("select /* unclosed")).toThrow("unclosed comment");
-    expect(() => pg.ownPg("select /* outer /* inner */ still open")).toThrow("unclosed comment");
-    expect(() => pg.ownPg("select $tag$ unclosed")).toThrow("unclosed dollar-quoted");
-    expect(() => pg.ownPg("create role attacker;")).toThrow("doesn't say `create role`");
-    expect(() => pg.ownPg("insert into item (text) values ('x'); end; select 1;")).toThrow("doesn't say `end`");
-    expect(() => pg.ownPg("abort;")).toThrow("doesn't say `abort`");
-    expect(() => pg.ownPg("start transaction;")).toThrow("doesn't say `start`");
-    expect(() => pg.ownPg("select * from ts_stat('select to_tsvector(name) from public.member');")).toThrow(
+    expect(() => ownPg("select 'unclosed")).toThrow("unclosed quote");
+    expect(() => ownPg("select /* unclosed")).toThrow("unclosed comment");
+    expect(() => ownPg("select /* outer /* inner */ still open")).toThrow("unclosed comment");
+    expect(() => ownPg("select $tag$ unclosed")).toThrow("unclosed dollar-quoted");
+    expect(() => ownPg("create role attacker;")).toThrow("doesn't say `create role`");
+    expect(() => ownPg("insert into item (text) values ('x'); end; select 1;")).toThrow("doesn't say `end`");
+    expect(() => ownPg("abort;")).toThrow("doesn't say `abort`");
+    expect(() => ownPg("start transaction;")).toThrow("doesn't say `start`");
+    expect(() => ownPg("select * from ts_stat('select to_tsvector(name) from public.member');")).toThrow(
       "SQL written in a string",
     );
-    expect(() => pg.ownPg("select E'ok\\''; delete from public.member; --'")).toThrow("another schema");
+    expect(() => ownPg("select E'ok\\''; delete from public.member; --'")).toThrow("another schema");
     expect(() =>
-      pg.ownPg("create function f() returns void language plpgsql as $$ begin execute 'select 1'; end; $$;"),
+      ownPg("create function f() returns void language plpgsql as $$ begin execute 'select 1'; end; $$;"),
     ).toThrow("dynamic `execute`");
     expect(() =>
-      pg.ownPg("create function g() returns void language plpgsql as 'begin perform pg_advisory_lock(1); end';"),
+      ownPg("create function g() returns void language plpgsql as 'begin perform pg_advisory_lock(1); end';"),
     ).toThrow("not single quotes");
     expect(() =>
-      pg.ownPg("create function g() returns void language plpgsql as E'begin perform pg_advisory_lock(1); end';"),
+      ownPg("create function g() returns void language plpgsql as E'begin perform pg_advisory_lock(1); end';"),
     ).toThrow("not single quotes");
-    expect(() => pg.ownPg("create table t (a$x$ int); delete from public.member; select a$x$ from t;")).toThrow(
+    expect(() => ownPg("create table t (a$x$ int); delete from public.member; select a$x$ from t;")).toThrow(
       "another schema",
     );
     expect(() =>
-      pg.ownPg(
+      ownPg(
         "create function f() returns void language plpgsql as $o$ declare a$x$ int; begin perform pg_advisory_lock(1); a$x$ := 1; end; $o$;",
       ),
     ).toThrow("`pg_advisory_lock`");
     expect(() =>
-      pg.ownPg(
+      ownPg(
         "create function f() returns void language plpgsql as $o$ begin create function g() returns void language plpgsql as $i$ begin end; $i$; end; $o$;",
       ),
     ).toThrow("functions don't say `create`");
-    expect(() => pg.ownPg("select 1 as é$$; grant all on member to public; -- $$")).toThrow("doesn't say `grant`");
+    expect(() => ownPg("select 1 as é$$; grant all on member to public; -- $$")).toThrow("doesn't say `grant`");
     expect(() =>
-      pg.ownPg("create function f() returns void language plpgsql as $é$ begin perform pg_advisory_lock(1); end; $é$;"),
+      ownPg("create function f() returns void language plpgsql as $é$ begin perform pg_advisory_lock(1); end; $é$;"),
     ).toThrow("`pg_advisory_lock`");
-    expect(() => pg.ownPg("select $é$'$; delete from public.member; --'")).toThrow("unclosed dollar-quoted");
-    expect(() => pg.ownPg("select éE'foo\\'; delete from public.member; --")).toThrow("another schema");
+    expect(() => ownPg("select $é$'$; delete from public.member; --'")).toThrow("unclosed dollar-quoted");
+    expect(() => ownPg("select éE'foo\\'; delete from public.member; --")).toThrow("another schema");
     expect(() =>
-      pg.ownPg(
-        "create function f() returns void language plpgsql as $$ begin grant select on member to public; end; $$;",
-      ),
+      ownPg("create function f() returns void language plpgsql as $$ begin grant select on member to public; end; $$;"),
     ).toThrow("doesn't say `grant`");
-    expect(() => pg.ownPg("create function f() returns void language sql as $$ lock table member; $$;")).toThrow(
+    expect(() => ownPg("create function f() returns void language sql as $$ lock table member; $$;")).toThrow(
       "doesn't say `lock`",
     );
-    expect(() => pg.ownPg(`select * from U&"\\0070ublic".member;`)).toThrow("unicode-escaped");
-    expect(() => pg.ownPg(`select U&'\\0070';`)).toThrow("unicode-escaped");
-    expect(() => pg.ownPg("alter table item set schema public;")).toThrow("move objects between schemas");
-    expect(() => pg.ownPg("create function f() returns void language internal as $$pg_terminate_backend$$;")).toThrow(
+    expect(() => ownPg(`select * from U&"\\0070ublic".member;`)).toThrow("unicode-escaped");
+    expect(() => ownPg(`select U&'\\0070';`)).toThrow("unicode-escaped");
+    expect(() => ownPg("alter table item set schema public;")).toThrow("move objects between schemas");
+    expect(() => ownPg("create function f() returns void language internal as $$pg_terminate_backend$$;")).toThrow(
       "`sql` or `plpgsql` alone",
     );
-    expect(() => pg.ownPg("create function f() returns void language 'c' as $$x$$;")).toThrow(
-      "`sql` or `plpgsql` alone",
-    );
-    expect(() => pg.ownPg("select pg_advisory_lock(1);")).toThrow("`pg_advisory_lock`");
-    expect(() => pg.ownPg("select pg_terminate_backend(1);")).toThrow("`pg_terminate_backend`");
-    expect(() => pg.ownPg("select pg_notify('catboat_public', '*');")).toThrow("`pg_notify`");
-    expect(() => pg.ownPg("select query_to_xml('select 1', true, true, '');")).toThrow("written in a string");
-    expect(() => pg.ownPg("create function f() returns void language plpgsql as $$ begin notify ch; end; $$;")).toThrow(
+    expect(() => ownPg("create function f() returns void language 'c' as $$x$$;")).toThrow("`sql` or `plpgsql` alone");
+    expect(() => ownPg("select pg_advisory_lock(1);")).toThrow("`pg_advisory_lock`");
+    expect(() => ownPg("select pg_terminate_backend(1);")).toThrow("`pg_terminate_backend`");
+    expect(() => ownPg("select pg_notify('catboat_public', '*');")).toThrow("`pg_notify`");
+    expect(() => ownPg("select query_to_xml('select 1', true, true, '');")).toThrow("written in a string");
+    expect(() => ownPg("create function f() returns void language plpgsql as $$ begin notify ch; end; $$;")).toThrow(
       "notifications",
     );
-    expect(() => pg.ownPg("select * from other.member;", ["other"])).toThrow("another schema");
-    expect(() => pg.ownPg("select * from a, other.b;", ["other"])).toThrow("another schema");
+    expect(() => ownPg("select * from other.member;", ["other"])).toThrow("another schema");
+    expect(() => ownPg("select * from a, other.b;", ["other"])).toThrow("another schema");
     expect(() =>
-      pg.ownPg("create trigger t instead of insert on other.doc_x for each row execute function f();", ["other"]),
+      ownPg("create trigger t instead of insert on other.doc_x for each row execute function f();", ["other"]),
     ).toThrow("another schema");
-    expect(() => pg.ownPg("create index idx on other.item (id);", ["other"])).toThrow("another schema");
-    expect(() => pg.ownPg("select other.fn(1);", ["other"])).toThrow("another schema");
-    expect(() => pg.ownPg("select * from information_schema.tables;")).toThrow("another schema");
-    expect(() => pg.ownPg("select * from trial_bg_123.member;")).toThrow("another schema");
+    expect(() => ownPg("create index idx on other.item (id);", ["other"])).toThrow("another schema");
+    expect(() => ownPg("select other.fn(1);", ["other"])).toThrow("another schema");
+    expect(() => ownPg("select * from information_schema.tables;")).toThrow("another schema");
+    expect(() => ownPg("select * from trial_bg_123.member;")).toThrow("another schema");
     expect(
-      pg.ownPg(
+      ownPg(
         "-- line comment\n/* nested /* block */ comment */ create function f(a int) returns text language plpgsql as $$ begin return $x$ok$x$ || $1::text; end; $$; create trigger t instead of insert on doc_x for each row execute function f();",
       ),
     ).toContain("execute function");
-    expect(pg.pgRefusal(new No("custom refusal"))).toBe("custom refusal");
+    expect(pgRefusal(new No("custom refusal"))).toBe("custom refusal");
     expect(
-      pg.analyzePgPlan(
-        [{ Plan: { "Node Type": "Seq Scan", "Relation Name": "t", Filter: "clock_timestamp() > x" } }],
-        "",
-      ).clock,
+      analyzePgPlan([{ Plan: { "Node Type": "Seq Scan", "Relation Name": "t", Filter: "clock_timestamp() > x" } }], "")
+        .clock,
     ).toBe(true);
 
     await withSchema(async (sql, schema) => {
@@ -894,8 +897,8 @@ test.if(!!PG_URL)(
       // Empty root throws.
       await expect(pg.postgresMembers(sql, "", { schema, root: "   " })).rejects.toThrow("ROOT_TOKEN is required");
       await expect(pg.openPostgresDocStore(sql, { schema: "BAD-SCHEMA" })).rejects.toThrow("lowercase SQL identifier");
-      await expect(pg.cloneTrialSchema(sql, schema, "not_a_trial")).rejects.toThrow("must start with trial_");
-      await expect(pg.dropTrialSchema(sql, schema)).rejects.toThrow("refusing to drop non-trial schema");
+      await expect(cloneTrialSchema(sql, schema, "not_a_trial")).rejects.toThrow("must start with trial_");
+      await expect(dropTrialSchema(sql, schema)).rejects.toThrow("refusing to drop non-trial schema");
 
       // Multi-typed views: int who/key + text fields, jsonb who/key + jsonb fields, custom guest link, and a SERIAL table!
       const TYPED_TABLES = `
@@ -1025,26 +1028,25 @@ test.if(!!PG_URL)(
         expect(await s.whoAsync("guest-token-42")).toBeNull();
         expect(await s.hasAssembliesForAsync(1)).toBe(true);
         expect(await s.hasViewAsync("nonexistent")).toBe(false);
-        expect(await store.read(1, "nonexistent")).toEqual({ things: [], rev: "~0" });
-        expect(await store.read(1, "BAD!")).toEqual({ things: [], rev: "~0" });
-        expect(await store.who("r2", false)).toBe(1);
-        expect(await store.list(1)).toContain("members");
+        expect(await s.readAsync(1, "nonexistent")).toEqual([]);
+        expect(await s.readAsync(1, "BAD!")).toEqual([]);
+        expect(await s.listAsync(1)).toContain("members");
 
         // Rebuild docs view on an empty schema (0 doc_* views) creates an empty typed `docs` view.
         const emptySchema = freshSchema();
         try {
           await sql.unsafe(`create schema "${emptySchema}"`);
-          await pg.rebuildPgDocsView(sql, emptySchema);
+          await rebuildPgDocsView(sql, emptySchema);
           expect((await sql.unsafe(`select * from "${emptySchema}".docs`)) as unknown[]).toEqual([]);
         } finally {
           await sql.unsafe(`drop schema if exists "${emptySchema}" cascade`);
         }
 
         // Int-typed who/key + text-typed fields: add, update (merge patch), patch, holds/called, non-int no-op!
-        await store.write(1, { doc: "intbox/1", kind: "an-int", fields: { val: "file:abc" } });
-        await store.write(1, { doc: "intbox/2", kind: "an-int", fields: { val: "second" } });
-        await store.write(1, { doc: "intbox/1", kind: "an-int", key: 1, fields: { val: "file:abc" } });
-        await store.write(1, {
+        await write(store, { doc: "intbox/1", kind: "an-int", fields: { val: "file:abc" } });
+        await write(store, { doc: "intbox/2", kind: "an-int", fields: { val: "second" } });
+        await write(store, { doc: "intbox/1", kind: "an-int", key: 1, fields: { val: "file:abc" } });
+        await write(store, {
           doc: "intbox/1",
           kind: "an-int",
           key: 1,
@@ -1053,46 +1055,40 @@ test.if(!!PG_URL)(
         expect(await s.holdsAsync(1, "intbox/1", "file:xyz")).toBe(true);
         expect(await s.calledAsync(1, "intbox/1", "file:xyz")).toBe("intfile.txt");
         // Non-integer who/key on int-typed view cleanly returns empty / false / null / no-op.
-        expect(await store.read("not-an-int", "intbox/1")).toEqual({ things: [], rev: "~0" });
+        expect(await s.readAsync("not-an-int", "intbox/1")).toEqual([]);
         expect(await s.holdsAsync("not-an-int", "intbox/1", "file:xyz")).toBe(false);
         expect(await s.calledAsync("not-an-int", "intbox/1", "file:xyz")).toBeNull();
-        expect(await store.write("not-an-int", { doc: "intbox/1", kind: "an-int", fields: { val: "x" } })).toEqual({
-          changed: false,
-          touched: [],
-        });
-        expect(await store.write(1, { doc: "intbox/1", kind: "an-int", key: "bad", fields: { val: "x" } })).toEqual({
-          changed: false,
-          touched: [],
-        });
+        expect(await write(store, { doc: "intbox/1", kind: "an-int", fields: { val: "x" } }, "not-an-int")).toEqual([]);
+        expect(await write(store, { doc: "intbox/1", kind: "an-int", key: "bad", fields: { val: "x" } })).toEqual([]);
         // Same-value patch is a no-op; missing row patch is a no-op.
         expect(
-          await store.write(1, {
+          await write(store, {
             doc: "intbox/1",
             kind: "an-int",
             key: 1,
             patch: [{ op: "replace", path: "/val", value: "file:xyz" }],
           }),
-        ).toEqual({ changed: false, touched: [] });
+        ).toEqual([]);
         expect(
-          await store.write(1, {
+          await write(store, {
             doc: "intbox/1",
             kind: "an-int",
             key: 999,
             patch: [{ op: "replace", path: "/val", value: "x" }],
           }),
-        ).toEqual({ changed: false, touched: [] });
+        ).toEqual([]);
 
-        // Non-app store error (NOT NULL violation) rejects out of store.write instead of becoming `{ no }`.
-        await expect(store.write(1, { doc: "intbox/1", kind: "an-int", fields: {} })).rejects.toThrow();
+        // Non-app store error (NOT NULL violation) is thrown, not taken for a refusal.
+        await expect(write(store, { doc: "intbox/1", kind: "an-int", fields: {} })).rejects.toThrow();
 
-        // JSONB-typed who/key + text-typed key update + direct store.read() with rows + ownOps LRU eviction (>64 ops).
-        await store.write(1, { doc: "jbbox/a", kind: "a-jb", fields: { id: "a", tag: "file:jb1", name: "jb.png" } });
-        await store.write(1, { doc: "jbbox/b", kind: "a-jb", fields: { id: "b", tag: "file:jb2" } });
-        await store.write(1, { doc: "jbbox/a", kind: "a-jb", key: "a", fields: { tag: "file:jb1", extra: 1 } });
-        await store.write(1, { doc: "txtbox", kind: "a-txt", key: "a", fields: { tag: "file:jb1", extra: 2 } });
-        const readViaStore = await store.read(1, "jbbox/a");
-        expect(readViaStore.things).toHaveLength(1);
-        expect((readViaStore.things[0]!.fields as { extra: number }).extra).toBe(2);
+        // JSONB-typed who/key + text-typed key update + ownOps LRU eviction (>64 ops).
+        await write(store, { doc: "jbbox/a", kind: "a-jb", fields: { id: "a", tag: "file:jb1", name: "jb.png" } });
+        await write(store, { doc: "jbbox/b", kind: "a-jb", fields: { id: "b", tag: "file:jb2" } });
+        await write(store, { doc: "jbbox/a", kind: "a-jb", key: "a", fields: { tag: "file:jb1", extra: 1 } });
+        await write(store, { doc: "txtbox", kind: "a-txt", key: "a", fields: { tag: "file:jb1", extra: 2 } });
+        const [jb, ...more] = await s.readAsync(1, "jbbox/a");
+        expect(more).toEqual([]);
+        expect((jb!.fields as { extra: number }).extra).toBe(2);
         expect(await s.holdsAsync(1, "jbbox/a", "file:jb1")).toBe(true);
         expect(await s.calledAsync(1, "jbbox/a", "file:jb1")).toBe("jb.png");
         for (let i = 0; i < 66; i++) {
@@ -1154,7 +1150,7 @@ test.if(!!PG_URL)(
         }
 
         // Presence heartbeat + own link replacement follow (`ownToken`) + close while socket still present!
-        await store.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
+        await write(store, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
         const bobRow = (await s.readAsync(1, "members")).find((t) => (t.fields as { name: string }).name === "Bob")!;
         const bobTok = (bobRow.fields as { path: string }).path.slice(4);
         const srvH = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
@@ -1195,7 +1191,7 @@ test.if(!!PG_URL)(
                     'nested', jsonb_build_object('arr', jsonb_build_array('?link=' || (select token from catboat_link where member = 1 and label is null limit 1)))
                   );
               `);
-              await pg.rebuildPgDocsView(tx, schema);
+              await rebuildPgDocsView(tx, schema);
             },
             { ddl: true },
           );
@@ -1260,11 +1256,11 @@ test.if(!!PG_URL)(
           // Test `cloneTrialSchema` ownership transfer to `trialRole` + `serial` sequence sync + `sweepTrialSchemas`!
           const roleName = `cb_role_${randomBytes(4).toString("hex")}`;
           await sql.unsafe(`create role "${roleName}" nologin`);
-          const oldBg = pg.makeTrialSchemaName("bg", Date.now() - 60 * 60_000);
-          const freshPv = pg.makeTrialSchemaName("pv", Date.now());
+          const oldBg = makeTrialSchemaName("bg", Date.now() - 60 * 60_000);
+          const freshPv = makeTrialSchemaName("pv", Date.now());
           try {
-            await pg.cloneTrialSchema(sql, schema, oldBg, { trialRole: roleName });
-            await pg.cloneTrialSchema(sql, schema, freshPv, { trialRole: roleName });
+            await cloneTrialSchema(sql, schema, oldBg, { trialRole: roleName });
+            await cloneTrialSchema(sql, schema, freshPv, { trialRole: roleName });
             // Verify generated column copied & serial sequence synced cleanly!
             await sql.begin(async (tx) => {
               await tx.unsafe(`set local role "${roleName}"`);
@@ -1280,23 +1276,23 @@ test.if(!!PG_URL)(
                 { id: 2, a: 5, b: 10 },
               ]);
             });
-            // `sweepTrialSchemas` drops expired `oldBg` while preserving active/fresh `freshPv`!
-            const dropped = await pg.sweepTrialSchemas(sql, { active: new Set([freshPv]) });
+            // `sweepTrialSchemas` drops expired `oldBg` while preserving fresh `freshPv`!
+            const dropped = await sweepTrialSchemas(sql);
             expect(dropped).toContain(oldBg);
             expect(dropped).not.toContain(freshPv);
-            expect(await pg.sweepTrialSchemas(sql)).toEqual([]);
-            await pg.dropTrialSchema(sql, freshPv);
+            expect(await sweepTrialSchemas(sql)).toEqual([]);
+            await dropTrialSchema(sql, freshPv);
 
             // Presence error logging path when DB connection closes while store is open.
             const sqlErr = new SQL(PG_URL);
             const storeErr = await pg.openPostgresDocStore(sqlErr, { schema, listen: false });
             await sqlErr.close();
-            const hooksErr = asyncHooks(storeErr)!;
+            const hooksErr = hooksOf(storeErr)!;
             await hooksErr.present(1, true);
             await storeErr.close();
           } finally {
-            await pg.dropTrialSchema(sql, oldBg).catch(() => {});
-            await pg.dropTrialSchema(sql, freshPv).catch(() => {});
+            await dropTrialSchema(sql, oldBg).catch(() => {});
+            await dropTrialSchema(sql, freshPv).catch(() => {});
             await sql.unsafe(`drop role if exists "${roleName}"`).catch(() => {});
           }
         } finally {

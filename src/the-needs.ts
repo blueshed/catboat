@@ -1,16 +1,9 @@
-// What the app's assemblies need of the member's compute, as one element a page places and opens (`show()`): a panel
-// of its own over the page, reading and writing the member's `needs` doc (`src/needs.sql`). Each need says what it is
-// and whether it is set up; one that isn't is set up as the assembly says it, or, a cell (or the cell a source feeds)
-// another member shares, used from theirs, each by a button and only then; Set up the rest sets up, as the app says
-// them, those still to set up that aren't optional, in order, and then offers the same for the optional. One the member
-// has otherwise than the app now says it (a later assembly changed its formula, or they did) is offered as the app says
-// it, to take or leave; and one the app needs shared with everyone, and theirs isn't, is offered to be. A source says
-// what it does: where it reaches, with which credential, and when (`src/source-says.ts`). What an app since taken away
-// left, cells and sources nothing needs now, is listed last, to be taken away together, once a dialog has asked, or
-// kept. A credential is given by the member, never set up here: its button asks for it (a bubbling `credential` event,
-// `{ name, host, header, query }`), and the page opens Credentials with all but its value filled in (`the-credentials`,
-// `give()`). Blank opens it from the avatar's panel (`the-members`, `slot="mine"`), and a page that needs some may open
-// it too.
+// What the app's assemblies need of the member's compute, as one element a page places and opens (`show()`): a panel over
+// the page, reading and writing the member's `needs` doc (`src/needs.sql`), whose needs are each set up by a button and
+// only then: as the app says it, or from another member's who shares theirs. One the member has otherwise than the app
+// says is offered as the app says it, to take or leave. What an app since taken away left is listed last, to be taken away
+// together, once a dialog has asked. A credential is the member's to give: its button asks for it (a bubbling
+// `credential` event), and the page opens Credentials with all but its value filled in (`the-credentials`, `give()`).
 //
 //   <the-needs id="needs"></the-needs>
 //   <button slot="mine" onclick="needs.show()">Needs</button>

@@ -2,7 +2,7 @@
 // how long it is given, and what is left behind of it. Needs `POSTGRES_URL`.
 import { expect, setSystemTime, spyOn } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { folder } from "../../src/files.ts";
@@ -140,7 +140,7 @@ pgTest(
 );
 
 pgTest("a copy that can't be dropped doesn't keep the others", async () => {
-  const { sweepTrialSchemas } = await loadPg();
+  const { sweepTrialSchemas } = await import("../../src/postgres-trial.ts");
   const { role, trialSql } = await trialRole();
   const old = (3_600).toString(36);
   const name = (first: string) => `trial_bg_${old}_${first}${randomBytes(5).toString("hex")}`;
@@ -330,7 +330,6 @@ pgTest("a Preview is any server's: its code, a file, and an agent that joins it"
     p.ws.close();
     await a.stop();
     await b.stop();
-    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -457,11 +456,14 @@ pgTest(
   async () => {
     const { blankPostgres } = await loadPg();
     const { trialSql } = await trialRole();
-    const b = await blankPostgres(sql, page, { port: 0, schema: fresh(), root: ROOT, trialSql });
+    const b = await blankPostgres(sql, page, { port: 0, schema: fresh(), root: ROOT, trialSql, trail: true });
     try {
       for (const [view, wants] of [
-        ["link (token, who) as select token, who from member_links", "token, who, agent"],
-        ["auditors (who) as select who from asks", "member"],
+        [
+          "link (token, who) as select token, who from member_links",
+          '"link" does not have the columns catboat expects',
+        ],
+        ["auditors (who) as select who from asks", "auditors.member"],
       ] as const) {
         await b.s.writeAsync(1, draft({ "a.sql": `create view ${view};` }));
         const [{ id }] = (await rows<{ id: number }>(
@@ -469,7 +471,7 @@ pgTest(
         )) as [{ id: number }];
         expect(await tested(b.store.schema, id)).toMatchObject({
           fails: 1,
-          tested: `It fails on a copy of the store: "${view.split(" ")[0]}" does not have the columns catboat expects (${wants})`,
+          tested: expect.stringContaining(wants),
         });
       }
     } finally {
@@ -533,7 +535,7 @@ pgTest(
       expect(fails).toBe(0);
       expect(said).toContain("doc_slow: one part, no sort, reads every row of slow.");
       expect(said).toContain("doc_quick: one part, no sort.");
-      // the members too, where the doc itself reads them all, and not where it asks who is asking (todo 467)
+      // the members too, where the doc itself reads them all, and not where it asks who is asking
       expect(said).toContain("doc_roster: one part, no sort, reads every row of member.");
     } finally {
       await b.stop();

@@ -13,11 +13,10 @@ export type Beside = Record<string, { list: string; row: string }>;
 export function mark() {
   const doc = document.body.dataset.doc ?? location.hash.slice(2);
   const route = document.body.dataset.route ?? "";
-  for (const a of document.querySelectorAll<HTMLAnchorElement>("nav a")) {
-    const here = a.getAttribute("href") === `#/${doc}` || (a.dataset.to ?? "").split(" ").includes(route);
-    if (here) a.setAttribute("aria-current", "page");
+  const here = `[href="#/${CSS.escape(doc)}"], [data-to~="${CSS.escape(route)}"]`;
+  for (const a of document.querySelectorAll("nav a"))
+    if (a.matches(here)) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
-  }
 }
 
 export type RouteOptions = {

@@ -2,19 +2,13 @@
 // approved, and opened at /dungeon in happy-dom against the real server: a calling chosen, a step by a key and by the
 // pad, a door opened by stepping into it, a key typed in a field left to the field, a roll, a whisper, and beginning
 // again asked in the page's own dialog. Its rules are walked in `patterns.test.ts`.
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-
-import { folder } from "catboat/files";
+import { beforeAll, expect, test } from "bun:test";
 
 import { write } from "../../examples/assemblies/patterns.ts";
-import { blank } from "../../examples/blank/server.ts";
-import { browser, enter, leave, part, states, type, until } from "../dom.ts";
+import { part, states, type, until } from "../dom.ts";
+import { opened, started } from "./started.ts";
 
-const dir = `${tmpdir()}/catboat-blank-dungeon-${process.pid}`;
-const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
-const at = `http://localhost:${server.port}`;
+const { s, at, door, approved } = started("dungeon");
 const $ = (q: string) => document.querySelector(q) as HTMLElement;
 /** My hero on the board, and where it stands. */
 const me = () => $(`#board a-piece[data-mine="1"]`);
@@ -25,28 +19,12 @@ const key = (name: string, from: EventTarget = window) =>
 const tale = () => [...document.querySelectorAll("#tale > a-line")].map((l) => l.getAttribute("data-text"));
 
 beforeAll(async () => {
-  const told = await write(`${at}${writer}`, "dungeon");
-  const { key } = (JSON.parse(told) as { key: number }[])[0]!;
-  await until(() => db.query(`select 1 from catboat_assembly where id = ? and tested is not null`).get(key), "tested");
-  // approved by the first member, as a person approves it on their page
-  s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approve: { draft: 1, version: 0 } } });
-  s.close(1, ["assemblies"]);
+  await approved(await write(door, "dungeon"));
   s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Peter" } });
 
-  browser.link = "foo";
-  enter(`${at}/dungeon`);
-  const html = await (await fetch(`${at}/dungeon`, { headers: { cookie: "link=foo" } })).text();
-  document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("</body>"));
-  await import("../../examples/blank/page.ts");
+  await opened(`${at}/dungeon`);
   await until(() => $("#hero > my-hero")?.shadowRoot, "who am I");
   await until(() => [...document.querySelectorAll("catboat-doc")].every((d) => states.get(d)?.has("in")), "its docs");
-});
-afterAll(async () => {
-  await leave();
-  await server.stop(true);
-  db.close();
-  rmSync(dir, { recursive: true, force: true });
-  for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
 });
 
 test("before I step in, the callings to choose from, and nothing on the board; one chosen, I am at the stairs", async () => {

@@ -122,7 +122,7 @@ test("the store closed with many docs still behind, what was to tell them later 
   expect(jest.getTimerCount()).toBe(0);
 });
 
-// review 025: a view remade with fewer parts, or taken away, while docs of it are behind
+// a view remade with fewer parts, or taken away, while docs of it are behind
 test("a view remade smaller, or taken away, while many docs of it are behind: each is told what it reads now", async () => {
   const { db, s } = start(":memory:", 40);
   db.run(`create view doc_two (who, doc, kind, key, fields) as

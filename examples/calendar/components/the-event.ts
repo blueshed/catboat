@@ -1,4 +1,6 @@
-import { asks, define, template, text, Thing } from "catboat/thing";
+import { asks, define, template, Thing } from "catboat/thing";
+
+import { choices } from "../../choices.ts";
 
 const display = template(
   `<form part="form">` +
@@ -12,59 +14,39 @@ const display = template(
     `</form>${asks("Delete this event?", "Delete")}`,
 );
 
-/** Single event editor (`event/<id>`): moving `starts`/`ends` updates every open tab window live. */
+/** An open event: its form, and to be read alone where its calendar is only shared to be read. */
 export class TheEvent extends Thing {
+  readonly #form = this.$<HTMLFormElement>("form");
+
   constructor() {
     super(display);
-    this.$<HTMLFormElement>("form").addEventListener("submit", (e) => {
+    this.#form.addEventListener("submit", (e) => {
       e.preventDefault();
-      const data = new FormData(e.currentTarget as HTMLFormElement);
-      void this.write({
-        title: text(data, "title"),
-        calendar: Number(data.get("calendar")),
-        starts: text(data, "starts"),
-        ends: text(data, "ends"),
-        location: text(data, "location"),
-        notes: text(data, "notes"),
-      });
+      const { calendar, ...words } = Object.fromEntries(new FormData(this.#form));
+      void this.write({ ...words, calendar: Number(calendar) });
     });
   }
-  /** Populate calendar `<select>` options from visible editable calendars (re-called by `page.ts` when `#cals` updates). */
+  /** The calendars it may go in: those here that I may write in, and its own. The page asks this again as they change. */
   syncCalendars() {
+    const its = this.field("calendar")!;
+    const cals = [...document.querySelectorAll<HTMLElement>("#cals > a-calendar")]
+      .map((cal) => ({ id: cal.getAttribute("key")!, name: cal.dataset.name!, mine: cal.dataset.can_edit === "1" }))
+      .filter((cal) => cal.mine || cal.id === its)
+      .map((cal): [string, string] => [cal.id, cal.name]);
     const select = this.$<HTMLSelectElement>("calendar");
-    const current = this.field("calendar") ?? "";
-    const cals = [...document.querySelectorAll("#cals > a-calendar")];
-    const items = cals.length
-      ? cals.map((el) => ({
-          id: el.getAttribute("key") ?? "",
-          name: el.getAttribute("data-name") ?? "",
-          canEdit: el.getAttribute("data-can_edit") === "1",
-        }))
-      : [{ id: current, name: this.field("calendar_name") ?? "", canEdit: this.yes("can_edit") }];
-    const sig = items.map((c) => `${c.id}:${c.name}:${c.canEdit}`).join("|");
-    if (select.dataset.sig !== sig) {
-      select.dataset.sig = sig;
-      const was = select.value;
-      select.replaceChildren(
-        ...items
-          .filter((c) => c.canEdit || c.id === current)
-          .map((c) => Object.assign(document.createElement("option"), { value: c.id, textContent: c.name })),
-      );
-      select.value = was;
-    }
-    this.fillIn(select, current);
+    // before they have come, its own says its name itself
+    choices(select, cals.length ? cals : [[its, this.field("calendar_name")!]]);
+    this.fillIn(select, its);
   }
   render() {
-    const editable = this.yes("can_edit");
-    this.fillIn(this.$<HTMLInputElement>("title"), this.field("title") ?? "");
-    this.fillIn(this.$<HTMLInputElement>("starts"), this.field("starts") ?? "");
-    this.fillIn(this.$<HTMLInputElement>("ends"), this.field("ends") ?? "");
-    this.fillIn(this.$<HTMLInputElement>("location"), this.field("location") ?? "");
-    this.fillIn(this.$<HTMLTextAreaElement>("notes"), this.field("notes") ?? "");
     this.syncCalendars();
-    for (const part of ["title", "calendar", "starts", "ends", "location", "notes", "action"] as const)
-      this.$<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>(part).disabled = !editable;
-    this.$("drop").hidden = !editable;
+    const mine = this.yes("can_edit");
+    for (const field of this.#form.querySelectorAll<HTMLInputElement>("[name]")) {
+      if (field.name !== "calendar") this.fillIn(field, this.field(field.name)!);
+      field.disabled = !mine;
+    }
+    this.$<HTMLButtonElement>("action").disabled = !mine;
+    this.$("drop").hidden = !mine;
   }
 }
 define("the-event", TheEvent);

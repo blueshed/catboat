@@ -1,6 +1,6 @@
 // Blank started as an app made from the template starts it (`catboat/blank/start`): its own folder, and a `main.ts` of
-// two lines. Its store and files are there, unless its settings say where (review 096, finding 6).
-import { afterAll, expect, test } from "bun:test";
+// two lines. Its store and files are there, unless its settings say where.
+import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -8,7 +8,6 @@ import { resolve } from "node:path";
 import { onPostgres, pgTest, POSTGRES_URL } from "../pg.ts";
 
 const dir = mkdtempSync(`${tmpdir()}/catboat-start-`);
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
 mkdirSync(`${dir}/node_modules`);
 symlinkSync(resolve(import.meta.dir, "../.."), `${dir}/node_modules/catboat`);
 await Bun.write(`${dir}/main.ts`, `import { start } from "catboat/blank/start";\nawait start(import.meta.dir);\n`);

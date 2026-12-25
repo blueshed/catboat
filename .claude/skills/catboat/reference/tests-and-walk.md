@@ -38,30 +38,26 @@ expect(() => write(suyama, "orders", "an-order", null, { customer: "NOONE" })).t
 5. `leave()` in `afterAll`.
 
 - Test what was asked, in its words: a write in the order is heard in its row beside it.
-- Compute on a page: start the server with `app(db, "", { compute: true })`; the page opens `cells` as any doc, and a
-  test writes Alice's as another page of hers would, `s.write(1, { doc: "cells", kind: "a-cell", fields })`.
-  `sockets.at(-1)!.close()` loses the page's socket.
-- Sources run on a clock the test moves (`Timers`, `tests/core/sources.test.ts`), and a fetch on a `Net` of the
-  test's (`src/credentials.ts`), so nothing waits or reaches the network. Its `fetch` is asked the address its
-  `lookup` answered, with the name as the `Host` header and `tls.serverName`.
+- `sockets.at(-1)!.close()` loses the page's socket.
+- Compute: the page opens `cells` as any doc, and a test writes a member's as another page of theirs would,
+  `s.write(1, { doc: "cells", kind: "a-cell", fields })`. Give `compute` a clock that the test moves (`Timers`,
+  `tests/core/sources.test.ts`) and a `Net` of its own (`src/credentials.ts`), so that nothing waits or reaches the network.
+  That `fetch` is asked for the address its `lookup` answered, with the name in the `Host` header and `tls.serverName`.
 - happy-dom has no popover, so mock `hidePopover`. Set `part` by its attribute, because happy-dom has no `a.part`.
   `tests/dom.ts` already gives elements their states (`:state`).
 
 ## The gate
 
-`bun run verify` checks the format and the types, and runs the tests, which must reach every line and function of
-what runs. An example's tests cover all of it. When touching PostgreSQL code (`src/postgres*.ts`), also run
-`POSTGRES_URL=postgres://… bun run verify` against a live PostgreSQL instance (each test uses an isolated schema and
-cleans it up in `afterAll`) so every Postgres line and function hits 100% too.
+`bun run verify` checks the format, the lint and the types, and runs the tests, which must reach every line and function of
+what runs: an example's tests cover all of that example. Without `POSTGRES_URL` it skips PostgreSQL's tests. So after a change
+to `src/postgres*.ts` or a `.pg.sql`, run `POSTGRES_URL=postgres://… bun run verify` too. Each test uses a schema of its own,
+and drops it.
 
 ## The walk
 
-Unlooked at, it doesn't work yet.
-
 - Start it on a port of its own, on an in-memory database: `PORT=3461 NORTHWIND=:memory: bun examples/northwind/main.ts`.
   It doesn't watch for changes, so restart it after any change to `src/` or the app.
-- An in-memory database is lost when the server stops. Walk blank on a database file, or a person's
-  approval is lost with it.
+- An in-memory database is lost when the server stops, and a person's approval in blank with it. Walk blank on a database file.
 - If `bun --watch` says "Failed to load bundled module" in the middle of an edit, restart the server.
 - Look at every route at a desk and on a phone (the browser pane's `mobile`). Walk it as each person: someone who
   isn't the owner sees no control the SQL would refuse them.

@@ -24,6 +24,22 @@ What is new:
 
 What changed, and may need something of you:
 
+- **Breaking:** `catboat/forward` is `catboat/migrations`: `const migrate = migrations(db)`, where it was
+  `const step = forward(db)`. A store's record of what has run is kept as it was.
+- **An app is its migrations**: `app(db, { lists: migration })` runs each once, by its name, and leaves the views and triggers
+  it made as they are; a change is another migration. SQL given as a string is run at every start, as before, and may
+  hold tables. Each example is one migration, where it was two files.
+- **An app may name a table or a view as it likes**: a name beginning `catboat_` was refused. `link` is still asked for its
+  columns (`token`, `who`, `agent`) before a start or an approval, as nobody would get in without them.
+- **Breaking:** a store (`catboat/store`) no longer has `who`, `list`, `read` and `write` of its own. `catboat(store)` answers
+  all four, on any store: `whoAsync`, `listAsync`, `readAsync` and `writeAsync`. `mutate` and `watch` are as they were.
+- **Breaking:** `trail(…)` has no `sweep` or `sweepAsync`, as the trail trims itself, and `undo(…)` no `undo`, `redo`,
+  `undoAsync` or `redoAsync`: a step is a write, `s.write(me, { doc: "undo", kind: "the-undo", fields: { step: "undo" } })`.
+- **Breaking:** `catboat()` answers `whoOfAsync`, `holdsAsync` and `calledAsync` alone, on any store, and not `whoOf`, `holds`
+  and `called`.
+- **Breaking:** `google(…)` asks Google's own addresses, and takes no `issuer`, `authorizeUrl`, `tokenUrl` or `jwksUrl`.
+- **A store from before 0.1.0 is started on 0.3.16 first**, as the guide says of every store before 0.4.
+- **An agent whose link is taken back while its write waits is refused** on a snapshot store too, as on PostgreSQL.
 - **Breaking:** a client of `/live` of your own, or a test that spells out what a socket hears or `s.write()` answers, takes
   `some: 1` and the changed fields (below).
 - **Undo reaches what a member's agents did**, and the last 50 steps, or 32 MiB of them, are kept for a member and their
@@ -37,6 +53,48 @@ What changed, and may need something of you:
 
 ### Each change
 
+- **The examples are small apps, each rule in them said once (`examples/`):**
+  - Each has one migration, a `server.ts` that ends in `Bun.serve` with its routes, and a page of its own.
+  - **A form that adds something is `adds(form, add)` (`catboat/thing`)**: it asks for what the form holds, empties it once it
+    is written, and says a refusal in the dialog it was asked from. Each page had its own.
+  - **Japan and Calendar show a week and a month by one element, `<week-and-month>` (`examples/week-and-month.ts`)**, and
+    drag by one (`examples/dragging.ts`). A card of Japan's with no day of its own keeps to its deck's.
+  - **A page of Calendar's agenda is one position**, `page` and `next_page`, where it was five fields. Filtering to a
+    calendar that isn't shared with someone shows them nothing, where it was refused.
+  - **The café says in one place why an order can't be changed**, and an order's label and status may be changed together.
+- **Mended:**
+  - **A formula that read everyone's cells at a path could be given one shared with someone else alone (`src/compute.ts`)**,
+    where a cell stood below one it was shared.
+  - **A cell with `__proto__` in its name wrote to the server's own objects (`src/compute.ts`).**
+  - **An app whose migration makes a doc called `cells` or `credentials` is told so where it asks for compute (`src/compute.ts`)**,
+    as one whose SQL is run at every start is. It stopped at SQLite's own words for a view made twice.
+  - **On a phone in the dark, a thing open in Northwind had a box behind part of it; and a page of Calendar's agenda was opened
+    at its foot (`examples/northwind/northwind.css`, `examples/calendar/components/the-window.ts`).**
+  - **An upgrade from 0.3.x keeps every statement of a waiting file it can't split (`src/assemblies-upgrade.ts`)**, and an app
+    may have a table of its own called `assembly`.
+  - **Due dates keep who each instruction is told to (`examples/assemblies/due-dates.ts`).**
+  - **A write is refused where the bucket refuses the app's token (`src/snapshot.ts`)**, and a file is recorded before its bytes
+    are kept (`src/files.ts`), so none is kept that nothing knows of.
+- **What was written twice is written once:**
+  - **A step that asks the store (`src/step.ts`)** was one for SQLite and one for PostgreSQL, and is one generator, run at once
+    or awaited.
+  - **An assembly's trial, approval and Preview's words** are the same code on both databases (`src/assembly-trial.ts`,
+    `src/assembly-serve.ts`), and SQL is read into its tokens in one place (`src/sql.ts`).
+  - **PostgreSQL's store, members, passes, trial copies and what an assembly's SQL may say** are each a file, as SQLite's are
+    (`src/postgres-*.ts`). `catboat/postgres` gives what an app uses, and none of their inner parts.
+  - **A move to PostgreSQL (`src/postgres-migrate.ts`)** moves each of catboat's own tables the same way.
+- **What differs a little:**
+  - A revert is tried on a copy as any assembly is, so one to code from 0.3.x is a draft that fails, where it was refused.
+  - A file named `.step.sql` is run at every start, as any `.sql` that isn't a `.migration.sql` is, on both databases.
+  - A PostgreSQL server told to stop waits for a Preview that is being made.
+  - The trail's `redact` is asked of writes that were made, and no others.
+  - A thing said twice with the same fields in another order is one thing.
+- **What someone typed comes back where it is refused (`sent()` in `catboat/thing`)**: a field is emptied as its words are sent,
+  for the next to be typed.
+- **The guide, the spec, the skills and the door's words are shorter, and checked against the code**: the guide is a third of
+  its length, as it says how catboat behaves and leaves how to build an app to the skill.
+- **Blank leads to an app's pages where it has none at the address opened (`examples/blank/page.ts`)**: an app whose only
+  page is at `/harbour` left `/`, the address Blank says as it starts, empty.
 - **Mend reviews 102 and 103 (`feedback/archive/102-ee1182f.md`, `feedback/103-ee1182f.md`; todos 464, 465, 469–473):**
   - **A bag and a doc source keep up with what changes many times very quickly (464; `src/compute.ts`, `src/sources.ts`)**,
     where they stopped, saying they fed themselves. One that does feed itself still stops.
@@ -886,7 +944,7 @@ What changed, and may need something of you:
   written. A source's set is checked, in the transaction that keeps it, against its entry as it began, so an
   answer that comes after its source or its member is taken away sets nothing. A source fed by what it sets stops at
   the tenth set heard from the last, and says so; a doc source reads no `cells`, a bag not its own `into`, `into` is
-  named as a cell is, and a cell holds at most 1 MiB. A fenced store stops compute as it next writes or fetches, and
+  named as a cell is, and a cell holds at most 1 MiB (5 MiB since, above). A fenced store stops compute as it next writes or fetches, and
   a check the store can't keep is let go. An assembly's migrations have their cells worked out as they go live, and a
   cell moved is heard where it was. A formula with no value can be changed, and a change that says each field as it
   is writes nothing. Add with a name taken is refused in the panels, not a replacement. A source keeps the way its
@@ -911,7 +969,7 @@ What changed, and may need something of you:
   and credentials, and their id from everyone's shared. Compute stops when a snapshot store's lease is held by another
   instance. A forward step drops the old `catboat_compute_snapshot` and `catboat_compute_change`. Of shinko, only
   `src/shinko/formula.ts` stays.
-- **Compute mended where reviews 081 and 082 found it wrong (`src/members.sql`, `src/members.tables.sql`, `src/members.ts`, `src/compute.ts`, `src/credentials.ts`, `src/sources.ts`, `src/files.ts`, `src/mcp.ts`, `src/the-cells.ts`, `todo.jsonl` 323, 324, 327, 328, 329, 331, 332, 338, 341; 325 open):** a doc source read its doc as its member, so a cell held what only the member may see, and an agent at the door read every sign-in link through one; it now reads as `compute/<id>`, a row of `asks` that is an agent of the member, indexed so a doc read for one who is still a lookup. A fetch's address check took an IPv4 address written inside an IPv6 one (`::ffff:a9fe:a9fe`, as `new URL()` writes it, or NAT64's `64:ff9b::`) for a public one; the address is now read whole and the IPv4 one it carries judged as IPv4. A name of spaces saved `~/`, writing over all of a member's cells; the panel takes a name, and compute refuses `set`, `def` and `rm` of `~/`. On the snapshot store credentials kept the database the store started with, which a commit closes, and doc sources read before a commit was uploaded and so stayed a write behind; credentials read the store's database each time, and doc sources hear the store's own notice after a commit. Compute stops with the app. A schedule more than about 25 days off ran at once, as `setTimeout` takes no longer wait; it is waited in steps. A fetch answered after its source changed or went wrote over what replaced it; it sets nothing. A fetch's answer was read whole before it was measured, in characters; it is read as it comes, counted in bytes, and stopped past 1 MB. What both reviews found is in `todo.jsonl`, with what was asked for compute and not yet built.
+- **Compute mended where reviews 081 and 082 found it wrong (`src/members.sql`, `src/members.tables.sql`, `src/members.ts`, `src/compute.ts`, `src/credentials.ts`, `src/sources.ts`, `src/files.ts`, `src/mcp.ts`, `src/the-cells.ts`, `todo.jsonl` 323, 324, 327, 328, 329, 331, 332, 338, 341; 325 open):** a doc source read its doc as its member, so a cell held what only the member may see, and an agent at the door read every sign-in link through one; it now reads as `compute/<id>`, a row of `asks` that is an agent of the member, indexed so a doc read for one who is still a lookup. A fetch's address check took an IPv4 address written inside an IPv6 one (`::ffff:a9fe:a9fe`, as `new URL()` writes it, or NAT64's `64:ff9b::`) for a public one; the address is now read whole and the IPv4 one it carries judged as IPv4. A name of spaces saved `~/`, writing over all of a member's cells; the panel takes a name, and compute refuses `set`, `def` and `rm` of `~/`. On the snapshot store credentials kept the database the store started with, which a commit closes, and doc sources read before a commit was uploaded and so stayed a write behind; credentials read the store's database each time, and doc sources hear the store's own notice after a commit. Compute stops with the app. A schedule more than about 25 days off ran at once, as `setTimeout` takes no longer wait; it is waited in steps. A fetch answered after its source changed or went wrote over what replaced it; it sets nothing. A fetch's answer was read whole before it was measured, in characters; it is read as it comes, counted in bytes, and stopped past 1 MB (5 MiB since, above). What both reviews found is in `todo.jsonl`, with what was asked for compute and not yet built.
 - **Compute is written down where each reader looks (`docs/guide.md`, `docs/spec.md`, `src/door.md`, `src/mcp.ts`, `README.md`, the `catboat` and `modelling-catboat` skills):** the guide says how compute works: cells, a cell's media type and its way, sources, credentials, the panels, the door and Preview. The spec's Words have a cell's type, its way and its card. The door teaches `set` and `def` with a type, as `application/json; shows=money; currency=EUR`, so an agent says how a cell shows rather than leaving it to be guessed, and its tool says so. The `catboat` skill's references say how the server serves compute, that a page reads cells as `src/assemblies.md` shows, what an agent may do with credentials, that blank serves it, and how a test drives it; modelling asks of each value whether it is a doc or a cell. The README says compute exists.
 - **A held-back Approve says what it needs, and opens Preview (`src/an-assembly.ts`, `docs/guide.md`, `tests/core/assemblies-page.test.ts`):** an assembly approved only once it is previewed on the app as it is (the app moved on since it was written, or it was edited) had its Approve in the row disabled, faded, with its reason in the words below it, and a tap on it did nothing. It now reads "Preview to approve", in place of the Preview button beside it, and a tap opens Preview, where it is approved; it is disabled only while its trial on a copy runs or after it failed, as the row says.
 - **Compute, as it was first (`src/sources.ts`, `src/credentials.ts`, `src/cron.ts`, `src/shows.ts`, `src/the-cells.ts`,

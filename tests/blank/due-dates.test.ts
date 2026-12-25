@@ -1,68 +1,37 @@
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, expect, spyOn, test } from "bun:test";
 
 import type { CatboatDoc } from "catboat/doc";
 import { folder } from "catboat/files";
 
 import { call } from "../../examples/assemblies/as-code.ts";
 import { dueDates, write as dates } from "../../examples/assemblies/due-dates.ts";
-import { write } from "../../examples/assemblies/lists.ts";
+import { write, written } from "../../examples/assemblies/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
-import { approve, browser, enter, leave, loaded, part, sockets, spread, type, until } from "../dom.ts";
+import { approve, part, sockets, spread, type, until } from "../dom.ts";
+import { opened, reopened, started } from "./started.ts";
 
-const dir = `${tmpdir()}/catboat-dates-${process.pid}`;
-let { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
-const door = `http://localhost:${server.port}${writer}`;
+const { dir, file, db, server, s, at, door, tried } = started("due-dates");
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 /** What an agent asks of the door, and what it's told. */
 const agent = async (name: string, args: object) => (await call(door, name, args)).content[0]!.text;
 /** The page loaded again, where it was. */
-const again = () =>
-  loaded(`http://localhost:${server.port}/${location.hash}`, `${import.meta.dir}/../../examples/blank/page.ts`);
-/** An assembly written through the door is answered before it is tried: read again a moment after, as an agent
- * does, it says what it did. */
-async function tried(told: string) {
-  type Said = { key: number; fields: { tested: string | null } };
-  const [written] = JSON.parse(told) as [Said];
-  expect(written.fields.tested).toBeNull();
-  return until(async () => {
-    const got = (JSON.parse(await agent("read_doc", { doc: "assemblies" })) as Said[]).find(
-      (a) => a.key === written.key,
-    )?.fields.tested;
-    return got != null ? got : undefined;
-  }, "the assembly, tried");
-}
+const again = (where = at) => reopened(`${where}/${location.hash}`);
 
-beforeAll(async () => {
-  enter(`http://localhost:${server.port}/`);
-  const html = await Bun.file(new URL("../../examples/blank/index.html", import.meta.url)).text();
-  document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.lastIndexOf("<script"));
-  browser.link = "foo";
-  await import("../../examples/blank/page.ts");
-});
-afterAll(async () => {
-  await leave();
-  await server.stop(true);
-  db.close();
-  rmSync(dir, { recursive: true, force: true });
-
-  for (const end of ["", "-wal", "-shm", ".pid"]) rmSync(`${dir}.sqlite${end}`, { force: true });
-});
+beforeAll(() => opened(`${at}/`));
 
 test("CB-02: try dates privately, then adopt and use them from Lists and MCP", async () => {
   await until(() => sockets.at(-1)?.readyState === WebSocket.OPEN, "socket");
-  expect(await tried(await write(door))).toStartWith("It runs");
+  expect((await tried(await write(door))).tested).toStartWith("It runs");
   await approve();
   await until(() => $("#new-list"), "Lists");
-  type($<HTMLInputElement>("#new-list"), "Shopping");
+  type($<HTMLInputElement>("#new-list input"), "Shopping");
   await until(() => $("#lists > a-list"), "Shopping");
   location.hash = "#/list/1";
   await until(() => $("#list > the-list"), "items");
-  type($<HTMLInputElement>("#new-item"), "milk");
+  type($<HTMLInputElement>("#new-item input"), "milk");
   await until(() => $("#list > an-item"), "milk");
   const proposal = await dates(door);
-  expect(await tried(proposal)).toStartWith("It runs");
+  expect((await tried(proposal)).tested).toStartWith("It runs");
   const [{ key, fields }] = JSON.parse(proposal);
   const item = { doc: "list/1", kind: "an-item", key: 1 };
   const seen: Record<string, unknown>[] = [];
@@ -119,17 +88,23 @@ test("CB-02: try dates privately, then adopt and use them from Lists and MCP", a
   expect((await due())[0].fields.due).toBe("2028-02-29");
   await agent("edit_thing", { ...item, fields: { due: "2028-03-01" } });
   await until(() => input().value === "2028-03-01", "MCP edit");
-  await leave();
   await server.stop(true);
   db.close();
-  ({ db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) }));
-  enter(`http://localhost:${server.port}/#/list/1`);
-  browser.link = "foo";
-  await again();
+  const later = blank(file, { port: 0, root: "foo", store: folder(dir) });
+  await again(`http://localhost:${later.server.port}`);
   await until(() => $("#list > an-item"), "fresh page after restart");
   expect(input().value).toBe("2028-03-01");
-  expect(s.read(1, "due")[0]?.fields?.due).toBe("2028-03-01");
-  s.write(1, { ...item, fields: { due: null } });
-  expect(s.read(1, "due")).toEqual([]);
+  expect(later.s.read(1, "due")[0]?.fields?.due).toBe("2028-03-01");
+  later.s.write(1, { ...item, fields: { due: null } });
+  expect(later.s.read(1, "due")).toEqual([]);
   expect(() => dueDates({ "instructions.sql": "" })).toThrow("Expected Lists without due dates");
+  await later.server.stop(true);
+  later.db.close();
+});
+
+test("what the app tells some of its members stays theirs once due dates are beside it", async () => {
+  const { code } = await written();
+  const theirs = `select a.who, 'instructions', 'a-word', 'staff', json_object('text', 'Staff') from asks a where a.member = 1`;
+  const told = code["instructions.sql"]!.replace(/;$/, `\nunion all\n${theirs};`);
+  expect(dueDates({ ...code, "instructions.sql": told }).code["instructions.sql"]).toContain(`\n${theirs}\n`);
 });

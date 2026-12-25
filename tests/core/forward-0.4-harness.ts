@@ -1,15 +1,15 @@
 // Shared 0.3.16 -> 0.4.x upgrade test helpers (excluded from coverage under `tests/**`).
 import { Database } from "bun:sqlite";
 import { afterAll, expect } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import type { Who } from "catboat";
 import { app, database } from "catboat/app";
-import { assemblies, preflightRetainedUpgrade } from "catboat/assemblies";
+import { assemblies } from "catboat/assemblies";
 import { files, fileTables, folder, paths } from "catboat/files";
-import { forward, has } from "catboat/forward";
 import { mcp } from "catboat/mcp";
+import { has } from "catboat/migrations";
 import { seals } from "catboat/seal";
 import type { SignIn } from "catboat/sign-in";
 import { trail } from "catboat/trail";
@@ -127,7 +127,6 @@ export const note = (key: number | null, fields: object | null) => ({ doc: "note
 
 export async function createForwardHarness(prefix: string) {
   const dir = mkdtempSync(`${tmpdir()}/${prefix}`);
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
   await Bun.write(`${dir}/files/${FILE}`, "milk\neggs\n");
   // no sign-in, whatever AUTH this process was given: `app` reads AUTH where none is said
   const AUTH = process.env.AUTH;
@@ -170,12 +169,10 @@ export async function createForwardHarness(prefix: string) {
     }: { secret?: string; audited?: boolean; kept?: boolean; signIn?: SignIn } = {},
   ) {
     const db = database(file);
-    preflightRetainedUpgrade(db);
-    // run in Blank's production order: file tables first when files are enabled (review 052, finding 10)
-    if (kept) fileTables(db);
     const a = assemblies(db, `create view approvers (member) as select 1;`);
+    // in the order Blank does
+    if (kept) fileTables(db);
     const t = audited ? trail(db, a.sql) : null;
-    forward(db)("lists' SQL is a change of its own", () => {});
     const { s, remake } = app(db, t ? t.sql : a.sql, { root: "foo", secret, signIn });
     const tries = a.serve(s, remake);
     t?.serve(s);

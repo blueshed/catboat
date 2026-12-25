@@ -1,43 +1,43 @@
 // The code that is everyone's, drawn: `<catboat-doc doc="code">` holds it, each a thing of its kind, and each is
 // what its name says. An `a-style` (`lists.css`) is how the page looks; an `a-plan` (`scripts`) names the web
 // components to load as native browser ES modules from version- or preview-snapshot URLs
-// (`/code/v/<version>-<when it was approved>/<name>` or `/code/try/<pass>/<name>`), with `catboat/*` resolved by the page's import map (todos 248, 289). What the page
+// (`/code/v/<version>-<when it was approved>/<name>` or `/code/try/<pass>/<name>`), with `catboat/*` resolved by the page's import map. What the page
 // holds is a web component's: the page at `/` places `<home-page>` and the page at `/customer` places
 // `<customer-page>`, before the doc that holds the code, and whichever web component defines it draws what the page
 // holds inside itself (`display: contents`). An `a-migration` (`lists.sql`) is the store's, and drawn as nothing. The last assembly
 // approved, for a day after (`a-change`), is said: what it says it does, as a notice (`said`), once in a browser.
 import { define } from "./thing.ts";
 
-/** What has been planned/loaded, by `[name, assembly]`, in order; those that loaded without throwing; and any that
- * failed so a subsequent plan reloads coherently instead of skipping a broken prefix (review 056, finding 2). */
+/** What was planned, each `[name, assembly]` in order; the names that ran; and those that failed, as a plan with more
+ * loads the page again after one. */
 const loaded: [string, number][] = [];
 const executed: string[] = [];
 const failedLoads = new Set<string>();
-/** The app version, with when it was approved, and guest code pass pinned on first non-empty plan so hot-appended scripts resolve relative imports
- * to already-loaded module instances without reloading the page (todo 289; review 056, findings 1 & 2). */
+/** The app's version, with when it was approved, and a guest's pass, as the first scripts were loaded by them: a script
+ * added later has the same address as those beside it, so what it imports is what is loaded already. */
 let baseVersion: string | undefined;
 let pinnedCodePass: string | undefined;
-/** Whether the page is being loaded again: what is told now is said by the page loaded, not this one (review 024). */
+/** Whether the page is being loaded again: what is told now is said by the page loaded, not this one. */
 let reloading = false;
-/** Monotonic counter incremented each time a plan batch is scheduled so `frame.ts` can detect new plans at idle. */
+/** How many times scripts were added: `frame.ts` sees by it whether more have come. */
 let generation = 0;
-/** Serialized module loading queue so modules load in exact plan order and `frame.ts` can await settlement. */
+/** Scripts run one after another in it, in the plan's order; `frame.ts` waits for its end. */
 let queue: Promise<void> = Promise.resolve();
-/** Module importer (native browser `import()` by default; overridable via `globalThis.__catboatImport` in Bun tests). */
+/** How a module is loaded: `import()`, or a test's own (`globalThis.__catboatImport`). */
 type Importer = (url: string) => Promise<unknown>;
 const loadModule: Importer = (url) =>
   ((globalThis as { __catboatImport?: Importer }).__catboatImport ?? ((u: string) => import(/* @vite-ignore */ u)))(
     url,
   );
 
-/** Trigger a single page reload so the page boots with a coherent module graph. */
+/** Load the page again, once: its modules are then all of one version. */
 function reloadOnce() {
   if (reloading) return;
   reloading = true;
   location.reload();
 }
 
-/** @internal Reset module loading state between isolated test runs. */
+/** @internal Begin again, for a test. */
 export function resetCode() {
   loaded.length = 0;
   executed.length = 0;
@@ -52,13 +52,13 @@ export function resetCode() {
 /** The scripts the page has loaded, in plan completion order: what Preview shows. */
 export const order = () => [...executed];
 
-/** Resolves once all currently queued plan modules have finished loading. */
+/** Once the scripts planned so far have run, or failed. */
 export const ready = () => queue;
 
-/** Current plan generation counter so `frame.ts` can verify no new plan queued while waiting for idle. */
+/** How many times scripts were added. */
 export const planGeneration = () => generation;
 
-/** Wait for a guest page's live `codePass` if the page opened via `?link=` without a cookie. */
+/** The pass a guest's page reads its code by, once it is told it: opened by `?link=`, it has no cookie. */
 function waitCodePass(): Promise<string> {
   const existing = document.documentElement.dataset.codePass;
   if (existing) return Promise.resolve(existing);
@@ -67,14 +67,13 @@ function waitCodePass(): Promise<string> {
   );
 }
 
-/** Build the ES module URL for a planned script under the current page or Try preview snapshot (todo 289). */
+/** Where a script is read from: a Preview's by its pass, a guest's by theirs, and a member's by the app's version. */
 async function moduleUrl(name: string) {
   const { pass, origin } = document.documentElement.dataset;
   if (pass) return `${origin || location.origin}/code/try/${encodeURIComponent(pass)}/${name}`;
   if (new URLSearchParams(location.search).has("link")) {
     const codePass = await waitCodePass();
-    // If a guest socket reconnected and rotated `codePass` after modules already loaded under an earlier pass,
-    // loading a new script under the new pass would duplicate every sibling import — reload coherently (review 056, finding 2).
+    // told another pass since, as it connected again: a script read by it would import every module anew
     if (pinnedCodePass && pinnedCodePass !== codePass) {
       reloadOnce();
       return null;
@@ -93,8 +92,8 @@ function fault(el: HTMLElement, name: string, e: unknown) {
   );
 }
 
-/** Load any new modules appended to the plan; if any already-loaded script was replaced, removed, reordered, or
- * previously failed to load, reload the page once without running the new plan first (todos 224, 248, 289; review 056). */
+/** Load the scripts a plan adds. Where it isn't those loaded and more (one is replaced, gone, or moved), or adds to one
+ * that failed, the page is loaded again instead. */
 function applyPlan(host: HTMLElement, next: [string, number][], version: string) {
   if (reloading) return;
   if (
@@ -137,6 +136,13 @@ export function page() {
   return /^[a-z][a-z0-9-]*$/.test(at) ? `${at}-page` : undefined;
 }
 
+/** The paths of the pages some code draws, by its names: `chat-page.js` draws `/chat`, and `home-page.js` draws `/`. */
+export const pagesIn = (names: string[]) =>
+  names.flatMap((name) => {
+    const at = /^([a-z][a-z0-9-]*)-page\.js$/.exec(name)?.[1];
+    return at ? (at === "home" ? "/" : `/${at}`) : [];
+  });
+
 /** Place the page's own custom element once before `<catboat-doc doc="code">`, marking it `data-catboat-page` so it
  * takes no layout box of its own even when already written in HTML. */
 function ensurePageElement(from: Element) {
@@ -170,8 +176,8 @@ export class Part extends HTMLElement {
     // a thing is put in its doc before it is told what it holds: until then there is nothing to draw
     if (code == null || code === this.#drawn || !name.endsWith(".css")) return;
     this.#drawn = code;
-    // its sheet is inside it, so the sheets stand in the doc's order, however its things are moved (review 041); a
-    // style changed where it stands comes where it did among the others (review 019)
+    // its sheet is inside it, so the sheets stand in the doc's order, however its things are moved; a
+    // style changed where it stands comes where it did among the others
     this.#sheet ??= this.appendChild(document.createElement("style"));
     this.#sheet.textContent = code;
   }
@@ -220,13 +226,13 @@ function told(notice: string) {
   return false;
 }
 
-/** The last assembly approved: what it says it does, said as a notice (todo 51), once in a browser: what it said last
+/** The last assembly approved: what it says it does, said as a notice, once in a browser: what it said last
  * is kept in the browser's storage. A frame of no origin of its own has none, and says it once it is on the page. */
 define(
   "a-change",
   class extends HTMLElement {
     static observedAttributes = ["data-says"];
-    /** What it said last: put on the page, or moved in it, it says it once (review 023). */
+    /** What it said last: put on the page, or moved in it, it says it once. */
     #said: string | null = null;
     connectedCallback() {
       this.attributeChangedCallback();

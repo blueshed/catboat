@@ -6,10 +6,11 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { enter, leave } from "../dom.ts";
 
 let route: typeof import("catboat/route").route;
+let mark: typeof import("catboat/route").mark;
 
 beforeAll(async () => {
   enter("http://localhost/");
-  ({ route } = await import("catboat/route"));
+  ({ mark, route } = await import("catboat/route"));
 });
 afterAll(leave);
 
@@ -28,6 +29,16 @@ const marked = () => {
   return [...document.querySelectorAll(rows!)].map((r) => r.getAttribute("key"));
 };
 const current = () => [...document.querySelectorAll("nav a[aria-current]")].map((a) => a.getAttribute("href"));
+
+test("marked before any route is opened, the nav says only the link to where the address is", () => {
+  document.body.innerHTML = `<nav><a href="#/orders" data-to="order">Orders</a><a href="#/sales">Sales</a><a href="/out">Out</a></nav>`;
+  mark();
+  expect(current()).toEqual([]);
+  at("#/sales");
+  mark();
+  expect(current()).toEqual(["#/sales"]);
+  at("");
+});
 
 test("a list, and a thing's own document beside it: its row marked, the way back named, the nav marked", () => {
   document.body.innerHTML = `<nav><a href="#/orders" data-to="order">Orders</a><a href="#/sales">Sales</a></nav>

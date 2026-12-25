@@ -39,7 +39,8 @@ define("a-sum", ASum);
 ```
 
 - `display` is its shadow DOM, which is open. Name each part with `part="…"`: `this.$("words")` finds it here, and `a-sum::part(words)`
-  styles it in the stylesheet. A part may have two names, `part="does more"`, and is found by either. Put no `<style>` in it. `page` lists the part names that have a look already.
+  styles it in the stylesheet. A part may have two names, `part="does more"`, and is found by either. Put no `<style>` in it.
+  `page` lists the part names that have a look already.
 - `render()` runs when the thing is put on the page and each time its fields change. It sets everything from the fields.
 - Add listeners once, in the constructor, never in `render()`.
 - If you write a `connectedCallback` or `disconnectedCallback`, call `super`'s first. Don't write `observedAttributes`.
@@ -105,8 +106,7 @@ Never use `alert`, `confirm` or `prompt`: some browsers show nothing, and answer
   says, and leaves alone what someone is typing. On `submit`, write them together: `this.write({ name: …, qty: … })`. If you
   wait for something before that, say which submit it answers: `this.write(fields, e)`. A `<button type="reset">` puts back
   what the doc says.
-- A form that adds a thing is the page's (`page`). `sent(doc.add("a-list", { name: input.value }), input)` empties the input
-  once it is added, and keeps the words if it is refused.
+- A form that adds a thing is the page's (`page`): `adds(form, (says) => doc.add("a-list", says))`.
 
 ## Things it holds
 
@@ -139,9 +139,10 @@ Offer nothing that would be refused.
 ## Other help
 
 - `icon(PERSON, part, label)`, and `AGENT`, `CLIP` (a file), `COPY`, from `catboat/thing`, are small drawings.
-- `this.doc.keep(file)` keeps a file and answers its name, to write in a field. `this.doc.href(name)` is where to read it.
+- `file()`, from `catboat/thing`, in a display lets the thing hold a file in its field `file`: the picture, or a link to the file, with
+  buttons to give it one and take it off. To do it yourself, `this.doc.keep(file)` keeps a file and answers its name, to write in
+  a field, and `this.doc.href(name)` is where to read it.
 - `qr(text, label)`, from `catboat/qr`, is a QR code as an `<svg>`.
-- `say(words)` shows words on the page's line, and `notice(words)` at its top for a few seconds, from `catboat/said`.
 
 ## A canvas, a worker, and sound
 

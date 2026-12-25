@@ -1,9 +1,6 @@
-// Migrate an existing SQLite Blank store (`blank.sqlite`) to PostgreSQL (`catboat/postgres`):
-// copies CatBoat tables (`member`, `catboat_link` preserving IDs and `LINK_KEY`-sealed tokens, `catboat_account`,
-// `catboat_auth`, `catboat_session`, `catboat_file`, `catboat_trail`, `catboat_trail_limit`, and each member's cells,
-// sources and sealed credentials), translates and populates every app table (columns, primary keys, identity sequences, foreign keys, unique constraints, translated named check
-// constraints, and column indexes), optionally copies kept files to a destination store (e.g. `Bun.s3`), and exports
-// live `*.js`/`*.css`/`*.needs.json`/`places.json` beside `sqlite-sql/*.sql` + `MIGRATE.md` for dialect translation and `blank:in`.
+// A SQLite store moved to PostgreSQL: catboat's own tables as they are, ids, sealed links and all; each of the app's made again
+// as PostgreSQL says it, its rows put in; the kept files copied, where a store to put them in is said; and the app's live
+// code put in a folder, its SQL apart, as SQL is written another way there. What can't be moved is said, or stops it.
 import { Database } from "bun:sqlite";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -14,8 +11,9 @@ import assembliesTablesSql from "./assemblies.pg.tables.sql" with { type: "text"
 import filesTablesSql from "./files.pg.sql" with { type: "text" };
 import type { Store } from "./files.ts";
 import membersTablesSql from "./members.pg.tables.sql" with { type: "text" };
+import { has } from "./migrations.ts";
 import { computeTablesPg, COPIED, workedOut } from "./postgres-compute.ts";
-import { checkIdent, qi } from "./postgres.ts";
+import { checkIdent, qi } from "./postgres-sql.ts";
 import { uncommented } from "./sql.ts";
 import trailTablesSql from "./trail.pg.sql" with { type: "text" };
 
@@ -75,7 +73,10 @@ export type SqliteToPostgresResult = {
   warnings: string[];
 };
 
+/** The tables SQLite keeps for one of its full-text search. */
 const FTS_SUFFIXES = ["_data", "_idx", "_content", "_docsize", "_config"];
+
+type Row = Record<string, unknown>;
 
 /** Convert a SQLite `GLOB` pattern into an anchored PostgreSQL regular expression. */
 export function globToRegex(pattern: string): string {
@@ -195,55 +196,45 @@ function coerceValue(db: Database, v: SqliteValue, pgType: string): unknown {
   }
   if (pgType === "bigint" && typeof v === "number" && !Number.isInteger(v))
     throw new Error(`${v} isn't a whole number, as its column says it is`);
-  return v;
+  return pgType === "text" && !(v instanceof Uint8Array) ? String(v) : v;
 }
 
-/** Put a table's rows in Postgres's, and answer which columns had a NUL in their words: Postgres keeps none, so it is
- * taken out. A value that can't be moved stops it, and the table is said. */
-async function insertBatch(
-  db: Database,
-  tx: TransactionSQL,
-  table: string,
-  cols: string[],
-  pgTypes: string[],
-  rows: Record<string, unknown>[],
-  overridingSystem = false,
-): Promise<string[]> {
+/** The columns of a table, each with its type in PostgreSQL. */
+type Cols = [name: string, type: string][];
+
+/** Put a table's rows in PostgreSQL's. It keeps no NUL in words, so one is taken out, and said. A value that can't be moved
+ * stops it, and the table is said. */
+async function put(db: Database, tx: TransactionSQL, table: string, cols: Cols, rows: Row[], warnings: string[]) {
   const cleaned = new Set<string>();
-  const colList = cols.map(qi).join(", ");
-  const over = overridingSystem ? " overriding system value" : "";
-  const batchSize = Math.max(1, Math.min(200, Math.floor(30_000 / Math.max(1, cols.length))));
-  for (let offset = 0; offset < rows.length; offset += batchSize) {
-    const slice = rows.slice(offset, offset + batchSize);
-    const params: unknown[] = [];
-    const tuples: string[] = [];
-    let p = 1;
-    for (const row of slice) {
-      const holders: string[] = [];
-      for (let c = 0; c < cols.length; c++) {
-        const pgType = pgTypes[c]!;
+  const names = cols.map(([name]) => qi(name)).join(", ");
+  // a statement takes at most 65,535 values
+  const most = Math.max(1, Math.min(200, Math.floor(30_000 / Math.max(1, cols.length))));
+  for (let at = 0; at < rows.length; at += most) {
+    const values: unknown[] = [];
+    const tuples = rows.slice(at, at + most).map((row) => {
+      const holders = cols.map(([name, type]) => {
         let value: unknown;
         try {
-          value = coerceValue(db, (row[cols[c]!] ?? null) as SqliteValue, pgType);
+          value = coerceValue(db, (row[name] ?? null) as SqliteValue, type);
         } catch (e) {
-          throw new Error(`${table}.${cols[c]!} can't be moved: ${(e as Error).message}`, { cause: e });
+          throw new Error(`${table}.${name} can't be moved: ${(e as Error).message}`, { cause: e });
         }
         if (typeof value === "string" && value.includes("\0")) {
           value = value.replaceAll("\0", "");
-          cleaned.add(cols[c]!);
+          cleaned.add(name);
         }
-        params.push(value);
-        holders.push(pgType === "jsonb" ? `$${p++}::text::jsonb` : `$${p++}`);
-      }
-      tuples.push(`(${holders.join(", ")})`);
-    }
+        return `$${values.push(value)}${type === "jsonb" ? "::text::jsonb" : ""}`;
+      });
+      return `(${holders.join(", ")})`;
+    });
     await tx
-      .unsafe(`insert into ${qi(table)} (${colList})${over} values ${tuples.join(", ")}`, params)
+      .unsafe(`insert into ${qi(table)} (${names}) overriding system value values ${tuples.join(", ")}`, values)
       .catch((e: Error) => {
         throw new Error(`${table} can't be moved: ${e.message}`, { cause: e });
       });
   }
-  return [...cleaned];
+  for (const name of cleaned)
+    warnings.push(`table ${table}.${name}: took a NUL character out of its words, which PostgreSQL doesn't keep`);
 }
 
 /** Number a table on from the highest id it has given: the highest it holds, or `given`, what SQLite kept of an
@@ -256,30 +247,37 @@ async function syncIdentity(tx: TransactionSQL, table: string, col: string, give
   );
 }
 
-const hasTable = (db: Database, name: string) =>
-  db.query<{ name: string }, [string]>(`select name from sqlite_master where type = 'table' and name = ?`).get(name) !=
-  null;
+/** A table's rows, its whole numbers as they are: SQLite's may be more than a `number` holds. */
+const rowsOf = (db: Database, table: string) =>
+  db
+    .query<Row, []>(`select * from ${qi(table)}`)
+    .safeIntegers(true)
+    .all();
 
-/** What compute keeps, moved as it is: a credential stays sealed, and opens with the same `LINK_KEY`. */
-const ofCompute = () => [...Object.keys(COPIED).filter((name) => name !== "member"), "catboat_cell_dirty"];
-
-/** Catboat's own tables whose rows are moved, or are said another way (assemblies are exported), or start again empty. */
-const MOVED = new Set([
+/** Catboat's own tables beside `member`, moved as they are, in the order their rows point at each other. A sealed link or
+ * credential stays sealed, and opens with the same `LINK_KEY`. */
+const OWN = [
+  "catboat_link",
   "catboat_account",
+  "catboat_auth",
+  "catboat_session",
+  "catboat_file",
+  "catboat_trail",
+  "catboat_trail_limit",
+  ...Object.keys(COPIED).filter((name) => name !== "member"),
+  "catboat_cell_dirty",
+];
+
+/** Those that aren't: an assembly's are put in a folder, and the rest are made again as a server runs. */
+const NOT_MOVED = new Set([
   "catboat_assembly",
   "catboat_assembly_code",
   "catboat_assembly_live",
   "catboat_assembly_seen",
-  "catboat_auth",
   "catboat_cell_input",
-  "catboat_file",
   "catboat_forward",
-  "catboat_link",
   "catboat_present",
-  "catboat_session",
   "catboat_sweeping",
-  "catboat_trail",
-  "catboat_trail_limit",
 ]);
 
 function fkAction(action: string): string {
@@ -290,9 +288,251 @@ function fkAction(action: string): string {
 const CODE_NAME = /^[a-z][a-z0-9.-]*\.(?:css|js|sql|needs\.json)$/;
 const FILE_NAME = /^file:[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
 
-/** Migrate a SQLite Blank store into a PostgreSQL schema (`catboat/postgres`), copying CatBoat identity/auth/file/trail
- * tables (preserving exact IDs, sealed tokens, and sequences) and what compute keeps, translating and populating all app tables, optionally
- * copying kept files to another store (`Bun.s3` / folder), and exporting live code + SQLite SQL to `outDir`. */
+/** What a column that points at a table takes its type from: the table's key, and its columns' types in PostgreSQL. */
+type Pointed = { pk: string[]; types: Map<string, string> };
+/** One of the app's tables, as the store has it. `serial` is a key it numbers itself. */
+type AppTable = Pointed & {
+  name: string;
+  sql: string;
+  cols: SqliteCol[];
+  fks: SqliteFk[];
+  serial?: string;
+  rows: Row[];
+};
+
+/** The app's tables, and all that one of them may point at, by name. A full-text table isn't moved, nor what SQLite keeps
+ * for it: PostgreSQL's is another thing. */
+function appTables(db: Database, warnings: string[]) {
+  const all = db
+    .query<{ name: string; sql: string }, []>(
+      `select name, sql from sqlite_master
+       where type = 'table' and name not glob 'sqlite_*' and name not glob 'catboat_*' and name <> 'member'
+       order by rowid`,
+    )
+    .all();
+  const virtual = all.filter(({ sql }) => /^\s*create\s+virtual\s+table\b/i.test(sql)).map(({ name }) => name);
+  for (const name of virtual)
+    warnings.push(`skipped virtual table ${name} (recreate with PostgreSQL full-text search)`);
+  const left = new Set(virtual.flatMap((name) => [name, ...FTS_SUFFIXES.map((end) => name + end)]));
+  const tables = all
+    .filter(({ name }) => !left.has(name))
+    .map(({ name, sql }): AppTable => {
+      const cols = db.query<SqliteCol, []>(`pragma table_info(${qi(name)})`).all();
+      const pk = cols.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk);
+      return {
+        name,
+        sql,
+        cols,
+        pk: pk.map((c) => c.name),
+        types: new Map(cols.map((c) => [c.name, pgBaseType(c.type)])),
+        fks: db.query<SqliteFk, []>(`pragma foreign_key_list(${qi(name)})`).all(),
+        serial: pk.length === 1 && /int/i.test(pk[0]!.type) ? pk[0]!.name : undefined,
+        rows: rowsOf(db, name),
+      };
+    });
+  const pointed = new Map<string, Pointed>([
+    ["member", { pk: ["id"], types: new Map([["id", "integer"]]) }],
+    ["catboat_file", { pk: ["name"], types: new Map([["name", "text"]]) }],
+    ...tables.map((t) => [t.name, t] as const),
+  ]);
+  // a column with no type of its own has that of the one it points at
+  for (const { cols, fks, types } of tables)
+    for (const col of cols) {
+      const fk = col.type.trim() ? undefined : fks.find((f) => f.from === col.name);
+      const at = fk && pointed.get(fk.table);
+      const type = at?.types.get(fk!.to ?? at.pk[0]!);
+      if (type) types.set(col.name, type);
+    }
+  return { tables, pointed };
+}
+
+/** The indexes someone made on a table, and the sets of columns it says are unique. */
+function indexesOf(db: Database, table: string, warnings: string[]) {
+  const unique: string[][] = [];
+  const made: { name: string; unique: boolean; cols: string[] }[] = [];
+  for (const index of db.query<SqliteIndex, []>(`pragma index_list(${qi(table)})`).all()) {
+    if (index.origin === "pk") continue;
+    const cols = db.query<SqliteIndexCol, []>(`pragma index_info(${qi(index.name)})`).all();
+    if (index.partial || cols.some((c) => !c.name)) {
+      warnings.push(`table ${table}: skipped partial or expression index ${index.name}`);
+      continue;
+    }
+    const names = cols.map((c) => c.name!);
+    if (index.origin === "u") unique.push(names);
+    else made.push({ name: index.name, unique: index.unique === 1, cols: names });
+  }
+  return { unique, made };
+}
+
+const listed = (cols: string[]) => cols.map(qi).join(", ");
+
+/** Make one of the app's tables with its rows, before what it points at is there to be asked. */
+async function makeTable(db: Database, tx: TransactionSQL, table: AppTable, unique: string[][], warnings: string[]) {
+  const { name, cols, pk, types, serial, rows } = table;
+  const defs = cols.map((col) => {
+    const type = types.get(col.name)!;
+    const { sql, warning } = translateDefault(col.dflt_value, type);
+    if (warning) warnings.push(`table ${name}.${col.name}: ${warning}`);
+    const numbered = serial === col.name ? " generated by default as identity" : col.notnull ? " not null" : "";
+    return `${qi(col.name)} ${type}${numbered}${sql ? ` default ${sql}` : ""}`;
+  });
+  if (pk.length) defs.push(`primary key (${listed(pk)})`);
+  for (const set of unique) defs.push(`unique (${listed(set)})`);
+  await tx.unsafe(`create table ${qi(name)} (${defs.join(", ")})`);
+  await put(db, tx, name, [...types], rows, warnings);
+}
+
+/** What a table asks of its rows, once every table has its own: what it points at, its named checks, and its indexes. */
+async function holdTable(
+  tx: TransactionSQL,
+  { name, sql, fks }: AppTable,
+  pointed: Map<string, Pointed>,
+  indexes: ReturnType<typeof indexesOf>["made"],
+  warnings: string[],
+) {
+  for (const parts of Map.groupBy(fks, (fk) => fk.id).values()) {
+    parts.sort((a, b) => a.seq - b.seq);
+    const { table, on_delete, on_update } = parts[0]!;
+    const at = pointed.get(table);
+    if (!at) {
+      warnings.push(`table ${name}: skipped foreign key to unmigrated table ${table}`);
+      continue;
+    }
+    const to = parts.map((p, i) => p.to ?? at.pk[i]!);
+    const [gone, changed] = [fkAction(on_delete), fkAction(on_update)];
+    // named by Postgres, which keeps a name to the 63 bytes it has and gives none twice
+    await tx.unsafe(
+      `alter table ${qi(name)} add foreign key (${listed(parts.map((p) => p.from))}) references ${qi(table)} (${listed(to)})` +
+        `${gone && ` on delete ${gone}`}${changed && ` on update ${changed}`}`,
+    );
+  }
+  const checks = extractNamedChecks(sql);
+  const unnamed = countUnnamedChecks(sql, checks.length);
+  if (unnamed)
+    warnings.push(`table ${name}: skipped ${unnamed} unnamed check constraint(s) (see sqlite-sql/tables.sql)`);
+  for (const check of checks)
+    await tx
+      .savepoint((sp) => sp.unsafe(`alter table ${qi(name)} add constraint ${qi(check.name)} check (${check.expr})`))
+      .catch((e: Error) => warnings.push(`table ${name}: skipped check "${check.name}" (${e.message})`));
+  for (const { name: index, unique, cols } of indexes)
+    await tx.unsafe(
+      `create ${unique ? "unique " : ""}index if not exists ${qi(index)} on ${qi(name)} (${listed(cols)})`,
+    );
+}
+
+/** Put catboat's own tables' rows in, each column that is in both: a store from an older version may have fewer, or more. */
+async function moveOwn(
+  db: Database,
+  tx: TransactionSQL,
+  schema: string,
+  own: Map<string, Row[]>,
+  given: Map<string, number>,
+  warnings: string[],
+) {
+  const columns = (await tx`
+    select c.relname as tbl, a.attname as col, format_type(a.atttypid, a.atttypmod) as type, a.attidentity <> '' as numbered
+    from pg_attribute a join pg_class c on c.oid = a.attrelid
+    where c.relnamespace = ${schema}::regnamespace and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
+  `) as { tbl: string; col: string; type: string; numbered: boolean }[];
+  // what the cells work out is moved too, so nothing is marked to be worked out again
+  await workedOut(tx, true);
+  for (const [table, rows] of own) {
+    const mine = columns.filter(({ tbl, col }) => tbl === table && rows[0] && col in rows[0]);
+    await put(
+      db,
+      tx,
+      table,
+      mine.map(({ col, type }) => [col, type]),
+      rows,
+      warnings,
+    );
+    for (const { col } of mine.filter((c) => c.numbered)) await syncIdentity(tx, table, col, given.get(table));
+  }
+  await workedOut(tx, false);
+}
+
+/** Stops where a schema has members: a store is moved into one that is new. */
+async function refuseUsed(sql: SQL, schema: string) {
+  const [at] = (await sql`select to_regclass(${`${qi(schema)}.member`}) is not null as made`) as { made: boolean }[];
+  if (!at!.made) return;
+  const [has] = (await sql.unsafe(`select count(*)::int as n from ${qi(schema)}.member`)) as { n: number }[];
+  if (has!.n > 0)
+    throw new Error(`target schema "${schema}" already has ${has!.n} member(s); migrate into an empty schema`);
+}
+
+/** Copy the kept files the other store hasn't, and answer how many. */
+async function copyFiles(names: string[], from: Store, to: Store, warnings: string[]) {
+  let copied = 0;
+  for (const name of names) {
+    const key = name.slice("file:".length);
+    if (await to.file(key).exists()) continue;
+    const kept = from.file(key);
+    if (!(await kept.exists())) {
+      warnings.push(`file ${name} missing from source store`);
+      continue;
+    }
+    await to.file(key).write(await new Response(kept.stream()).bytes(), { type: Bun.file(key).type });
+    copied++;
+  }
+  return copied;
+}
+
+/** The app's live code, in the order it runs, and the version it is. A draft that waits isn't moved. */
+function liveCode(db: Database, warnings: string[]) {
+  const code = has(db, "catboat_assembly_live")
+    ? db
+        .query<{ name: string; code: string }, []>(
+          `select l.name, c.code from catboat_assembly_live l
+           join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
+           order by l.since, l.name`,
+        )
+        .all()
+    : [];
+  if (!has(db, "catboat_assembly", "version")) return { code, version: 0 };
+  const { version, waiting } = db
+    .query<{ version: number; waiting: number }, []>(
+      `select coalesce(max(iif(approved is null, 0, version)), 0) version, count(*) - count(approved) waiting
+       from catboat_assembly`,
+    )
+    .get()!;
+  if (waiting) warnings.push(`skipped ${waiting} unapproved waiting draft assembly/assemblies`);
+  return { code, version };
+}
+
+/** Put the app's code in a folder, as `bun run blank:in` takes it, with its SQL beside it to be written again, and what to
+ * do next. */
+async function exportCode(outDir: string, code: { name: string; code: string }[], tables: string, moved: string[]) {
+  await mkdir(outDir, { recursive: true });
+  const isSql = ({ name }: { name: string }) => name.endsWith(".sql");
+  for (const file of code) await Bun.write(join(outDir, isSql(file) ? "sqlite-sql" : "", file.name), file.code);
+  const names = code.map(({ name }) => name);
+  if (names.length) await Bun.write(join(outDir, "places.json"), `${JSON.stringify(names, null, 2)}\n`);
+  if (tables) await Bun.write(join(outDir, "sqlite-sql", "tables.sql"), `${tables}\n`);
+  const sql = names.filter((name) => isSql({ name }));
+  const rest = names.filter((name) => !isSql({ name }));
+  const start =
+    "Unset `BLANK`, and start Blank with `DATABASE_URL`, and `ROOT_TOKEN`, `WRITER_TOKEN` and `LINK_KEY` as they were.";
+  const write =
+    "Write each file of `sqlite-sql/`, but `tables.sql`, in PostgreSQL's SQL, into this folder (the `catboat` skill's `postgres` reference says how).";
+  const send = `\`bun run blank:in <writer-door> ${outDir} "On PostgreSQL"\`, then Preview it, and Approve.`;
+  const steps = [start, ...(sql.length ? [write] : []), ...(names.length ? [send] : [])];
+  await Bun.write(
+    join(outDir, "MIGRATE.md"),
+    [
+      ...moved,
+      `- JS, CSS and needs: ${rest.join(", ") || "none"}`,
+      `- SQL to be written again, in \`sqlite-sql/\`: ${sql.join(", ") || "none"}`,
+      "",
+      "## Next steps",
+      "",
+      ...steps.map((step, i) => `${i + 1}. ${step}`),
+      "",
+    ].join("\n"),
+  );
+  return { code: rest, sql, outDir };
+}
+
+/** Move a SQLite store into an empty schema of a PostgreSQL database, in one transaction. The store is only read. */
 export async function sqliteToPostgres(
   sqlitePath: string,
   sql: SQL,
@@ -301,543 +541,106 @@ export async function sqliteToPostgres(
   checkIdent(schema, "schema");
   const warnings: string[] = [];
   const db = new Database(sqlitePath, { readonly: true });
-
   try {
     db.run("begin"); // read as it is now, whatever is written in it meanwhile
-    if (!hasTable(db, "member")) throw new Error("source SQLite database has no member table");
-    if (!db.query(`select 1 from member where id = 1`).get())
+    if (!has(db, "member")) throw new Error("source SQLite database has no member table");
+    const members = rowsOf(db, "member");
+    if (!members.some(({ id }) => Number(id) === 1))
       throw new Error("source SQLite database has no member 1, who owns it");
+
+    const own = new Map(OWN.filter((name) => has(db, name)).map((name) => [name, rowsOf(db, name)]));
+    const count = (table: string) => own.get(table)?.length ?? 0;
+    // a key is a number or words, which JSON tells apart
+    for (const row of own.get("catboat_trail") ?? [])
+      if (row.key != null) row.key = typeof row.key === "bigint" ? row.key.toString() : JSON.stringify(row.key);
+    for (const { name } of db
+      .query<{ name: string }, []>(`select name from sqlite_master where type = 'table' and name glob 'catboat_*'`)
+      .all())
+      if (!own.has(name) && !NOT_MOVED.has(name) && rowsOf(db, name).length)
+        warnings.push(`left behind ${rowsOf(db, name).length} row(s) of ${name}, which isn't moved`);
+    const { tables, pointed } = appTables(db, warnings);
+    const indexes = new Map(tables.map(({ name }) => [name, indexesOf(db, name, warnings)]));
+    const { code, version } = liveCode(db, warnings);
+    const names = code.map(({ name }) => name);
+    if (!outDir && names.length)
+      warnings.push(`left behind ${names.join(", ")}: say a folder to have the app's code put there`);
+
+    // each is written in a folder by its name
+    const files = (own.get("catboat_file") ?? []).map(({ name }) => String(name));
+    const strange = names.find((name) => !CODE_NAME.test(name)) ?? files.find((name) => !FILE_NAME.test(name));
+    if (strange != null)
+      throw new Error(`source SQLite database holds a file with a name catboat gives none: ${strange}`);
+    await refuseUsed(sql, schema);
+    // the files first: where one can't be copied, the database is as it was, and the move is made again
+    const filesCopied = filesFrom && filesTo ? await copyFiles(files, filesFrom, filesTo, warnings) : 0;
+
+    // the last number each `autoincrement` table gave: none is given again
     const given = new Map(
-      hasTable(db, "sqlite_sequence")
+      has(db, "sqlite_sequence")
         ? db
             .query<{ name: string; seq: number }, []>(`select name, seq from sqlite_sequence`)
             .all()
-            .map((r) => [r.name, r.seq])
+            .map(({ name, seq }) => [name, seq])
         : [],
     );
-
-    // 1. Read CatBoat core tables from SQLite.
-    const members = db
-      .query<{ id: number; name: string; inviter: number | null; agent: number; said: string }, []>(
-        `select id, name, inviter, coalesce(agent, 0) agent, coalesce(said, '{}') said from member order by id`,
-      )
-      .all();
-    const links = hasTable(db, "catboat_link")
-      ? db
-          .query<{ id: number; token: string; member: number | null; label: string | null; until: string | null }, []>(
-            `select id, token, member, label, until from catboat_link order by id`,
-          )
-          .all()
-      : [];
-    const accounts = hasTable(db, "catboat_account")
-      ? db
-          .query<{ issuer: string; subject: string; member: number }, []>(
-            `select issuer, subject, member from catboat_account`,
-          )
-          .all()
-      : [];
-    const authModes = hasTable(db, "catboat_auth")
-      ? db.query<Record<string, unknown>, []>(`select * from catboat_auth`).all()
-      : [];
-    const sessions = hasTable(db, "catboat_session")
-      ? db
-          .query<{ token: string; member: number; made: number; used: number; sid: string }, []>(
-            `select token, member, made, coalesce(used, 0) used, coalesce(sid, '') sid from catboat_session`,
-          )
-          .all()
-      : [];
-    const files = hasTable(db, "catboat_file")
-      ? db
-          .query<{ name: string; who: string | number; size: number; at: number; unheld: number | null }, []>(
-            `select name, who, size, at, unheld from catboat_file order by name`,
-          )
-          .all()
-      : [];
-    const trail = hasTable(db, "catboat_trail")
-      ? db
-          .query<
-            {
-              id: number;
-              at: string;
-              who: string;
-              by: number | null;
-              by_name: string | null;
-              via: string | null;
-              op: string;
-              doc: string;
-              kind: string;
-              key: unknown;
-              fields: string | null;
-            },
-            []
-          >(`select id, at, who, by, by_name, via, op, doc, kind, key, fields from catboat_trail order by id`)
-          .all()
-      : [];
-    const compute = ofCompute()
-      .filter((name) => hasTable(db, name))
-      .map((name) => ({
-        name,
-        cols: db
-          .query<SqliteCol, []>(`pragma table_info(${name})`)
-          .all()
-          .map((c) => c.name),
-        rows: db.query<Record<string, unknown>, []>(`select * from ${name}`).all(),
-      }));
-    const kept = (table: string) => compute.find(({ name }) => name === table)?.rows.length ?? 0;
-    const trailLimits = hasTable(db, "catboat_trail_limit")
-      ? db.query<{ id: number; n: number }, []>(`select id, n from catboat_trail_limit`).all()
-      : [];
-
-    // 2. Discover user app tables (excluding sqlite_*, catboat_*, member, and virtual tables + their FTS shadow tables).
-    const masterTables = db
-      .query<{ name: string; sql: string | null }, []>(
-        `select name, sql from sqlite_master
-         where type = 'table' and name not glob 'sqlite_*' and name not glob 'catboat_*' and name <> 'member'
-         order by rowid`,
-      )
-      .all();
-
-    for (const { name } of db
-      .query<{ name: string }, []>(
-        `select name from sqlite_master where type = 'table' and name glob 'catboat_*' order by name`,
-      )
-      .all()) {
-      if (MOVED.has(name) || compute.some((c) => c.name === name)) continue;
-      const { n } = db.query<{ n: number }, []>(`select count(*) n from ${qi(name)}`).get()!;
-      if (n) warnings.push(`left behind ${n} row(s) of ${name}, which isn't moved`);
-    }
-
-    const virtualNames = new Set<string>();
-    const shadowNames = new Set<string>();
-    for (const t of masterTables) {
-      if (t.sql && /^\s*create\s+virtual\s+table\b/i.test(t.sql)) {
-        virtualNames.add(t.name);
-        for (const suf of FTS_SUFFIXES) shadowNames.add(`${t.name}${suf}`);
-        warnings.push(`skipped virtual table ${t.name} (recreate with PostgreSQL full-text search)`);
-      }
-    }
-
-    type AppTable = {
-      name: string;
-      sql: string;
-      cols: SqliteCol[];
-      fks: SqliteFk[];
-      uniqueSets: string[][];
-      indexes: { name: string; unique: boolean; cols: string[] }[];
-      checks: { name: string; expr: string }[];
-      rows: Record<string, unknown>[];
-      pkCols: string[];
-      singleIntPk?: string;
-      pgTypes: string[];
-    };
-
-    const rawAppTables = masterTables.filter((t) => !virtualNames.has(t.name) && !shadowNames.has(t.name));
-    const colInfoByTable = new Map<string, SqliteCol[]>();
-    const pkColsByTable = new Map<string, string[]>([
-      ["member", ["id"]],
-      ["catboat_file", ["name"]],
-    ]);
-    const colTypeByTable = new Map<string, Map<string, string>>([
-      ["member", new Map([["id", "integer"]])],
-      ["catboat_file", new Map([["name", "text"]])],
-    ]);
-
-    for (const t of rawAppTables) {
-      const cols = db.query<SqliteCol, []>(`pragma table_info(${qi(t.name)})`).all();
-      colInfoByTable.set(t.name, cols);
-      pkColsByTable.set(
-        t.name,
-        cols
-          .filter((c) => c.pk > 0)
-          .sort((a, b) => a.pk - b.pk)
-          .map((c) => c.name),
-      );
-    }
-
-    const rawMeta = rawAppTables.map((t) => {
-      const cols = colInfoByTable.get(t.name)!;
-      const pkCols = pkColsByTable.get(t.name)!;
-      const fks = db.query<SqliteFk, []>(`pragma foreign_key_list(${qi(t.name)})`).all();
-      // a whole number of SQLite's may be more than a `number` holds
-      const rows = db
-        .query<Record<string, unknown>, []>(`select * from ${qi(t.name)}`)
-        .safeIntegers(true)
-        .all();
-      const singleIntPk =
-        pkCols.length === 1 &&
-        cols
-          .find((c) => c.name === pkCols[0])!
-          .type.toUpperCase()
-          .includes("INT")
-          ? pkCols[0]!
-          : undefined;
-      const typeMap = new Map<string, string>();
-      for (const col of cols) {
-        typeMap.set(col.name, pgBaseType(col.type));
-      }
-      colTypeByTable.set(t.name, typeMap);
-      return { t, cols, pkCols, fks, rows, singleIntPk, typeMap };
-    });
-
-    const appTables: AppTable[] = [];
-    for (const { t, cols, pkCols, fks, rows, singleIntPk, typeMap } of rawMeta) {
-      // Second pass: untyped FK columns inherit their target column's resolved Postgres type regardless of table order.
-      const pgTypes = cols.map((col) => {
-        if (!col.type.trim()) {
-          const fk = fks.find((f) => f.from === col.name);
-          const fkTargetCol = fk ? (fk.to ?? pkColsByTable.get(fk.table)?.[0]) : undefined;
-          const fkTargetType = fk && fkTargetCol ? colTypeByTable.get(fk.table)?.get(fkTargetCol) : undefined;
-          if (fkTargetType) {
-            typeMap.set(col.name, fkTargetType);
-            return fkTargetType;
-          }
-        }
-        return typeMap.get(col.name)!;
-      });
-
-      const idxList = db.query<SqliteIndex, []>(`pragma index_list(${qi(t.name)})`).all();
-      const uniqueSets: string[][] = [];
-      const indexes: { name: string; unique: boolean; cols: string[] }[] = [];
-      for (const idx of idxList) {
-        if (idx.origin === "pk") continue;
-        const idxCols = db.query<SqliteIndexCol, []>(`pragma index_info(${qi(idx.name)})`).all();
-        if (idx.partial || idxCols.some((c) => c.cid < 0 || !c.name)) {
-          warnings.push(`table ${t.name}: skipped partial or expression index ${idx.name}`);
-          continue;
-        }
-        const names = idxCols.map((c) => c.name!);
-        if (idx.origin === "u") uniqueSets.push(names);
-        else indexes.push({ name: idx.name, unique: idx.unique === 1, cols: names });
-      }
-
-      const checks = extractNamedChecks(t.sql ?? "");
-      const unnamedChecks = countUnnamedChecks(t.sql ?? "", checks.length);
-      if (unnamedChecks > 0)
-        warnings.push(
-          `table ${t.name}: skipped ${unnamedChecks} unnamed check constraint(s) (see sqlite-sql/tables.sql)`,
-        );
-
-      appTables.push({
-        name: t.name,
-        sql: t.sql ?? "",
-        cols,
-        fks,
-        uniqueSets,
-        indexes,
-        checks,
-        rows,
-        pkCols,
-        singleIntPk,
-        pgTypes,
-      });
-    }
-
-    // 3. Read live Blank code, max approved version (to prevent immutable `/code/v/:version/*` browser cache collisions),
-    // and count any unapproved drafts before mutating Postgres.
-    const liveCode: { name: string; code: string }[] = hasTable(db, "catboat_assembly_live")
-      ? db
-          .query<{ name: string; code: string }, []>(
-            `select l.name, c.code from catboat_assembly_live l
-             join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
-             order by l.since, l.name`,
-          )
-          .all()
-      : [];
-    // each is written in a folder by its name
-    const strange = [
-      ...liveCode.filter(({ name }) => !CODE_NAME.test(name)),
-      ...files.filter(({ name }) => !FILE_NAME.test(name)),
-    ];
-    if (strange.length)
-      throw new Error(`source SQLite database holds a file with a name catboat gives none: ${strange[0]!.name}`);
-    if (!outDir && liveCode.length)
-      warnings.push(
-        `left behind ${liveCode.map((c) => c.name).join(", ")}: say a folder to have the app's code put there`,
-      );
-    const liveOrder = liveCode.map((c) => c.name);
-    const originalTableDdl = masterTables.map((t) => `${t.sql};`).join("\n\n");
-    const hasAssembliesTable = hasTable(db, "catboat_assembly");
-    const hasVersionCol =
-      hasAssembliesTable &&
-      db
-        .query<{ name: string }, []>(`pragma table_info(catboat_assembly)`)
-        .all()
-        .some((c) => c.name === "version");
-    const maxApprovedVersion = hasVersionCol
-      ? (db
-          .query<{ v: number }, []>(
-            `select coalesce(max(version), 0) v from catboat_assembly where approved is not null`,
-          )
-          .get()?.v ?? 0)
-      : 0;
-    const waitingDrafts = hasVersionCol
-      ? (db.query<{ n: number }, []>(`select count(*) n from catboat_assembly where approved is null`).get()?.n ?? 0)
-      : 0;
-    if (waitingDrafts > 0) warnings.push(`skipped ${waitingDrafts} unapproved waiting draft assembly/assemblies`);
-
-    const qSchema = qi(schema);
-    const refuseUsed = async (on: SQL) => {
-      const [at] = (await on`select to_regclass(${`${qSchema}.member`}) is not null as made`) as { made: boolean }[];
-      if (!at!.made) return;
-      const [existing] = (await on.unsafe(`select count(*)::int as n from ${qSchema}.member`)) as { n: number }[];
-      if (existing!.n > 0)
-        throw new Error(`target schema "${schema}" already has ${existing!.n} member(s); migrate into an empty schema`);
-    };
-    await refuseUsed(sql);
-
-    // 4. Copy kept files BEFORE committing to Postgres so a failed S3/R2 upload leaves Postgres empty and safely retryable.
-    let filesCopied = 0;
-    if (filesFrom && filesTo) {
-      for (const f of files) {
-        const key = f.name.slice(5);
-        const dest = filesTo.file(key);
-        if (await dest.exists()) continue;
-        const src = filesFrom.file(key);
-        if (!(await src.exists())) {
-          warnings.push(`file ${f.name} missing from source store`);
-          continue;
-        }
-        await dest.write(await new Response(src.stream()).bytes(), { type: Bun.file(key).type });
-        filesCopied++;
-      }
-    }
-
-    // 5. Write everything to PostgreSQL atomically in one transaction.
     await sql.begin(async (tx) => {
-      const put = async (
-        table: string,
-        cols: string[],
-        pgTypes: string[],
-        rows: Record<string, unknown>[],
-        overridingSystem = false,
-      ) => {
-        for (const col of await insertBatch(db, tx, table, cols, pgTypes, rows, overridingSystem))
-          warnings.push(`table ${table}.${col}: took a NUL character out of its words, which PostgreSQL doesn't keep`);
-      };
-      await tx.unsafe(`create schema if not exists ${qSchema}`);
-      await tx.unsafe(`set local search_path to ${qSchema}`);
-      await tx.unsafe(membersTablesSql);
-      await tx.unsafe(assembliesTablesSql);
-      await tx.unsafe(filesTablesSql);
-      await tx.unsafe(trailTablesSql);
+      await tx.unsafe(`create schema if not exists ${qi(schema)}; set local search_path to ${qi(schema)}`);
+      for (const made of [membersTablesSql, assembliesTablesSql, filesTablesSql, trailTablesSql]) await tx.unsafe(made);
+      if (own.has("catboat_cell")) await computeTablesPg(tx);
+      await refuseUsed(tx, schema);
 
-      await refuseUsed(tx);
-
-      // Copy members (insert with inviter = null first to allow any inviter ordering, then restore inviters).
-      await put(
-        "member",
-        ["id", "name", "inviter", "agent", "said"],
-        ["integer", "text", "integer", "integer", "jsonb"],
-        members.map((m) => ({ id: m.id, name: m.name, inviter: null, agent: m.agent, said: m.said })),
-      );
-      for (const m of members) {
-        if (m.inviter != null) await tx`update member set inviter = ${m.inviter} where id = ${m.id}`;
-      }
-      await syncIdentity(tx, "member", "id", given.get("member"));
-
-      await put(
-        "catboat_link",
-        ["id", "token", "member", "label", "until"],
-        ["integer", "text", "integer", "text", "text"],
-        links,
-        true,
-      );
-      await syncIdentity(tx, "catboat_link", "id", given.get("catboat_link"));
-
-      await put("catboat_account", ["issuer", "subject", "member"], ["text", "text", "integer"], accounts);
-      // how long someone stays signed in, where the store is new enough to say it
-      const authCols = ["mode", "at", "max_age", "idle"].filter((c) => authModes.every((m) => c in m));
-      await put(
-        "catboat_auth",
-        authCols,
-        authCols.map((c) => (c === "mode" ? "text" : "bigint")),
-        authModes,
-      );
-      await put(
-        "catboat_session",
-        ["token", "member", "made", "used", "sid"],
-        ["text", "integer", "bigint", "bigint", "text"],
-        sessions,
-      );
-      await put(
-        "catboat_file",
-        ["name", "who", "size", "at", "unheld"],
-        ["text", "text", "bigint", "bigint", "bigint"],
-        files.map((f) => ({ ...f, who: String(f.who) })),
-      );
-      await put(
-        "catboat_trail",
-        ["id", "at", "who", "by", "by_name", "via", "op", "doc", "kind", "key", "fields"],
-        ["integer", "text", "text", "integer", "text", "text", "text", "text", "text", "jsonb", "text"],
-        trail.map((r) => ({ ...r, key: r.key == null ? null : JSON.stringify(r.key) })),
-      );
-      await syncIdentity(tx, "catboat_trail", "id", given.get("catboat_trail"));
-      await put("catboat_trail_limit", ["id", "n"], ["integer", "integer"], trailLimits);
-
-      if (compute.length) {
-        await computeTablesPg(tx);
-        const typed = (await tx`
-          select c.relname || '.' || a.attname as col, format_type(a.atttypid, a.atttypmod) as type
-          from pg_attribute a join pg_class c on c.oid = a.attrelid
-          where c.relnamespace = ${schema}::regnamespace and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
-        `) as { col: string; type: string }[];
-        const types = new Map(typed.map(({ col, type }) => [col, type]));
-        await workedOut(tx, true);
-        for (const { name, cols, rows } of compute) {
-          // a store from before a post's day was its credential's has a column more
-          const now = cols.filter((c) => types.has(`${name}.${c}`));
-          await put(
-            name,
-            now,
-            now.map((c) => types.get(`${name}.${c}`)!),
-            rows,
-          );
-        }
-        await workedOut(tx, false);
-      }
-
-      // Preserve monotonic app version past SQLite's highest approved version so 1-year `immutable` `/code/v/:version/*`
-      // browser caches never serve stale SQLite-era bundles on reused version numbers.
-      if (maxApprovedVersion > 0) {
-        const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+      // each member, and then who invited them, who may come after
+      const invited = members.filter(({ inviter }) => inviter != null);
+      const alone = members.map((m) => ({ ...m, inviter: null, agent: m.agent ?? 0, said: m.said ?? "{}" }));
+      await moveOwn(db, tx, schema, new Map([["member", alone], ...own]), given, warnings);
+      for (const { id, inviter } of invited)
+        await tx`update member set inviter = ${Number(inviter)} where id = ${Number(id)}`;
+      // a page keeps an app's code for a year by the app's version, so the next is one no page has had
+      if (version)
         await tx`
           insert into catboat_assembly (says, by, approved, approver, version, against, tested, fails)
-          values ('Migrated from SQLite', 1, ${nowIso}, 1, ${maxApprovedVersion}, 0, 'Migrated from SQLite.', 0)
-        `;
+          values ('Migrated from SQLite', 1, to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 1, ${version},
+            0, 'Migrated from SQLite.', 0)`;
+
+      for (const table of tables) {
+        await makeTable(db, tx, table, indexes.get(table.name)!.unique, warnings);
+        if (table.serial) await syncIdentity(tx, table.name, table.serial, given.get(table.name));
       }
-
-      // Create app tables (without FKs or checks yet), insert rows, and sync identity sequences.
-      const migratedNames = new Set(["member", "catboat_file", ...appTables.map((t) => t.name)]);
-      for (const t of appTables) {
-        const defs: string[] = [];
-        for (let i = 0; i < t.cols.length; i++) {
-          const col = t.cols[i]!;
-          const pgType = t.pgTypes[i]!;
-          let def = `${qi(col.name)} ${pgType}`;
-          if (t.singleIntPk === col.name) def += " generated by default as identity";
-          if (col.notnull && t.singleIntPk !== col.name) def += " not null";
-          const dflt = translateDefault(col.dflt_value, pgType);
-          if (dflt.sql) def += ` default ${dflt.sql}`;
-          if (dflt.warning) warnings.push(`table ${t.name}.${col.name}: ${dflt.warning}`);
-          defs.push(def);
-        }
-        if (t.pkCols.length) defs.push(`primary key (${t.pkCols.map(qi).join(", ")})`);
-        for (const u of t.uniqueSets) defs.push(`unique (${u.map(qi).join(", ")})`);
-        await tx.unsafe(`create table ${qi(t.name)} (${defs.join(", ")})`);
-        await put(
-          t.name,
-          t.cols.map((c) => c.name),
-          t.pgTypes,
-          t.rows,
-        );
-        if (t.singleIntPk) await syncIdentity(tx, t.name, t.singleIntPk, given.get(t.name));
-      }
-
-      // Add foreign keys, named check constraints (in savepoints), and explicit column indexes.
-      for (const t of appTables) {
-        const grouped = new Map<number, SqliteFk[]>();
-        for (const fk of t.fks) {
-          const list = grouped.get(fk.id) ?? [];
-          list.push(fk);
-          grouped.set(fk.id, list);
-        }
-        for (const parts of grouped.values()) {
-          parts.sort((a, b) => a.seq - b.seq);
-          const target = parts[0]!.table;
-          if (!migratedNames.has(target)) {
-            warnings.push(`table ${t.name}: skipped foreign key to unmigrated table ${target}`);
-            continue;
-          }
-          const fromCols = parts.map((p) => qi(p.from)).join(", ");
-          const targetPks = pkColsByTable.get(target)!;
-          const toCols = parts.map((p, i) => qi(p.to ?? targetPks[i]!)).join(", ");
-          const onDel = fkAction(parts[0]!.on_delete);
-          const onUpd = fkAction(parts[0]!.on_update);
-          // named by Postgres, which keeps a name to the 63 bytes it has and gives none twice
-          await tx.unsafe(
-            `alter table ${qi(t.name)} add foreign key (${fromCols}) references ${qi(target)} (${toCols})${onDel ? ` on delete ${onDel}` : ""}${onUpd ? ` on update ${onUpd}` : ""}`,
-          );
-        }
-
-        for (const chk of t.checks) {
-          try {
-            await tx.savepoint(async (sp) => {
-              await sp.unsafe(`alter table ${qi(t.name)} add constraint ${qi(chk.name)} check (${chk.expr})`);
-            });
-          } catch (e) {
-            warnings.push(
-              `table ${t.name}: skipped check "${chk.name}" (${e instanceof Error ? e.message : String(e)})`,
-            );
-          }
-        }
-
-        for (const idx of t.indexes) {
-          await tx.unsafe(
-            `create ${idx.unique ? "unique " : ""}index if not exists ${qi(idx.name)} on ${qi(t.name)} (${idx.cols.map(qi).join(", ")})`,
-          );
-        }
-      }
+      for (const table of tables) await holdTable(tx, table, pointed, indexes.get(table.name)!.made, warnings);
     });
 
-    // 6. Export live JS/CSS + places.json ready for `blank:in`, plus `sqlite-sql/` and `MIGRATE.md`.
-    const exportedCode: string[] = [];
-    const exportedSql: string[] = [];
-    if (outDir) {
-      await mkdir(outDir, { recursive: true });
-      for (const item of liveCode) {
-        if (item.name.endsWith(".sql")) exportedSql.push(item.name);
-        else {
-          await Bun.write(join(outDir, item.name), item.code);
-          exportedCode.push(item.name);
-        }
-      }
-      if (liveOrder.length) await Bun.write(join(outDir, "places.json"), `${JSON.stringify(liveOrder, null, 2)}\n`);
-      if (exportedSql.length || originalTableDdl) {
-        const sqlDir = join(outDir, "sqlite-sql");
-        await mkdir(sqlDir, { recursive: true });
-        for (const item of liveCode) {
-          if (item.name.endsWith(".sql")) await Bun.write(join(sqlDir, item.name), item.code);
-        }
-        if (originalTableDdl) await Bun.write(join(sqlDir, "tables.sql"), `${originalTableDdl}\n`);
-      }
-      const nextStep = exportedSql.length
-        ? `1. Unset \`BLANK\` (keeping \`ROOT_TOKEN\`, \`WRITER_TOKEN\`, \`LINK_KEY\`, \`POSTGRES_URL\`/\`DATABASE_URL\`, \`POSTGRES_TRIAL_URL\` for a restricted non-superuser trial role, and \`S3_*\`) so Blank boots on PostgreSQL.\n2. Translate each file in \`sqlite-sql/*.sql\` to PostgreSQL syntax into this folder (\`*.sql\`) using \`.claude/skills/catboat/reference/postgres.md\` (or Blank MCP's \`postgres\` reference).\n3. Push as one assembly: \`bun run blank:in <writer-door> ${outDir} "PostgreSQL views and triggers"\`, verify in Preview against your migrated data, and click Approve.\n`
-        : exportedCode.length
-          ? `1. Unset \`BLANK\` so Blank boots on PostgreSQL.\n2. Push the exported UI files directly: \`bun run blank:in <writer-door> ${outDir} "Migrated to PostgreSQL"\`, verify in Preview, and click Approve.\n`
-          : `Unset \`BLANK\` (keeping \`ROOT_TOKEN\`, \`WRITER_TOKEN\`, \`LINK_KEY\`, and \`POSTGRES_URL\`/\`DATABASE_URL\`) and start Blank on PostgreSQL.\n`;
-      const summary = [
-        `# Migration to PostgreSQL (schema \`${schema}\`)`,
-        "",
-        `- Members: ${members.length}, Links: ${links.length}, Accounts: ${accounts.length}, Sessions: ${sessions.length}`,
-        `- Files metadata: ${files.length}${filesFrom && filesTo ? ` (${filesCopied} copied to target store)` : ""}, Audit trail: ${trail.length}`,
-        `- Cells: ${kept("catboat_cell")}, Credentials: ${kept("catboat_compute_credential")}`,
-        `- App tables: ${appTables.length ? appTables.map((t) => `${t.name} (${t.rows.length})`).join(", ") : "none"}`,
-        `- Exported JS, CSS and needs: ${exportedCode.length ? exportedCode.join(", ") : "none"}`,
-        `- SQLite SQL awaiting translation in \`sqlite-sql/\`: ${exportedSql.length ? exportedSql.join(", ") : "none"}`,
-        ...(warnings.length ? ["", "## Warnings", ...warnings.map((w) => `- ${w}`)] : []),
-        "",
-        "## Next steps",
-        "",
-        nextStep,
-      ].join("\n");
-      await Bun.write(join(outDir, "MIGRATE.md"), summary);
-    }
-
-    return {
+    const done = {
       schema,
       members: members.length,
-      links: links.length,
-      accounts: accounts.length,
-      sessions: sessions.length,
+      links: count("catboat_link"),
+      accounts: count("catboat_account"),
+      sessions: count("catboat_session"),
       files: files.length,
       filesCopied,
-      trail: trail.length,
-      cells: kept("catboat_cell"),
-      credentials: kept("catboat_compute_credential"),
-      tables: appTables.map((t) => ({ name: t.name, rows: t.rows.length })),
-      exported: { code: exportedCode, sql: exportedSql, ...(outDir ? { outDir } : {}) },
-      warnings,
+      trail: count("catboat_trail"),
+      cells: count("catboat_cell"),
+      credentials: count("catboat_compute_credential"),
+      tables: tables.map(({ name, rows }) => ({ name, rows: rows.length })),
     };
+    const moved = [
+      `# Moved to PostgreSQL (schema \`${schema}\`)`,
+      "",
+      `- Members: ${done.members}, links: ${done.links}, accounts: ${done.accounts}, sessions: ${done.sessions}`,
+      `- Files: ${done.files}, copied: ${filesCopied}; the trail: ${done.trail}`,
+      `- Cells: ${done.cells}, credentials: ${done.credentials}`,
+      `- The app's tables: ${done.tables.map(({ name, rows }) => `${name} (${rows})`).join(", ") || "none"}`,
+      ...warnings.map((said) => `- **${said}**`),
+    ];
+    const ddl = db
+      .query<{ sql: string }, []>(
+        `select sql from sqlite_master where type = 'table' and name not glob 'sqlite_*' and name not glob 'catboat_*'
+         and name <> 'member' order by rowid`,
+      )
+      .all()
+      .map((t) => `${t.sql};`)
+      .join("\n\n");
+    const exported = outDir ? await exportCode(outDir, code, ddl, moved) : { code: [], sql: [] };
+    return { ...done, exported, warnings };
   } finally {
     db.close();
   }

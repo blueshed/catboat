@@ -123,7 +123,7 @@ test("a name is written where it stands: Return writes it, Escape leaves it, and
   expect([field.value, asked]).toEqual(["$& Sam", []]);
   type(field, " Sam ");
   field.dispatchEvent(new Event("change"));
-  // holds what was submitted while the write is in flight, and restores what the doc says once settled (todo 177)
+  // holds what was submitted while the write is in flight, and restores what the doc says once settled
   expect([field.value, asked.splice(0)]).toEqual(["Sam", [{ name: "Sam" }]]);
   await drawn();
   expect(field.value).toBe("$& Sam");
@@ -152,7 +152,7 @@ test("its link is copied, and said; a browser that refuses is said too", async (
   part(named, "words").click();
   await until(() => told.length === 3, "the refusal");
   clipboard.mockRestore();
-  // a browser with no clipboard (plain HTTP) says so as one that refuses (review 024)
+  // a browser with no clipboard (plain HTTP) says so as one that refuses
   const had = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
   part(named, "words").click();
@@ -208,7 +208,7 @@ test("asked by a second tap: the first says what it asks, and leaving it, Escape
     drop.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
     expect(as(drop)[0]).toBe("Remove?");
     // Escape answers no to it alone: what it is in (a panel, a dialog) isn't closed by that Escape, and is by the next,
-    // which is no longer its own (review 067, finding 4)
+    // which is no longer its own
     const escape = () => new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
     const [first, second] = [escape(), escape()];
     drop.dispatchEvent(first);
@@ -251,7 +251,7 @@ test("it is drawn once for all that changes together, and a field someone is in 
   counted.setAttribute("data-price", "2400");
   await drawn();
   expect([counted.renders, qty.value]).toEqual([2, "7"]);
-  // non-data attributes (e.g. class) never trigger a re-render (todo 249, 251)
+  // non-data attributes (e.g. class) never trigger a re-render
   counted.setAttribute("class", "selected");
   await drawn();
   expect(counted.renders).toBe(2);
@@ -264,7 +264,7 @@ test("it is drawn once for all that changes together, and a field someone is in 
   qty.blur();
   await drawn();
   expect(qty.value).toBe("8");
-  // told something and taken off the page in the same moment, it draws nothing: it is in no doc now (review 016)
+  // told something and taken off the page in the same moment, it draws nothing: it is in no doc now
   const was = counted.renders;
   counted.setAttribute("data-qty", "9");
   counted.remove();
@@ -275,7 +275,7 @@ test("it is drawn once for all that changes together, and a field someone is in 
   document.body.append(counted);
   await drawn();
   expect([counted.renders, part<HTMLInputElement>(counted, "qty").value]).toEqual([was + 1, "8"]);
-  // shadow root includes [hidden]{display:none!important} (todo 281)
+  // shadow root includes [hidden]{display:none!important}
   expect(counted.shadowRoot?.querySelector("style")?.textContent).toContain("[hidden]{display:none!important}");
   // a thing that draws nothing is drawn as nothing when a part of it is left
   part(plain, "drop").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
@@ -298,7 +298,7 @@ test("a whole number is written; anything else, or the same, writes nothing", as
   expect(counted.cost).toBeNull();
 });
 
-test("a form with a Save keeps what is written as its fields are left, until it is saved or reset (review 096, finding 2)", async () => {
+test("a form with a Save keeps what is written as its fields are left, until it is saved or reset", async () => {
   const { define, template, Thing } = await import("catboat/thing");
   class Saved extends Thing {
     constructor() {
@@ -377,7 +377,7 @@ test("a form with a Save keeps what is written as its fields are left, until it 
   await until(() => notes.value === "in the hall", "the form says what the doc does");
   expect(says()).toEqual(["Retro", "b", "in the hall"]);
 
-  // spaces are words like any other, and are left until they are saved (todo 463)
+  // spaces are words like any other, and are left until they are saved
   await writes(notes, "  in the hall\n");
   expect(notes.value).toBe("  in the hall\n");
   // saved, nothing changed, as the app takes no notice of them: it says what the doc does from then on
@@ -406,7 +406,7 @@ test("a form with a Save keeps what is written as its fields are left, until it 
   await drawn();
   expect(says()).toEqual(["6", "b", "two"]);
 
-  // saved again before the first has been written: each lets go of what it saved, and no more (todo 468)
+  // saved again before the first has been written: each lets go of what it saved, and no more
   const waiting = [Promise.withResolvers<void>(), Promise.withResolvers<void>()] as const;
   await writes(title, "first");
   waits = waiting[0].promise;
@@ -441,7 +441,7 @@ test("a form with a Save keeps what is written as its fields are left, until it 
   saved.remove();
 });
 
-test("todo 177: an inline edit holds its value while the write is in flight, across blur, refusal and overlap", async () => {
+test("an inline edit holds its value while the write is in flight, across blur, refusal and overlap", async () => {
   const { define, template, Thing } = await import("catboat/thing");
   class Nullable extends Thing {
     constructor() {
@@ -502,7 +502,7 @@ test("todo 177: an inline edit holds its value while the write is in flight, acr
   el.remove();
 });
 
-test("review 055 finding 5: throwing hooks isolate per component and connect + sync field writes coalesce to one render", async () => {
+test("throwing hooks isolate per component and connect + sync field writes coalesce to one render", async () => {
   const { Thing, define, template } = await import("catboat/thing");
   let siblingChanged = 0;
   class Flaky extends Thing {
@@ -647,4 +647,55 @@ test("two buttons that ask in one dialog each do their own, and a × with words 
   expect(wrote.splice(0)).toEqual([null]);
   one.remove();
   two.remove();
+});
+
+test("a form adds what its fields say; what was typed goes as it is sent, and comes back if it is refused", async () => {
+  const { adds } = await import("catboat/thing");
+  document.body.innerHTML = `<form><input name="name" required /><textarea name="notes"></textarea><input name="warm" type="checkbox" checked /><select name="colour"><option>red</option></select></form>`;
+  const form = document.querySelector("form")!;
+  const [name, notes, warm] = [...form.elements] as HTMLInputElement[];
+  const added: object[] = [];
+  let no = "";
+  adds(form, (says) => (added.push(says), Promise.resolve(no)));
+  const submit = () => form.dispatchEvent(new Event("submit", { cancelable: true }));
+  // only spaces, where something is required, is nothing
+  name!.value = "  ";
+  submit();
+  expect(added).toEqual([]);
+  name!.value = " Ann ";
+  notes!.value = "in the hall";
+  expect(submit()).toBe(false);
+  expect(added).toEqual([{ name: "Ann", notes: "in the hall", warm: "on", colour: "red" }]);
+  expect([name!.value, notes!.value, warm!.checked]).toEqual(["", "", true]);
+  no = "somebody has that name";
+  name!.value = "Ann";
+  submit();
+  await Bun.sleep(0);
+  expect(name!.value).toBe("Ann");
+});
+
+test("a form in a dialog keeps what was typed until it is added; then, or cancelled, the dialog closes and it is empty", async () => {
+  const { adds } = await import("catboat/thing");
+  document.body.innerHTML = `<dialog><form><input name="name" /></form><form method="dialog"><button>Cancel</button></form></dialog>`;
+  const dialog = document.querySelector("dialog")!;
+  const form = document.querySelector("form")!;
+  const name = document.querySelector("input")!;
+  let answer!: (no: string) => void;
+  adds(form, () => new Promise((a) => (answer = a)));
+  const submit = async (no: string) => {
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    expect(name.value).toBe("Ann");
+    answer(no);
+    await Bun.sleep(0);
+  };
+  dialog.showModal();
+  name.value = "Ann";
+  await submit("somebody has that name");
+  expect([dialog.open, name.value]).toEqual([true, "Ann"]);
+  await submit("");
+  expect([dialog.open, name.value]).toEqual([false, ""]);
+  dialog.showModal();
+  name.value = "Bo";
+  dialog.querySelector("button")!.click();
+  expect([dialog.open, name.value]).toEqual([false, ""]);
 });

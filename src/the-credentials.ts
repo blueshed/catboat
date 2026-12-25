@@ -1,15 +1,14 @@
-// The member's credentials for the sources that fetch or post for them, as one element a page places and opens (`show()`): a panel of its
-// own over the page, reading and writing the member's `credentials` doc (`catboat/compute`), listing each by its name,
-// the host it goes to, where it goes there and whether it may post, never its value. One is given in a dialog, changed in the same dialog
-// with what it is filled in but its value, which left empty is kept, and forgotten in another, each a dialog of its
-// own. Try it, as one is given or later beside it, keeps it and asks the server how an address on its host answers it,
-// by its status alone. Blank opens it from the avatar's panel (`the-members`, `slot="mine"`), and the giving dialog
-// alone where the app needs a credential (`give()`, from `the-needs`), all but its value filled in.
+// The member's credentials, for the sources that fetch or post for them, as one element a page places and opens (`show()`):
+// a panel over the page, reading and writing the member's `credentials` doc, listing each by its name, the host it goes
+// to, where it goes there and whether it may post, never its value. Each is given and changed in one dialog, and forgotten
+// in another. Try it keeps it, and asks the server how an address on its host answers it. Where the app needs a credential
+// (`the-needs`), `give()` opens the giving dialog alone, all but its value filled in.
 //
 //   <the-credentials id="credentials"></the-credentials>
 //   <button slot="mine" onclick="credentials.show()">Credentials</button>
 import type { CatboatDoc } from "./catboat-doc.ts";
-import { openIn, PANEL_CSS, partOf } from "./panel.ts";
+import { openIn, PANEL_CSS, partOf, say } from "./panel.ts";
+import type { CredentialAsked } from "./the-needs.ts";
 import { define } from "./thing.ts";
 
 const HTML = `<style>${PANEL_CSS}</style>
@@ -51,21 +50,8 @@ const HTML = `<style>${PANEL_CSS}</style>
   </form>
 </dialog>`;
 
-/** Say what was found: how the host answered, or, refused, why (`data-fails`). */
-function say(where: HTMLElement, words: string, fails = false) {
-  where.textContent = words;
-  where.dataset.fails = fails ? "1" : "";
-}
-
 /** A credential as the doc says it: never its value; and how an address last answered it, once one has. */
-type Kept = {
-  name: string;
-  host: string;
-  header?: string;
-  query?: string;
-  posts?: boolean;
-  checked?: { said: string; fails?: boolean };
-};
+type Kept = CredentialAsked & { checked?: { said: string; fails?: boolean } };
 
 export class TheCredentials extends HTMLElement {
   readonly #root = this.attachShadow({ mode: "open" });
@@ -78,7 +64,7 @@ export class TheCredentials extends HTMLElement {
   /** Whether the giving dialog changes one kept, or adds one. */
   #changing = false;
   /** The one the app needs that the giving dialog gives, if it does: of a name kept already, the one kept is changed. */
-  #needs?: Kept;
+  #needs?: CredentialAsked;
 
   constructor() {
     super();
@@ -126,7 +112,7 @@ export class TheCredentials extends HTMLElement {
 
   /** The dialog to give one, empty, or as something needs it (`asked`), its name, host and place filled in; or to
    * change one kept, filled in but its value, which is kept if left empty. */
-  #giving(kept?: Kept, asked?: Kept) {
+  #giving(kept?: Kept, asked?: CredentialAsked) {
     const $ = <T extends HTMLElement = HTMLElement>(id: string) => this.#$<T>(id);
     const said = kept ?? asked;
     $<HTMLFormElement>("give").reset();
@@ -136,8 +122,7 @@ export class TheCredentials extends HTMLElement {
     this.#changing = !!kept;
     this.#needs = asked;
     name.readOnly = !!said;
-    value.required = !kept;
-    value.placeholder = kept ? "kept: type a new one to replace it" : "";
+    this.#valueKept(!!kept);
     if (said) {
       name.value = said.name;
       $<HTMLInputElement>("host").value = said.host;
@@ -150,6 +135,12 @@ export class TheCredentials extends HTMLElement {
     (said ? value : name).focus();
   }
 
+  /** Whether a value left empty is the one kept. */
+  #valueKept(is: boolean) {
+    const placeholder = is ? "kept: type a new one to replace it" : "";
+    Object.assign(this.#$<HTMLInputElement>("value"), { required: !is, placeholder });
+  }
+
   /** Open the panel over the page, with what the member has, kept up as it changes. */
   show() {
     this.#$<HTMLDialogElement>("panel").showModal();
@@ -159,7 +150,7 @@ export class TheCredentials extends HTMLElement {
 
   /** Ask for a credential as something needs it (`the-needs`): its name, host and where it goes filled in, its value
    * the member's to type. */
-  give(asked: Omit<Kept, "checked">) {
+  give(asked: CredentialAsked) {
     this.#open();
     this.#giving(undefined, asked);
     // asked before the member's credentials are in, what it says of one kept by that name is said again once they are
@@ -175,11 +166,7 @@ export class TheCredentials extends HTMLElement {
     const was = needs && this.#kept.get(needs.name);
     if (!was) return say(this.#$("giving-said"), "");
     const same = was.host === needs.host;
-    if (same)
-      Object.assign(this.#$<HTMLInputElement>("value"), {
-        required: false,
-        placeholder: "kept: type a new one to replace it",
-      });
+    if (same) this.#valueKept(true);
     say(
       this.#$("giving-said"),
       `You keep ${was.name} for ${was.host}: saved, it ${same ? "is as the app says, its value kept" : `goes to ${needs.host} as the app says`}.`,
@@ -273,8 +260,8 @@ export class TheCredentials extends HTMLElement {
     const name = this.#$<HTMLInputElement>("name").value.trim();
     const check = at ? { check: at.value.trim() || `https://${this.#$<HTMLInputElement>("host").value.trim()}/` } : {};
     // added or changed as the dialog was opened, never by what the list holds: one added with a name taken is
-    // refused, and says so; one the app needs, of a name kept, changes the one kept
-    // whether one the app needs is kept is known once the member's credentials are in
+    // refused, and says so; one the app needs changes the one of its name, if one is kept, which is known once the
+    // member's credentials are in
     const kept = this.#changing || (!!this.#needs && (await this.#whole(), this.#kept.has(name)));
     const fields = { ...this.#given(), ...check };
     if (at) say(said, "Trying…");
@@ -287,11 +274,8 @@ export class TheCredentials extends HTMLElement {
     // kept now: changed from here on, and its value kept unless another is typed
     this.#$("giving-title").textContent = `Change ${name}`;
     this.#changing = true;
-    Object.assign(this.#$<HTMLInputElement>("name"), { readOnly: true });
-    Object.assign(this.#$<HTMLInputElement>("value"), {
-      required: false,
-      placeholder: "kept: type a new one to replace it",
-    });
+    this.#$<HTMLInputElement>("name").readOnly = true;
+    this.#valueKept(true);
     this.#ask(name, said);
   }
 

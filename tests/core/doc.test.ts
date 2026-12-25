@@ -54,7 +54,7 @@ test("with no server to be had, the page says it's lost, tries again more slowly
     expect(stands("#lists")).toBe(""); // not yet tried
     const first = closed(sockets[0]!);
     // a write made before the first socket is in waits for it; that try lost, it is refused then, not when a socket
-    // comes, and never sent late (todos 114, 127)
+    // comes, and never sent late
     const early = $<CatboatDoc>("#list").write("an-item", null, { text: "early" });
     await first;
     expect(await early).toBe("That wasn’t sent: try again in a moment.");
@@ -127,7 +127,7 @@ test("the document element: what it's told, what it asks, and what it leaves", a
   const nos: [EventTarget | null, string][] = [];
   const no = (e: Event) => nos.push([e.target, (e as CustomEvent).detail]);
   addEventListener("no", no);
-  // and each says it is made (`wrote`), by whatever asked: the page's own write, or a thing's (review 023)
+  // and each says it is made (`wrote`), by whatever asked: the page's own write, or a thing's
   const wrote: (EventTarget | null)[] = [];
   const made = (e: Event) => wrote.push(e.target);
   addEventListener("wrote", made);
@@ -189,7 +189,7 @@ test("a document keeps a file for a thing to hold, and says where it's read from
   globalThis.fetch = real;
   expect(said()).toBe("That file wasn’t kept: try again in a moment.");
   $("#no").textContent = "";
-  // in a frame trying an assembly (its pass on the page), none is kept: it is said, and nothing is sent (review 023)
+  // in a frame trying an assembly (its pass on the page), none is kept: it is said, and nothing is sent
   globalThis.fetch = (() => Promise.reject(new Error("sent"))) as unknown as typeof fetch;
   document.documentElement.dataset.pass = "p";
   expect(await list.keep(new File(["x"], "x.txt"))).toBeUndefined();
@@ -352,7 +352,7 @@ test("its link replaced, the page is emptied, says so once, and tries no more", 
   }
 });
 
-test("catboat-doc dispatches a non-bubbling changed event on whole fill, patch, deletion, and doc switch (todo 282)", async () => {
+test("catboat-doc dispatches a non-bubbling changed event on whole fill, patch, deletion, and doc switch", async () => {
   const doc = document.createElement("catboat-doc") as CatboatDoc;
   doc.setAttribute("doc", "lists");
   document.body.append(doc);

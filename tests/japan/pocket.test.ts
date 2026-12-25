@@ -49,7 +49,7 @@ test("pocket deck is read-only and switches live between Deck, Timeline and Map 
   tabs[2]!.click();
   expect($("#open").dataset.view).toBe("map");
 
-  const map = $<JapanMap>("#map");
+  const map = $<JapanMap>("japan-map");
   const tiles = [...map.shadowRoot!.querySelectorAll<HTMLImageElement>(`[part~="tile"]`)];
   expect(tiles.length).toBeGreaterThan(0);
   expect(tiles.every((img) => img.referrerPolicy === "origin")).toBe(true);
@@ -61,7 +61,7 @@ test("pocket deck is read-only and switches live between Deck, Timeline and Map 
   expect(all("#here > a-card")[1]!.classList.contains("picked")).toBe(true);
 });
 
-test("guest pocket link reads uploaded card photos via /file/:name (todo 267)", async () => {
+test("guest pocket link reads uploaded card photos via /file/:name", async () => {
   const { token } = db.query<{ token: string }, []>(`select decrypt(token) token from deck where id = 3`).get()!;
   const at = `http://localhost:${server.port}`;
   const up = await fetch(`${at}/file/ferry.png`, {

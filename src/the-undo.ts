@@ -15,71 +15,62 @@ const isEditable = (el: EventTarget | null) =>
     el.isContentEditable ||
     (el.localName === "input" && !NON_TEXT_INPUTS.has((el as HTMLInputElement).type)));
 
+type Step = "undo" | "redo";
+/** The step these keys ask for: Cmd/Ctrl+Z, and Cmd/Ctrl+Shift+Z or Ctrl+Y. */
+function stepOf(e: KeyboardEvent): Step | undefined {
+  if (e.altKey || !(e.metaKey || e.ctrlKey)) return;
+  const key = e.key.toLowerCase();
+  if (key === "z") return e.shiftKey ? "redo" : "undo";
+  if (key === "y" && !e.metaKey) return "redo";
+}
+
 /** Undo/Redo buttons for a member's `undo` doc (`<the-undo>`). Rendered only while the undo doc holds a row. */
 export class TheUndo extends Thing {
-  readonly #undoBtn = this.$<HTMLButtonElement>("undo");
-  readonly #redoBtn = this.$<HTMLButtonElement>("redo");
-  #win: Window | null = null;
   readonly #onKey = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.altKey || !(e.metaKey || e.ctrlKey)) return;
-    if (!this.isConnected || this.closest("[inert]")) return;
-    const docModal = this.ownerDocument.querySelector("dialog:modal");
+    const step = stepOf(e);
+    if (!step || e.defaultPrevented || this.#button(step).disabled || this.closest("[inert]")) return;
+    // a dialog open over it, or one the keys are in (it may be in a component, where the page doesn't find it)
     const path = e.composedPath();
-    if (
-      (docModal && !docModal.contains(this)) ||
-      path.some((n) => n instanceof HTMLDialogElement && n.matches(":modal") && !n.contains(this))
-    )
-      return;
-    if (path.some(isEditable)) return;
-    const key = e.key.toLowerCase();
-    const step = key === "z" ? (e.shiftKey ? "redo" : "undo") : key === "y" && e.ctrlKey && !e.metaKey ? "redo" : null;
-    if (!step) return;
-    const btn = step === "undo" ? this.#undoBtn : this.#redoBtn;
-    if (btn.disabled) return;
+    const dialogs = [document.querySelector("dialog:modal"), ...path.filter((n) => n instanceof HTMLDialogElement)];
+    if (dialogs.some((d) => d?.matches(":modal") && !d.contains(this)) || path.some(isEditable)) return;
     e.preventDefault();
     void this.#step(step);
   };
 
   constructor() {
     super(display);
-    this.#undoBtn.addEventListener("click", () => void this.#step("undo"));
-    this.#redoBtn.addEventListener("click", () => void this.#step("redo"));
+    for (const step of ["undo", "redo"] as const)
+      this.#button(step).addEventListener("click", () => void this.#step(step));
   }
 
   override connectedCallback() {
     super.connectedCallback();
-    this.#win = this.ownerDocument.defaultView;
-    this.#win?.addEventListener("keydown", this.#onKey);
+    addEventListener("keydown", this.#onKey);
   }
 
   override disconnectedCallback() {
-    this.#win?.removeEventListener("keydown", this.#onKey);
-    this.#win = null;
+    removeEventListener("keydown", this.#onKey);
     super.disconnectedCallback();
   }
 
+  #button(step: Step) {
+    return this.$<HTMLButtonElement>(step);
+  }
+
   /** One step, asked for as the button says it: one written since, by anyone, isn't taken in its place. */
-  #step(step: "undo" | "redo") {
+  #step(step: Step) {
     return this.write({ step, id: this.number(step === "undo" ? "lastId" : "nextId") });
   }
 
-  /** The agent whose step is next, by name, or null: the member's own. */
-  #by(step: "undo" | "redo") {
-    return this.field(step === "undo" ? "lastBy" : "nextBy");
-  }
-
   render() {
-    const undo = this.number("undo") ?? 0;
-    const redo = this.number("redo") ?? 0;
-    this.#undoBtn.disabled = undo < 1;
-    this.#redoBtn.disabled = redo < 1;
-    for (const [btn, step, does] of [
-      [this.#undoBtn, "undo", "Undo"],
-      [this.#redoBtn, "redo", "Redo"],
+    for (const [step, does, by] of [
+      ["undo", "Undo", this.field("lastBy")],
+      ["redo", "Redo", this.field("nextBy")],
     ] as const) {
-      const by = this.#by(step);
-      btn.textContent = by == null ? does : `${does} ${by}'s`;
-      btn.title = by == null ? "" : `${does} ${by}'s change`;
+      const button = this.#button(step);
+      button.disabled = !this.number(step);
+      button.textContent = by == null ? does : `${does} ${by}'s`;
+      button.title = by == null ? "" : `${does} ${by}'s change`;
     }
   }
 }

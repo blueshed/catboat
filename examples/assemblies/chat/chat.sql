@@ -28,7 +28,7 @@ create trigger room_in instead of update on doc_rooms when new.kind = 'a-room' b
     and member = (select member from asks where who = new.who);
 end;
 create trigger message_said instead of insert on doc_room when new.kind = 'a-message' begin
-  -- the room is the one the doc names, whole: `room/1foo` names none (review 025)
+  -- the room is the one the doc names, whole: `room/1foo` names none
   select raise(abort, 'only who is in a room says something in it')
     where not exists (select 1 from asks a join joined j on j.member = a.member
       where a.who = new.who and 'room/' || j.room = new.doc);

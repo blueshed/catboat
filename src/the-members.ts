@@ -11,10 +11,10 @@ import "./catboat-doc.ts";
 import "./a-member.ts";
 import "./a-link.ts";
 import type { CatboatDoc } from "./catboat-doc.ts";
-import { define, icon, PERSON, sent, text } from "./thing.ts";
+import { adds, define, icon, PERSON } from "./thing.ts";
 
 /** The first letter of a name, to stand for its member; none, the person icon. */
-const initial = (name: string | null) => [...(name ?? "").trim()][0]?.toUpperCase() ?? "";
+const initial = (name: string) => [...name.trim()][0]?.toUpperCase();
 
 export class TheMembers extends HTMLElement {
   static observedAttributes = ["as"];
@@ -30,13 +30,16 @@ export class TheMembers extends HTMLElement {
       `<button part="trigger" aria-label="Who’s in" aria-haspopup="true"></button>` +
       `<div part="panel"><slot name="mine" part="mine"></slot><slot></slot>` +
       `<form part="invite-row"><input part="invite" name="name" placeholder="Invite" aria-label="Invite someone by name" required />` +
-      `<label part="agent-as"><input part="agent" type="checkbox" /> Agent</label></form>` +
+      `<label part="agent-as"><input part="agent" name="agent" type="checkbox" /> Agent</label></form>` +
       `<form part="agent-form"><input part="agent-link" name="name" placeholder="Link for an agent" aria-label="Name a link for an agent" required /></form></div>`;
     // the panel's own button, as the browser knows one: a click opens it and a second closes it (from script,
     // the press closes it as a click outside, and the click opens it again)
     this.#part<HTMLButtonElement>("trigger").popoverTargetElement = this.#part("panel");
-    this.#form("invite-row", "a-member", () => (this.#agent.checked ? { agent: 1 } : {}));
-    this.#form("agent-form", "a-link");
+    adds(this.#part("invite-row"), ({ name, agent }) => {
+      this.#part<HTMLInputElement>("agent").checked = false;
+      return this.#members!.add("a-member", agent ? { name, agent: 1 } : { name });
+    });
+    adds(this.#part("agent-form"), ({ name }) => this.#members!.add("a-link", { name }));
     // the page's own link taken: where it goes is the page, and the panel is done with
     this.addEventListener("click", (e) => {
       const mine = (e.target as Element).closest(`[slot="mine"]`);
@@ -50,7 +53,8 @@ export class TheMembers extends HTMLElement {
     // browser may say the element is in the page before what is in it is, so it looks once that is said
     queueMicrotask(() => {
       if (!this.#members) this.append(document.createElement("catboat-doc"));
-      if (this.#members!.getAttribute("doc") !== "members") this.#members!.setAttribute("doc", "members");
+      const doc = this.#members!;
+      if (doc.getAttribute("doc") !== "members") doc.setAttribute("doc", "members");
     });
     this.attributeChangedCallback();
   }
@@ -74,9 +78,6 @@ export class TheMembers extends HTMLElement {
   #part<T extends HTMLElement = HTMLElement>(name: string) {
     return this.#root.querySelector<T>(`[part~="${name}"]`)!;
   }
-  get #agent() {
-    return this.#part<HTMLInputElement>("agent");
-  }
 
   /** The way in: my initial in my colour; or, as a strip, everyone's, mine first. */
   #draw() {
@@ -84,9 +85,8 @@ export class TheMembers extends HTMLElement {
     const members = [...(this.#members?.querySelectorAll(":scope > a-member") ?? [])];
     const me = members.find((m) => m.getAttribute("data-me") === "1");
     const chip = (m: Element | undefined, n: number) => {
-      const span = Object.assign(this.ownerDocument.createElement("span"), {
-        title: m?.getAttribute("data-name") ?? "",
-      });
+      const span = document.createElement("span");
+      span.title = m?.getAttribute("data-name") ?? "";
       const present = m?.getAttribute("data-present") === "1";
       span.setAttribute("part", [n ? "avatar more" : "avatar", present && "present"].filter(Boolean).join(" "));
       const colour = m?.getAttribute("data-colour");
@@ -97,22 +97,9 @@ export class TheMembers extends HTMLElement {
       else span.innerHTML = icon(PERSON, "icon");
       return span;
     };
-    const shown = this.#as === "strip" ? [me, ...members.filter((m) => m !== me)].filter(Boolean) : [me];
-    trigger.replaceChildren(...(shown.length ? shown : [undefined]).map(chip));
-  }
-
-  /** A form whose words, on submit, add a thing of that kind in who's in. */
-  #form(part: string, kind: string, more: () => Record<string, unknown> = () => ({})) {
-    const form = this.#part<HTMLFormElement>(part);
-    const input = form.querySelector<HTMLInputElement>("input[name=name]")!;
-    form.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const name = text(form, "name").trim();
-      if (!name || !this.#members) return;
-      const answer = this.#members.add(kind, { name, ...more() });
-      this.#agent.checked = false;
-      void sent(answer, input);
-    });
+    const isStrip = this.#as === "strip" && members.length > 0;
+    const shown = isStrip ? members.toSorted((a, b) => Number(b === me) - Number(a === me)) : [me];
+    trigger.replaceChildren(...shown.map(chip));
   }
 }
 define("the-members", TheMembers);

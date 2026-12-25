@@ -1,4 +1,4 @@
-// RFC 6902 JSON Patch (todo 294): unit tests for `catboat/patch` and end-to-end tests across `catboat`,
+// RFC 6902 JSON Patch: unit tests for `catboat/patch` and end-to-end tests across `catboat`,
 // `DocStore`, snapshot store, WebSocket `/live`, `<catboat-doc>.patch()`, `Thing.patch()`, MCP `edit_thing`,
 // `trail`, and `assemblies`.
 import { Database } from "bun:sqlite";
@@ -24,6 +24,7 @@ import { snapshotDocStore } from "catboat/store";
 import { trail } from "catboat/trail";
 
 import { browser, enter, leave, until } from "../dom.ts";
+import { write } from "../write.ts";
 
 const stops: (() => unknown)[] = [];
 afterEach(async () => {
@@ -96,7 +97,7 @@ const SQL = `
   end;
 `;
 
-test("catboat/patch unit: pointers, deepEqual, validatePatch, applyPatch, diffPatch, and guardedPatch (todo 294)", () => {
+test("catboat/patch unit: pointers, deepEqual, validatePatch, applyPatch, diffPatch, and guardedPatch", () => {
   expect(escapePointer("a/b~c")).toBe("a~1b~0c");
   expect(parsePointer("")).toEqual([]);
   expect(parsePointer("/a~1b/c~0d/0")).toEqual(["a/b", "c~d", "0"]);
@@ -184,7 +185,7 @@ test("catboat/patch unit: pointers, deepEqual, validatePatch, applyPatch, diffPa
   ]);
 });
 
-test("end-to-end patch writes across catboat, WS, snapshot, MCP, trail, assemblies, <catboat-doc>, and Thing (todo 294)", async () => {
+test("end-to-end patch writes across catboat, WS, snapshot, MCP, trail, assemblies, <catboat-doc>, and Thing", async () => {
   const db = new Database(":memory:");
   db.run(SCHEMA);
   const a = assemblies(db, SQL);
@@ -375,7 +376,7 @@ test("end-to-end patch writes across catboat, WS, snapshot, MCP, trail, assembli
     ).toBe("");
     await until(() => el.getAttribute("data-status") === "open", "status patched");
     expect(await el.patchSelf([{ op: "test", path: "/status", value: "done" }])).toBe("it changed since you read it");
-    // Finding 12: Thing.patch(null) dispatches dedicated "patch" event and never deletes via "write".
+    // Thing.patch(null) dispatches dedicated "patch" event and never deletes via "write".
     expect(await el.patchSelf(null as unknown as PatchOp[])).toBe("a patch is an array of operations");
     expect(s.read(1, "notes").some((x) => x.key === 1)).toBe(true);
   } finally {
@@ -393,7 +394,7 @@ test("end-to-end patch writes across catboat, WS, snapshot, MCP, trail, assembli
       on.run(`insert into note (id, title, status) values (1, 'Snap', 'open')`);
     });
     expect(
-      await store.write(1, {
+      await write(store, {
         doc: "notes",
         kind: "a-note",
         key: 1,
@@ -402,21 +403,21 @@ test("end-to-end patch writes across catboat, WS, snapshot, MCP, trail, assembli
           { op: "replace", path: "/title", value: "Snap2" },
         ],
       }),
-    ).toEqual({ changed: true, touched: ["note"] });
+    ).toEqual(["note"]);
     expect(
-      await store.write(1, {
+      await write(store, {
         doc: "notes",
         kind: "a-note",
         key: 1,
         patch: [{ op: "test", path: "/title", value: "Snap" }],
       }),
-    ).toEqual({ no: "it changed since you read it" });
+    ).toBe("it changed since you read it");
   } finally {
     await snap.release();
   }
 });
 
-test("review mends: copy bomb guard, direct move guard, null MCP exclusivity, test-only no-op, and trail redaction", async () => {
+test("copy bomb guard, direct move guard, null MCP exclusivity, test-only no-op, and trail redaction", async () => {
   // Exponential copy bomb refused with PatchError before allocating past 1 MiB.
   const bomb: PatchOp[] = Array.from({ length: 20 }, (_, i) => ({ op: "copy", from: "", path: `/c${i}` }));
   expect(() => applyPatch({ x: "a".repeat(128), n: 1, b: true, u: null }, bomb)).toThrow(PatchError);
@@ -481,7 +482,7 @@ test("review mends: copy bomb guard, direct move guard, null MCP exclusivity, te
       patch: [{ op: "test", path: "/status", value: "open" }],
     }),
   ).toMatchObject({ isError: true, content: [{ text: "edit_thing needs fields or patch" }] });
-  // Finding 1: fields: null, fields: [], and patch: null must be rejected and never delete the row.
+  // fields: null, fields: [], and patch: null must be rejected and never delete the row.
   expect(await callMcp({ doc: "notes", kind: "a-note", key: 1, fields: null })).toMatchObject({
     isError: true,
     content: [{ text: "edit_thing fields must be an object" }],
@@ -496,7 +497,7 @@ test("review mends: copy bomb guard, direct move guard, null MCP exclusivity, te
   });
   expect(s.read(1, "notes").some((x) => x.key === 1)).toBe(true);
 
-  // Finding 12: tools/list exposes patch.items schema.
+  // tools/list exposes patch.items schema.
   const listRes = await fetch(`http://localhost:${server.port}/mcp/agent-tok`, {
     method: "POST",
     body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
@@ -513,7 +514,7 @@ test("review mends: copy bomb guard, direct move guard, null MCP exclusivity, te
   });
 
   // Findings 3, 4, 13 & 14: op count, unified depth (not test), deepening move/copy, missing from, zero-clone move,
-  // and no leaked open doc on bad edit_thing shape (Finding 5).
+  // and no leaked open doc on bad edit_thing shape.
   expect(() =>
     validatePatch(Array.from({ length: 257 }, () => ({ op: "test", path: "/status", value: "open" }))),
   ).toThrow("a patch has at most 256 operations");
@@ -524,12 +525,12 @@ test("review mends: copy bomb guard, direct move guard, null MCP exclusivity, te
   expect(() => validatePatch([{ op: "add", path: "/deep", value: deep }])).toThrow(
     "value is nested too deeply (max depth 32)",
   );
-  // test op is uncapped; fields writes enforce the same depth cap (Finding 13).
+  // test op is uncapped; fields writes enforce the same depth cap.
   expect(() => validatePatch([{ op: "test", path: "/deep", value: deep }])).not.toThrow();
   expect(() => s.write(1, { doc: "notes", kind: "a-note", key: 1, fields: { deep } })).toThrow(
     "value is nested too deeply (max depth 32)",
   );
-  // Deepening move/copy cannot exceed depth 32 (Finding 13).
+  // Deepening move/copy cannot exceed depth 32.
   let depth20: unknown = 1;
   for (let i = 0; i < 20; i++) depth20 = { n: depth20 };
   const holder: Record<string, unknown> = { x: 1 };
@@ -547,11 +548,11 @@ test("review mends: copy bomb guard, direct move guard, null MCP exclusivity, te
   expect(() => applyPatch(holder, [{ op: "copy", from: "/src", path: `/${deepTarget}/end` }])).toThrow(
     "value is nested too deeply (max depth 32)",
   );
-  // Missing parent names stored-row / reference semantics (Finding 14).
+  // Missing parent names stored-row / reference semantics.
   expect(() =>
     applyPatch({ items: [{ kind: "an-item", key: 1 }] }, [{ op: "replace", path: "/items/0/fields/text", value: "x" }]),
   ).toThrow("held children as { kind, key } references");
-  // Repeated copy/remove stays bounded by cumulative 1 MiB budget (Finding 3).
+  // Repeated copy/remove stays bounded by cumulative 1 MiB budget.
   expect(() =>
     applyPatch({ big: "x".repeat(350_000) }, [
       { op: "copy", from: "/big", path: "/c1" },
@@ -561,7 +562,7 @@ test("review mends: copy bomb guard, direct move guard, null MCP exclusivity, te
       { op: "copy", from: "/big", path: "/c3" },
     ]),
   ).toThrow("patch result is too large (max 1 MiB)");
-  // 15 self-copies + 240 moves run fast without cloning on move (Finding 4).
+  // 15 self-copies + 240 moves run fast without cloning on move.
   const moveOps: PatchOp[] = [
     { op: "add", path: "/a", value: [{}, {}, {}, {}, {}, {}, {}, {}] },
     ...Array.from({ length: 15 }, () => ({ op: "copy" as const, from: "/a", path: "/a/-" })),
@@ -573,7 +574,7 @@ test("review mends: copy bomb guard, direct move guard, null MCP exclusivity, te
   ];
   expect(validatePatch(moveOps)).toHaveLength(256);
   expect(applyPatch({}, moveOps)).toBeDefined();
-  // Bad edit_thing shape never leaks an open doc refcount (Finding 5).
+  // Bad edit_thing shape never leaks an open doc refcount.
   expect(s.heard()).toEqual([]);
 
   // Pure test-only patch skips UPDATE -> Unchanged and no spurious trail row.

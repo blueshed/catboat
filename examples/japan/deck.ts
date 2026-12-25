@@ -1,13 +1,9 @@
-// Carried pocket deck (`/deck?link=…`): read-only live Deck · Timeline · Map view on a phone, no sign-in needed.
+// A deck by its pocket link (`/deck?link=…`), on a phone: read, and seen to change, with no sign-in.
 import "catboat/doc";
 import "catboat/said";
 
 import "./components/a-card.ts";
-import { type JapanMap, wireDeckView } from "./components/japan-map.ts";
 import "./components/the-deck.ts";
+import { views } from "./components/views.ts";
 
-wireDeckView(
-  document.getElementById("open")!,
-  document.getElementById("here")!,
-  document.getElementById("map") as JapanMap,
-);
+views(document.getElementById("open")!);

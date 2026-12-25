@@ -1,64 +1,33 @@
 // Tasks, as one assembly on a blank page that has lists: little projects kept to be done again, shared by
-// whoever is in, each a wall of bricks (Peter's wall, as Can You? and medwyn's thinking had it). One thing is
-// kept of order: a step waits on another. Next and while are how a step is added, from the one selected:
-// next waits on it, a course down; while waits on what it waits on, a lane beside it. A step can be made to
-// wait on one more (a join). A step is ready once what it waits on is done, and is done in any order.
+// whoever is in, each a wall of bricks. One thing is kept of order: a step waits on another. Next and while are how a
+// step is added, from the one selected: next waits on it, a course down; while waits on what it waits on, a lane beside
+// it. A step can be made to wait on one more (a join). A step is ready once what it waits on is done, and is done in any
+// order.
 //
 // Lists and tasks share the column; the open list or task stands beside it, or, with nothing open, the wall
 // of every task and how far it has got. Its SQL is its own (`tasks.sql`, `tasks.migration.sql`), each doc a view of
 // its own; its script puts its column and places beside lists' page (`home-page.js`), once that has run; and what an
 // agent is told of lists (`instructions.sql`) is given its words.
-import { callTool, mergeInstructions } from "./as-code.ts";
+import { type Assembly, live, mergeInstructions, propose } from "./as-code.ts";
+import { read } from "./carry.ts";
 
-/** Tasks' own code, as the store keeps it, each in its file (`tasks/`): its tables migration (and, for a store
- * from before the wall, a migration moving `step`), its views and triggers, its look, its page's script, its web
- * components, and its words for an agent. */
-const own = async (name: string) => (await Bun.file(new URL(`tasks/${name}`, import.meta.url)).text()).trimEnd();
-const [TABLES, SQL, MOVED, CSS, PAGE, A_TASK, THE_TASK, A_STEP, WHEN, MD] = await Promise.all(
-  [
-    "tasks.migration.sql",
-    "tasks.sql",
-    "wall.migration.sql",
-    "tasks.css",
-    "tasks.js",
-    "a-task.js",
-    "the-task.js",
-    "a-step.js",
-    "when.js",
-    "tasks.md",
-  ].map(own),
-);
+const folder = new URL("tasks", import.meta.url).pathname;
 
-/** The assembly, from what an agent is told of lists, as it is everyone's now; and, where tasks were kept before the
- * wall (tasks.sql), each step moved onto it. */
-export function tasks(said: string, before?: string) {
+/** The assembly, its code as its folder has it (`tasks/`), and its words put beside what an agent is told now. */
+export async function tasks(said: string): Promise<Assembly> {
   return {
     says: "Tasks beside lists, each a wall of steps: select a step and add next of it, or while it; a step can wait on one more. What is ready is done in any order, and a wall shows how far each task has got.",
     code: {
-      "tasks.migration.sql": TABLES!,
-      ...(before?.includes("create table if not exists step (") ? { "wall.migration.sql": MOVED! } : {}),
-      "tasks.sql": SQL!,
-      "instructions.sql": mergeInstructions(said, "tasks", MD!),
-      "tasks.css": CSS!,
-      "tasks.js": PAGE!,
-      "when.js": WHEN!,
-      "a-task.js": A_TASK!,
-      "the-task.js": THE_TASK!,
-      "a-step.js": A_STEP!,
+      ...(await read(folder)),
+      "instructions.sql": mergeInstructions(said, "tasks", (await Bun.file(`${folder}/tasks.md`).text()).trim()),
     },
   };
 }
 
 /** Write tasks in, as an agent would, through the door of an agent's link. Answers what the door says. */
 export async function write(door: string) {
-  const code = JSON.parse(await callTool(door, "read_doc", { doc: "code" })) as {
-    key: string;
-    fields: { code?: string };
-  }[];
-  const [lists, home, said, before] = ["lists.sql", "home-page.js", "instructions.sql", "tasks.sql"].map(
-    (id) => code.find((v) => v.key === id)?.fields.code,
-  );
-  if (!lists || !home)
+  const code = await live(door);
+  if (!code["lists.sql"] || !code["home-page.js"])
     throw new Error("there are no lists to put tasks beside: write lists first (bun run blank:lists <door>)");
-  return callTool(door, "add_thing", { doc: "assemblies", kind: "an-assembly", fields: tasks(said ?? "", before) });
+  return propose(door, await tasks(code["instructions.sql"] ?? ""));
 }

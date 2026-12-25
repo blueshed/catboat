@@ -7,10 +7,8 @@ import { tmpdir } from "node:os";
 import type { CatboatDoc } from "catboat/doc";
 import { folder } from "catboat/files";
 
-import { hhmm } from "../../examples/japan/components/format.ts";
 import type { JapanMap } from "../../examples/japan/components/japan-map.ts";
 import { japan } from "../../examples/japan/server.ts";
-import { quarter } from "../../examples/week-and-month.ts";
 import { browser, drawn, enter, leave, part, until } from "../dom.ts";
 
 const dir = `${tmpdir()}/catboat-japan-page-${process.pid}`;
@@ -46,8 +44,6 @@ test("decks list, opening Kyoto, switching Deck / Timeline / Map views, map pins
   const firstCard = all("#here > a-card")[0]!;
   expect(part(firstCard, "seq").textContent).toBe("#1");
   expect(part(firstCard, "time").textContent).toBe("07:30–09:00 · 1h 30m");
-  expect(firstCard.style.getPropertyValue("--start")).toBe("90"); // 07:30 - 06:00 = 90 mins
-  expect(firstCard.style.getPropertyValue("--span")).toBe("90");
 
   // Copy pocket link & open QR dialog
   const copied: string[] = [];
@@ -71,7 +67,7 @@ test("decks list, opening Kyoto, switching Deck / Timeline / Map views, map pins
   expect($("#open").dataset.view).toBe("map");
 
   // Map plots pins & route polyline and responds to pin click, card click, zoom and fit
-  const map = $<JapanMap>("#map");
+  const map = $<JapanMap>("japan-map");
   const pins = [...map.shadowRoot!.querySelectorAll<HTMLButtonElement>(`[part~="pin"]`)];
   expect(pins.length).toBe(7);
   expect(map.shadowRoot!.querySelector(`[part~="line"]`)!.getAttribute("points")).not.toBe("");
@@ -88,6 +84,16 @@ test("decks list, opening Kyoto, switching Deck / Timeline / Map views, map pins
   part(map, "zoom-out").click();
   part(map, "fit").click();
 
+  // from one end of Japan to the other, it is as far away as it goes
+  const stop = (key: string, lat: string, lng: string) => {
+    const card = document.createElement("a-card");
+    Object.assign(card.dataset, { seq: key, mode: "see", name: key, lat, lng });
+    return card;
+  };
+  const whole = document.createElement("japan-map") as JapanMap;
+  whole.show([stop("1", "45.52", "141.94"), stop("2", "24.34", "124.16")]);
+  expect(part<HTMLImageElement>(whole, "tile").src).toStartWith("https://tile.openstreetmap.org/6/");
+
   tabs[0]!.click();
   expect($("#open").dataset.view).toBe("deck");
 });
@@ -98,7 +104,7 @@ test("adding a deck, adding/editing/swapping/ticking/uploading photo/removing a 
   const newDeck = $<HTMLDialogElement>("#new-deck-dialog");
   $("#new-deck").click();
   expect(newDeck.open).toBe(true);
-  deckForm.querySelector<HTMLButtonElement>("[type=button]")!.click();
+  newDeck.querySelector<HTMLButtonElement>("form[method=dialog] button")!.click();
   expect(newDeck.open).toBe(false);
   $("#new-deck").click();
   deckForm.dispatchEvent(new Event("submit", { cancelable: true }));
@@ -113,12 +119,12 @@ test("adding a deck, adding/editing/swapping/ticking/uploading photo/removing a 
   location.hash = `#/deck/${ujiKey}`;
   await until(() => $(`#here > the-deck[key="${ujiKey}"]`), "Uji deck opened");
   // Empty deck shows map empty state
-  expect(part($("#map"), "empty").hidden).toBe(false);
+  expect(part($("japan-map"), "empty").hidden).toBe(false);
 
   // Add a card (empty name ignored first; why it is refused is said in its dialog, and gone when that closes)
   const cardForm = $<HTMLFormElement>("#add-card");
   const newStop = $<HTMLDialogElement>("#new-stop-dialog");
-  const why = newStop.querySelector(".why")!;
+  const why = newStop.querySelector("[role=alert]")!;
   $("#new-stop").click();
   cardForm.dispatchEvent(new Event("submit", { cancelable: true }));
   $<HTMLInputElement>(`#add-card input[name="name"]`).value = "Byodo-in";
@@ -212,26 +218,28 @@ const rect = (el: Element, left: number, top: number, width: number, height: num
   el.getBoundingClientRect = () => new DOMRect(left, top, width, height);
 };
 
-test("calendar route renders a spatial Week time-grid and Month grid with direct drag-to-move and resize", async () => {
-  // a quarter of an hour at a time, and as it was until it is moved by one: 10:35 to another day is 10:35 there
-  expect([quarter(635, 0), quarter(635, 7), quarter(635, 9), quarter(635, -20)]).toEqual([635, 635, 645, 615]);
-  expect([hhmm(90), hhmm(1440)]).toEqual(["01:30", "00:00"]);
+/** Where a stop is drawn in the week, and what is said of it there: `2026-11-14 07:30–09:00 · Fushimi Inari at dawn …`. */
+const shown = (key: string) => {
+  const card = $("week-and-month").shadowRoot!.querySelector<HTMLElement>(`[part~="col"] > [data-key="${key}"]`);
+  return card ? `${card.parentElement!.dataset.day} ${card.title}` : "";
+};
+const showing = (key: string, words: string) => until(() => shown(key).startsWith(words), `it is drawn at ${words}`);
 
+test("calendar route renders a spatial Week time-grid and Month grid with direct drag-to-move and resize", async () => {
   location.hash = "#/calendar";
   await until(() => all("#list > a-plan").length === 18, "all 18 planned stops in calendar");
   const first = all("#list > a-plan")[0]!;
   const firstKey = first.getAttribute("key")!;
-  expect(part(first, "day").textContent).toBe("Sat 14 Nov");
-  expect(part(first, "words").textContent).toBe("Fushimi Inari at dawn");
-  expect(part<HTMLAnchorElement>(first, "open").hash).toBe("#/deck/1");
 
-  const cal = $("#calendar");
-  const events = [...cal.shadowRoot!.querySelectorAll<HTMLElement>(`[part~="event"]`)];
-  expect(events.length).toBe(18);
-  expect(events[0]!.querySelector<HTMLAnchorElement>(`[part~="event-link"]`)!.hash).toBe("#/deck/1");
+  const cal = $("week-and-month");
+  const heading = $("#calendar h1");
+  const press = (which: string) => $(`#calendar ${which}`).click();
+  const events = () => [...cal.shadowRoot!.querySelectorAll<HTMLElement>(`[part~="event"]`)];
+  await until(() => events().length === 18, "each in its day");
+  expect(events()[0]!.querySelector<HTMLAnchorElement>(`[part~="event-link"]`)!.hash).toBe("#/deck/1");
   // Valid HTML: resize buttons are siblings of <a>, never nested inside <a>.
   expect(cal.shadowRoot!.querySelector("a button")).toBeNull();
-  expect(part(cal, "heading").textContent).toContain("Nov 2026");
+  expect(heading.textContent).toBe("14 – 20 Nov 2026");
 
   const planRow = () => $(`#list > a-plan[key="${firstKey}"]`);
   const weekCard = () => cal.shadowRoot!.querySelector<HTMLElement>(`[part~="event"][data-key="${firstKey}"]`)!;
@@ -252,11 +260,10 @@ test("calendar route renders a spatial Week time-grid and Month grid with direct
   expect(card1.getAttribute("part")).toContain("dragging");
   expect(sunCol.getAttribute("part")).toContain("drop");
   // what comes as it is dragged is drawn once it is put down
-  $("#list").setAttribute("data-mid-drag", "1");
+  $("#list").setAttribute("rev", "~mid-drag");
   await new Promise((r) => setTimeout(r, 10));
   expect(card1.getAttribute("part")).toContain("dragging");
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  $("#list").removeAttribute("data-mid-drag");
   expect(planRow().getAttribute("data-day")).toBe("2026-11-14");
   expect(planRow().getAttribute("data-start")).toBe("07:30");
 
@@ -297,71 +304,78 @@ test("calendar route renders a spatial Week time-grid and Month grid with direct
   const clickAfterDrag = new MouseEvent("click", { bubbles: true, cancelable: true });
   dragCard.querySelector<HTMLAnchorElement>(`[part~="event-link"]`)!.dispatchEvent(clickAfterDrag);
   expect(clickAfterDrag.defaultPrevented).toBe(true);
-  await until(
-    () => planRow().getAttribute("data-day") === "2026-11-15" && planRow().getAttribute("data-start") === "08:00",
-    "dragged in week grid",
-  );
+  await showing(firstKey, "2026-11-15 08:00–09:30 · Fushimi Inari at dawn · Day in Kyoto");
 
   // the week is where it was, though its first stop is a day on, until the trip is asked for
-  expect(part(cal, "heading").textContent).toBe("14 Nov – 20 Nov 2026");
+  expect(heading.textContent).toBe("14 – 20 Nov 2026");
 
   // Week drag-to-resize: drag bottom handle down +42px (+30m: 90 -> 120)
   const resizeHandle = weekCard().querySelector<HTMLButtonElement>(`[part="resize"]`)!;
   pointer(resizeHandle, "pointerdown", 220, 260);
   pointer(document, "pointermove", 220, 302);
   pointer(document, "pointerup", 220, 302);
-  await until(() => planRow().getAttribute("data-mins") === "120", "resized by pointer");
+  await showing(firstKey, "2026-11-15 08:00–10:00");
 
   // Keyboard resize on handle: ArrowDown (+15m -> 135), ArrowUp (-15m -> 120), other keys ignored, live clears
   const kbHandle = weekCard().querySelector<HTMLButtonElement>(`[part="resize"]`)!;
   kbHandle.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   kbHandle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-  await until(() => planRow().getAttribute("data-mins") === "135", "resized by ArrowDown");
+  await showing(firstKey, "2026-11-15 08:00–10:15");
   const live = part(cal, "live");
   jest.useFakeTimers();
   try {
     weekCard()
       .querySelector<HTMLButtonElement>(`[part="resize"]`)!
       .dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
-    expect(live.textContent).toContain("Resized Fushimi Inari at dawn");
+    expect(live.textContent).toBe("Fushimi Inari at dawn is 08:00–10:00");
     jest.advanceTimersByTime(1000);
     expect(live.textContent).toBe("");
   } finally {
     jest.useRealTimers();
   }
-  await until(() => planRow().getAttribute("data-mins") === "120", "resized by ArrowUp");
+  await showing(firstKey, "2026-11-15 08:00–10:00");
+  expect(planRow().getAttribute("data-mins")).toBe("120");
 
   // Navigate weeks and jump back to trip
-  part(cal, "next").click();
-  part(cal, "prev").click();
-  part(cal, "jump").click();
+  press(".next");
+  // weeks are from their Mondays, once the trip's first is left
+  expect(heading.textContent).toBe("16 – 22 Nov 2026");
+  press(".prev");
+  expect(heading.textContent).toBe("9 – 15 Nov 2026");
+  press(".jump");
 
   // Switch to Month view, drag pill back from Sun 15 -> Sat 14, navigate months, click day number to return to Week
-  const tabs = [...cal.shadowRoot!.querySelectorAll<HTMLButtonElement>(`[part~="tab"]`)];
-  tabs[1]!.click();
-  expect(part(cal, "month").hidden).toBe(false);
+  press('[data-mode="month"]');
+  expect(heading.textContent).toBe("November 2026");
   expect(cal.shadowRoot!.querySelectorAll(`[part~="m-pill"]`).length).toBe(18);
   const satCell = cal.shadowRoot!.querySelector<HTMLElement>(`[part~="m-cell"][data-day="2026-11-14"]`)!;
   const sunCell = cal.shadowRoot!.querySelector<HTMLElement>(`[part~="m-cell"][data-day="2026-11-15"]`)!;
   rect(satCell, 100, 100, 100, 80);
   rect(sunCell, 200, 100, 100, 80);
-  const pill = cal.shadowRoot!.querySelector<HTMLAnchorElement>(`[part~="m-pill"][data-key="${firstKey}"]`)!;
+  const pill = cal.shadowRoot!.querySelector<HTMLElement>(`[part~="m-pill"][data-key="${firstKey}"]`)!;
+  // a stop is in one day, and has no end to take to another
+  expect(pill.querySelector("button")).toBeNull();
   pointer(pill, "pointerdown", 220, 120);
   pointer(document, "pointermove", 120, 120);
   pointer(document, "pointerup", 120, 120);
   const pillClick = new MouseEvent("click", { bubbles: true, cancelable: true });
-  pill.dispatchEvent(pillClick);
+  pill.querySelector(`[part="pill-link"]`)!.dispatchEvent(pillClick);
   expect(pillClick.defaultPrevented).toBe(true);
   await until(() => planRow().getAttribute("data-day") === "2026-11-14", "dragged in month grid");
 
-  part(cal, "next").click();
-  part(cal, "prev").click();
-  cal.shadowRoot!.querySelector<HTMLButtonElement>(`[part~="m-num"]`)!.click();
-  expect(part(cal, "week").hidden).toBe(false);
+  press(".next");
+  expect(heading.textContent).toBe("December 2026");
+  press(".prev");
+  // a day's number opens its week
+  part(cal, "m-num").click();
+  expect([heading.textContent, $('#calendar [data-mode="week"]').getAttribute("aria-pressed")]).toEqual([
+    "26 Oct – 1 Nov 2026",
+    "true",
+  ]);
 });
 
 test("a stop goes where it is taken: as the page scrolls, by one finger, with or without a time, and back if refused", async () => {
-  const cal = $("#calendar");
+  const cal = $("week-and-month");
   const root = cal.shadowRoot!;
   const list = $<CatboatDoc>("#list");
   const key = all("#list > a-plan")
@@ -371,13 +385,13 @@ test("a stop goes where it is taken: as the page scrolls, by one finger, with or
   const card = () => root.querySelector<HTMLElement>(`[data-key="${key}"]`)!;
   const time = (el: Element) => el.querySelector(`[part="ev-time"]`)!;
   const day = (iso: string) => root.querySelector<HTMLElement>(`[data-day="${iso}"]`)!;
-  const tab = (mode: string) => root.querySelector<HTMLButtonElement>(`[data-mode="${mode}"]`)!.click();
+  const tab = (mode: string) => $(`#calendar [data-mode="${mode}"]`).click();
   const heard = (el: Element, type: string) => !el.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
   const placed = (top: number) => {
     rect(day("2026-11-17"), 100, top, 100, 1260);
     rect(day("2026-11-18"), 200, top, 100, 1260);
   };
-  part(cal, "jump").click();
+  $("#calendar .jump").click();
 
   // the page has gone up by 84px, an hour, under a pointer that is where it was; and another finger takes nothing
   placed(100);
@@ -386,37 +400,33 @@ test("a stop goes where it is taken: as the page scrolls, by one finger, with or
   pointer(document, "pointermove", 250, 700, 0, "touch", 2);
   placed(16);
   document.dispatchEvent(new Event("scroll"));
-  expect(time(card()).textContent).toBe("11:30");
+  expect(time(card()).textContent).toBe("11:30–12:15");
   pointer(document, "pointerup", 250, 400);
-  await until(() => its("start") === "11:30", "an hour on");
-  await drawn();
+  await showing(key, "2026-11-18 11:30");
 
   // taken to another day, one at 10:35 is at 10:35 there, and one with no time has none
   for (const start of ["10:35", null]) {
     await list.write("a-plan", key, { day: "2026-11-18", start: start ?? "" });
-    await until(() => its("start") === start && its("day") === "2026-11-18", "put back");
-    await drawn();
+    await showing(key, `2026-11-18 ${start ?? its("name")}`);
     placed(100);
     pointer(card(), "pointerdown", 250, 400);
     pointer(document, "pointermove", 150, 401);
     expect(card().style.translate).toBe("-100px");
     pointer(document, "pointerup", 150, 401);
-    await until(() => its("day") === "2026-11-17", "a day before");
+    await showing(key, `2026-11-17 ${start ?? its("name")}`);
     expect(its("start")).toBe(start);
-    expect(part(cal, "live").textContent).toBe(`Moved ${its("name")} to Tue 17 Nov${start ? ` ${start}` : ""}`);
-    await drawn();
+    expect(part(cal, "live").textContent).toBe(`${its("name")} is on Tue 17 Nov${start ? ` at ${start}` : ""}`);
   }
 
   // refused, it is drawn where it was, and the page says why
   await list.write("a-plan", key, { start: "09:00" });
-  await until(() => its("start") === "09:00", "a time again");
-  await drawn();
+  await showing(key, "2026-11-17 09:00");
   const refuse = spyOn(list, "write").mockResolvedValue("not today");
   placed(100);
   const refused = card();
   pointer(refused, "pointerdown", 150, 400);
   pointer(document, "pointerup", 150, 484);
-  expect(refused.isConnected && time(refused).textContent).toBe("10:00");
+  expect(refused.isConnected && time(refused).textContent).toBe("10:00–10:45");
   await until(() => !refused.isConnected, "drawn again");
   expect(time(card()).textContent).toBe("09:00");
   refuse.mockRestore();
@@ -442,9 +452,9 @@ test("a stop goes where it is taken: as the page scrolls, by one finger, with or
   takesBack.mockRestore();
 
   // near an edge, what is past it is brought into sight, a little at each frame
-  const across = spyOn(part(cal, "week"), "scrollBy");
+  const across = spyOn(part(cal, "days"), "scrollBy");
   const down = spyOn(window, "scrollBy");
-  rect(part(cal, "week"), 0, 0, 1000, 1260);
+  rect(part(cal, "days"), 0, 0, 1000, 1260);
   pointer(document, "pointermove", 990, window.innerHeight - 10);
   await until(() => across.mock.calls.length > 1, "scrolled");
   expect(across).toHaveBeenLastCalledWith({ left: 8 });

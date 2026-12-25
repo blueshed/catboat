@@ -33,9 +33,7 @@ Copy this, and tick each step as it passes:
 - [ ] 9 The walk: a desk and a phone, as each person; a fresh agent given only a sign-in link
 ```
 
-To show someone what an agent can build on a running page, [try blank with an agent](https://github.com/blueshed/blank#try-blank-with-an-agent).
-The Sunday supper example starts with one change for the owner to preview, then a second that keeps the choices
-people have made. Follow [Grown from blank](reference/blank.md) for the steps of an assembly.
+An app grown from blank takes the same steps by assemblies: [Grown from blank](reference/blank.md) says how.
 
 Run `bun test tests/<app>` after each step, and `bun run verify` before handing it over; go on only when it
 passes. Handed over, it is reviewed (`reviewing-catboat`, its `diff` lens).
@@ -58,21 +56,18 @@ Read the file for the step at hand. Each stands alone, and says each thing once.
   the walk, an agent.
 - **[Members, sign-in links and the MCP endpoint](reference/members-and-links.md)** (5): members, the app's own
   people and their who, other links, encrypted links, agents, the MCP endpoint's instructions.
-- **[The server](reference/server.md)** (6): the call order, pages, the MCP endpoint and files, compute, a database,
-  migrations.
+- **[The server](reference/server.md)** (6): the call order, `app()`'s options, migrations, pages, the MCP endpoint and files,
+  compute, PostgreSQL.
 - **[The page, its routes and its look](reference/page-and-routes.md)** (7): the page's element, its layout, forms,
   routes, what has a look already.
 - **[Elements: a thing drawn](reference/elements.md)** (7): `Thing`, `render`, fields to element, buttons, asking first,
   inputs.
-- **[Grown from blank](reference/blank.md)**: an assembly, what it holds, its pages and scripts, its server, previewing
-  and approving, running blank on PostgreSQL, and migrating from SQLite.
-- **[PostgreSQL in CatBoat](reference/postgres.md)** (2, 3): tables, views, `jsonb`, `plpgsql` `INSTEAD OF` triggers,
-  `P0001` refusals, and SQLite → PostgreSQL translation (also served to Blank's MCP endpoint on PostgreSQL as `postgres`).
+- **[Grown from blank](reference/blank.md)**: starting blank, the steps for an assembly, writing one from files, an app with
+  assemblies, blank on PostgreSQL, and moving there from SQLite.
+- **[PostgreSQL in CatBoat](reference/postgres.md)** (2, 3): tables, views, triggers and refusals there, and what stands for
+  each piece of SQLite's SQL.
 - **[Patterns: a game, a board, a log](reference/patterns.md)** (2, 3, 7): a board of things inside things, a move and an
-  event, a command that joins an open page.
+  event, a log, a command that joins an open page.
 
-Blank's MCP endpoint serves `src/assemblies.md` in `read_instructions` (with the SQL of `src/assemblies.pg.md` on PostgreSQL), and
-the `modelling-catboat` skill and the query, writes, elements, page, patterns (and `postgres` on PostgreSQL) references
-by name (`modelling`, `query`…), with `src/needs.md` and `src/compute.md` where there is compute: write them for a
-reader who has only the MCP endpoint. What only this repository holds goes in a paragraph that begins "In catboat's
-repository, ", which the endpoint leaves out.
+Blank's MCP endpoint serves the query, writes, elements, page, patterns and postgres references to agents who have nothing else:
+`CLAUDE.md` says how they are written.

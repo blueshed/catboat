@@ -1,21 +1,14 @@
-// Where each style and script stands (todo 222, review 040): in the order its name came in, by name within a turn, so a
+// Where each style and script stands: in the order its name came in, by name within a turn, so a
 // page opened fresh and a page open through the approvals draw the same styles in the same order, and run the same
-// scripts in the same order; scripts run as modules do, what each imports first (todo 223); and a page open
-// through an approval runs only what follows what it ran, or is loaded again (todo 224). Approved into the blank page
+// scripts in the same order; scripts run as modules do, what each imports first; and a page open
+// through an approval runs only what follows what it ran, or is loaded again. Approved into the blank page
 // and opened in happy-dom against the real server.
-import { afterAll, beforeAll, expect, jest, spyOn, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, expect, jest, spyOn, test } from "bun:test";
 
-import { folder } from "catboat/files";
+import { sockets, states, until } from "../dom.ts";
+import { opened, reopened, started } from "./started.ts";
 
-import { blank } from "../../examples/blank/server.ts";
-import { browser, enter, leave, loaded, sockets, states, until } from "../dom.ts";
-
-const dir = `${tmpdir()}/catboat-blank-order-${process.pid}`;
-const { db, server, s } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
-const at = `http://localhost:${server.port}`;
-const page = `${import.meta.dir}/../../examples/blank/page.ts`;
+const { db, s, at } = started("order");
 const ran = ((globalThis as { ran?: string[] }).ran = [] as string[]);
 
 /** An assembly written and approved by the first member, as at their page: on the version the page shows. */
@@ -49,21 +42,10 @@ beforeAll(async () => {
   // z before a: by name a would come first; by when it came in, z does
   await approved({ "z.css": style("red"), "z.js": script("z") });
   await approved({ "a.css": style("blue"), "a.js": script("a") });
-  browser.link = "foo";
-  enter(`${at}/`);
-  const html = await (await fetch(`${at}/`, { headers: { cookie: "link=foo" } })).text();
-  document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("</body>"));
+  await opened(`${at}/`);
   document.body.insertAdjacentHTML("afterbegin", `<p class="said-by">which sheet decides</p>`);
-  await import("../../examples/blank/page.ts");
   await until(() => [...document.querySelectorAll("catboat-doc")].every((d) => states.get(d)?.has("in")), "its docs");
   await until(() => ran.length === 2, "its scripts");
-});
-afterAll(async () => {
-  await leave();
-  await server.stop(true);
-  db.close();
-  rmSync(dir, { recursive: true, force: true });
-  for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
 });
 
 test("a page opened fresh draws styles and runs scripts in the order their names came in", () => {
@@ -113,7 +95,7 @@ test("replaced, a style keeps its place; taken away and written again, it comes 
 });
 
 test("a page away while a style is taken away and written again comes back with it last, as a fresh page has it", async () => {
-  // its socket lost, and its trying again held until both are approved (review 041, finding 2)
+  // its socket lost, and its trying again held until both are approved
   const lost = sockets.at(-1)!;
   const tries = sockets.length;
   jest.useFakeTimers();
@@ -148,7 +130,7 @@ test("a page away while a style is taken away and written again comes back with 
   ]);
 });
 
-test("scripts run as modules do, what each imports first, in the order it says them: on a page open through the approval and on a page loaded fresh (todo 223)", async () => {
+test("scripts run as modules do, what each imports first, in the order it says them: on a page open through the approval and on a page loaded fresh", async () => {
   // in their places p.js, q.js, r.js; p.js and q.js import r.js, which runs once, before both
   await approved({
     "p.js": `import "./r.js";\n${script("p")}`,
@@ -161,12 +143,12 @@ test("scripts run as modules do, what each imports first, in the order it says t
     ["z.js", "a.js", "m.js", "p.js", "q.js", "r.js"],
   ]);
   ran.length = 0;
-  await loaded(`${at}/`, page);
+  await reopened(`${at}/`);
   await until(() => ran.length === 6, "every script, run again");
   expect(ran).toEqual(["z", "a", "m", "r", "p", "q"]);
 });
 
-test("a script taken away loads an open page again, once, and nothing of what came with it runs there first (todo 224)", async () => {
+test("a script taken away loads an open page again, once, and nothing of what came with it runs there first", async () => {
   const reload = spyOn(location, "reload").mockImplementation(() => {});
   await approved({ "q.js": "", "s.js": script("s") });
   await until(() => reload.mock.calls.length, "the page, loaded again");
@@ -175,7 +157,7 @@ test("a script taken away loads an open page again, once, and nothing of what ca
   expect([reload.mock.calls.length, ran]).toEqual([1, ["z", "a", "m", "r", "p", "q"]]);
   reload.mockRestore();
   ran.length = 0;
-  await loaded(`${at}/`, page);
+  await reopened(`${at}/`);
   await until(() => ran.length === 6, "every script, run again");
   expect(ran).toEqual(["z", "a", "m", "r", "p", "s"]);
 });

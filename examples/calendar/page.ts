@@ -1,206 +1,130 @@
+// Calendar's page: what it looks at by month, week or agenda, an event open over it, and the calendars themselves.
 import "catboat/doc";
 import "catboat/said";
 import "catboat/the-members";
-import { sent, text } from "catboat/thing";
+import type { CatboatDoc } from "catboat/doc";
+import { adds } from "catboat/thing";
 
+import { choices } from "../choices.ts";
+import { dayOf, minutesOf, timeAt, today } from "../days.ts";
+import "../week-and-month.ts";
+import type { Entry, WeekAndMonth } from "../week-and-month.ts";
 import "./components/a-calendar.ts";
 import "./components/a-share.ts";
 import "./components/an-event.ts";
-import type { CalendarGrid } from "./components/calendar-grid.ts";
-import "./components/calendar-grid.ts";
-import { today } from "./components/format.ts";
 import "./components/the-event.ts";
 import type { TheEvent } from "./components/the-event.ts";
 import "./components/the-window.ts";
 import type { TheWindow } from "./components/the-window.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector<T>(q)!;
-const winDoc = $<
-  HTMLElement & {
-    add: (k: string, f: object, by?: Element) => Promise<string>;
-    write: (k: string, key: string | number | null, f: object | null, by?: Element) => Promise<string>;
-  }
->("#win");
-const calsDoc = $<HTMLElement & { add: (k: string, f: object, by?: Element) => Promise<string> }>("#cals");
-const evDoc = $("#ev");
-const eventDialog = $<HTMLDialogElement>("#new-event-dialog");
-const addEventForm = $<HTMLFormElement>("#add-event");
-const gridEl = $<CalendarGrid>("#grid");
+const things = (doc: Element, kind: string) => [...doc.querySelectorAll<HTMLElement>(kind)];
 
-/** Each browser tab keeps its window id in `sessionStorage` so reloads keep the same window (Duplicate Tab copies
- * `sessionStorage`; `open_window` prunes `tab_window` rows untouched for 30 days). */
-function tabId(): string {
-  const key = "calendar-tab-id";
-  let id = sessionStorage.getItem(key);
-  if (!id) {
-    id = `t-${crypto.randomUUID().slice(0, 8)}`;
-    sessionStorage.setItem(key, id);
-  }
-  return id;
+// Where it looks is its window: a doc of this tab's own, which is the same one when the page is loaded again
+const TAB = "calendar-tab-id";
+sessionStorage[TAB] ??= `t-${crypto.randomUUID().slice(0, 8)}`;
+const mine = `window/${sessionStorage[TAB]}`;
+const win = $<CatboatDoc>("#win");
+const its = () => win.querySelector<TheWindow>("the-window");
+const back = () => (location.hash = `#/${win.getAttribute("doc")}`);
+
+/** Open a window, which is made the first time it is looked at. */
+function look(doc: string) {
+  if (win.getAttribute("doc") === doc) return;
+  win.setAttribute("doc", doc);
+  void win.add("the-window", { mode: "month", anchor: today() });
 }
 
-const myTab = tabId();
-const myWindowDoc = `window/${myTab}`;
-$<HTMLAnchorElement>("#event-close").href = `#/${myWindowDoc}`;
-
-function syncCalendarSelects() {
-  const cals = [...document.querySelectorAll("#cals > a-calendar")];
-  const fill = (select: HTMLSelectElement, filter: (el: Element) => boolean) => {
-    const items = cals.filter(filter);
-    const sig = items.map((el) => `${el.getAttribute("key")}:${el.getAttribute("data-name")}`).join("|");
-    if (select.dataset.sig === sig) return;
-    const prev = select.value;
-    select.dataset.sig = sig;
-    select.replaceChildren(
-      ...items.map((el) =>
-        Object.assign(document.createElement("option"), {
-          value: el.getAttribute("key") ?? "",
-          textContent: el.getAttribute("data-name") ?? "",
-        }),
-      ),
-    );
-    if (prev && items.some((el) => el.getAttribute("key") === prev)) select.value = prev;
-  };
-  fill($<HTMLSelectElement>("#event-cal"), (el) => el.getAttribute("data-can_edit") === "1");
-  fill($<HTMLSelectElement>("#share-cal"), (el) => el.getAttribute("data-mine") === "1");
-  winDoc.querySelector<TheWindow>("the-window")?.syncCalendars();
-  const ev = evDoc.querySelector<TheEvent>("the-event");
-  ev?.syncCalendars();
+// The route: a window, `event/<id>` over it, or the calendars
+function go() {
+  const doc = location.hash.slice(2) || mine;
+  const route = doc.split("/")[0]!;
+  document.body.dataset.route = route;
+  document.body.dataset.doc = doc;
+  $("#window-pane").hidden = route === "calendars";
+  $("#calendars-pane").hidden = route !== "calendars";
+  $("#event-pane").hidden = $("#event-backdrop").hidden = route !== "event";
+  if (route === "window") look(doc);
+  else if (!win.getAttribute("doc")) look(mine);
+  if (route === "event") $("#ev").setAttribute("doc", doc);
+  $<HTMLAnchorElement>("#event-close").href = `#/${win.getAttribute("doc")}`;
+  draw();
 }
 
-calsDoc.addEventListener("changed", syncCalendarSelects);
-syncCalendarSelects();
+// The window's events, in its days or as its agenda: drawn once for all that comes of a change
+const days = $<WeekAndMonth>("week-and-month");
+const modes = [...document.querySelectorAll<HTMLButtonElement>(".tabs > button")];
+function draw() {
+  const { mode, anchor } = its()?.dataset ?? {};
+  // from the calendars themselves, neither the month, the week nor the agenda is looked at
+  const on = document.body.dataset.route !== "calendars";
+  for (const each of modes) each.setAttribute("aria-pressed", String(on && each.dataset.mode === mode));
+  if (!mode) return;
+  $("#window-pane").dataset.mode = mode;
+  const events = things(win, "an-event");
+  if (mode !== "agenda") return days.show({ mode: mode as "month" | "week", at: anchor!, entries: events.map(entry) });
+  // a day is named once, by its first event
+  events.forEach((event, n) => {
+    const before = events[n - 1]?.dataset.starts ?? "";
+    event.toggleAttribute("new-day", dayOf(event.dataset.starts!) !== dayOf(before));
+  });
+}
+new MutationObserver(draw).observe(win, { attributeFilter: ["rev"] });
 
-let ensuredWindow = "";
-function ensureWindow(doc: string) {
-  if (!doc.startsWith("window/") || ensuredWindow === doc) return;
-  ensuredWindow = doc;
-  void winDoc.add("the-window", { mode: "month", anchor: today() });
+function entry(event: HTMLElement): Entry {
+  const { title, starts, ends, colour, can_edit } = event.dataset;
+  const key = event.getAttribute("key")!;
+  const hue = `var(--m${colour})`;
+  return { key, title: title!, starts: starts!, ends: ends!, hue, href: `#/event/${key}`, editable: can_edit === "1" };
 }
 
-// the bar's month, week or agenda: the one looked at is marked, and from the calendars themselves none is
-const tabs = [...document.querySelectorAll<HTMLButtonElement>(".tabs > button")];
-const win = () => winDoc.querySelector<TheWindow>("the-window");
-function syncTabs() {
-  const mode = document.body.dataset.route === "calendars" ? "" : win()?.getAttribute("data-mode");
-  for (const tab of tabs) tab.setAttribute("aria-pressed", String(tab.dataset.mode === mode));
-}
-winDoc.addEventListener("changed", syncTabs);
-for (const tab of tabs)
-  tab.addEventListener("click", () => {
-    win()?.look({ mode: tab.dataset.mode! });
-    if (document.body.dataset.route === "calendars") location.hash = `#/${winDoc.getAttribute("doc")}`;
+/** A time as the store has it: the last of a day is 23:59. */
+const kept = (time: string) => timeAt(dayOf(time), Math.min(1439, minutesOf(time)));
+days.asks = {
+  move: ({ key }, starts, ends) => win.write("an-event", key, { starts: kept(starts), ends: kept(ends) }, days),
+  open: (day) => its()!.look({ mode: "week", anchor: day }),
+  press: (starts, ends) => newEvent(starts, kept(ends)),
+};
+for (const each of modes)
+  each.addEventListener("click", () => {
+    its()?.look({ mode: each.dataset.mode! });
+    if (document.body.dataset.route === "calendars") back();
   });
 
-function go() {
-  const raw = location.hash.replace(/^#\/?/, "") || myWindowDoc;
-  const route = raw.split("/")[0]!;
-  document.body.dataset.route = route;
-  document.body.dataset.doc = raw;
-  const isEvent = route === "event";
-  const showWindow = route === "window" || isEvent;
-  $("#window-pane").hidden = !showWindow;
-  $("#calendars-pane").hidden = route !== "calendars";
-  $("#event-pane").hidden = !isEvent;
-  $("#event-backdrop").hidden = !isEvent;
-  if (route === "window") {
-    winDoc.setAttribute("doc", raw);
-    ensureWindow(raw);
-  } else if (!winDoc.getAttribute("doc")) {
-    winDoc.setAttribute("doc", myWindowDoc);
-    ensureWindow(myWindowDoc);
-  }
-  if (isEvent) evDoc.setAttribute("doc", raw);
-  syncTabs();
-}
-
-function closeEventPanel() {
-  location.hash = `#/${winDoc.getAttribute("doc") || myWindowDoc}`;
-}
-
-$("#event-backdrop").addEventListener("click", closeEventPanel);
-addEventListener("keydown", (e) => {
-  if ((e as KeyboardEvent).key !== "Escape" || document.body.dataset.route !== "event") return;
-  if (eventDialog.open || evDoc.querySelector("the-event")?.shadowRoot?.querySelector("dialog[open]")) return;
-  closeEventPanel();
+// An event open over it is closed by its ×, the page behind it, or Esc (which closes a dialog first), and once it is gone
+const dialog = $<HTMLDialogElement>("#new-event-dialog");
+$("#event-backdrop").addEventListener("click", back);
+$("#ev").addEventListener("gone", back);
+document.addEventListener("keydown", (e) => {
+  const asks = dialog.open || $("the-event")?.shadowRoot?.querySelector("dialog[open]");
+  if (e.key === "Escape" && document.body.dataset.route === "event" && !asks) back();
 });
+
+function newEvent(starts = `${today()}T09:00`, ends = `${today()}T10:00`) {
+  $<HTMLInputElement>(`#add-event [name="starts"]`).value = starts;
+  $<HTMLInputElement>(`#add-event [name="ends"]`).value = ends;
+  dialog.showModal();
+}
+$("#new-event-btn").addEventListener("click", () => newEvent());
+
+// The calendars to choose from: one an event may go in, and one of my own to share
+const cals = $<CatboatDoc>("#cals");
+const offer = () => {
+  const those = (which: string) =>
+    things(cals, "a-calendar")
+      .filter((cal) => cal.dataset[which] === "1")
+      .map((cal): [string, string] => [cal.getAttribute("key")!, cal.dataset.name!]);
+  choices($("#event-cal"), those("can_edit"));
+  choices($("#share-cal"), those("mine"));
+  its()?.syncCalendars();
+  $<TheEvent>("the-event")?.syncCalendars();
+};
+cals.addEventListener("changed", offer);
+offer();
+
+adds($("#add-event"), ({ calendar, ...says }) => win.add("an-event", { ...says, calendar: Number(calendar) }));
+adds($("#add-calendar"), ({ name, colour }) => cals.add("a-calendar", { name, colour: Number(colour) }));
+adds($("#add-share"), ({ calendar, name, role }) => cals.add("a-share", { calendar: Number(calendar), name, role }));
 
 addEventListener("hashchange", go);
 go();
-
-function openNewEvent(starts = `${today()}T09:00`, ends = `${today()}T10:00`) {
-  addEventForm.querySelector<HTMLInputElement>('input[name="starts"]')!.value = starts;
-  addEventForm.querySelector<HTMLInputElement>('input[name="ends"]')!.value = ends;
-  eventDialog.showModal();
-}
-
-$("#new-event-btn").addEventListener("click", () => openNewEvent());
-$("#new-event-cancel").addEventListener("click", () => eventDialog.close());
-// a refusal is said in the dialog, not at the page's foot behind it, until it closes
-const why = eventDialog.querySelector(".why")!;
-eventDialog.addEventListener("no", (e) => {
-  e.stopPropagation();
-  why.textContent = (e as CustomEvent<string>).detail;
-});
-eventDialog.addEventListener("close", () => (why.textContent = ""));
-
-gridEl.addEventListener("slot-create", (e) => {
-  const { starts, ends } = (e as CustomEvent<{ starts: string; ends: string }>).detail;
-  openNewEvent(starts, ends);
-});
-
-// put down, an event stays there until its doc says where it is: refused, it is drawn where it was
-const put = async ({ key, starts, ends }: { key: string; starts: string; ends: string }) => {
-  if (await winDoc.write("an-event", key, { starts, ends }, gridEl)) gridEl.draw();
-};
-gridEl.addEventListener("event-change", (e) => void put((e as CustomEvent<Parameters<typeof put>[0]>).detail));
-
-addEventForm.addEventListener("submit", (e) => {
-  e.preventDefault();
-  const form = e.currentTarget as HTMLFormElement;
-  const data = new FormData(form);
-  const title = form.querySelector<HTMLInputElement>('input[name="title"]')!;
-  const place = form.querySelector<HTMLInputElement>('input[name="location"]')!;
-  const answer = winDoc.add(
-    "an-event",
-    {
-      calendar: Number(data.get("calendar")),
-      title: text(data, "title"),
-      starts: text(data, "starts"),
-      ends: text(data, "ends"),
-      location: text(data, "location"),
-    },
-    form,
-  );
-  void sent(answer, title, place);
-  void answer.then((no) => {
-    if (!no) eventDialog.close();
-  });
-});
-
-$<HTMLFormElement>("#add-calendar").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const form = e.currentTarget as HTMLFormElement;
-  const data = new FormData(form);
-  const name = form.querySelector<HTMLInputElement>('input[name="name"]')!;
-  void sent(calsDoc.add("a-calendar", { name: text(data, "name"), colour: Number(data.get("colour")) }, form), name);
-});
-
-$<HTMLFormElement>("#add-share").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const form = e.currentTarget as HTMLFormElement;
-  const data = new FormData(form);
-  const name = form.querySelector<HTMLInputElement>('input[name="name"]')!;
-  void sent(
-    calsDoc.add(
-      "a-share",
-      {
-        calendar: Number(data.get("calendar")),
-        name: text(data, "name"),
-        role: text(data, "role") || "view",
-      },
-      form,
-    ),
-    name,
-  );
-});

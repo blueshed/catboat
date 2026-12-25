@@ -1,19 +1,13 @@
 // The clock, written into the blank page through the door from its files (`examples/assemblies/clock/`), approved, and
 // opened at /clock in happy-dom against the real server: a Swiss railway clock that keeps its own time, in the zone
 // its attribute says, and sends and hears nothing on the page's socket as it ticks.
-import { afterAll, beforeAll, expect, jest, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-
-import { folder } from "catboat/files";
+import { beforeAll, expect, jest, test } from "bun:test";
 
 import { write } from "../../examples/assemblies/carry.ts";
-import { blank } from "../../examples/blank/server.ts";
-import { browser, drawn, enter, leave, sockets, states, until } from "../dom.ts";
+import { drawn, sockets, states, until } from "../dom.ts";
+import { opened, started } from "./started.ts";
 
-const dir = `${tmpdir()}/catboat-blank-clock-${process.pid}`;
-const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
-const at = `http://localhost:${server.port}`;
+const { at, door, tried, approved } = started("clock");
 const clock = () => document.querySelector("a-clock")!;
 const face = (it = clock()) => it.shadowRoot!.querySelector("svg")!;
 const said = () => face().querySelector("title")?.textContent;
@@ -21,34 +15,17 @@ const said = () => face().querySelector("title")?.textContent;
 const second = (it = clock()) => [...face(it).querySelectorAll("line")].at(-1)!.outerHTML;
 
 beforeAll(async () => {
-  const told = await write(`${at}${writer}`, new URL("../../examples/assemblies/clock", import.meta.url).pathname);
-  const { key } = (JSON.parse(told) as { key: number }[])[0]!;
-  await until(() => db.query(`select 1 from catboat_assembly where id = ? and tested is not null`).get(key), "tested");
+  const told = await write(door, new URL("../../examples/assemblies/clock", import.meta.url).pathname);
   // its trial says the clock's own doc, and none of compute's, which are blank's, not the assembly's
-  const { tested } = db
-    .query<{ tested: string }, [number]>(`select tested from catboat_assembly where id = ?`)
-    .get(key)!;
+  const { tested } = await tried(told);
   for (const doc of ["doc_cells:", "doc_credentials:", "doc_needs:"]) expect(tested).not.toContain(doc);
-  // approved by the first member, as a person approves it on their page
-  s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approve: { draft: 1, version: 0 } } });
-  s.close(1, ["assemblies"]);
+  await approved(told);
 
-  browser.link = "foo";
-  enter(`${at}/clock`);
-  const html = await (await fetch(`${at}/clock`, { headers: { cookie: "link=foo" } })).text();
-  document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("</body>"));
-  await import("../../examples/blank/page.ts");
+  await opened(`${at}/clock`);
   await until(() => clock()?.shadowRoot?.querySelector("svg title"), "the clock");
-  // and the page's docs are in, including the `members` presence update from opening the socket (todo 174)
+  // and the page's docs are in, including the `members` presence update from opening the socket
   await until(() => [...document.querySelectorAll("catboat-doc")].every((d) => states.get(d)?.has("in")), "its docs");
   await until(() => document.querySelector('#members > a-member[data-present="1"]'), "present");
-});
-afterAll(async () => {
-  await leave();
-  await server.stop(true);
-  db.close();
-  rmSync(dir, { recursive: true, force: true });
-  for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}.sqlite${end}`, { force: true });
 });
 
 test("at /clock, a Swiss railway clock, telling Zurich's time", () => {

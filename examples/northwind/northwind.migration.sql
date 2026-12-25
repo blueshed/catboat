@@ -1,8 +1,106 @@
--- Northwind on catboat: views and triggers remade at every start (its tables are created once from northwind.tables.sql).
+-- Northwind, as one migration: its tables, who sees what (the views), and what a write means (the triggers). It is run once on
+-- a store and never changed: a change is another migration, after it.
 -- Its map is docs/northwind/map.svg: a route is #/ and a doc's name.
 -- Who's in, and their links, are catboat's (`members`). A member is one of the employees, by their name;
 -- a customer comes in by their own link, to their own company.
 -- Money is whole cents; a discount a whole percent.
+
+-- A rule a row must keep is on its table, named in the words a refusal says.
+create table employee (
+  id integer primary key,
+  last not null,
+  first not null,
+  title,
+  courtesy,
+  hired,
+  city,
+  country,
+  phone,
+  extension,
+  notes,
+  reports_to integer references employee constraint "nobody reports to themself" check (reports_to is not id)
+);
+create table category (id integer primary key, name not null, description);
+create table supplier (
+  id integer primary key,
+  name constraint "a supplier needs a name" check (name is not null and trim(name) <> ''),
+  contact,
+  title,
+  address,
+  city,
+  region,
+  postal,
+  country,
+  phone,
+  homepage
+);
+create table product (
+  id integer primary key,
+  name unique constraint "a product needs a name" check (name is not null and trim(name) <> ''),
+  supplier integer references supplier,
+  category integer references category,
+  per_unit,
+  price integer not null default 0
+    constraint "a price is a whole number of cents" check (typeof(price) = 'integer')
+    constraint "a price can't be negative" check (price >= 0),
+  stock integer not null default 0
+    constraint "stock is a whole number" check (typeof(stock) = 'integer')
+    constraint "stock can't be negative" check (stock >= 0),
+  on_order integer not null default 0,
+  reorder integer not null default 0,
+  discontinued integer not null default 0 constraint "discontinued is 0 or 1" check (discontinued in (0, 1))
+);
+create table customer (
+  id text primary key constraint "a customer's code is five capital letters"
+    check (length(id) = 5 and id = upper(id) and id glob '[A-Z][A-Z][A-Z][A-Z][A-Z]'),
+  name constraint "a customer needs a name" check (name is not null and trim(name) <> ''),
+  contact,
+  title,
+  address,
+  city,
+  region,
+  postal,
+  country,
+  phone,
+  -- the customer's own link, encrypted where LINK_KEY is set
+  token unique default (encrypt(lower(hex(randomblob(16)))))
+);
+create table shipper (id integer primary key, name not null, phone);
+create table orders (
+  id integer primary key,
+  customer text references customer,
+  employee integer references employee,
+  ordered,
+  required,
+  shipped,
+  ship_via integer references shipper,
+  freight integer not null default 0
+    constraint "freight is a whole number of cents" check (typeof(freight) = 'integer')
+    constraint "freight can't be negative" check (freight >= 0),
+  ship_name,
+  ship_address,
+  ship_city,
+  ship_region,
+  ship_postal,
+  ship_country
+);
+create table order_line (
+  ord integer references orders,
+  product integer references product,
+  price integer not null,
+  qty integer constraint "quantity must be at least one" check (typeof(qty) = 'integer' and qty >= 1),
+  discount integer not null default 0
+    constraint "a discount is a whole percent, 0 to 100" check (typeof(discount) = 'integer' and discount between 0 and 100),
+  primary key (ord, product)
+);
+
+-- What the view joins by: a doc is asked for one who at a time.
+create index employee_reports_to on employee (reports_to);
+create index orders_employee on orders (employee);
+create index orders_customer on orders (customer);
+create index order_line_product on order_line (product);
+create index product_supplier on product (supplier);
+create index product_category on product (category);
 
 -- A who is a bearer: a member's own link, a member's agent link, or a customer's own link (not a member).
 create view link (token, who, agent) as
@@ -14,8 +112,8 @@ select token, 'customer/' || id, 0 from customer;
 create view staff (member, employee) as
 select m.id, e.id from member m join employee e on e.first || ' ' || e.last = m.name;
 
--- Who is below whom, down the ReportsTo tree: each is below themself. `union` (not `union all`) terminates even if
--- a direct SQL edit ever introduced a cycle (todo 154).
+-- Who is below whom, down the ReportsTo tree: each is below themself. (`union`, not `union all`, comes to an end
+-- though someone were below themself.)
 create view below (boss, employee) as
 with recursive b (boss, employee) as (
   select id, id from employee
@@ -33,14 +131,10 @@ with recursive t (employee, deep, path) as (
 )
 select employee, deep, path from t;
 
--- Prevent reporting cycles on direct table updates and multi-row inserts too (todo 154, review 057).
-create trigger employee_no_cycle before update of reports_to on employee when new.reports_to is not null begin
+-- However it is changed, nobody comes to be above themself.
+create trigger employee_no_cycle before update of reports_to on employee begin
   select raise(abort, 'nobody reports to someone below them')
     where exists (select 1 from below where boss = old.id and employee = new.reports_to);
-end;
-create trigger employee_no_insert_cycle after insert on employee when new.reports_to is not null begin
-  select raise(abort, 'nobody reports to someone below them')
-    where exists (select 1 from below where boss = new.id and employee = new.reports_to);
 end;
 
 -- The rule, in one sentence: you see the orders taken by you or by anyone below you.
@@ -155,7 +249,7 @@ select * from (
 );
 
 create view doc_products (who, doc, kind, key, fields) as
--- products: each category referencing its products, and each product as a row of its own (todo 250)
+-- products: each category referencing its products, and each product as a row of its own
 select u.who, 'products', 'a-category', c.id,
   json_object('name', c.name, 'description', c.description,
     'products', json((select json_group_array(json_object('kind', 'a-product', 'key', p.id))
@@ -170,7 +264,7 @@ select u.who, 'product/' || p.id, 'the-product', p.id,
   json_object('name', p.name, 'category', k.name, 'supplier', p.supplier, 'company', s.name,
     'per_unit', p.per_unit, 'price', p.price, 'stock', p.stock, 'on_order', p.on_order, 'reorder', p.reorder,
     'discontinued', p.discontinued, 'mine', u.boss,
-    -- the suppliers to choose from, [id, name] by name, for whoever may set it (todo 69); json(), as Bun's SQLite
+    -- the suppliers to choose from, [id, name] by name, for whoever may set it; json(), as Bun's SQLite
     -- on Linux doesn't carry JSON out of a subquery and would say it as text
     'suppliers', iif(u.boss, json((select json_group_array(json_array(id, name)) from (select id, name from supplier
       order by name))), null))
@@ -281,7 +375,6 @@ select m.who, m.doc, m.kind, m.key,
     'boss', exists (select 1 from employee where reports_to = s.employee))), m.fields)
 from members m left join staff s on s.member = m.key and m.kind = 'a-member';
 
-
 -- Orders: one of us takes one for a customer, and it is theirs; it ships to the customer's address.
 create trigger add_order instead of insert on doc_orders
 when new.doc = 'orders' and new.kind = 'an-order' and exists (select 1 from us where who = new.who) begin
@@ -296,7 +389,7 @@ end;
 
 -- The order: how it ships, and when it's wanted; shipped, it is only read.
 create trigger change_order instead of update on doc_order
-when old.doc like 'order/%' and old.kind = 'the-order' begin
+when old.kind = 'the-order' begin
   select raise(abort, 'only we change an order') where not old.fields ->> 'us';
   select raise(abort, 'a shipped order is only read') where old.fields ->> 'shipped' is not null;
   select raise(abort, 'no such shipper')
@@ -312,48 +405,38 @@ when old.doc like 'order/%' and old.kind = 'the-order' begin
       or freight is not new.fields ->> 'freight' or new.fields ->> 'shipped' is not null);
 end;
 
--- Its lines: a product at its price now, until the order ships; a discontinued product isn't sold.
+-- Its lines: a product, by its name or its id, at its price now, until the order ships; a discontinued product isn't sold.
 create trigger add_line instead of insert on doc_order
-when new.doc like 'order/%' and new.kind = 'an-order-line'
-  and exists (select 1 from doc_order where who = new.who and doc = new.doc and kind = 'the-order') begin
+when new.kind = 'an-order-line'
+  and exists (select 1 from doc_order where who = new.who and doc = new.doc) begin
   select raise(abort, 'only we change an order')
     where not exists (select 1 from us where who = new.who);
   select raise(abort, 'a shipped order is only read')
-    from orders where id = cast(substr(new.doc, instr(new.doc, '/') + 1) as integer) and shipped is not null;
-  select raise(abort, trim(new.fields ->> 'product') || ' isn''t one of our products')
-    where typeof(new.fields ->> 'product') = 'text'
-      and not exists (select 1 from product where name = trim(new.fields ->> 'product'));
-  select raise(abort, 'no such product')
-    where typeof(new.fields ->> 'product') <> 'text'
-      and not exists (select 1 from product where id = new.fields ->> 'product');
+    from orders where 'order/' || id = new.doc and shipped is not null;
+  select raise(abort, coalesce(new.fields ->> 'product', 'that') || ' isn''t one of our products')
+    where not exists (select 1 from product where new.fields ->> 'product' in (id, name));
   select raise(abort, 'a discontinued product can''t be ordered')
-    from product
-    where (case when typeof(new.fields ->> 'product') = 'text'
-      then name = trim(new.fields ->> 'product') else id = new.fields ->> 'product' end)
-      and discontinued;
+    from product where new.fields ->> 'product' in (id, name) and discontinued;
   insert into order_line (ord, product, price, qty)
-  select cast(substr(new.doc, instr(new.doc, '/') + 1) as integer), id, price,
-    iif(json_type(new.fields, '$.qty') is null, 1, new.fields ->> 'qty')
-  from product
-  where (case when typeof(new.fields ->> 'product') = 'text'
-    then name = trim(new.fields ->> 'product') else id = new.fields ->> 'product' end)
-  on conflict (ord, product) do update set qty = qty + excluded.qty;
+    select o.id, p.id, p.price, coalesce(new.fields ->> 'qty', 1)
+    from orders o join product p where 'order/' || o.id = new.doc and new.fields ->> 'product' in (p.id, p.name)
+    on conflict (ord, product) do update set qty = qty + excluded.qty;
 end;
 
 create trigger change_line instead of update on doc_order
-when old.doc like 'order/%' and old.kind = 'an-order-line' begin
+when old.kind = 'an-order-line' begin
   select raise(abort, 'only we change an order') where not old.fields ->> 'us';
   select raise(abort, 'a shipped order is only read') where not old.fields ->> 'open';
   update order_line set qty = new.fields ->> 'qty', discount = coalesce(new.fields ->> 'discount', '')
-    where ord = cast(substr(old.doc, instr(old.doc, '/') + 1) as integer) and product = old.key
+    where 'order/' || ord = old.doc and product = old.key
       and (qty is not new.fields ->> 'qty' or discount is not new.fields ->> 'discount');
 end;
 
 create trigger drop_line instead of delete on doc_order
-when old.doc like 'order/%' and old.kind = 'an-order-line' begin
+when old.kind = 'an-order-line' begin
   select raise(abort, 'only we change an order') where not old.fields ->> 'us';
   select raise(abort, 'a shipped order is only read') where not old.fields ->> 'open';
-  delete from order_line where ord = cast(substr(old.doc, instr(old.doc, '/') + 1) as integer) and product = old.key;
+  delete from order_line where 'order/' || ord = old.doc and product = old.key;
 end;
 
 -- Customers: any of us adds one, by a code of five letters and a name.
@@ -367,7 +450,7 @@ end;
 
 -- A customer's name is ours to say; where they are and who to ask for, theirs and ours.
 create trigger change_customer instead of update on doc_customer
-when old.doc like 'customer%' and old.kind = 'the-customer' begin
+when old.kind = 'the-customer' begin
   select raise(abort, 'only we rename a customer')
     where old.doc = 'customer' and new.fields ->> 'name' is not old.fields ->> 'name';
   update customer set name = trim(new.fields ->> 'name'), contact = new.fields ->> 'contact',
@@ -391,8 +474,7 @@ when new.doc = 'products' and new.kind = 'a-product' begin
   insert into product (name, category) values (trim(new.fields ->> 'name'), new.fields ->> 'category');
 end;
 
-create trigger change_product instead of update on doc_product
-when old.doc like 'product/%' and old.kind = 'the-product' begin
+create trigger change_product instead of update on doc_product begin
   select raise(abort, 'only the VP and a manager change a product') where not old.fields ->> 'mine';
   select raise(abort, 'no such supplier') where new.fields ->> 'supplier' is not null
     and not exists (select 1 from supplier where id = new.fields ->> 'supplier');
@@ -411,7 +493,7 @@ when new.doc = 'suppliers' and new.kind = 'a-supplier' begin
 end;
 
 create trigger change_supplier instead of update on doc_supplier
-when old.doc like 'supplier/%' and old.kind = 'the-supplier' begin
+when old.kind = 'the-supplier' begin
   select raise(abort, 'only the VP and a manager change a supplier') where not old.fields ->> 'mine';
   update supplier set name = trim(new.fields ->> 'name'), contact = new.fields ->> 'contact',
       title = new.fields ->> 'title', address = new.fields ->> 'address', city = new.fields ->> 'city',
@@ -426,12 +508,10 @@ end;
 
 -- Who reports to whom: the VP's to say, and never to someone below them.
 create trigger change_employee instead of update on doc_employee
-when old.doc like 'employee/%' and old.kind = 'the-employee'
+when old.kind = 'the-employee'
   and new.fields ->> 'reports_to' is not old.fields ->> 'reports_to' begin
   select raise(abort, 'only the VP says who reports to whom') where not old.fields ->> 'top';
   select raise(abort, 'everyone but the VP reports to someone') where new.fields ->> 'reports_to' is null;
-  select raise(abort, 'nobody reports to someone below them')
-    where exists (select 1 from below where boss = old.key and employee = new.fields ->> 'reports_to');
   select raise(abort, 'no such employee')
     where not exists (select 1 from employee where id = new.fields ->> 'reports_to');
   update employee set reports_to = new.fields ->> 'reports_to' where id = old.key;

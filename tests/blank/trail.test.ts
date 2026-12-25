@@ -1,48 +1,32 @@
 // `blank` with `TRAIL=1` enabled: records human and agent writes, shows the Trail popover only to auditors once
 // writes exist, and clears `catboat_trail` on assembly trial copies.
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeAll, expect, test } from "bun:test";
 
 import type { CatboatDoc } from "catboat/doc";
 import { folder } from "catboat/files";
 
 import { write } from "../../examples/assemblies/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
-import { browser, enter, leave, part, sockets, until } from "../dom.ts";
+import { part, sockets, until } from "../dom.ts";
+import { opened, started } from "./started.ts";
 
-const dir = `${tmpdir()}/catboat-blank-trail-${process.pid}`;
 const prev = process.env.TRAIL;
 process.env.TRAIL = "1";
-const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
+const { dir, db, s, at, door, tried: trial } = started("trail");
 if (prev === undefined) delete process.env.TRAIL;
 else process.env.TRAIL = prev;
 
-const door = `http://localhost:${server.port}${writer}`;
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 const all = (q: string) => [...document.querySelectorAll(q)];
 
-beforeAll(async () => {
-  enter(`http://localhost:${server.port}/`);
-  const html = await Bun.file(new URL("../../examples/blank/index.html", import.meta.url)).text();
-  document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.lastIndexOf("<script"));
-  browser.link = "foo";
-  await import("../../examples/blank/page.ts");
-});
-afterAll(async () => {
-  await leave();
-  await server.stop(true);
-  db.close();
-  rmSync(dir, { recursive: true, force: true });
-  for (const end of ["", "-wal", "-shm", ".pid"]) rmSync(`${dir}.sqlite${end}`, { force: true });
-});
+beforeAll(() => opened(`${at}/`));
 
 test("TRAIL=1 enables the audit trail in blank, hides it from non-auditors, and empties it on Try copies", async () => {
   await until(() => sockets.at(-1)?.readyState === WebSocket.OPEN, "the page's socket");
   expect($("#trail-btn").hidden).toBe(true);
 
   // an agent assembly write appears in the Trail popover with its new key and unhides the Trail button
-  await write(door);
+  const told = await write(door);
   await until(() => all("#trail > a-write").length === 1, "the assembly write in trail");
   expect($("#trail-btn").hidden).toBe(false);
   expect([
@@ -51,11 +35,7 @@ test("TRAIL=1 enables the audit trail in blank, hides it from non-auditors, and 
     $("#trail > a-write").getAttribute("data-target"),
   ]).toEqual(["Root", "via Writer", "1"]);
 
-  await until(
-    () =>
-      (db.query<{ tested: string | null }, []>(`select tested from catboat_assembly where id = 1`).get() ?? {}).tested,
-    "the assembly trial",
-  );
+  await trial(told);
   // a Try frame copy starts with an empty trail and writes inside it never touch the live trail
   const tried: Record<string, unknown>[] = [];
   const hear = (e: Event) => tried.push((e as CustomEvent).detail);

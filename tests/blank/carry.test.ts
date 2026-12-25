@@ -2,7 +2,7 @@
 // to a folder (`blank:out`), and the folder written into another blank page through its door (`blank:in`), as one
 // assembly, tried there and approved by its member as any other.
 import { Database } from "bun:sqlite";
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,21 +10,20 @@ import { join } from "node:path";
 import { folder } from "catboat/files";
 
 import { write as aisles } from "../../examples/assemblies/aisles.ts";
-import { everyones, out, places, read, standing, stepped, write as carried } from "../../examples/assemblies/carry.ts";
+import { kept, out, places, read, write as carried } from "../../examples/assemblies/carry.ts";
 import { write } from "../../examples/assemblies/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
 import { until } from "../until.ts";
+import { started } from "./started.ts";
 
-const dir = `${tmpdir()}/catboat-blank-carry-${process.pid}`;
-const page = (name: string) => {
-  const p = blank(`${dir}-${name}.sqlite`, { port: 0, root: "foo", store: folder(`${dir}-${name}`) });
-  return { ...p, door: `http://localhost:${p.server.port}${p.writer}` };
-};
-const one = page("one");
-const other = page("other");
+const dir = `${tmpdir()}/carry`;
+const one = started("carry-one");
+const other = started("carry-other");
 // a store whose styles and scripts don't stand by name, and two fresh ones to carry them into
-const [from, into, legacy, steppedPage] = [page("from"), page("into"), page("legacy"), page("stepped")];
-const pages = { one, other, from, into, legacy, steppedPage };
+const from = started("carry-from");
+const into = started("carry-into");
+const legacy = started("carry-legacy");
+const steppedPage = started("carry-stepped");
 /** The assembly not yet approved, once it is tried. */
 async function waiting(db: typeof one.db) {
   return until(async () => {
@@ -37,21 +36,15 @@ async function waiting(db: typeof one.db) {
   }, "the assembly, tried");
 }
 
-afterAll(async () => {
-  for (const { server, db } of Object.values(pages)) {
-    await server.stop(true);
-    db.close();
-  }
-  rmSync(`${dir}-placed`, { recursive: true, force: true });
-  for (const name of Object.keys(pages)) {
-    rmSync(`${dir}-${name}`, { recursive: true, force: true });
-    for (const end of ["", "-wal", "-shm"]) rmSync(`${dir}-${name}.sqlite${end}`, { force: true });
-  }
-  rmSync(dir, { recursive: true, force: true });
-});
+/** Approve what is waiting in a store, as its first member, on the version it shows. */
+async function approve({ s, db }: typeof one) {
+  const { id, draft } = await waiting(db);
+  const { version } = s.read(1, "assemblies").find((t) => t.key === id)!.fields as { version: number };
+  s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approve: { draft, version } } });
+}
 
 test("what is everyone's in a store is taken out to a folder, a file for each name, and nothing else", async () => {
-  expect(everyones(`${dir}-one.sqlite`)).toEqual({});
+  expect(kept(one.file).code).toEqual({});
   // a step-free assembly (views, styles, and a script over `member`)
   one.s.write(1, {
     doc: "assemblies",
@@ -66,32 +59,32 @@ test("what is everyone's in a store is taken out to a folder, a file for each na
       },
     },
   });
-  const { id, draft } = await waiting(one.db);
+  await waiting(one.db);
   // drafted, it is nobody's yet
-  expect(everyones(`${dir}-one.sqlite`)).toEqual({});
-  one.s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approve: { draft, version: 0 } } });
-  const names = await out(`${dir}-one.sqlite`, dir);
-  expect(names).toEqual(Object.keys(everyones(`${dir}-one.sqlite`)));
+  expect(kept(one.file).code).toEqual({});
+  await approve(one);
+  const names = await out(one.file, dir);
+  expect(names).toEqual(Object.keys(kept(one.file).code));
   expect(names).toContain("roster.sql");
-  expect(await Bun.file(join(dir, "roster.sql")).text()).toBe(everyones(`${dir}-one.sqlite`)["roster.sql"]!);
+  expect(await Bun.file(join(dir, "roster.sql")).text()).toBe(kept(one.file).code["roster.sql"]!);
 });
 
 test("a folder's code is what an assembly may hold: its SQL, scripts and looks", async () => {
   await Bun.write(join(dir, "notes.txt"), "not code");
   const code = await read(dir);
-  expect(Object.keys(code)).toEqual(Object.keys(everyones(`${dir}-one.sqlite`)).sort());
+  expect(Object.keys(code)).toEqual(Object.keys(kept(one.file).code).sort());
   expect(code).not.toHaveProperty("notes.txt");
 });
 
 test("written into another store through its door, it is tried there, and is everyone's once approved", async () => {
   expect(other.s.list(1)).not.toContain("roster");
   expect(JSON.parse(await carried(other.door, dir))).toMatchObject([{ kind: "an-assembly" }]);
-  const { id, draft, says, tested } = await waiting(other.db);
+  const { says, tested } = await waiting(other.db);
   expect(says).toBe(`${dir}, from files`);
   expect(tested).toContain("It runs on a copy of the store");
-  other.s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approve: { draft, version: 0 } } });
+  await approve(other);
   expect(other.s.list(1)).toContain("roster");
-  expect(everyones(`${dir}-other.sqlite`)).toEqual(everyones(`${dir}-one.sqlite`));
+  expect(kept(other.file).code).toEqual(kept(one.file).code);
 });
 
 test("what it says of itself is said as given", async () => {
@@ -99,14 +92,8 @@ test("what it says of itself is said as given", async () => {
   expect((await waiting(other.db)).says).toBe("Roster again, from the first page.");
 });
 
-test("where each style and script stands goes with them: written into a fresh store as one assembly, z.css approved before a.css stands before it; a folder that doesn't say is written in by name (todo 225)", async () => {
-  /** Approve what is waiting in a store, as its first member, on the version it shows. */
-  const approve = async ({ s, db }: typeof from) => {
-    const { id, draft } = await waiting(db);
-    const { version } = s.read(1, "assemblies").find((t) => t.key === id)!.fields as { version: number };
-    s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approve: { draft, version } } });
-  };
-  const order = ({ s }: typeof from) =>
+test("where each style and script stands goes with them: written into a fresh store as one assembly, z.css approved before a.css stands before it; a folder that doesn't say is written in by name", async () => {
+  const order = ({ s }: typeof one) =>
     ["a-style", "a-component"].map((kind) =>
       s
         .read(1, "code")
@@ -121,8 +108,8 @@ test("where each style and script stands goes with them: written into a fresh st
     await approve(from);
   }
   const placed = `${dir}-placed`;
-  expect(await out(`${dir}-from.sqlite`, placed)).toEqual(["a.css", "a.js", "z.css", "z.js"]);
-  expect([await places(placed), standing(`${dir}-from.sqlite`)]).toEqual([
+  expect(await out(from.file, placed)).toEqual(["a.css", "a.js", "z.css", "z.js"]);
+  expect([await places(placed), kept(from.file).order]).toEqual([
     ["z.css", "z.js", "a.css", "a.js"],
     ["z.css", "z.js", "a.css", "a.js"],
   ]);
@@ -143,23 +130,17 @@ test("where each style and script stands goes with them: written into a fresh st
   ]);
 });
 
-test("a store whose code was made with migrations isn't taken out: each ran once, on the tables as they stood (todo 112)", async () => {
+test("a store whose code was made with migrations isn't taken out: each ran once, on the tables as they stood", async () => {
   await write(steppedPage.door);
-  const first = await waiting(steppedPage.db);
-  steppedPage.s.write(1, {
-    doc: "assemblies",
-    kind: "an-assembly",
-    key: first.id,
-    fields: { approve: { draft: first.draft, version: 0 } },
-  });
-  // Lists alone already has lists.migration.sql, so blank:out refuses immediately (review 053, finding 7)
-  expect(stepped(`${dir}-stepped.sqlite`)).toEqual(["lists.migration.sql"]);
+  await approve(steppedPage);
+  // Lists alone already has lists.migration.sql, so blank:out refuses immediately
+  expect(kept(steppedPage.file).steps).toEqual(["lists.migration.sql"]);
   const into = `${dir}-stepped-out`;
-  await expect(out(`${dir}-stepped.sqlite`, into)).rejects.toThrow(
+  await expect(out(steppedPage.file, into)).rejects.toThrow(
     "its code was made with migrations (lists.migration.sql), each run once on the tables as they stood: it can't be carried as files",
   );
   // upgraded 0.3.16 step-free store whose approved SQL had `create table if not exists` stripped during upgrade is also
-  // non-portable and refused by `blank:out` (review 054, finding 7)
+  // non-portable and refused by `blank:out`
   const upgraded = `${dir}-upgraded.sqlite`;
   const pre = new Database(upgraded);
   pre.run(await Bun.file(`${import.meta.dir}/../core/before/store-0.3.16.sql`).text());
@@ -174,25 +155,15 @@ test("a store whose code was made with migrations isn't taken out: each ran once
     await up.server.stop(true);
     up.db.close();
   }
-  expect(stepped(upgraded)).toEqual(["notes.sql"]);
+  expect(kept(upgraded).steps).toEqual(["notes.sql"]);
   await expect(out(upgraded, `${dir}-upgraded-out`)).rejects.toThrow(
     "its code was made with migrations (notes.sql), each run once on the tables as they stood: it can't be carried as files",
   );
-  rmSync(upgraded, { force: true });
-  rmSync(`${upgraded}-wal`, { force: true });
-  rmSync(`${upgraded}-shm`, { force: true });
-  rmSync(`${dir}-upgraded`, { recursive: true, force: true });
   expect(existsSync(into)).toBe(false);
   await aisles(steppedPage.door);
-  const { id, draft } = await waiting(steppedPage.db);
-  steppedPage.s.write(1, {
-    doc: "assemblies",
-    kind: "an-assembly",
-    key: id,
-    fields: { approve: { draft, version: 1 } },
-  });
-  expect(stepped(`${dir}-stepped.sqlite`)).toEqual(["lists.migration.sql", "aisles.migration.sql"]);
-  await expect(out(`${dir}-stepped.sqlite`, into)).rejects.toThrow(
+  await approve(steppedPage);
+  expect(kept(steppedPage.file).steps).toEqual(["lists.migration.sql", "aisles.migration.sql"]);
+  await expect(out(steppedPage.file, into)).rejects.toThrow(
     "its code was made with migrations (lists.migration.sql, aisles.migration.sql), each run once on the tables as they stood: it can't be carried as files",
   );
   expect(existsSync(into)).toBe(false);

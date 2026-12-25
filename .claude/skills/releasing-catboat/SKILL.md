@@ -33,10 +33,11 @@ What a version is, its CHANGELOG, its tag, and the `feedback/` and `todo.jsonl` 
 - What the version holds has been reviewed (`reviewing-catboat`), and the review mended: a version is made after
   its review, not patched after it. Mends since the review are small and said in the CHANGELOG; anything larger
   waits for another review. If a review is still to come, say so, and wait.
-- What blank's door says has been read as it is served. If `src/door.md`, `src/assemblies.md` or the references it
-  serves (`query`, `writes-and-rules`, `elements`, `page-and-routes`, `patterns`) changed since the last tag
-  (`git diff v<last> -- …`), start blank on a store of its own in the scratchpad, ask its door for `read_instructions`,
-  and read it whole as an agent with nothing else would. Check each changed sentence against the code: what it
+- What blank's door says has been read as it is served. If one of them changed since the last tag (`git diff v<last> -- …`),
+  start blank on a store of its own in the scratchpad, ask its door for `read_instructions`, and read it whole as an agent with
+  nothing else would: `src/door.md`, `src/assemblies.md` (and `.pg.md`), `src/compute.md`, `src/needs.md`, the
+  `modelling-catboat` skill, and the `catboat` skill's `query`, `writes-and-rules`, `elements`, `page-and-routes`, `patterns` and
+  `postgres`. Check each changed sentence against the code: what it
   says can be done, can be, at that point (a doc an assembly makes is written through the door only once it is
   approved); what it names, the door serves (no file of the repository, no command); and an example that is a
   pattern's (`dungeon-page`) says which part is its own.
@@ -44,9 +45,9 @@ What a version is, its CHANGELOG, its tag, and the `feedback/` and `todo.jsonl` 
   files by name.
 - Whether the last version still opens a store this one has opened: start the last tag on a copy of a store, then this
   version, then the last tag again. Where it doesn't, the way back is a copy made before, and the CHANGELOG, the guide
-  (A store is brought forward) and the template's README, `railway.md`, `google.md` and `NIBRUN.md` say so.
+  (A database is brought forward) and the template's README, `railway.md`, `google.md` and `NIBRUN.md` say so.
 - A Railway service tracking `blueshed/blank` `main` with no commit pinned deploys on the push itself — copy any store
-  with assemblies before pushing a version that changes the store's shape (review 063, finding 5).
+  with assemblies before pushing a version that changes the store's shape.
 - A patch (`0.3.1` → `0.3.2`) unless Peter says otherwise.
 
 ## 1. The version

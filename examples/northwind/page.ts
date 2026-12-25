@@ -5,7 +5,7 @@
 import "catboat/the-members";
 import type { CatboatDoc } from "catboat/doc";
 import { mark } from "catboat/route";
-import { sent, text } from "catboat/thing";
+import { adds } from "catboat/thing";
 
 import { stands, to } from "./components/fields.ts";
 import type { TheSales } from "./components/the-sales.ts";
@@ -209,80 +209,45 @@ $("new").addEventListener("click", () => {
   dialog.showModal();
 });
 
-/** A form's fields by name, once each it needs is filled. */
-const read = (form: HTMLFormElement) => {
-  const data = new FormData(form);
-  const fields = [...form.querySelectorAll<HTMLInputElement>("input, select")];
-  const v = Object.fromEntries(fields.map((i) => [i.name, text(data, i.name).trim()]));
-  return fields.some((i) => i.required && !v[i.name]) ? null : v;
-};
-/** The dialog that adds one: written, it is done with and what it made is opened; refused, it says why. */
-function adds(
+/** The form that adds one, in its dialog. It is written in its list, opened first where another is, and what it made is
+ * opened: the first of the list that is as `made` says. */
+function opens(
   what: string,
   kind: string,
-  fields: (v: Record<string, string>) => Record<string, unknown>,
-  made: (v: Record<string, unknown>) => string,
+  fields: (says: Record<string, string>) => Record<string, unknown>,
+  made: (fields: Record<string, unknown>) => string,
 ) {
-  const dialog = $<HTMLDialogElement>(`new-${what}`);
-  const form = dialog.querySelector("form")!;
-  const why = dialog.querySelector(".why")!;
-  dialog.querySelector("[data-cancel]")!.addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", () => {
-    form.reset();
-    why.textContent = "";
-  });
-  // a refusal is said here, not at the page's foot
-  dialog.addEventListener("no", (e) => {
-    e.stopPropagation();
-    why.textContent = (e as CustomEvent<string>).detail;
-  });
-  const add = async (v: Record<string, string>) => {
+  adds($(`add-${what}`), async (says) => {
     const doc = `${what}s`;
-    // it is written in its list, which is opened first where another is
     if (list.getAttribute("doc") !== doc) {
       const opened = new Promise((go) => addEventListener("hashchange", go, { once: true }));
       location.hash = to(doc);
       await opened;
     }
-    const written = fields(v);
-    if (await list.add(kind, written, form)) return;
-    dialog.close();
-    const it = list.querySelector(`${kind}${made(written)}`);
+    const written = fields(says);
+    const no = await list.add(kind, written);
+    const it = no ? null : list.querySelector(`${kind}${made(written)}`);
     if (it) location.hash = to(`${what}/${it.getAttribute("key")}`);
-  };
-  form.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const v = read(form);
-    if (v) void add(v);
+    return no;
   });
 }
 const named = (v: Record<string, unknown>) => `[data-name=${JSON.stringify(v.name)}]`;
 // a customer is chosen by name, or by their code; my newest order is the first of mine
-adds(
+opens(
   "order",
   "an-order",
-  (v) => ({ customer: names.get(v.customer!) ?? v.customer }),
+  ({ customer }) => ({ customer: names.get(customer!) ?? customer }),
   () => `[data-employee="${me()}"]`,
 );
-adds(
+opens(
   "customer",
   "a-customer",
-  (v) => ({ code: v.code!.toUpperCase(), name: v.name, country: v.country || null }),
-  (v) => `[key=${JSON.stringify(v.code)}]`,
+  ({ code, name, country }) => ({ code: code!.toUpperCase(), name, country: country || null }),
+  ({ code }) => `[key=${JSON.stringify(code)}]`,
 );
-adds("product", "a-product", (v) => ({ name: v.name, category: Number(v.category) }), named);
-adds("supplier", "a-supplier", (v) => ({ name: v.name, country: v.country || null }), named);
-
-const line = $<HTMLFormElement>("add-line");
-line.addEventListener("submit", (e) => {
-  e.preventDefault();
-  const v = read(line);
-  if (v)
-    void sent(
-      here.add("an-order-line", { product: v.product, qty: Number(v.qty || 1) }),
-      ...line.querySelectorAll("input"),
-    );
-});
+opens("product", "a-product", ({ name, category }) => ({ name, category: Number(category) }), named);
+opens("supplier", "a-supplier", ({ name, country }) => ({ name, country: country || null }), named);
+adds($("add-line"), ({ product, qty }) => here.add("an-order-line", { product, qty: Number(qty || 1) }));
 
 // an employee is invited from their own page, by whoever is above them
 here.addEventListener("invite", (e) => void members.add("a-member", { name: (e as CustomEvent).detail }));

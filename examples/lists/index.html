@@ -23,16 +23,16 @@
     <nav class="column">
       <catboat-doc id="lists" doc="lists" class="links"></catboat-doc>
       <p class="none">Make a list, share it with whoever you like, and tick it off together.</p>
-      <form>
-        <input id="new-list" name="name" placeholder="New list" aria-label="New list" required />
+      <form id="new-list">
+        <input name="name" placeholder="New list" aria-label="New list" required />
         <button>Make</button>
       </form>
     </nav>
     <main class="column">
       <a class="back" href="#">Lists</a>
       <catboat-doc id="list"></catboat-doc>
-      <form>
-        <input id="new-item" name="text" placeholder="Add an item" aria-label="Add an item" required />
+      <form id="new-item">
+        <input name="text" placeholder="Add an item" aria-label="Add an item" required />
         <button>Add</button>
       </form>
       <dialog id="sharing" closedby="any" aria-labelledby="share-with">
