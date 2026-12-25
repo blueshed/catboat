@@ -688,7 +688,7 @@ test("findTwice catches NULL vs JSON duplicate rows; tops bounds DAGs/cycles/cha
     const chainTop = tops(chain, "chain");
     expect(maxDepthOf(chainTop)).toBe(32);
     expect(chainTop.length).toBe(Math.ceil(10_000 / 32));
-    const [said] = delta(keep(chainTop), chain, "rev1", undefined, "chain");
+    const [said] = delta(keep(chainTop), chainTop, "rev1");
     expect(said).toEqual([]);
   } finally {
     console.warn = origWarn;

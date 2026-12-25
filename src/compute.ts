@@ -19,7 +19,7 @@ import needs from "./needs.sql" with { type: "text" };
 import { check, FormulaError, type HostFunction, type Json, refs, run } from "./shinko/formula.ts";
 import { FencedError, isStoreGone } from "./snapshot.ts";
 import { type By, type Cells, sources, TIMERS, type Timers } from "./sources.ts";
-import { leaves } from "./sql.ts";
+import { type Dialect, leaves } from "./sql.ts";
 import type { SqliteDocStore } from "./store.ts";
 import { type Touched, touched } from "./touched.ts";
 
@@ -39,8 +39,8 @@ export function besides(db: Database, sql: SQL, once: Migrations, asked: boolean
 /** Whether compute may start beside the app's SQL (`own`): not where the app has a doc of its own that compute has too
  * (`cells`, `credentials` and, where the store holds assemblies, `needs`), as one made before compute may. That is
  * refused, before anything is changed; or, where compute `yields`, the app starts without it, and the log says why. */
-export function mayStart(own: string[], holds: boolean, { yields }: ComputeOptions): boolean {
-  const made = leaves(own);
+export function mayStart(own: string[], holds: boolean, { yields }: ComputeOptions, dialect?: Dialect): boolean {
+  const made = leaves(own, dialect);
   const doc = ["cells", "credentials", ...(holds ? ["needs"] : [])].find((name) => made.has(`doc_${name}`));
   if (!doc) return true;
   if (!yields)

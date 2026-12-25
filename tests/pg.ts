@@ -7,7 +7,11 @@ import { SQL } from "bun";
 
 export const POSTGRES_URL = process.env.POSTGRES_URL;
 export const pgTest = POSTGRES_URL ? test : test.skip;
-export const loadPg = () => import("../src/postgres.ts");
+/** `catboat/postgres`, and Blank on it. */
+export const loadPg = async () => ({
+  ...(await import("../src/postgres.ts")),
+  ...(await import("../examples/blank/postgres.ts")),
+});
 
 export function onPostgres() {
   const sql = POSTGRES_URL ? new SQL(POSTGRES_URL) : (undefined as unknown as SQL);

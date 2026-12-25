@@ -1,9 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1700 1010" width="1700" height="1010">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1700 1120" width="1700" height="1120">
 <style>
 text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 .title { font-size: 24px; font-weight: 700; }
 .sub { font-size: 13.5px; fill: #3d424a; }
-.sub2 { font-size: 12.5px; fill: #6a707a; font-style: italic; }
 .h2 { font-size: 16px; font-weight: 700; }
 .h3 { font-size: 14px; font-weight: 700; }
 .panel { fill: #f6f5f2; stroke: #d8d5cf; }
@@ -11,11 +10,7 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 .routerbox { fill: #fff; stroke: #1b1e23; stroke-width: 1.5; stroke-dasharray: 6 4; }
 .box { fill: #fff; stroke: #1b1e23; stroke-width: 1.5; }
 .head { fill: #1b1e23; }
-.box.exists { stroke: #8a8f98; }
-.head.exists { fill: #8a8f98; }
 .route { font-family: ui-monospace, Menlo, monospace; font-size: 14px; font-weight: 700; fill: #fff; }
-.tag { font-size: 10.5px; font-weight: 700; fill: #fff; letter-spacing: 0.06em; text-transform: uppercase; }
-.tag.exists { fill: #5f6670; }
 .is { font-size: 12.5px; fill: #3d424a; }
 .kinds { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; fill: #1b1e23; }
 .chip { font-size: 10.5px; font-weight: 700; }
@@ -28,13 +23,12 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 .linkhead { fill: #1b1e23; }
 .linklabel { font-size: 11px; fill: #3d424a; font-style: italic; }
 </style>
-<rect width="1700" height="1010" fill="#fcfbf9"/>
-<text x="30" y="42" class="title" text-anchor="start">Northwind on catboat: the documents and their routes</text>
-<text x="30" y="66" class="sub" text-anchor="start">A route is #/ and a document's name. A box is a document; an arrow is a link a visitor follows; a chip is who reads it (ring) or writes it (filled).</text>
-<text x="30" y="86" class="sub2" text-anchor="start">A drawing for approval, 11 Dec 2026. Nothing here is built but what says exists.</text>
+<rect width="1700" height="1120" fill="#fcfbf9"/>
+<text x="30" y="42" class="title" text-anchor="start">Northwind on catboat: the docs and their routes</text>
+<text x="30" y="66" class="sub" text-anchor="start">A route is #/ and a doc's name. A box is a doc; an arrow is a link a visitor follows; a chip is who reads it (ring) or writes it (filled).</text>
 <rect x="30" y="120" width="360" height="720" rx="10" class="panel"/>
 <text x="46" y="148" class="h2" text-anchor="start">Who: the ReportsTo tree</text>
-<text x="46" y="166" class="is" text-anchor="start">nine employees, each a member</text>
+<text x="46" y="166" class="is" text-anchor="start">nine employees; a member is one of them, by name</text>
 <path d="M62 218 V244 H80" class="tree"/>
 <path d="M62 218 V286 H80" class="tree"/>
 <path d="M62 218 V328 H80" class="tree"/>
@@ -83,24 +77,21 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 <text x="58" y="600" class="h3" text-anchor="start">The rule, in one sentence</text>
 <text x="58" y="620" class="say" text-anchor="start">You see the orders taken by you</text>
 <text x="58" y="638" class="say" text-anchor="start">or by anyone below you.</text>
-<text x="58" y="660" class="rule" text-anchor="start">new: a view of its own, below (who, employee),</text>
-<text x="58" y="674" class="rule" text-anchor="start">read by orders, order, customer and sales</text>
+<text x="58" y="660" class="rule" text-anchor="start">a view of its own, sees (who, employee), read by</text>
+<text x="58" y="674" class="rule" text-anchor="start">orders, order, customer, sales, employees, employee</text>
 <rect x="50" y="700" width="320" height="62" rx="6" fill="#fff" stroke="#7b3fc4" stroke-width="1.5" stroke-dasharray="0"/>
 <rect x="50" y="700" width="6" height="62" rx="3" fill="#7b3fc4"/>
 <text x="64" y="717" class="name" text-anchor="start">A customer's link</text>
-<text x="362" y="717" class="tag exists" text-anchor="end">exists</text>
-<text x="64" y="734" class="rule" text-anchor="start">carried, as the café's order link:</text>
-<text x="64" y="748" class="rule" text-anchor="start">sees their own company and its orders</text>
+<text x="64" y="734" class="rule" text-anchor="start">/customer?link=…, with no account:</text>
+<text x="64" y="748" class="rule" text-anchor="start">their own company and its orders</text>
 <rect x="50" y="774" width="320" height="62" rx="6" fill="#fff" stroke="#5f6670" stroke-width="1.5" stroke-dasharray="4 3"/>
 <rect x="50" y="774" width="6" height="62" rx="3" fill="#5f6670"/>
 <text x="64" y="791" class="name" text-anchor="start">An agent at the door</text>
-<text x="362" y="791" class="tag exists" text-anchor="end">exists</text>
-<text x="64" y="808" class="rule" text-anchor="start">stands for whoever made its link:</text>
-<text x="64" y="822" class="rule" text-anchor="start">reads and writes as they may</text>
+<text x="64" y="808" class="rule" text-anchor="start">acts as whoever made its link: reads and writes as</text>
+<text x="64" y="822" class="rule" text-anchor="start">they may, but gives no link and invites nobody</text>
 <rect x="440" y="120" width="240" height="190" rx="8" class="box"/>
 <path d="M440 128 a8 8 0 0 1 8 -8 h224 a8 8 0 0 1 8 8 v22 h-240 z" class="head"/>
 <text x="452" y="140" class="route" text-anchor="start">#/sales</text>
-<text x="670" y="139" class="tag" text-anchor="end">new</text>
 <text x="452" y="170" class="is" text-anchor="start">sums by person and month</text>
 <text x="452" y="190" class="kinds" text-anchor="start">a-sum</text>
 <rect x="452" y="204" width="28.8" height="18" rx="9" fill="#fff" stroke="#3060c0" stroke-width="1.5"/>
@@ -115,7 +106,6 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 <rect x="770" y="120" width="240" height="190" rx="8" class="box"/>
 <path d="M770 128 a8 8 0 0 1 8 -8 h224 a8 8 0 0 1 8 8 v22 h-240 z" class="head"/>
 <text x="782" y="140" class="route" text-anchor="start">#/employee/5</text>
-<text x="1000" y="139" class="tag" text-anchor="end">new</text>
 <text x="782" y="170" class="is" text-anchor="start">one of us, and who reports to them</text>
 <text x="782" y="190" class="kinds" text-anchor="start">the-employee · a-report</text>
 <rect x="782" y="204" width="28.8" height="18" rx="9" fill="#3060c0" stroke="#3060c0" stroke-width="1.5"/>
@@ -127,36 +117,36 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 <text x="782" y="246" class="rule" text-anchor="start">read by them and those above</text>
 <text x="782" y="262" class="rule" text-anchor="start">who reports to whom is the VP's</text>
 <text x="782" y="278" class="rule" text-anchor="start">their boss a link only for those above</text>
-<rect x="1100" y="120" width="240" height="190" rx="8" class="box exists"/>
-<path d="M1100 128 a8 8 0 0 1 8 -8 h224 a8 8 0 0 1 8 8 v22 h-240 z" class="head exists"/>
-<text x="1112" y="140" class="route" text-anchor="start">the avatar</text>
-<text x="1330" y="139" class="tag" text-anchor="end">exists</text>
-<text x="1112" y="170" class="is" text-anchor="start">who's in, and links for agents</text>
-<text x="1112" y="190" class="kinds" text-anchor="start">a-member · a-link</text>
-<rect x="1112" y="204" width="28.8" height="18" rx="9" fill="#3060c0" stroke="#3060c0" stroke-width="1.5"/>
-<text x="1126.4" y="217" class="chip" style="fill: #fff" text-anchor="middle">VP</text>
-<rect x="1146.8" y="204" width="60.800000000000004" height="18" rx="9" fill="#b35c00" stroke="#b35c00" stroke-width="1.5"/>
-<text x="1177.2" y="217" class="chip" style="fill: #fff" text-anchor="middle">manager</text>
-<rect x="1213.6" y="204" width="35.2" height="18" rx="9" fill="#2e7d32" stroke="#2e7d32" stroke-width="1.5"/>
-<text x="1231.1999999999998" y="217" class="chip" style="fill: #fff" text-anchor="middle">rep</text>
-<text x="1112" y="246" class="rule" text-anchor="start">catboat/members, as it is</text>
-<text x="1112" y="262" class="rule" text-anchor="start">a member is an employee,</text>
-<text x="1112" y="278" class="rule" text-anchor="start">by their name</text>
-<rect x="1430" y="120" width="240" height="190" rx="8" class="routerbox"/>
-<text x="1442" y="142" class="h3" text-anchor="start">The router</text>
-<text x="1660" y="141" class="tag" text-anchor="end">new</text>
-<text x="1442" y="166" class="kinds" text-anchor="start">doc = location.hash.slice(2)</text>
-<text x="1442" y="190" class="rule" text-anchor="start">exists: &lt;catboat-doc doc&gt; closes</text>
-<text x="1442" y="204" class="rule" text-anchor="start">the old and opens the new, on the</text>
-<text x="1442" y="218" class="rule" text-anchor="start">same socket</text>
-<text x="1442" y="242" class="rule" text-anchor="start">exists: each thing is an element</text>
-<text x="1442" y="256" class="rule" text-anchor="start">named by its kind, so a document</text>
-<text x="1442" y="270" class="rule" text-anchor="start">chooses its components:</text>
-<text x="1442" y="284" class="rule" text-anchor="start">no table of routes</text>
+<rect x="1100" y="120" width="240" height="190" rx="8" class="box"/>
+<path d="M1100 128 a8 8 0 0 1 8 -8 h224 a8 8 0 0 1 8 8 v22 h-240 z" class="head"/>
+<text x="1112" y="140" class="route" text-anchor="start">employees</text>
+<text x="1112" y="170" class="is" text-anchor="start">whose orders I see, down the tree</text>
+<text x="1112" y="190" class="kinds" text-anchor="start">an-employee</text>
+<rect x="1112" y="204" width="28.8" height="18" rx="9" fill="#fff" stroke="#3060c0" stroke-width="1.5"/>
+<text x="1126.4" y="217" class="chip" style="fill: #3060c0" text-anchor="middle">VP</text>
+<rect x="1146.8" y="204" width="60.800000000000004" height="18" rx="9" fill="#fff" stroke="#b35c00" stroke-width="1.5"/>
+<text x="1177.2" y="217" class="chip" style="fill: #b35c00" text-anchor="middle">manager</text>
+<rect x="1213.6" y="204" width="35.2" height="18" rx="9" fill="#fff" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="1231.1999999999998" y="217" class="chip" style="fill: #2e7d32" text-anchor="middle">rep</text>
+<text x="1112" y="246" class="rule" text-anchor="start">how many orders each of them sees</text>
+<text x="1112" y="262" class="rule" text-anchor="start">pick one to see the lists as they do</text>
+<rect x="1430" y="120" width="240" height="190" rx="8" class="box"/>
+<path d="M1430 128 a8 8 0 0 1 8 -8 h224 a8 8 0 0 1 8 8 v22 h-240 z" class="head"/>
+<text x="1442" y="140" class="route" text-anchor="start">members</text>
+<text x="1442" y="170" class="is" text-anchor="start">who's in, and links for agents</text>
+<text x="1442" y="190" class="kinds" text-anchor="start">a-member · a-link</text>
+<rect x="1442" y="204" width="28.8" height="18" rx="9" fill="#3060c0" stroke="#3060c0" stroke-width="1.5"/>
+<text x="1456.4" y="217" class="chip" style="fill: #fff" text-anchor="middle">VP</text>
+<rect x="1476.8" y="204" width="60.800000000000004" height="18" rx="9" fill="#b35c00" stroke="#b35c00" stroke-width="1.5"/>
+<text x="1507.2" y="217" class="chip" style="fill: #fff" text-anchor="middle">manager</text>
+<rect x="1543.6" y="204" width="35.2" height="18" rx="9" fill="#2e7d32" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="1561.1999999999998" y="217" class="chip" style="fill: #fff" text-anchor="middle">rep</text>
+<text x="1442" y="246" class="rule" text-anchor="start">a member is an employee, by name,</text>
+<text x="1442" y="262" class="rule" text-anchor="start">invited by someone above them,</text>
+<text x="1442" y="278" class="rule" text-anchor="start">and keeps that name</text>
 <rect x="440" y="380" width="240" height="190" rx="8" class="box"/>
 <path d="M440 388 a8 8 0 0 1 8 -8 h224 a8 8 0 0 1 8 8 v22 h-240 z" class="head"/>
 <text x="452" y="400" class="route" text-anchor="start">#/orders</text>
-<text x="670" y="399" class="tag" text-anchor="end">new</text>
 <text x="452" y="430" class="is" text-anchor="start">the orders I may see, newest first</text>
 <text x="452" y="450" class="kinds" text-anchor="start">an-order</text>
 <rect x="452" y="464" width="28.8" height="18" rx="9" fill="#3060c0" stroke="#3060c0" stroke-width="1.5"/>
@@ -166,11 +156,10 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 <rect x="553.6" y="464" width="35.2" height="18" rx="9" fill="#2e7d32" stroke="#2e7d32" stroke-width="1.5"/>
 <text x="571.2" y="477" class="chip" style="fill: #fff" text-anchor="middle">rep</text>
 <text x="452" y="506" class="rule" text-anchor="start">add one: it is taken by you</text>
-<text x="452" y="522" class="rule" text-anchor="start">sees: by the rule</text>
+<text x="452" y="522" class="rule" text-anchor="start">you see them by the rule</text>
 <rect x="770" y="380" width="240" height="190" rx="8" class="box"/>
 <path d="M770 388 a8 8 0 0 1 8 -8 h224 a8 8 0 0 1 8 8 v22 h-240 z" class="head"/>
 <text x="782" y="400" class="route" text-anchor="start">#/order/10248</text>
-<text x="1000" y="399" class="tag" text-anchor="end">new</text>
 <text x="782" y="430" class="is" text-anchor="start">one order: its head and its lines</text>
 <text x="782" y="450" class="kinds" text-anchor="start">the-order · an-order-line</text>
 <rect x="782" y="464" width="28.8" height="18" rx="9" fill="#3060c0" stroke="#3060c0" stroke-width="1.5"/>
@@ -181,13 +170,12 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 <text x="901.1999999999999" y="477" class="chip" style="fill: #fff" text-anchor="middle">rep</text>
 <rect x="924.8" y="464" width="67.2" height="18" rx="9" fill="#fff" stroke="#7b3fc4" stroke-width="1.5"/>
 <text x="958.4" y="477" class="chip" style="fill: #7b3fc4" text-anchor="middle">customer</text>
-<text x="782" y="506" class="rule" text-anchor="start">edited until it ships, then read</text>
-<text x="782" y="522" class="rule" text-anchor="start">check: no discontinued product</text>
-<text x="782" y="538" class="rule" text-anchor="start">on a line</text>
+<text x="782" y="506" class="rule" text-anchor="start">edited until it ships, then only read</text>
+<text x="782" y="522" class="rule" text-anchor="start">ships with a line and a shipper</text>
+<text x="782" y="538" class="rule" text-anchor="start">a discontinued product isn't sold</text>
 <rect x="1100" y="380" width="240" height="190" rx="8" class="box"/>
 <path d="M1100 388 a8 8 0 0 1 8 -8 h224 a8 8 0 0 1 8 8 v22 h-240 z" class="head"/>
 <text x="1112" y="400" class="route" text-anchor="start">#/product/11</text>
-<text x="1330" y="399" class="tag" text-anchor="end">new</text>
 <text x="1112" y="430" class="is" text-anchor="start">one product and its supplier</text>
 <text x="1112" y="450" class="kinds" text-anchor="start">the-product</text>
 <rect x="1112" y="464" width="28.8" height="18" rx="9" fill="#3060c0" stroke="#3060c0" stroke-width="1.5"/>
@@ -196,12 +184,11 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 <text x="1177.2" y="477" class="chip" style="fill: #fff" text-anchor="middle">manager</text>
 <rect x="1213.6" y="464" width="35.2" height="18" rx="9" fill="#fff" stroke="#2e7d32" stroke-width="1.5"/>
 <text x="1231.1999999999998" y="477" class="chip" style="fill: #2e7d32" text-anchor="middle">rep</text>
-<text x="1112" y="506" class="rule" text-anchor="start">VP and manager set its price</text>
-<text x="1112" y="522" class="rule" text-anchor="start">and stock, and discontinue it</text>
+<text x="1112" y="506" class="rule" text-anchor="start">VP and manager set its price, stock</text>
+<text x="1112" y="522" class="rule" text-anchor="start">and supplier, and discontinue it</text>
 <rect x="1430" y="380" width="240" height="190" rx="8" class="box"/>
 <path d="M1430 388 a8 8 0 0 1 8 -8 h224 a8 8 0 0 1 8 8 v22 h-240 z" class="head"/>
 <text x="1442" y="400" class="route" text-anchor="start">#/supplier/5</text>
-<text x="1660" y="399" class="tag" text-anchor="end">new</text>
 <text x="1442" y="430" class="is" text-anchor="start">one supplier, what they supply</text>
 <text x="1442" y="450" class="kinds" text-anchor="start">the-supplier · a-product</text>
 <rect x="1442" y="464" width="28.8" height="18" rx="9" fill="#3060c0" stroke="#3060c0" stroke-width="1.5"/>
@@ -214,8 +201,7 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 <rect x="440" y="640" width="240" height="190" rx="8" class="box"/>
 <path d="M440 648 a8 8 0 0 1 8 -8 h224 a8 8 0 0 1 8 8 v22 h-240 z" class="head"/>
 <text x="452" y="660" class="route" text-anchor="start">#/customers</text>
-<text x="670" y="659" class="tag" text-anchor="end">new</text>
-<text x="452" y="690" class="is" text-anchor="start">the 91 companies we sell to</text>
+<text x="452" y="690" class="is" text-anchor="start">the companies we sell to</text>
 <text x="452" y="710" class="kinds" text-anchor="start">a-customer</text>
 <rect x="452" y="724" width="28.8" height="18" rx="9" fill="#3060c0" stroke="#3060c0" stroke-width="1.5"/>
 <text x="466.4" y="737" class="chip" style="fill: #fff" text-anchor="middle">VP</text>
@@ -223,11 +209,11 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 <text x="517.2" y="737" class="chip" style="fill: #fff" text-anchor="middle">manager</text>
 <rect x="553.6" y="724" width="35.2" height="18" rx="9" fill="#2e7d32" stroke="#2e7d32" stroke-width="1.5"/>
 <text x="571.2" y="737" class="chip" style="fill: #fff" text-anchor="middle">rep</text>
-<text x="452" y="766" class="rule" text-anchor="start">any of us adds a customer</text>
+<text x="452" y="766" class="rule" text-anchor="start">any of us adds one, by a code of</text>
+<text x="452" y="782" class="rule" text-anchor="start">five letters and a name</text>
 <rect x="770" y="640" width="240" height="190" rx="8" class="box"/>
 <path d="M770 648 a8 8 0 0 1 8 -8 h224 a8 8 0 0 1 8 8 v22 h-240 z" class="head"/>
 <text x="782" y="660" class="route" text-anchor="start">#/customer/VINET</text>
-<text x="1000" y="659" class="tag" text-anchor="end">new</text>
 <text x="782" y="690" class="is" text-anchor="start">one customer and their orders</text>
 <text x="782" y="710" class="kinds" text-anchor="start">the-customer · an-order</text>
 <rect x="782" y="724" width="28.8" height="18" rx="9" fill="#3060c0" stroke="#3060c0" stroke-width="1.5"/>
@@ -239,13 +225,12 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 <rect x="924.8" y="724" width="67.2" height="18" rx="9" fill="#7b3fc4" stroke="#7b3fc4" stroke-width="1.5"/>
 <text x="958.4" y="737" class="chip" style="fill: #fff" text-anchor="middle">customer</text>
 <text x="782" y="766" class="rule" text-anchor="start">its orders: those you may see;</text>
-<text x="782" y="782" class="rule" text-anchor="start">the customer sees all theirs and</text>
-<text x="782" y="798" class="rule" text-anchor="start">keeps their own address</text>
+<text x="782" y="782" class="rule" text-anchor="start">the customer sees all theirs, and</text>
+<text x="782" y="798" class="rule" text-anchor="start">keeps their details, but not the name</text>
 <rect x="1100" y="640" width="240" height="190" rx="8" class="box"/>
 <path d="M1100 648 a8 8 0 0 1 8 -8 h224 a8 8 0 0 1 8 8 v22 h-240 z" class="head"/>
 <text x="1112" y="660" class="route" text-anchor="start">#/products</text>
-<text x="1330" y="659" class="tag" text-anchor="end">new</text>
-<text x="1112" y="690" class="is" text-anchor="start">77 products in 8 categories</text>
+<text x="1112" y="690" class="is" text-anchor="start">each product, in its category</text>
 <text x="1112" y="710" class="kinds" text-anchor="start">a-category · a-product</text>
 <rect x="1112" y="724" width="28.8" height="18" rx="9" fill="#3060c0" stroke="#3060c0" stroke-width="1.5"/>
 <text x="1126.4" y="737" class="chip" style="fill: #fff" text-anchor="middle">VP</text>
@@ -257,8 +242,7 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 <rect x="1430" y="640" width="240" height="190" rx="8" class="box"/>
 <path d="M1430 648 a8 8 0 0 1 8 -8 h224 a8 8 0 0 1 8 8 v22 h-240 z" class="head"/>
 <text x="1442" y="660" class="route" text-anchor="start">#/suppliers</text>
-<text x="1660" y="659" class="tag" text-anchor="end">new</text>
-<text x="1442" y="690" class="is" text-anchor="start">the 29 suppliers</text>
+<text x="1442" y="690" class="is" text-anchor="start">the companies we buy from</text>
 <text x="1442" y="710" class="kinds" text-anchor="start">a-supplier</text>
 <rect x="1442" y="724" width="28.8" height="18" rx="9" fill="#3060c0" stroke="#3060c0" stroke-width="1.5"/>
 <text x="1456.4" y="737" class="chip" style="fill: #fff" text-anchor="middle">VP</text>
@@ -267,6 +251,26 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 <rect x="1543.6" y="724" width="35.2" height="18" rx="9" fill="#fff" stroke="#2e7d32" stroke-width="1.5"/>
 <text x="1561.1999999999998" y="737" class="chip" style="fill: #2e7d32" text-anchor="middle">rep</text>
 <text x="1442" y="766" class="rule" text-anchor="start">VP and manager add suppliers</text>
+<rect x="440" y="900" width="240" height="190" rx="8" class="box"/>
+<path d="M440 908 a8 8 0 0 1 8 -8 h224 a8 8 0 0 1 8 8 v22 h-240 z" class="head"/>
+<text x="452" y="920" class="route" text-anchor="start">instructions</text>
+<text x="452" y="950" class="is" text-anchor="start">what an agent at the door is told</text>
+<text x="452" y="970" class="kinds" text-anchor="start">a-word</text>
+<rect x="452" y="984" width="28.8" height="18" rx="9" fill="#fff" stroke="#3060c0" stroke-width="1.5"/>
+<text x="466.4" y="997" class="chip" style="fill: #3060c0" text-anchor="middle">VP</text>
+<rect x="486.8" y="984" width="60.800000000000004" height="18" rx="9" fill="#fff" stroke="#b35c00" stroke-width="1.5"/>
+<text x="517.2" y="997" class="chip" style="fill: #b35c00" text-anchor="middle">manager</text>
+<rect x="553.6" y="984" width="35.2" height="18" rx="9" fill="#fff" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="571.2" y="997" class="chip" style="fill: #2e7d32" text-anchor="middle">rep</text>
+<text x="452" y="1026" class="rule" text-anchor="start">whom it works for, what they see</text>
+<text x="452" y="1042" class="rule" text-anchor="start">and may do; northwind.md after it</text>
+<rect x="770" y="900" width="900" height="190" rx="8" class="routerbox"/>
+<text x="782" y="924" class="h3" text-anchor="start">How a page opens a doc</text>
+<text x="782" y="946" class="kinds" text-anchor="start">catboat/route</text>
+<text x="782" y="974" class="rule" text-anchor="start">Each thing is drawn by the element its kind names, so a doc chooses its components, and there is no table of routes.</text>
+<text x="782" y="996" class="rule" text-anchor="start">A thing's own doc opens beside its list, both live: an order beside the orders, and so a customer, a product and a supplier.</text>
+<text x="782" y="1018" class="rule" text-anchor="start">Where the address names no doc, the staff's page opens orders, and a customer's page opens customer.</text>
+<text x="782" y="1040" class="rule" text-anchor="start">Three docs have no route in the page: employees is over the lists, members in the avatar, and instructions at the door.</text>
 <line x1="680" y1="215" x2="759" y2="215" class="link"/>
 <path d="M770 215 L759 220.5 L759 209.5 z" class="linkhead"/>
 <text x="725" y="194" class="linklabel" text-anchor="middle">a row's</text>
@@ -302,25 +306,16 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 <line x1="1550" y1="640" x2="1550" y2="581" class="link"/>
 <path d="M1550 570 L1555.5 581 L1544.5 581 z" class="linkhead"/>
 <text x="1558" y="609" class="linklabel" text-anchor="start">opens</text>
-<rect x="30" y="870" width="1640" height="116" rx="10" class="panel"/>
-<text x="48" y="898" class="h3" text-anchor="start">Key</text>
-<rect x="48" y="912" width="35.2" height="18" rx="9" fill="#2e7d32" stroke="#2e7d32" stroke-width="1.5"/>
-<text x="65.6" y="925" class="chip" style="fill: #fff" text-anchor="middle">rep</text>
-<text x="91.2" y="925" class="rule" text-anchor="start">writes</text>
-<rect x="147.2" y="912" width="35.2" height="18" rx="9" fill="#fff" stroke="#2e7d32" stroke-width="1.5"/>
-<text x="164.79999999999998" y="925" class="chip" style="fill: #2e7d32" text-anchor="middle">rep</text>
-<text x="190.39999999999998" y="925" class="rule" text-anchor="start">reads only</text>
-<rect x="48" y="946" width="22" height="13" rx="3" fill="#8a8f98"/>
-<text x="78" y="956" class="rule" text-anchor="start">exists: in catboat today</text>
-<rect x="48" y="963" width="22" height="13" rx="3" fill="#1b1e23"/>
-<text x="78" y="973" class="rule" text-anchor="start">new: to build for Northwind</text>
-<text x="420" y="898" class="h3" text-anchor="start">To measure</text>
-<text x="420" y="920" class="rule" text-anchor="start">After a write, each open document that reads what changed is asked again.</text>
-<text x="420" y="936" class="rule" text-anchor="start">Classic Northwind is 830 orders and 2,155 lines: the first test bigger</text>
-<text x="420" y="952" class="rule" text-anchor="start">than a few lists. Check the counts in the copy we load; ports differ.</text>
-<text x="1010" y="898" class="h3" text-anchor="start">Not on the map yet</text>
-<text x="1010" y="920" class="rule" text-anchor="start">Shippers (6): a choice on the order, not a document of its own.</text>
-<text x="1010" y="936" class="rule" text-anchor="start">Regions and territories (4, 53): on employee/5 when a story asks.</text>
-<text x="1010" y="952" class="rule" text-anchor="start">Paths, not hashes: the server would need a wildcard route to its</text>
-<text x="1010" y="968" class="rule" text-anchor="start">one page. Hashes need nothing.</text>
+<rect x="30" y="900" width="360" height="190" rx="10" class="panel"/>
+<text x="46" y="928" class="h2" text-anchor="start">Key</text>
+<rect x="46" y="944" width="35.2" height="18" rx="9" fill="#2e7d32" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="63.6" y="957" class="chip" style="fill: #fff" text-anchor="middle">rep</text>
+<text x="89.2" y="957" class="rule" text-anchor="start">writes</text>
+<rect x="145.2" y="944" width="35.2" height="18" rx="9" fill="#fff" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="162.79999999999998" y="957" class="chip" style="fill: #2e7d32" text-anchor="middle">rep</text>
+<text x="188.39999999999998" y="957" class="rule" text-anchor="start">reads only</text>
+<text x="46" y="992" class="rule" text-anchor="start">VP: reports to no one</text>
+<text x="46" y="1012" class="rule" text-anchor="start">manager: someone reports to them</text>
+<text x="46" y="1032" class="rule" text-anchor="start">rep: nobody does</text>
+<text x="46" y="1052" class="rule" text-anchor="start">customer: comes in by their own link</text>
 </svg>

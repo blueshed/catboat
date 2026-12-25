@@ -13,7 +13,7 @@ const FIELDS = [
 ] as const;
 
 /** Each field's numbers, and whether the days were said as `*` (so only the other day field is asked). */
-export type Schedule = { fields: Set<number>[]; anyDate: boolean; anyDay: boolean };
+type Schedule = { fields: Set<number>[]; anyDate: boolean; anyDay: boolean };
 
 /** A schedule, or a refusal saying which field is wrong. */
 export function schedule(said: string): Schedule {

@@ -10,8 +10,8 @@ const from = (path: string) => Bun.file(new URL(`../northwind/${path}`, import.m
 /** A script of Northwind's, as an assembly holds it. */
 const js = async (path: string) => module(await from(path));
 
-/** What a page holds: what its body holds, but its line of words and script, which the blank page has. */
-const body = (html: string) => html.slice(html.indexOf("<nav>"), html.indexOf(`<p id="no"`)).trim();
+/** What a page holds: what its body holds, but its script. */
+const body = (html: string) => html.slice(html.indexOf("<nav>"), html.indexOf("<script")).trim();
 
 /** Northwind: its tables and rows first (a migration), then all the rest. Written again, a fix to a
  *  look or a script, the migration finds its tables and rows there, and leaves them as they are. */

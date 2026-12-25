@@ -1,10 +1,11 @@
 // What a server does with assemblies in the same words on either database (`catboat/assemblies`, `catboat/postgres`): what
-// approves one, what is said between a page and its Preview, and the routes a page reads its modules by.
+// approves one, and the routes a page reads its modules by.
 import type { BunRequest } from "bun";
 
-import { FAILS } from "./assembly-trial.ts";
 import { browserModules } from "./browser-modules.ts";
-import { type Catboat, No, type Socket, unavailableResponse, type Write } from "./catboat.ts";
+import { type Catboat, No, type Write } from "./catboat.ts";
+import { whileUp } from "./page-routes.ts";
+import type { Soon } from "./step.ts";
 
 /** Whether a write approves an assembly: `approve` alone, given whole. Migrations are run with one that does, so one
  * that would approve by another way is refused. */
@@ -19,69 +20,6 @@ export function approves({ key, fields, patch }: Write) {
     throw new No('approve names the draft and app version you were shown: {"approve": {"draft": 1, "version": 0}}');
   return true;
 }
-
-/** How long a Preview is kept open, in minutes. */
-export const PREVIEW_MINUTES = 24 * 60;
-
-/** A Preview that has had its time: its page offers another. */
-export class PreviewExpired extends No {
-  constructor() {
-    super("This preview ended. Preview again from live to open a fresh copy: what you did here goes.");
-  }
-}
-
-/** What a page is told of its Preview, open when another assembly was approved. */
-export const APPROVED_SINCE = "another assembly has been approved since: try it again";
-
-const root = (doc: unknown) => (typeof doc === "string" ? doc.split("/")[0] : "");
-
-/** Whether a Preview refuses a tool on a doc, to its page and to an agent joining it alike: assemblies stay out, and
- * members are read-only. */
-export const previewRefuses = (tool: string, doc: unknown) =>
-  root(doc) === "assemblies" || (root(doc) === "members" && tool !== "read_doc");
-
-/** The draft a Preview is asked of, refused where there is none to try, or none yet. */
-export function tryable<T extends { tested: string | null; fails: number | null }>(draft: T | null | undefined) {
-  if (!draft) throw new No("that assembly isn't there to try: it is approved, or taken away");
-  if (draft.tested == null) throw new No("it is being tested on a copy of the store: look again in a moment");
-  if (draft.fails) throw new No(draft.tested.replace(FAILS, ""));
-  return draft;
-}
-
-/** What a page trying an assembly says (`try`, its key), and how it is answered: a doc it opens or closes, or else a
- * write, with the mark its answer is to have. */
-export function heard(ws: Socket, m: Record<string, unknown>) {
-  const tell = (said: object) => void ws.send(JSON.stringify({ try: m.try, ...said }));
-  const open = typeof m.open === "string" ? m.open : undefined;
-  const close = typeof m.close === "string" ? m.close : undefined;
-  const mark = typeof m.mark === "number" ? m.mark : undefined;
-  const doc = open ?? close ?? m.doc;
-  const opened = () => {
-    if (open !== undefined) tell({ doc: open, opened: 1 });
-  };
-  return {
-    open,
-    close,
-    tell,
-    opened,
-    /** Whether the Preview has this to do: it has no assemblies to open or close, and a write of them is refused. */
-    allowed() {
-      const writes = open === undefined && close === undefined;
-      if (!previewRefuses(writes ? "write" : "read_doc", doc)) return true;
-      if (writes) throw new No("an assembly is tried without writing who's in, or the assemblies");
-      return false;
-    },
-    done() {
-      if (mark !== undefined) tell({ doc, done: mark });
-    },
-    refused(e: unknown) {
-      tell({ doc, no: (e as Error).message, mark, ...(e instanceof PreviewExpired && { expired: 1 }) });
-      opened();
-    },
-  };
-}
-
-type Maybe<T> = T | Promise<T>;
 
 /** A web component's name, as its address says it. */
 const JS_NAME = /^[a-z][a-z0-9.-]*\.js$/;
@@ -126,11 +64,11 @@ export function moduleRoutes(
     tried,
   }: {
     /** Whether a pass a page was given for its code opens it still. */
-    holds: (pass: string) => Maybe<boolean>;
+    holds: (pass: string) => Soon<boolean>;
     /** A file, by `CODE_AT`. */
-    live: (name: string, version: number) => Maybe<string | undefined>;
+    live: (name: string, version: number) => Soon<string | undefined>;
     /** A reader of the files live in the Preview a pass opens; none, where it opens none. */
-    tried: (pass: string) => Maybe<((name: string) => Maybe<string | undefined>) | undefined>;
+    tried: (pass: string) => Soon<((name: string) => Soon<string | undefined>) | undefined>;
   },
 ) {
   const at = async ({ version, name }: { version: string; name: string }) => {
@@ -150,21 +88,18 @@ export function moduleRoutes(
         ? new Response(null, { status: 304, headers: { "cache-control": cache, ...headers } })
         : script(mod.code, cache, headers);
     },
-    "/code/v/:version/:name": async (req: BunRequest<"/code/v/:version/:name">) => {
-      if (s.unavailable()) return unavailableResponse();
-      return (await s.whoOfAsync(req)) == null ? closed() : at(req.params);
-    },
-    "/code/p/:pass/v/:version/:name": async (req: BunRequest<"/code/p/:pass/v/:version/:name">) => {
-      if (s.unavailable()) return unavailableResponse();
-      return (await holds(req.params.pass)) ? at(req.params) : closed();
-    },
-    "/code/try/:pass/:name": async (req: BunRequest<"/code/try/:pass/:name">) => {
-      if (s.unavailable()) return unavailableResponse();
+    "/code/v/:version/:name": whileUp(s, async (req: BunRequest<"/code/v/:version/:name">) =>
+      (await s.whoOfAsync(req)) == null ? closed() : at(req.params),
+    ),
+    "/code/p/:pass/v/:version/:name": whileUp(s, async (req: BunRequest<"/code/p/:pass/v/:version/:name">) =>
+      (await holds(req.params.pass)) ? at(req.params) : closed(),
+    ),
+    "/code/try/:pass/:name": whileUp(s, async (req: BunRequest<"/code/try/:pass/:name">) => {
       const { pass, name } = req.params;
       const read = await tried(pass);
       if (!read) return closed();
       const code = JS_NAME.test(name) && (await read(name));
       return code ? script(code, "no-store", ANY_ORIGIN) : missing();
-    },
+    }),
   };
 }

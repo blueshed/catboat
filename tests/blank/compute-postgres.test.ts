@@ -8,7 +8,6 @@ import { tmpdir } from "node:os";
 import { folder } from "catboat/files";
 
 import { write } from "../../examples/assemblies/carry.ts";
-import page from "../../examples/blank/index.html";
 import { browser, enter, leave, until } from "../dom.ts";
 import { loadPg, onPostgres, pgTest } from "../pg.ts";
 import { reopened } from "./started.ts";
@@ -32,7 +31,7 @@ pgTest("the harbour and the headcount, on PostgreSQL, are set up in Needs and wo
   const { blankPostgres } = await loadPg();
   const schema = fresh();
   const { trialSql } = await trialRole();
-  const { s, server, writer, store, stop } = await blankPostgres(sql, page, {
+  const { s, server, writer, store, stop } = await blankPostgres(sql, {
     port: 0,
     root: "foo",
     schema,

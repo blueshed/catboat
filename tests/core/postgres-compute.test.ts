@@ -935,6 +935,21 @@ pgTest("a server that takes up the sources works out first what the app's SQL ch
   expect(posted).toEqual(["20"]);
 });
 
+pgTest("an app whose SQL quotes in dollars has compute, unless a doc of its own is one compute has", async () => {
+  const { postgresApp } = await loadPg();
+  const quoting = `create or replace function said() returns text language sql as $$ select $w$don't [say$w$ $$;`;
+  const start = (own: string) => postgresApp(sql, own, { schema: fresh(), root: "alice", compute: { yields: true } });
+  const { compute, stop } = await start(quoting);
+  stops.push(stop);
+  expect(compute).toBe(true);
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  const beside = await start(`${quoting} create view doc_cells (who, doc, kind, key, fields) as
+    select a.who, 'cells', 'a-note', 1, jsonb_build_object('text', said()) from asks a;`);
+  stops.push(beside.stop);
+  expect([beside.compute, warn.mock.calls.length]).toEqual([false, 1]);
+  warn.mockRestore();
+});
+
 pgTest("a server stopped as it takes up the sources begins none", async () => {
   const asked: number[] = [];
   const clocks = [ticking(), ticking()];

@@ -65,7 +65,7 @@ const said = (words: string) => `'${words.replaceAll("'", "''")}'`;
 
 /** A doc view's per-part queries (cut at top-level `union all`) and whether it exposes a sixth `sort` column.
  * Returns `null` if no view of that name exists. Shared by `touched()` and `readDoc()`. */
-export function partQueries(db: Database, view: string): { queries: string[]; sort: boolean } | null {
+function partQueries(db: Database, view: string): { queries: string[]; sort: boolean } | null {
   const made = db
     .query<{ sql: string }, [string]>(`select sql from main.sqlite_master where type = 'view' and name = ?`)
     .get(view);

@@ -2,7 +2,7 @@
 // migration preserving members, sealed `LINK_KEY` tokens, files, audit trail, app tables, named checks, FKs,
 // indexes, sequences, and live JS/CSS + SQLite SQL export, plus edge-case type/warning and CLI coverage.
 import { Database } from "bun:sqlite";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,10 +13,9 @@ import { folder } from "catboat/files";
 
 import { write as carried } from "../../examples/assemblies/carry.ts";
 import { blank } from "../../examples/blank/server.ts";
+import { loadPg, pgTest, POSTGRES_URL } from "../pg.ts";
 import { until } from "../until.ts";
 
-const POSTGRES_URL = process.env.POSTGRES_URL;
-const pgTest = POSTGRES_URL ? test : test.skip;
 const ROOT = new URL("../..", import.meta.url).pathname;
 
 const createdSchemas: string[] = [];
@@ -65,8 +64,7 @@ async function waitAssemblyPg(sql: SQL, schema: string) {
 pgTest(
   "sqliteToPostgres migrates a sealed SQLite Blank app (members, links, files, trail, tables, code) to live blankPostgres",
   async () => {
-    const { blankPostgres, sqliteToPostgres } = await import("../../src/postgres.ts");
-    const blankHtml = (await import("../../examples/blank/index.html")).default;
+    const { blankPostgres, sqliteToPostgres } = await loadPg();
     const schema = `cb_mig_e2e_${process.pid}_${Date.now()}`;
     createdSchemas.push(schema);
 
@@ -221,7 +219,7 @@ pgTest(
       trialUrl.username = trialRole;
       trialUrl.password = trialPass;
       const trialSql = new SQL(trialUrl.toString());
-      const pgBlank = await blankPostgres(sql, blankHtml, {
+      const pgBlank = await blankPostgres(sql, {
         port: 0,
         schema,
         root: "root-mig-tok",

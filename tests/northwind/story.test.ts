@@ -1,4 +1,4 @@
-// examples/northwind: Northwind's own rows, and its map (docs/northwind/map.svg) said as tests: who reads which
+// examples/northwind: Northwind's own rows, and its map (`map.svg`) said as tests: who reads which
 // doc, by the ReportsTo tree, and every write each doc allows or refuses, in its own words.
 import { afterEach, expect, test } from "bun:test";
 import { tmpdir } from "node:os";

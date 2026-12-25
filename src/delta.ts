@@ -84,7 +84,7 @@ export type Kept = { top?: string[]; is: Record<string, Says | undefined> };
 
 /** What is kept of a doc whose top is this (`tops`). A thing said twice is the first of it: the query's fault, which an
  * assembly tried on a copy says (`catboat/assemblies`). */
-export function keep(top: ReturnType<typeof tops>): Kept {
+export function keep(top: Top): Kept {
   const is: Kept["is"] = {};
   for (const [t, { own }] of every(top)) is[name(t)] ??= hashed(t.fields, own);
   return top.nested ? { top: top.map(name), is } : { is };
@@ -108,12 +108,15 @@ export const hasRef = (fields: string | null) =>
 
 const MAX_DEPTH = 32;
 
+/** The things at a doc's top, each with what it holds in its fields; `nested`, where any does (`tops`). */
+export type Top = Thing[] & { nested?: true };
+
 /** What a doc has at its top: each thing it says that no thing in it holds. A view says every thing once as a row
  * (so a write finds it), and a holder names those it holds by `{ kind, key }` (or says them there, with their
  * `fields`): here each is put in its holder's fields. It goes 32 deep, and to `max(rows * 32, 32_768)` things in all,
  * however often each is held: one past either stays at the top, and a warning is logged. One that is no row of the
  * doc, or that holds its own holder, is left out where it is named. */
-export function tops(things: string, doc = "?"): Thing[] & { nested?: true } {
+export function tops(things: string, doc = "?"): Top {
   const all = JSON.parse(things) as Thing[];
   // a thing held says its kind as each row does: with no more of them than rows, nothing is held
   if (!holding(things, all.length)) return all;
@@ -198,16 +201,9 @@ function holding(things: string, rows: number) {
   return false;
 }
 
-/** What is to be told of a doc, kept as it was told (`before`) and read now (its rev `next`); and what is kept of it
+/** What is to be told of a doc, kept as it was told (`before`) and read now (`top`, its rev `next`); and what is kept of it
  * now. Nothing where they read the same. */
-export function delta(
-  before: Kept,
-  now: string,
-  next: string,
-  moved?: (name: string) => boolean,
-  doc?: string,
-): [Said[], Kept] {
-  const top = tops(now, doc);
+export function delta(before: Kept, top: Top, next: string, moved?: (name: string) => boolean): [Said[], Kept] {
   const kept = keep(top);
   const [was, is] = [before.is, kept.is];
   const had = new Set(before.top ?? Object.keys(was));

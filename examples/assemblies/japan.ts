@@ -4,7 +4,7 @@ import { apart, exampleCss, module, page, parted, propose } from "./as-code.ts";
 
 const from = (path: string) => Bun.file(new URL(`../japan/${path}`, import.meta.url)).text();
 const js = async (path: string) => module(await from(path));
-const body = (html: string, start: string) => html.slice(html.indexOf(start), html.indexOf(`<p id="no"`)).trim();
+const body = (html: string, start: string) => html.slice(html.indexOf(start), html.indexOf("<script")).trim();
 
 /** Japan card decks, timeline and map as one assembly. */
 export async function written() {

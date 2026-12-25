@@ -12,8 +12,8 @@
 
 In catboat's repository, this is shown working in `examples/northwind/index.html`, `examples/northwind/page.ts`,
 `examples/northwind/northwind.css`, `src/route.ts` and `src/page.css`. An app of its own has an `index.html` that holds what
-is written here inside `<home-page>`, with `<p id="no" role="status"></p>`; its script imports `catboat/doc`,
-`catboat/the-members`, `catboat/said` and each element, and its stylesheet starts `@import "catboat/page.css";`.
+is written here inside `<home-page>`; its script imports `catboat/doc`, `catboat/the-members`, `catboat/said` (which makes the
+line a refusal is said on, `#no`) and each element, and its stylesheet starts `@import "catboat/page.css";`.
 
 ## The page's element
 

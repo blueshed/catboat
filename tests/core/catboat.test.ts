@@ -1410,9 +1410,9 @@ test("catboat runs on Bun alone: no runtime dependency, and only Bun's types and
   expect(Object.keys(pkg.devDependencies).sort()).toEqual(["@happy-dom/global-registrator", "@types/bun"]);
 });
 
-test("every `bun run` the README and the examples' page tell a visitor to try is a script", async () => {
+test("every `bun run` a README tells a visitor to try is a script", async () => {
   const pkg = await Bun.file(new URL("../../package.json", import.meta.url)).json();
-  for (const page of ["README.md", "examples/README.md"]) {
+  for (const page of ["README.md", "examples/README.md", "examples/lists/README.md"]) {
     const text = await Bun.file(new URL(`../../${page}`, import.meta.url)).text();
     const named = [...text.matchAll(/bun run ([\w:-]+)/g)].map((m) => m[1]!);
     expect(named.length).toBeGreaterThan(0);
@@ -1664,6 +1664,52 @@ test("an app is its migrations: each is run once, what it made stays, and a chan
   const four = start({ notes, "a note has a day": due, wrong: "create table extra (id)" });
   expect(four.s.read(1, "notes")).toHaveLength(2);
   four.db.close();
+});
+
+test("a later migration is run on a new store as on one that had those before it, and both end the same", async () => {
+  const { app } = await import("catboat/app");
+  const notes = `create table note (id integer primary key, text, by, token); create table pen (id integer primary key, ink);
+    create view doc_notes (who, doc, kind, key, fields) as
+      select a.who, 'notes', 'a-note', n.id, json_object('text', n.text) from asks a, note n;
+    create trigger add_note instead of insert on doc_notes begin insert into note (text) values (new.fields ->> 'text'); end;`;
+  const again = (table: string) => `create view doc_notes (who, doc, kind, key, fields) as
+    select a.who, 'notes', 'a-note', n.id, json_object('text', n.text) from asks a, ${table} n;`;
+  const start = (db: Database, later = {}) => {
+    const { s } = app(db, { notes, ...later }, { root: "foo", secret: "", trail: true, undo: true, compute: true });
+    return s;
+  };
+  const made = (db: Database) => db.query(`select type, name, sql from sqlite_master order by type, name`).values();
+  for (const change of [
+    // a rename and a dropped column have SQLite read every view, those that read catboat's too
+    "alter table pen rename to brush",
+    "alter table note rename to paper; alter table paper rename column by to writer",
+    "alter table note drop column by",
+    // a view is dropped, and its table changed
+    `drop view doc_notes; alter table note drop column text; alter table note rename column by to text; ${again("note")}`,
+    `drop view doc_notes; create table paper (id integer primary key, text not null);
+      insert into paper select id, text from note; drop table note; ${again("paper")} alter table pen rename to brush`,
+    "drop view doc_notes; alter table pen rename to brush",
+    // what catboat says where the app doesn't is the app's to say later
+    `create view link (token, who, agent) as select token, who, agent from member_links
+      union all select token, 'guest/' || id, 0 from note where token is not null`,
+    "create view auditors (member) as select id from member; alter table pen rename to brush",
+    `create view doc_members (who, doc, kind, key, fields) as select * from members where who = 1;
+      create view doc_trail (who, doc, kind, key, fields, sort) as select * from trail where who = 1;
+      alter table note rename column by to writer`,
+  ]) {
+    const [fresh, old] = [new Database(":memory:"), new Database(":memory:")];
+    start(old);
+    for (const db of [fresh, old]) start(db, { change });
+    expect(made(fresh), change).toEqual(made(old));
+    for (const db of [fresh, old]) db.close();
+  }
+  // put before one that has run, it is run still, and what that one made stays
+  const db = new Database(":memory:");
+  start(db);
+  const { s } = app(db, { first: "create table ink (id integer primary key)", notes }, { root: "foo", secret: "" });
+  s.write(1, { doc: "notes", kind: "a-note", fields: { text: "milk" } });
+  expect(s.read(1, "notes")).toHaveLength(1);
+  db.close();
 });
 
 test("a store whose app's SQL was run at every start takes it as a migration", async () => {

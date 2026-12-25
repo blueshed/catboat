@@ -11,9 +11,10 @@ import { randomBytes } from "node:crypto";
 
 import type { BunRequest } from "bun";
 
-import { ANYONE, type Catboat, here, orUnavailable, unavailableResponse, type Who } from "./catboat.ts";
+import { ANYONE, type Catboat, type Who } from "./catboat.ts";
 import { hourly } from "./hourly.ts";
 import { has, migrations } from "./migrations.ts";
+import { here, whileUp } from "./page-routes.ts";
 import { isLocalDocStore, type SqliteDocStore } from "./store.ts";
 
 /** A file as it is kept: what a store gives for a name, and what Bun's own files and S3's are. */
@@ -98,7 +99,7 @@ function disposition(how: "inline" | "attachment", called: string | null, key: s
 }
 
 /** Make `catboat_file` and `catboat_sweeping`, or bring forward a store that has them by the names they had before 0.4.
- * An app whose own tables say `references catboat_file (name)` calls this before `app()`; `files()` calls it too. */
+ * `files()` calls it. */
 export function fileTables(db: Database) {
   const step = migrations(db);
   step("a kept file says since when nothing holds it", () => {
@@ -351,22 +352,17 @@ export function fileRoutes(
   }
 
   return {
-    async "/file/:name"(req: BunRequest<"/file/:name">) {
-      if (s.unavailable()) return unavailableResponse();
-      try {
-        const at = new URL(req.url).searchParams;
-        const pass = at.get("pass");
-        const held = pass == null ? undefined : await records.bearer(pass);
-        const me = pass == null ? await s.whoOfAsync(req, guest ?? s.guest()) : (held?.who ?? null);
-        if (req.method === "GET" || req.method === "HEAD") return await give(req, me, at.get("doc") ?? "", held?.copy);
-        if (me == null) return shut();
-        if (req.method === "PUT")
-          return held?.copy ? no(403, "a file isn't kept while an assembly is tried") : await keep(req, me);
-        return new Response("a file is GET, HEAD or PUT", { status: 405, headers: { allow: "GET, HEAD, PUT" } });
-      } catch (e) {
-        return orUnavailable(e);
-      }
-    },
+    "/file/:name": whileUp(s, async (req: BunRequest<"/file/:name">) => {
+      const at = new URL(req.url).searchParams;
+      const pass = at.get("pass");
+      const held = pass == null ? undefined : await records.bearer(pass);
+      const me = pass == null ? await s.whoOfAsync(req, guest ?? s.guest()) : (held?.who ?? null);
+      if (req.method === "GET" || req.method === "HEAD") return await give(req, me, at.get("doc") ?? "", held?.copy);
+      if (me == null) return shut();
+      if (req.method === "PUT")
+        return held?.copy ? no(403, "a file isn't kept while an assembly is tried") : await keep(req, me);
+      return new Response("a file is GET, HEAD or PUT", { status: 405, headers: { allow: "GET, HEAD, PUT" } });
+    }),
   };
 }
 

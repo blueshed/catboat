@@ -8,9 +8,8 @@ import { define } from "./thing.ts";
 /** A way to show a cell: given its options, then its value. */
 export type Shows = HTMLElement & { options: Record<string, string>; value: unknown };
 
-/** The ways the library defines, in the order they are offered. */
-export const WAYS = ["text", "number", "money", "markdown", "tree", "line"] as const;
-export type Way = (typeof WAYS)[number];
+/** The ways the library defines. */
+export type Way = "text" | "number" | "money" | "markdown" | "tree" | "line";
 
 /** A value as words: a string as itself, anything else as JSON. */
 const words = (value: unknown) => (typeof value === "string" ? value : (JSON.stringify(value) ?? ""));

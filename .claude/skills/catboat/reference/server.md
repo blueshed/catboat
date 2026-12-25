@@ -64,7 +64,8 @@ const { s } = app(db, { lists: migration, "an item has a day": day });
 - To change a view, drop it and make it again, and its triggers, which go when it is dropped.
 - First rows that belong to a member go in one run by `migrations(db)` after `app`, as above. Rows that someone has deleted
   aren't put back. Make no view or trigger there: it would be gone at the next start.
-- A migration that renames a table drops the views that read it first.
+- SQLite checks every view as a table or column is renamed, and as a column is dropped. A rename is made in the views that
+  read it too. Before a column they read is dropped, or the table is made again, drop those views, and make them after.
 - Test one on a copy of an old database before it goes live.
 
 What else holds for them, and what an update of catboat asks, is `docs/guide.md`'s (A database is brought forward).

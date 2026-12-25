@@ -195,7 +195,7 @@ test("HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pass/v/:ver
 });
 
 test("revert validation, lost-instructions notice with safe redaction, scoped health, per-file remade, and single-binary trial args", async () => {
-  const { liveSql } = await import("../../src/assembly-sql.ts");
+  const { liveOn } = await import("../../src/assembly-sql.ts");
   const { runTrialInMemory, runTrialStdin, trialSpawnArgs } = await import("../../src/assembly-trial.ts");
 
   // 1. Single-binary trial worker args and stdin runner
@@ -323,7 +323,7 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
   expect(dropped.fields!.tested).not.toContain("top-secret-key");
   // also run runTrialInMemory directly on a serialized copy (same engine as the trial worker) for direct unit verification
   const mark = "/*__M__*/";
-  const curLive = liveSql(on);
+  const curLive = liveOn(on);
   const joinedParts = r.parts(on).map((p) => p.replace(curLive, mark));
   const trialInProc = async (code: Record<string, string>, seal?: string) => {
     const tmp = Database.deserialize(on.serialize());

@@ -2,39 +2,20 @@
 // edited while it is tried, pages left behind, names Postgres writes in quotes or cuts short, what a move from SQLite
 // lost, and a file two servers sweep at once. Against real PostgreSQL (`POSTGRES_URL`), each in a schema of its own.
 import { Database } from "bun:sqlite";
-import { afterAll, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
+import { expect } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { SQL } from "bun";
 import { folder, type Store } from "catboat/files";
 
 import { blank } from "../../examples/blank/server.ts";
 import { hooksOf } from "../../src/store.ts";
+import { loadPg, onPostgres, pgTest } from "../pg.ts";
 import { until } from "../until.ts";
 
-const POSTGRES_URL = process.env.POSTGRES_URL;
-const pgTest = POSTGRES_URL ? test : test.skip;
-const sql = POSTGRES_URL ? new SQL(POSTGRES_URL) : (undefined as unknown as SQL);
-const loadPg = () => import("../../src/postgres.ts");
-
-const schemas: string[] = [];
-const fresh = () => {
-  const schema = `cb_mend_${randomBytes(6).toString("hex")}`;
-  schemas.push(schema);
-  return schema;
-};
+const { sql, fresh, rows, trialRole } = onPostgres();
 const dir = mkdtempSync(join(tmpdir(), "catboat-pg-mended-"));
-afterAll(async () => {
-  if (!POSTGRES_URL) return;
-  for (const schema of schemas) await sql.unsafe(`drop schema if exists "${schema}" cascade`);
-  await sql.close();
-});
-
-const page = () => new Response("<html><body></body></html>");
-const rows = async <T>(text: string) => (await sql.unsafe(text)) as T[];
 
 /** `sql`, where a transaction begun as `kind` waits: before it begins, or after it is done and before it answers. */
 function waiting(kind: string, { before, after }: { before?: () => unknown; after?: () => unknown }, seen?: string[]) {
@@ -93,9 +74,12 @@ pgTest("a draft given SQL as its trial begins runs none of it, where there is no
     },
     seen,
   );
-  const b = await blankPostgres(slow, page, { port: 0, schema, root: "root-mended", timeout: 3000 });
+  const b = await blankPostgres(slow, { port: 0, schema, root: "root-mended", timeout: 3000 });
   try {
     const at = `${b.server.url.origin}${b.writer}`;
+    // the start's sweep of the files has one of its own
+    await until(() => seen.includes("reserve"), "the files are swept");
+    seen.length = 0;
     swap = async () =>
       door(at, "edit_thing", { ...draft({ "z.migration.sql": "create table z (id integer)" }), key: 1 });
     await door(at, "add_thing", draft({ "a-one.js": JS }));
@@ -109,6 +93,39 @@ pgTest("a draft given SQL as its trial begins runs none of it, where there is no
     expect(seen).not.toContain("reserve");
     // and the edited one was refused before the store was copied for it
     expect(copies).toBe(1);
+  } finally {
+    await b.stop();
+  }
+});
+
+pgTest("an assembly drops a doc's view, and changes the table it read", async () => {
+  const { blankPostgres } = await loadPg();
+  const schema = fresh();
+  const { trialSql } = await trialRole();
+  const b = await blankPostgres(sql, { port: 0, schema, root: "root-mended", trialSql });
+  const live = async (key: number, code: Record<string, string>) => {
+    await b.s.writeAsync(1, draft(code));
+    await until(async () => (await drafts(schema))[key - 1]?.tested != null, "it is tried");
+    await b.s.writeAsync(1, {
+      doc: "assemblies",
+      kind: "an-assembly",
+      key,
+      fields: { approve: { draft: 1, version: key - 1 } },
+    });
+  };
+  const jobs = (name: string) => `create view doc_jobs (who, doc, kind, key, fields) as
+    select a.who, 'jobs', 'a-job', j.id, jsonb_build_object('name', j.${name}) from asks a, job j;`;
+  try {
+    await live(1, {
+      "job.migration.sql": "create table job (id int, name text, old text); insert into job values (1, 'paint')",
+      "job.sql": jobs("name"),
+    });
+    await live(2, {
+      "title.migration.sql":
+        "drop view doc_jobs; alter table job drop column old; alter table job rename name to title",
+      "job.sql": jobs("title"),
+    });
+    expect(await b.s.readAsync(1, "jobs")).toEqual([{ kind: "a-job", key: 1, fields: { name: "paint" } }]);
   } finally {
     await b.stop();
   }
@@ -189,7 +206,7 @@ pgTest("a draft edited while it is tried is tried again, and one a stopped serve
   const { blankPostgres } = await loadPg();
   const schema = fresh();
   const opts = { port: 0, schema, root: "root-mended" };
-  const b = await blankPostgres(sql, page, opts);
+  const b = await blankPostgres(sql, opts);
   try {
     const at = `${b.server.url.origin}${b.writer}`;
     await door(at, "add_thing", draft({ "a-one.js": JS }));
@@ -212,7 +229,7 @@ pgTest("a draft edited while it is tried is tried again, and one a stopped serve
   await sql.unsafe(
     `update "${schema}".catboat_assembly set tested = null, fails = null, trying_until = ${Date.now() + 1200}`,
   );
-  const again = await blankPostgres(sql, page, opts);
+  const again = await blankPostgres(sql, opts);
   try {
     await until(async () => (await drafts(schema))[0]!.tested != null, "what was taken is tried");
   } finally {
@@ -390,7 +407,6 @@ pgTest("a table is heard, and copied for a trial, whatever its name", async () =
     await sql.unsafe(`insert into "${schema}"."MyItems" ("Words") values ('one'), ('two');
       insert into "${schema}"."it's" (item) values (2)`);
     const trial = makeTrialSchemaName("bg");
-    schemas.push(trial);
     await cloneTrialSchema(sql, schema, trial);
     // the copy counts on from what it holds, by sequences of its own, and points at its own rows
     expect(await rows(`insert into "${trial}"."MyItems" ("Words") values ('three') returning id`)).toEqual([{ id: 3 }]);

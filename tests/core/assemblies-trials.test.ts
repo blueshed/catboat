@@ -353,6 +353,29 @@ test("an assembly is tried for what it breaks of the web components there, not w
   on.close();
 });
 
+test("an assembly drops a doc's view, and changes the table it read", async () => {
+  const { s, last, settled: wait } = makeAssemblyStore();
+  const live = async (code: Record<string, string>) => {
+    s.write(1, assembly(code));
+    await wait();
+    const { key, tested, draft, version } = last();
+    expect(tested).toStartWith(RUNS);
+    s.write(1, edit(Number(key), approve(Number(draft), Number(version))));
+    await wait();
+  };
+  const jobs = (name: string) => `create view doc_jobs (who, doc, kind, key, fields) as
+    select a.who, 'jobs', 'a-job', j.id, json_object('name', j.${name}) from asks a, job j;`;
+  await live({
+    "job.migration.sql": "create table job (id integer primary key, name); insert into job (name) values ('paint')",
+    "job.sql": jobs("name"),
+  });
+  await live({
+    "title.migration.sql": "drop view doc_jobs; alter table job rename column name to title",
+    "job.sql": jobs("title"),
+  });
+  expect(s.read(1, "jobs")).toEqual([{ kind: "a-job", key: 1, fields: { name: "paint" } }]);
+});
+
 test("on a store whose links are sealed, an assembly's migrations read them on the copy", async () => {
   const sealed = new Database(":memory:");
   const w = assemblies(sealed, sql);

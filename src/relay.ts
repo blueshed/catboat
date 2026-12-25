@@ -11,7 +11,7 @@ export const pendingOpens = () => opening;
 type Heard = { draw?: string; said?: { opened?: unknown; pass?: string; [k: string]: unknown } };
 
 /** A WebSocket, as far as a doc uses one, by way of the page this frame is in. */
-export class Relay {
+class Relay {
   static readonly OPEN = 1;
   readyState = 0;
   onopen?: () => void;

@@ -1,13 +1,15 @@
-// An assembly's SQL on SQLite: what it is held to, and how it is run, both on the server (`src/assemblies.ts`), which runs
-// one approved, and in the process that tries one on a copy (`src/assembly-trial.ts`).
+// An assembly's SQL: how it is made live and run, and what must hold after, on either database; and what it is held to on
+// SQLite, both on the server (`src/assemblies.ts`), which runs one approved, and in the process that tries one on a copy
+// (`src/assembly-trial.ts`). PostgreSQL's is in `src/postgres-assembly-sql.ts`.
 import type { Database } from "bun:sqlite";
 
 import { every, type Fields } from "./attrs.ts";
 import { No, type Who } from "./catboat.ts";
-import { record } from "./migrations.ts";
+import { type Rows, rowsIn } from "./in-write.ts";
 import { plain, seals } from "./seal.ts";
 import { remade, statements, tokens } from "./sql.ts";
 import { viewIn } from "./sqlite.ts";
+import { now, of, type Soon, type Step } from "./step.ts";
 
 /** How a statement begins that ends the transaction an assembly is run in, or opens another inside it, or reaches past
  * its store: a file beside it (the live store is one), or the server's SQLite, which a pragma may set for every store
@@ -71,63 +73,95 @@ export function fit(on: Database, e: unknown) {
   );
 }
 
-/** What is live of the assemblies' SQL, in the order of its files' names: each read alone first, so one that ends in an
+type File = { name: string; code: string };
+/** In the order of their names, by their letters as they are: a database's own order may put `a1` before `a-2`. */
+const inOrder = (files: File[]) => files.sort((a, b) => (a.name < b.name ? -1 : 1));
+
+/** What is live of the assemblies' SQL, in the order of its files' names: each `read` alone first, so one that ends in an
  * open quote or comment doesn't take in the next. */
-export function liveSql(on: Database) {
-  const files = on
-    .query<{ name: string; code: string }, []>(
-      `select l.name, c.code from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
-       where l.name glob '*.sql' order by l.name`,
-    )
-    .all();
-  return files
-    .map(({ name, code }) => {
-      own(code);
-      return remade(code, name);
-    })
+export function* liveSql(rows: Rows, read: (code: string, name: string) => string): Step<string> {
+  const files = yield* of(
+    rows<File>(`select l.name, c.code from catboat_assembly_live l
+      join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name where l.name like '%.sql'`),
+  );
+  return inOrder(files)
+    .map(({ name, code }) => read(code, name))
     .join("\n;\n");
 }
 
 /** Put each of an assembly's names in place of what is live by it, or take it away where it has no code. */
-export function makeLive(on: Database, assembly: Who) {
-  on.run(
-    `delete from catboat_assembly_live where name in (select name from catboat_assembly_code where assembly = ? and code = '')`,
-    [assembly],
+export function* makeLive(rows: Rows, assembly: Who): Step<void> {
+  yield* of(
+    rows(
+      `delete from catboat_assembly_live
+       where name in (select name from catboat_assembly_code where assembly = $1 and code = '')`,
+      assembly,
+    ),
   );
-  on.run(
-    `insert into catboat_assembly_live (name, assembly, since) select name, assembly, since from catboat_assembly_place
-     where assembly = ? on conflict (name) do update set assembly = excluded.assembly`,
-    [assembly],
+  yield* of(
+    rows(
+      `insert into catboat_assembly_live (name, assembly, since)
+       select name, assembly, since from catboat_assembly_place where assembly = $1
+       on conflict (name) do update set assembly = excluded.assembly`,
+      assembly,
+    ),
   );
 }
 
-/** An assembly's migrations (`*.migration.sql`): run once in name order, each recorded in `catboat_forward`. */
-export function runSteps(on: Database, assembly: Who) {
-  for (const { name, code } of on
-    .query<{ name: string; code: string }, [Who]>(
-      `select name, code from catboat_assembly_code where assembly = ? and name glob '*.migration.sql' and code <> '' order by name`,
-    )
-    .all(assembly)) {
-    try {
-      const text = own(code);
-      on.run(seals(on).sealed ? text : plain(text));
-    } catch (e) {
-      throw new No(`${name}: ${fit(on, e)}`);
-    }
-    record(on, `assembly ${assembly}: ${name}`);
+/** An assembly's migrations (`*.migration.sql`): run once in the order of their names, each recorded in
+ * `catboat_forward`. They are run without `docs`, which reads each doc one may drop to change its table, and is made
+ * again after. */
+export function* runSteps(rows: Rows, assembly: Who, run: (file: File) => Soon<unknown>): Step<void> {
+  const files = yield* of(
+    rows<File>(
+      `select name, code from catboat_assembly_code
+       where assembly = $1 and name like '%.migration.sql' and code <> ''`,
+      assembly,
+    ),
+  );
+  yield* of(rows(`drop view if exists docs`));
+  for (const file of inOrder(files)) {
+    yield* of(run(file));
+    yield* of(rows(`insert into catboat_forward (name) values ($1)`, `assembly ${assembly}: ${file.name}`));
   }
 }
 
-/** What must hold once an assembly is made live, tried or approved: every row points at one that is there, and the first
- * member still sees who's in, the code, and each assembly waiting, so it can be put right. */
-export function checkGuards(on: Database) {
+/** What must hold once an assembly is made live, tried or approved: the first member (`first`, as `docs` has them) still
+ * sees who's in, the code, and each assembly waiting, so it can be put right. */
+export function* checkGuards(rows: Rows, first: Who): Step<void> {
+  const seen = function* (doc: string): Step<number> {
+    const [n] = yield* of(
+      rows<{ n: number }>(`select cast(count(*) as integer) as n from docs where who = $1 and doc = $2`, first, doc),
+    );
+    return n!.n;
+  };
+  for (const doc of ["members", "code"]) if (!(yield* seen(doc))) throw new No(`it takes ${doc} from the page`);
+  const waiting = yield* of(rows(`select id from catboat_assembly where approved is null`));
+  if ((yield* seen("assemblies")) !== waiting.length) throw new No("it takes assemblies from the page");
+}
+
+/** What is live of the assemblies' SQL, on SQLite. */
+export const liveOn = (on: Database) => now(liveSql(rowsIn(on), (code, name) => remade(own(code), name)));
+
+/** Make an assembly's names live, on SQLite. */
+export const makeLiveOn = (on: Database, assembly: Who) => now(makeLive(rowsIn(on), assembly));
+
+/** Run an assembly's migrations, make the docs and rules again (`remake`), and see that what must hold does: that every row
+ * points at one that is there, too. */
+export function forward(on: Database, assembly: Who, remake: () => void) {
+  now(
+    runSteps(rowsIn(on), assembly, ({ name, code }) => {
+      try {
+        const text = own(code);
+        on.run(seals(on).sealed ? text : plain(text));
+      } catch (e) {
+        throw new No(`${name}: ${fit(on, e)}`);
+      }
+    }),
+  );
+  remake();
   if (on.query(`pragma foreign_key_check`).get()) throw new No("it leaves a row pointing at one that isn't there");
-  for (const doc of ["members", "code"])
-    if (!on.query(`select 1 from docs where who = 1 and doc = ?`).get(doc))
-      throw new No(`it takes ${doc} from the page`);
-  const shown = on.query<{ n: number }, []>(`select count(*) n from docs where who = 1 and doc = 'assemblies'`);
-  const waiting = on.query<{ n: number }, []>(`select count(*) n from catboat_assembly where approved is null`);
-  if (shown.get()!.n !== waiting.get()!.n) throw new No("it takes assemblies from the page");
+  now(checkGuards(rowsIn(on), 1));
 }
 
 /** Words for a thing a doc says twice, differently (`twice`), as anyone sees it; or nothing. In a trial (`redact`), its

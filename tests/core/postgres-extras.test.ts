@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,10 +6,9 @@ import { join } from "node:path";
 
 import { SQL } from "bun";
 
+import { loadPg, pgTest, POSTGRES_URL } from "../pg.ts";
 import { until } from "../until.ts";
 
-const POSTGRES_URL = process.env.POSTGRES_URL;
-const pgTest = POSTGRES_URL ? test : test.skip;
 const SECRET = "catboat-pg-extras-secret";
 const UNDO = { doc: "undo", kind: "the-undo", fields: { step: "undo" } };
 const REDO = { doc: "undo", kind: "the-undo", fields: { step: "redo" } };
@@ -212,7 +211,7 @@ from asks a cross join note n;
 pgTest(
   "Postgres files, MCP file_path + image blocks, Preview file access & undo, quotas, public ETag, and crash-safe sweep",
   async () => {
-    const { blankPostgres, postgresApp } = await import("../../src/postgres.ts");
+    const { blankPostgres, postgresApp } = await loadPg();
     const { folder } = await import("../../src/files.ts");
     const sql = new SQL(POSTGRES_URL!);
     const schema = freshSchema();
@@ -235,8 +234,7 @@ pgTest(
 
     let started: Awaited<ReturnType<typeof blankPostgres>> | undefined;
     try {
-      const dummyPage = () => new Response('<html><body><catboat-doc doc="code"></catboat-doc></body></html>');
-      started = await blankPostgres(sql, dummyPage, {
+      started = await blankPostgres(sql, {
         port: 0,
         schema,
         root: ROOT,
@@ -916,7 +914,7 @@ pgTest(
 );
 
 pgTest("Blank on PostgreSQL keeps a trail where TRAIL=1 says so, and none where it doesn't", async () => {
-  const { blankPostgres } = await import("../../src/postgres.ts");
+  const { blankPostgres } = await loadPg();
   const sql = new SQL(POSTGRES_URL!);
   const was = process.env.TRAIL;
   const kept: boolean[] = [];
@@ -925,7 +923,7 @@ pgTest("Blank on PostgreSQL keeps a trail where TRAIL=1 says so, and none where 
       if (said) process.env.TRAIL = said;
       else delete process.env.TRAIL;
       const schema = freshSchema();
-      const { s, stop } = await blankPostgres(sql, () => new Response(""), { port: 0, schema, root: "root-trail" });
+      const { s, stop } = await blankPostgres(sql, { port: 0, schema, root: "root-trail" });
       await s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
       kept.push((await s.listAsync(1)).includes("trail"));
       await stop();

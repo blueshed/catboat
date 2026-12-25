@@ -136,7 +136,7 @@ A name is lower-case letters, digits, dots and hyphens, starting with a letter. 
 - `*.sql` holds views and triggers, nothing else. All of these are dropped and made again at each start and each approval, so
   one left out is gone. Tables are never dropped.
 - `*.js` is a browser module. It imports from `catboat/thing`, `catboat/route`, `catboat/said`, `catboat/patch`,
-  `catboat/qr`, and from its siblings by name (`./fields.js`). `a-job.js` defines the element that draws each `a-job`.
+  `catboat/qr`, compute's own elements (`needs` says which), and from its siblings by name (`./fields.js`). `a-job.js` defines the element that draws each `a-job`.
   `home-page.js` defines the page at `/`, and `chat-page.js` one at `/chat`. With no `home-page.js`,
   `/` lists the pages there are. No page links to another unless you write the link, so say its path.
 - `*.css` is for every page. A later sheet comes after an earlier one. To order those of one assembly, put `places` beside

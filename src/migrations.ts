@@ -11,6 +11,10 @@ export const has = (db: Database, table: string, column?: string) =>
     .all(table)
     .some((c) => column == null || c.name === column);
 
+/** Whether a step has run. */
+export const hasRun = (db: Database, name: string) =>
+  !!db.query<unknown, [string]>(`select 1 from catboat_forward where name = ?`).get(name);
+
 /** The record that a step has run, in the transaction that ran it: the library's, an app's, and an assembly's. */
 export const record = (db: Database, name: string) =>
   void db.run(`insert into catboat_forward (name) values (?)`, [name]);
@@ -52,9 +56,8 @@ export function migrations(db: Database) {
   // before 0.4.0): SQL has the names from here, whoever opened the store, and their answers once its secret is said
   untold(db);
   history(db);
-  const had = db.query<unknown, [string]>(`select 1 from catboat_forward where name = ?`);
   return (name: string, how: string | (() => void)) => {
-    if (had.get(name)) return;
+    if (hasRun(db, name)) return;
     const { foreign_keys } = db.query<{ foreign_keys: number }, []>(`pragma foreign_keys`).get()!;
     db.run(`pragma foreign_keys = off`);
     try {

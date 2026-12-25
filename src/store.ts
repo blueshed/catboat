@@ -178,7 +178,15 @@ export const viewOf = (doc: string) => `doc_${doc.split("/")[0]}`;
 
 /** Which of two places comes first, as SQLite orders them: none, then numbers, then words. */
 const rank = (v: unknown) => (v == null ? 0 : typeof v === "number" ? 1 : 2);
-export const first = (a: unknown, b: unknown) => rank(a) - rank(b) || (a! < b! ? -1 : a! > b! ? 1 : 0);
+export const first = (left: unknown, right: unknown) =>
+  rank(left) - rank(right) ||
+  (typeof left === "string" && typeof right === "string"
+    ? Buffer.compare(Buffer.from(left), Buffer.from(right))
+    : left! < right!
+      ? -1
+      : left! > right!
+        ? 1
+        : 0);
 
 /** Programmer-error validation shared by `catboat.write()` and `DocStore.write()`. */
 export function validateWrite({ doc, kind, key, fields, patch }: Write) {
@@ -194,11 +202,21 @@ export function validateWrite({ doc, kind, key, fields, patch }: Write) {
   if (fields != null) checkDepth(fields);
 }
 
-/** True only for deliberate app refusals (`No`, `PatchError`, trigger `raise`, or named `CHECK`), never store failures. */
+/** What a database calls a trigger's `raise`, and a `check` that failed: SQLite, then PostgreSQL. What else goes wrong in a
+ * PostgreSQL function has a code beside `raise exception`'s, as `P0002` where no row was found. */
+const REFUSED = ["SQLITE_CONSTRAINT_TRIGGER", "SQLITE_CONSTRAINT_CHECK", "P0001", "23514"];
+
+/** True only for deliberate app refusals (`No`, `PatchError`, a trigger's `raise`, a `check`), never store failures. */
 export const isAppRefusal = (e: unknown) => {
-  if (e instanceof No || e instanceof PatchError) return true;
-  const { code } = e as { code?: string };
-  return code === "SQLITE_CONSTRAINT_TRIGGER" || code === "SQLITE_CONSTRAINT_CHECK";
+  const { code, errno } = e as { code?: string; errno?: string | number };
+  return e instanceof No || e instanceof PatchError || REFUSED.includes(code!) || REFUSED.includes(String(errno));
+};
+
+/** Whether what went wrong on PostgreSQL is of the moment (a deadlock, a lock not had in time, a server stopping, a
+ * connection lost), so it may go well the next time; anything else is wrong with what was asked. */
+export const isPassing = (e: unknown) => {
+  const { errno, code } = e as { errno?: string | number; code?: string };
+  return typeof errno === "string" ? /^(?:08|40|53|55|57|58)/.test(errno) : !!code?.startsWith("ERR_POSTGRES");
 };
 
 /** Why the store refused a write, in words fit to be read: the app's own (a trigger's `raise`, a named check), never

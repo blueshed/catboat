@@ -1,5 +1,15 @@
 // PostgreSQL's SQL as text: a name quoted, what a string or a comment ends at, and what an assembly's may not say
 // (`src/sql.ts` is SQLite's).
+import type { TransactionSQL } from "bun";
+
+import type { Dialect } from "./sql.ts";
+
+/** Run SQL that both databases read (`Rows`), on PostgreSQL. */
+export const rowsPg =
+  (tx: TransactionSQL) =>
+  async <T>(sql: string, ...given: unknown[]) =>
+    (await tx.unsafe(sql, given)) as T[];
+
 const IDENT = /^[a-z_][a-z0-9_]*$/;
 
 const PG_BARRED = new Set([
@@ -110,6 +120,9 @@ export function pastPg(sql: string, i: number): number {
   }
   return i;
 }
+
+/** PostgreSQL's SQL, as `src/sql.ts` reads it: a trigger there calls a function, and has no body. */
+export const PG_SQL: Dialect = { skip: pastPg, bodies: false, remade: ["view", "function", "trigger"] };
 
 /** Strip single-quoted and nested dollar-quoted string literals plus SQL comments, keeping identifiers and keywords
  * (used to inspect dollar-quoted function bodies). */

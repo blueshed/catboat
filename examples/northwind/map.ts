@@ -1,8 +1,8 @@
-// The map of Northwind on catboat: its documents, their routes, who reads and writes each.
-// A drawing for approval, placed by hand. `bun docs/northwind/map.ts` writes map.svg beside it.
+// The map of Northwind's docs on catboat: their routes, who reads and writes each, and its rules in a line. Placed by hand.
+// `bun examples/northwind/map.ts` writes map.svg beside it.
 
 const W = 1700;
-const H = 1010;
+const H = 1120;
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 // who, by how far they reach down the ReportsTo tree
@@ -33,20 +33,15 @@ function chip(x: number, y: number, [k, how]: Chip) {
   return w;
 }
 
-// a document: its route, what it is, its kinds, who reads (ring) or writes (filled), its rules
+// a doc: its route, what it is, its kinds, who reads (ring) or writes (filled), its rules
 const BW = 240;
 const BH = 190;
-function doc(
-  x: number,
-  y: number,
-  d: { route: string; is: string; kinds: string; chips: Chip[]; rules: string[]; exists?: boolean },
-) {
+function doc(x: number, y: number, d: { route: string; is: string; kinds: string; chips: Chip[]; rules: string[] }) {
   out.push(
-    `<rect x="${x}" y="${y}" width="${BW}" height="${BH}" rx="8" class="${d.exists ? "box exists" : "box"}"/>`,
-    `<path d="M${x} ${y + 8} a8 8 0 0 1 8 -8 h${BW - 16} a8 8 0 0 1 8 8 v22 h-${BW} z" class="${d.exists ? "head exists" : "head"}"/>`,
+    `<rect x="${x}" y="${y}" width="${BW}" height="${BH}" rx="8" class="box"/>`,
+    `<path d="M${x} ${y + 8} a8 8 0 0 1 8 -8 h${BW - 16} a8 8 0 0 1 8 8 v22 h-${BW} z" class="head"/>`,
   );
   text(x + 12, y + 20, d.route, "route");
-  text(x + BW - 10, y + 19, d.exists ? "exists" : "new", "tag", "end");
   text(x + 12, y + 50, d.is, "is");
   text(x + 12, y + 70, d.kinds, "kinds");
   let cx = x + 12;
@@ -84,20 +79,19 @@ function arrow(
 }
 
 // ---- title
-text(30, 42, "Northwind on catboat: the documents and their routes", "title");
+text(30, 42, "Northwind on catboat: the docs and their routes", "title");
 text(
   30,
   66,
-  "A route is #/ and a document's name. A box is a document; an arrow is a link a visitor follows; a chip is who reads it (ring) or writes it (filled).",
+  "A route is #/ and a doc's name. A box is a doc; an arrow is a link a visitor follows; a chip is who reads it (ring) or writes it (filled).",
   "sub",
 );
-text(30, 86, "A drawing for approval, 11 Dec 2026. Nothing here is built but what says exists.", "sub2");
 
 // ---- who: the ReportsTo tree
 const P = { x: 30, y: 120, w: 360 };
 out.push(`<rect x="${P.x}" y="${P.y}" width="${P.w}" height="720" rx="10" class="panel"/>`);
 text(P.x + 16, P.y + 28, "Who: the ReportsTo tree", "h2");
-text(P.x + 16, P.y + 46, "nine employees, each a member", "is");
+text(P.x + 16, P.y + 46, "nine employees; a member is one of them, by name", "is");
 
 type Node = [string, string, Who, number];
 const tree: Node[] = [
@@ -144,11 +138,11 @@ out.push(`<rect x="${P.x + 16}" y="${ry}" width="${P.w - 32}" height="104" rx="6
 text(P.x + 28, ry + 22, "The rule, in one sentence", "h3");
 text(P.x + 28, ry + 42, "You see the orders taken by you", "say");
 text(P.x + 28, ry + 60, "or by anyone below you.", "say");
-text(P.x + 28, ry + 82, "new: a view of its own, below (who, employee),", "rule");
-text(P.x + 28, ry + 96, "read by orders, order, customer and sales", "rule");
+text(P.x + 28, ry + 82, "a view of its own, sees (who, employee), read by", "rule");
+text(P.x + 28, ry + 96, "orders, order, customer, sales, employees, employee", "rule");
 
 ry += 122;
-const other = (y: number, k: Who, name: string, lines: string[], exists: string) => {
+const other = (y: number, k: Who, name: string, lines: string[]) => {
   const x = P.x + 20;
   const w = P.w - 40;
   out.push(
@@ -156,27 +150,17 @@ const other = (y: number, k: Who, name: string, lines: string[], exists: string)
   );
   out.push(`<rect x="${x}" y="${y}" width="6" height="62" rx="3" fill="${who[k].colour}"/>`);
   text(x + 14, y + 17, name, "name");
-  text(x + w - 8, y + 17, exists, "tag exists", "end");
   lines.forEach((s, i) => text(x + 14, y + 34 + i * 14, s, "rule"));
 };
-other(
-  ry,
-  "cust",
-  "A customer's link",
-  ["carried, as the café's order link:", "sees their own company and its orders"],
-  "exists",
-);
-other(
-  ry + 74,
-  "agent",
-  "An agent at the door",
-  ["stands for whoever made its link:", "reads and writes as they may"],
-  "exists",
-);
+other(ry, "cust", "A customer's link", ["/customer?link=…, with no account:", "their own company and its orders"]);
+other(ry + 74, "agent", "An agent at the door", [
+  "acts as whoever made its link: reads and writes as",
+  "they may, but gives no link and invites nobody",
+]);
 
-// ---- the documents: the order in the middle, what it links to around it
+// ---- the docs: the order in the middle, what it links to around it
 const cx = [440, 770, 1100, 1430];
-const cy = [120, 380, 640];
+const cy = [120, 380, 640, 900];
 
 doc(cx[0]!, cy[0]!, {
   route: "#/sales",
@@ -201,7 +185,18 @@ doc(cx[1]!, cy[0]!, {
   rules: ["read by them and those above", "who reports to whom is the VP's", "their boss a link only for those above"],
 });
 doc(cx[2]!, cy[0]!, {
-  route: "the avatar",
+  route: "employees",
+  is: "whose orders I see, down the tree",
+  kinds: "an-employee",
+  chips: [
+    ["vp", "r"],
+    ["mgr", "r"],
+    ["rep", "r"],
+  ],
+  rules: ["how many orders each of them sees", "pick one to see the lists as they do"],
+});
+doc(cx[3]!, cy[0]!, {
+  route: "members",
   is: "who's in, and links for agents",
   kinds: "a-member · a-link",
   chips: [
@@ -209,26 +204,8 @@ doc(cx[2]!, cy[0]!, {
     ["mgr", "w"],
     ["rep", "w"],
   ],
-  rules: ["catboat/members, as it is", "a member is an employee,", "by their name"],
-  exists: true,
+  rules: ["a member is an employee, by name,", "invited by someone above them,", "and keeps that name"],
 });
-
-// the router, beside the documents it opens
-{
-  const x = cx[3]!;
-  const y = cy[0]!;
-  out.push(`<rect x="${x}" y="${y}" width="${BW}" height="${BH}" rx="8" class="routerbox"/>`);
-  text(x + 12, y + 22, "The router", "h3");
-  text(x + BW - 10, y + 21, "new", "tag", "end");
-  text(x + 12, y + 46, "doc = location.hash.slice(2)", "kinds");
-  text(x + 12, y + 70, "exists: <catboat-doc doc> closes", "rule");
-  text(x + 12, y + 84, "the old and opens the new, on the", "rule");
-  text(x + 12, y + 98, "same socket", "rule");
-  text(x + 12, y + 122, "exists: each thing is an element", "rule");
-  text(x + 12, y + 136, "named by its kind, so a document", "rule");
-  text(x + 12, y + 150, "chooses its components:", "rule");
-  text(x + 12, y + 164, "no table of routes", "rule");
-}
 
 doc(cx[0]!, cy[1]!, {
   route: "#/orders",
@@ -239,7 +216,7 @@ doc(cx[0]!, cy[1]!, {
     ["mgr", "w"],
     ["rep", "w"],
   ],
-  rules: ["add one: it is taken by you", "sees: by the rule"],
+  rules: ["add one: it is taken by you", "you see them by the rule"],
 });
 doc(cx[1]!, cy[1]!, {
   route: "#/order/10248",
@@ -251,7 +228,11 @@ doc(cx[1]!, cy[1]!, {
     ["rep", "w"],
     ["cust", "r"],
   ],
-  rules: ["edited until it ships, then read", "check: no discontinued product", "on a line"],
+  rules: [
+    "edited until it ships, then only read",
+    "ships with a line and a shipper",
+    "a discontinued product isn't sold",
+  ],
 });
 doc(cx[2]!, cy[1]!, {
   route: "#/product/11",
@@ -262,7 +243,7 @@ doc(cx[2]!, cy[1]!, {
     ["mgr", "w"],
     ["rep", "r"],
   ],
-  rules: ["VP and manager set its price", "and stock, and discontinue it"],
+  rules: ["VP and manager set its price, stock", "and supplier, and discontinue it"],
 });
 doc(cx[3]!, cy[1]!, {
   route: "#/supplier/5",
@@ -278,14 +259,14 @@ doc(cx[3]!, cy[1]!, {
 
 doc(cx[0]!, cy[2]!, {
   route: "#/customers",
-  is: "the 91 companies we sell to",
+  is: "the companies we sell to",
   kinds: "a-customer",
   chips: [
     ["vp", "w"],
     ["mgr", "w"],
     ["rep", "w"],
   ],
-  rules: ["any of us adds a customer"],
+  rules: ["any of us adds one, by a code of", "five letters and a name"],
 });
 doc(cx[1]!, cy[2]!, {
   route: "#/customer/VINET",
@@ -297,11 +278,15 @@ doc(cx[1]!, cy[2]!, {
     ["rep", "w"],
     ["cust", "w"],
   ],
-  rules: ["its orders: those you may see;", "the customer sees all theirs and", "keeps their own address"],
+  rules: [
+    "its orders: those you may see;",
+    "the customer sees all theirs, and",
+    "keeps their details, but not the name",
+  ],
 });
 doc(cx[2]!, cy[2]!, {
   route: "#/products",
-  is: "77 products in 8 categories",
+  is: "each product, in its category",
   kinds: "a-category · a-product",
   chips: [
     ["vp", "w"],
@@ -312,7 +297,7 @@ doc(cx[2]!, cy[2]!, {
 });
 doc(cx[3]!, cy[2]!, {
   route: "#/suppliers",
-  is: "the 29 suppliers",
+  is: "the companies we buy from",
   kinds: "a-supplier",
   chips: [
     ["vp", "w"],
@@ -321,6 +306,33 @@ doc(cx[3]!, cy[2]!, {
   ],
   rules: ["VP and manager add suppliers"],
 });
+
+doc(cx[0]!, cy[3]!, {
+  route: "instructions",
+  is: "what an agent at the door is told",
+  kinds: "a-word",
+  chips: [
+    ["vp", "r"],
+    ["mgr", "r"],
+    ["rep", "r"],
+  ],
+  rules: ["whom it works for, what they see", "and may do; northwind.md after it"],
+});
+
+// how a page opens them
+{
+  const x = cx[1]!;
+  const y = cy[3]!;
+  out.push(`<rect x="${x}" y="${y}" width="${cx[3]! + BW - x}" height="${BH}" rx="8" class="routerbox"/>`);
+  text(x + 12, y + 24, "How a page opens a doc", "h3");
+  text(x + 12, y + 46, "catboat/route", "kinds");
+  [
+    "Each thing is drawn by the element its kind names, so a doc chooses its components, and there is no table of routes.",
+    "A thing's own doc opens beside its list, both live: an order beside the orders, and so a customer, a product and a supplier.",
+    "Where the address names no doc, the staff's page opens orders, and a customer's page opens customer.",
+    "Three docs have no route in the page: employees is over the lists, members in the avatar, and instructions at the door.",
+  ].forEach((s, i) => text(x + 12, y + 74 + i * 22, s, "rule"));
+}
 
 // ---- the links a visitor follows
 const R = (c: number) => cx[c]! + BW;
@@ -340,41 +352,29 @@ arrow(cx[1]! + 150, cy[2]!, cx[1]! + 150, bot(1), ["its orders"], "right");
 arrow(cx[2]! + 120, cy[2]!, cx[2]! + 120, bot(1), ["opens"], "right");
 arrow(cx[3]! + 120, cy[2]!, cx[3]! + 120, bot(1), ["opens"], "right");
 
-// ---- the key, and what is still to be found out
+// ---- the key
 {
-  const y = 870;
-  out.push(`<rect x="30" y="${y}" width="${W - 60}" height="116" rx="10" class="panel"/>`);
-  text(48, y + 28, "Key", "h3");
-  let x = 48;
-  x += chip(x, y + 42, ["rep", "w"]) + 8;
-  text(x, y + 55, "writes", "rule");
+  const y = cy[3]!;
+  out.push(`<rect x="${P.x}" y="${y}" width="${P.w}" height="${BH}" rx="10" class="panel"/>`);
+  text(P.x + 16, y + 28, "Key", "h2");
+  let x = P.x + 16;
+  x += chip(x, y + 44, ["rep", "w"]) + 8;
+  text(x, y + 57, "writes", "rule");
   x += 56;
-  x += chip(x, y + 42, ["rep", "r"]) + 8;
-  text(x, y + 55, "reads only", "rule");
-  out.push(`<rect x="48" y="${y + 76}" width="22" height="13" rx="3" fill="#8a8f98"/>`);
-  text(78, y + 86, "exists: in catboat today", "rule");
-  out.push(`<rect x="48" y="${y + 93}" width="22" height="13" rx="3" fill="#1b1e23"/>`);
-  text(78, y + 103, "new: to build for Northwind", "rule");
-
-  const c2 = 420;
-  text(c2, y + 28, "To measure", "h3");
-  text(c2, y + 50, "After a write, each open document that reads what changed is asked again.", "rule");
-  text(c2, y + 66, "Classic Northwind is 830 orders and 2,155 lines: the first test bigger", "rule");
-  text(c2, y + 82, "than a few lists. Check the counts in the copy we load; ports differ.", "rule");
-
-  const c3 = 1010;
-  text(c3, y + 28, "Not on the map yet", "h3");
-  text(c3, y + 50, "Shippers (6): a choice on the order, not a document of its own.", "rule");
-  text(c3, y + 66, "Regions and territories (4, 53): on employee/5 when a story asks.", "rule");
-  text(c3, y + 82, "Paths, not hashes: the server would need a wildcard route to its", "rule");
-  text(c3, y + 98, "one page. Hashes need nothing.", "rule");
+  x += chip(x, y + 44, ["rep", "r"]) + 8;
+  text(x, y + 57, "reads only", "rule");
+  [
+    "VP: reports to no one",
+    "manager: someone reports to them",
+    "rep: nobody does",
+    "customer: comes in by their own link",
+  ].forEach((s, i) => text(P.x + 16, y + 92 + i * 20, s, "rule"));
 }
 
 const css = `
 text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 .title { font-size: 24px; font-weight: 700; }
 .sub { font-size: 13.5px; fill: #3d424a; }
-.sub2 { font-size: 12.5px; fill: #6a707a; font-style: italic; }
 .h2 { font-size: 16px; font-weight: 700; }
 .h3 { font-size: 14px; font-weight: 700; }
 .panel { fill: #f6f5f2; stroke: #d8d5cf; }
@@ -382,11 +382,7 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 .routerbox { fill: #fff; stroke: #1b1e23; stroke-width: 1.5; stroke-dasharray: 6 4; }
 .box { fill: #fff; stroke: #1b1e23; stroke-width: 1.5; }
 .head { fill: #1b1e23; }
-.box.exists { stroke: #8a8f98; }
-.head.exists { fill: #8a8f98; }
 .route { font-family: ui-monospace, Menlo, monospace; font-size: 14px; font-weight: 700; fill: #fff; }
-.tag { font-size: 10.5px; font-weight: 700; fill: #fff; letter-spacing: 0.06em; text-transform: uppercase; }
-.tag.exists { fill: #5f6670; }
 .is { font-size: 12.5px; fill: #3d424a; }
 .kinds { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; fill: #1b1e23; }
 .chip { font-size: 10.5px; font-weight: 700; }

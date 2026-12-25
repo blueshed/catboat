@@ -8,6 +8,7 @@ import { fileTables } from "catboat/files";
 import { google, type GoogleOptions } from "catboat/google";
 import { members } from "catboat/members";
 import { sessions } from "catboat/sign-in";
+import { sqliteDocStore } from "catboat/store";
 
 import sql from "../../examples/lists/lists.migration.sql" with { type: "text" };
 
@@ -78,7 +79,8 @@ function setup(
   fileTables(db);
   members(db, "", { migrations: { lists: sql }, root: "first", secret: "a key" });
   const signIn = google({ clientId: "client-1", clientSecret: "secret-1", fetch: standIn, ...options });
-  const s = catboat(db, "a key", sessions(db, signIn));
+  const store = sqliteDocStore(db, { secret: "a key" });
+  const s = catboat(store, "a key", sessions(store, signIn));
   const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
   stops.push(async () => {
     await server.stop(true);

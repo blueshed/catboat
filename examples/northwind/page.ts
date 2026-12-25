@@ -7,6 +7,22 @@ import type { CatboatDoc } from "catboat/doc";
 import { mark } from "catboat/route";
 import { adds } from "catboat/thing";
 
+import { choices } from "../choices.ts";
+import "./components/an-order.ts";
+import "./components/the-order.ts";
+import "./components/an-order-line.ts";
+import "./components/a-customer.ts";
+import "./components/the-customer.ts";
+import "./components/a-category.ts";
+import "./components/a-product.ts";
+import "./components/the-product.ts";
+import "./components/a-supplier.ts";
+import "./components/the-supplier.ts";
+import "./components/an-employee.ts";
+import "./components/the-employee.ts";
+import "./components/a-report.ts";
+import "./components/a-sum.ts";
+import "./components/the-sales.ts";
 import { stands, to } from "./components/fields.ts";
 import type { TheSales } from "./components/the-sales.ts";
 import { $, route } from "./route.ts";
@@ -198,13 +214,9 @@ $("new").addEventListener("click", () => {
     if (them) dialog.querySelector("input")!.value = them.getAttribute("data-name")!;
   }
   if (adds === "product")
-    $("categories").replaceChildren(
-      ...[...list.querySelectorAll("a-category")].map((c) =>
-        Object.assign(document.createElement("option"), {
-          value: c.getAttribute("key"),
-          textContent: c.getAttribute("data-name"),
-        }),
-      ),
+    choices(
+      $("categories"),
+      [...list.querySelectorAll<HTMLElement>("a-category")].map((c) => [c.getAttribute("key")!, c.dataset.name!]),
     );
   dialog.showModal();
 });

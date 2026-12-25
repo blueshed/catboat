@@ -1011,7 +1011,7 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     },
   };
   const sAuth = catboat(asyncStore2.store, SECRET, wrappedProvider);
-  // Trigger provider.attach callback path + whoOfAsync + guest + ANYONE/throw branches.
+  // whoOfAsync + guest + ANYONE/throw branches.
   expect(await sAuth.whoAsync("bad")).toBeNull();
   providerMode = "anyone";
   expect(await sAuth.whoAsync("anything")).toBeNull();
@@ -1053,6 +1053,12 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     ).toBe(503);
     await srvBad.stop(true);
     await sBad.drain();
+    // A person's link says so too, where the store is lost as it is asked whose it is.
+    const lost = catboat(makeAsyncStore({ who: () => Promise.reject(new FencedError("gone")) }).store, SECRET);
+    const srvLost = Bun.serve({ port: 0, routes: lost.routes, websocket: lost.websocket });
+    expect((await fetch(`${srvLost.url}in/root-tok`)).status).toBe(503);
+    await srvLost.stop(true);
+    await lost.drain();
   } finally {
     await srvAuth.stop(true);
   }

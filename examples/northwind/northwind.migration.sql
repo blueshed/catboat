@@ -1,6 +1,6 @@
 -- Northwind, as one migration: its tables, who sees what (the views), and what a write means (the triggers). It is run once on
 -- a store and never changed: a change is another migration, after it.
--- Its map is docs/northwind/map.svg: a route is #/ and a doc's name.
+-- Its map is map.svg, beside this: a route is #/ and a doc's name.
 -- Who's in, and their links, are catboat's (`members`). A member is one of the employees, by their name;
 -- a customer comes in by their own link, to their own company.
 -- Money is whole cents; a discount a whole percent.

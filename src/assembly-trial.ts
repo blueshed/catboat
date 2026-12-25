@@ -4,7 +4,7 @@ import { deserialize, serialize } from "bun:jsc";
 import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 
-import { checkGuards, computes, findTwice, fit, liveSql, makeLive, runSteps } from "./assembly-sql.ts";
+import { computes, findTwice, fit, forward, liveOn, makeLiveOn } from "./assembly-sql.ts";
 import { BROWSER_SOURCES, PUBLIC_MODULES } from "./browser-modules.ts";
 import { No, type Who } from "./catboat.ts";
 import { docs, dropViews, enforceEncrypted } from "./members.ts";
@@ -102,7 +102,7 @@ const LITERAL =
 
 /** The keys `doc_instructions` says that are written in its SQL, whoever reads it: its fourth column, where that is a
  * string or a number. Only these are named in what a trial did: a key worked out from a row may hold what it holds. */
-export function writtenKeys(viewSql = "") {
+function writtenKeys(viewSql = "") {
   const keys = new Set<string>();
   for (const key of columns(viewSql, 3)) {
     const [, words, number] = LITERAL.exec(viewSql.slice(key[0]?.from, key.at(-1)?.to)) ?? [];
@@ -267,7 +267,7 @@ const holds = (on: Database): Holds => {
 /** Make the copy's docs and rules again, as a start does. */
 function remake(on: Database, { parts, mark, seal }: Task) {
   try {
-    const live = liveSql(on);
+    const live = liveOn(on);
     const sql = seal ? live : plain(live);
     on.transaction(() => {
       dropViews(on);
@@ -301,18 +301,14 @@ export async function runTrialInMemory(task: Task): Promise<Outcome> {
     );
   try {
     const was = live();
-    makeLive(on, assembly);
+    makeLiveOn(on, assembly);
     const { fault, untried } = await brings({ live: was, next: live(), compute: computes(on) });
     if (fault) return failed(fault);
     seals(on, seal);
     on.run(`pragma foreign_keys = off`);
     on.run(`pragma legacy_alter_table = off`);
     const before = holds(on);
-    on.transaction(() => {
-      runSteps(on, assembly);
-      remake(on, task);
-      checkGuards(on);
-    })();
+    on.transaction(() => forward(on, assembly, () => remake(on, task)))();
     on.run(`pragma foreign_keys = on`);
     remake(on, task);
     const thing = findTwice(on, true);

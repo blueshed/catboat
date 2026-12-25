@@ -10,6 +10,7 @@ import { files, fileTables, folder } from "catboat/files";
 import { mcp } from "catboat/mcp";
 import { members } from "catboat/members";
 import { sessions } from "catboat/sign-in";
+import { sqliteDocStore } from "catboat/store";
 
 import sql from "../../examples/lists/lists.migration.sql" with { type: "text" };
 
@@ -398,8 +399,9 @@ test("AUTH=./examples/auth/dev.ts runs as a SignIn plugin end-to-end", async () 
   const db = new Database(":memory:");
   members(db, "", { migrations: { lists: sql }, root: "first", secret: "a key" });
   const signIn = chosen("./examples/auth/dev.ts", {})!;
-  const provider = sessions(db, signIn);
-  const s = catboat(db, undefined, provider);
+  const store = sqliteDocStore(db, { secret: "a key" });
+  const provider = sessions(store, signIn);
+  const s = catboat(store, "a key", provider);
   const app = Bun.serve({ port: 0, routes: { ...s.routes, ...(provider.routes ?? {}) }, websocket: s.websocket });
   stops.push(() => app.stop(true));
   const at = `http://localhost:${app.port}`;

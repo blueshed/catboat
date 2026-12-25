@@ -699,3 +699,31 @@ test("a form in a dialog keeps what was typed until it is added; then, or cancel
   dialog.querySelector("button")!.click();
   expect([dialog.open, name.value]).toEqual([false, ""]);
 });
+
+test("an earlier add finishing leaves a reopened dialog and its next draft alone", async () => {
+  const { adds } = await import("catboat/thing");
+  document.body.innerHTML = `<dialog><form><input name="name" required /></form></dialog>`;
+  const dialog = document.querySelector("dialog")!;
+  const form = document.querySelector("form")!;
+  const name = document.querySelector("input")!;
+  const answers: ((no: string) => void)[] = [];
+  const added: object[] = [];
+  adds(form, (says) => {
+    added.push(says);
+    return new Promise((resolve) => answers.push(resolve));
+  });
+  dialog.showModal();
+  name.value = "First event";
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  dialog.close();
+  await Bun.sleep(0);
+  dialog.showModal();
+  name.value = "Second event";
+  answers[0]!("");
+  await Bun.sleep(0);
+  expect([dialog.open, name.value, added]).toEqual([true, "Second event", [{ name: "First event" }]]);
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  answers[1]!("");
+  await Bun.sleep(0);
+  expect([dialog.open, name.value, added]).toEqual([false, "", [{ name: "First event" }, { name: "Second event" }]]);
+});

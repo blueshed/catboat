@@ -13,7 +13,8 @@ const told = new WeakMap<Database, { secret: string; seal: Seal; unseal: Seal; s
 type Seal = (link: string | null) => string | null;
 
 /** SQL written with `encrypt(…)` / `decrypt(…)` (or legacy `seal(…)` / `unseal(…)`), as it reads where no secret
- * is said: without them. So a store with no secret is plain SQLite, and anything that reads SQLite reads it. */
+ * is said: without them. So what a start makes again each time is plain SQLite there, which anything that reads SQLite
+ * reads. A migration's is kept as it is written, as a secret may be said later. */
 export function plain(sql: string) {
   // the name goes and its brackets stay; a string, a quoted name or a comment is left as it is
   return sql.replace(

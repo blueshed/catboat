@@ -18,7 +18,8 @@ create table if not exists dish (
 create table if not exists orders (
   id integer primary key,
   label not null default '',
-  status not null default 'open' check (status in ('open', 'in', 'fired', 'up', 'run', 'paid', 'void')),
+  status not null default 'open'
+    constraint "an order has no such status" check (status in ('open', 'in', 'fired', 'up', 'run', 'paid', 'void')),
   -- the customer's link, encrypted by the insert trigger (`open_order`)
   token unique
 );

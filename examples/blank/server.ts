@@ -4,7 +4,7 @@ import type { BunRequest, Server } from "bun";
 import type { Catboat } from "catboat";
 import { app, type AppOptions, database, dev, snapshotApp } from "catboat/app";
 import { assemblies } from "catboat/assemblies";
-import { fileTables, folder, type Store } from "catboat/files";
+import { folder, type Store } from "catboat/files";
 import type { SignIn } from "catboat/sign-in";
 import type { ObjectStore, SnapshotOptions } from "catboat/snapshot";
 
@@ -12,7 +12,7 @@ import page from "./index.html";
 
 // The blank page's own SQL: who's in, and the assemblies, and nothing more. What else is said, and what a write
 // means, is written into it by them. And this app's rule for them: the first member approves.
-const sql = `create view approvers (member) as select 1;`;
+export const sql = `create view approvers (member) as select 1;`;
 
 export type BlankOptions = {
   port?: number;
@@ -44,7 +44,7 @@ export const defaultStore = (env: Record<string, string | undefined> = process.e
   env.S3_BUCKET?.trim() ? Bun.s3 : folder(env.FILES ?? `${dir}/files`);
 
 /** What Blank is started with where its options don't say: its port, its writer's token, and what its app is given. */
-function settled({
+export function settled({
   port = Number(process.env.PORT ?? 3433),
   root,
   secret,
@@ -88,7 +88,8 @@ function seedWriter(db: Database, token?: string): string {
   return `/mcp/${made}`;
 }
 
-function serveBlank(
+/** Serve it: its page, the pages that assemblies add, and what tries a draft. */
+export function serveBlank(
   s: Catboat,
   tries: ReturnType<ReturnType<typeof assemblies>["serve"]>,
   port: number,
@@ -125,7 +126,6 @@ export function blank(file = process.env.BLANK ?? `${defaultDir()}/blank.sqlite`
   const db = database(file);
   // first, as it refuses a store it can't bring forward before anything in it is changed
   const a = assemblies(db, sql);
-  fileTables(db);
   const { s, remake, compute } = app(db, a.sql, { ...given, preview: a.preview });
   const tries = a.serve(s, remake);
   const writer = seedWriter(db, token);

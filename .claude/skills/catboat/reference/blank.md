@@ -62,7 +62,7 @@ An app that has its own files is written by a small script. Northwind's is `exam
 | `instructions.sql` | the doc `instructions`: what an agent is told |
 | `northwind.css` | its styles, with the CSS files that it imports put in it |
 | `an-order.js`, `fields.js`, `route.js` … | its web components, and the scripts they import |
-| `home-page.js` | the page at `/`: its body, without `#no`, then its script |
+| `home-page.js` | the page at `/`: its body, then its script |
 | `customer-page.js`, `customer.css` | the page at `/customer`, a customer's, and its look (`:root:has(customer-page) { … }`) |
 
 - `examples/assemblies/as-code.ts` has what such a script needs: `page(tag, html, script)` makes a page's web component, and

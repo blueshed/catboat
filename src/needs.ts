@@ -21,7 +21,7 @@ import { CELL, isObject, MAX_SOURCES, sourceOf } from "./sources.ts";
 
 /** A cell an assembly needs: its value or formula, its type, who it is shared with, whether a member may do without it;
  * and, for a source, an example of what it brings, for a Preview, which runs none, to show. */
-export type CellNeed = {
+type CellNeed = {
   json?: Json;
   formula?: string;
   type?: string;
@@ -30,7 +30,7 @@ export type CellNeed = {
   example?: Json;
 };
 /** A credential an assembly needs: where it goes, and whether it is posted with, which each member is asked to let it. */
-export type CredentialNeed = { host: string; header?: string; query?: string; posts?: boolean; optional?: boolean };
+type CredentialNeed = { host: string; header?: string; query?: string; posts?: boolean; optional?: boolean };
 export type Needs = { cells: Record<string, CellNeed>; credentials: Record<string, CredentialNeed> };
 
 /** The needs a file says, each held to what the member's own write of it is held to; or, thrown, why not. */

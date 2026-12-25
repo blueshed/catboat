@@ -112,11 +112,17 @@ export function* columns(sql: string, at: number): Generator<Token[]> {
 
 /** A top-level statement: its first up to eight tokens (words lowercased, quoted names as they are, a string as `""`);
  * the word it begins with, and each statement in a trigger's body; and its text. */
-export type Statement = { head: string[]; begins: string[]; text: string };
+type Statement = { head: string[]; begins: string[]; text: string };
+
+/** Which database's SQL is read: where a quoted word or a comment in it ends (`skip`); whether a trigger has a body of
+ * statements (`bodies`); what a start makes again of it (`remade`); and the schema those are in, where it has a name
+ * (`home`). */
+export type Dialect = { skip: typeof past; bodies: boolean; remade: string[]; home?: string };
+const SQLITE: Dialect = { skip: past, bodies: true, remade: ["view", "trigger"], home: "main" };
 
 /** Split SQL into its statements, a trigger with its body as one (the `end` that closes it begins none). A quote,
  * bracket or `/*` comment left open is refused: SQLite reads it to the end, with whatever is put after it. */
-export function statements(sql: string, skip = past): Statement[] {
+export function statements(sql: string, { skip, bodies } = SQLITE): Statement[] {
   const out: Statement[] = [];
   let head: string[] = [];
   let begins: string[] = [];
@@ -145,18 +151,14 @@ export function statements(sql: string, skip = past): Statement[] {
       if (trigger !== "body" && head.length < 8)
         head.push(kind === "name" ? sql.slice(from, to) : kind === "string" ? "" : value);
       if (trigger === "head" && word === "begin") trigger = "body";
-      else if (trigger === "none" && /^create( temp| temporary)? trigger$/.test(head.join(" "))) trigger = "head";
+      else if (bodies && trigger === "none" && /^create( temp| temporary)? trigger$/.test(head.join(" ")))
+        trigger = "head";
     }
     fresh = false;
   }
   flush(sql.length);
   return out;
 }
-
-/** Which database's SQL is read: where a quoted word or a comment in it ends (`skip`); what a start makes again of it
- * (`remade`); and the schema those are in, where it has a name (`home`). */
-export type Dialect = { skip: typeof past; remade: string[]; home?: string };
-const SQLITE: Dialect = { skip: past, remade: ["view", "trigger"], home: "main" };
 
 /** What a `create` or a `drop` that begins so (`head`) names, past `or replace` and `if exists`: its kind, and its name, in
  * the schema it is said to be in. */
@@ -168,9 +170,9 @@ function named(head: string[]): { kind: string; name: string; schema?: string } 
 }
 
 /** The views and triggers some SQL leaves made, by their names in lower case: each it makes, but one it then drops. */
-export function leaves(sql: string[]) {
+export function leaves(sql: string[], dialect = SQLITE) {
   const left = new Set<string>();
-  for (const { head } of sql.flatMap((text) => statements(text))) {
+  for (const { head } of sql.flatMap((text) => statements(text, dialect))) {
     const { kind, name } = named(head);
     if (kind !== "view" && kind !== "trigger") continue;
     if (head[0] === "create") left.add(name);
@@ -178,6 +180,13 @@ export function leaves(sql: string[]) {
   }
   return left;
 }
+
+/** SQL without the views and triggers it makes by these names. */
+export const without = (sql: string, names: Set<string>) =>
+  statements(sql)
+    .filter(({ head }) => !names.has(named(head).name))
+    .map(({ text }) => text)
+    .join("\n");
 
 /** What a statement that begins so (`head`) does that a start doesn't do again, in a few words; or nothing, where it makes
  * or drops what a start does. One in another schema isn't that: a temporary view isn't dropped before it is made again. */
@@ -196,7 +205,7 @@ export function unmade(head: string[], { remade, home }: Dialect = SQLITE) {
 /** SQL run at every start, as it is given: refused where it does anything but make and drop views and triggers (on
  * PostgreSQL, functions too), which would be done again each time. What is wrong within them is the database's to say. */
 export function remade(sql: string, label?: string, dialect = SQLITE) {
-  for (const { head } of statements(sql, dialect.skip)) {
+  for (const { head } of statements(sql, dialect)) {
     const what = unmade(head, dialect);
     if (what === undefined) continue;
     const kinds = new Intl.ListFormat("en-GB").format(dialect.remade.map((kind) => `${kind}s`));

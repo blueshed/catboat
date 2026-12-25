@@ -38,7 +38,7 @@ a page, a new thing comes with all its fields, a changed one with those that cha
 
 - **A write is answered.** `doc.write()` and a thing's `this.write()` answer `""` once it is done, or the words of the
   refusal. A refusal is also a `no` event on the thing that asked. A page that imports `catboat/said` shows it, in
-  `<p id="no">`, until something is written.
+  `#no`, until something is written.
 - **Done means stored.** The writer's own open docs have been told by then, and everyone's where 32 or fewer had changed.
   Beyond that the rest are told just after, and `s.behind()` says how many are left.
 - **A view that fails doesn't fail the write.** If a doc's query throws after a write (words read as JSON that aren't), the
@@ -119,10 +119,11 @@ export default (settings: Record<string, string | undefined>): SignIn => ({
 - **There is no way back to links.** A database that has used accounts refuses to start without `AUTH`.
 - Agents still come in by their links.
 
-Beneath this, `catboat(store, secret, provider)` takes a provider, `{ cookie, who, out?, routes? }`, which says whose a
-browser's session is in place of looking up a person's link. `sessions(store, signIn)` in `catboat/sign-in` makes the one
-above, and a test can give its own. `who(session)` answers at once, with a `Who` or `null`; if it throws, the session is
-refused.
+Beneath this, `catboat(store, secret, provider)` takes a provider, `{ cookie, who, whoAsync?, touch?, out?, routes? }`, which
+says whose a browser's session is in place of looking up a person's link. `sessions(store, signIn)` in `catboat/sign-in`
+makes the one above, from a store (`sqliteDocStore(db)`), and a test can give its own. `who(session)` answers at once, with a
+`Who` or `null`; if it throws, the session is refused. On PostgreSQL, `whoAsync(session, tx)` is asked instead.
+`touch(session)` is told that a session was used.
 
 ### The store beneath
 
@@ -164,8 +165,8 @@ agent. What the page puts in it as `slot="mine"` heads its panel: the page's own
 
 ## A database is brought forward
 
-`database(file)` opens a SQLite file for one server at a time. It writes `<file>.pid` beside it, and a second server is
-refused while the first lives. One left by a process that has gone, or by another machine, is taken over.
+`database(file)` opens a SQLite file for one server at a time. Its lock is on `<file>.lock`, beside it: a second server
+is refused while the first runs, and the lock goes when that process ends, however it ends.
 
 An app is its migrations: its tables, views and triggers, in one file, run once on a database and never changed. A change is
 another migration, after it:
@@ -253,7 +254,6 @@ in a thing, and its views say who may read one. `files` in `app()`'s options tur
   one in a thing.
 - **Sweeping.** A file is kept for good, unless `SWEEP_FILES` gives a number of days (or `after`, in ms): one that no doc has
   held for that long is deleted, at a start and every hour.
-- An app whose SQL names `catboat_file (name)`, as a foreign key, calls `fileTables(db)` before `app()`.
 
 **A public file** is one a doc says to the who `anyone`. It is given to whoever asks, with no link:
 

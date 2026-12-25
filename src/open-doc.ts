@@ -14,6 +14,7 @@ import {
   type Said,
   type Says,
   type Thing,
+  type Top,
   tops,
 } from "./delta.ts";
 import { both, first, viewOf, type Who } from "./store.ts";
@@ -33,7 +34,7 @@ export type Seen = Map<bigint, Part>;
 type Texts = Map<number, string> | undefined;
 
 /** A doc read whole. */
-export type Whole = { parts: Part[]; things: string; rev: string; mayHold: boolean };
+export type Whole = { parts: Part[]; top: Top; rev: string; mayHold: boolean };
 
 /** One person's open doc: what its page was last told, when it was last asked (`gen`), and how many pages have it (`n`).
  * `kept` is there only where a thing holds another. */
@@ -95,21 +96,25 @@ function remember(part: Part, was?: Had) {
 }
 
 /** Read a doc whole from its view's `count` parts; `sorted`, in the order its view's `sort` gives. */
-export function readWhole(count: number, sorted: boolean, texts: Texts, seen: Seen): Whole {
+export function readWhole(doc: string, count: number, sorted: boolean, texts: Texts, seen: Seen): Whole {
   const parts = Array.from({ length: count }, (_, i) => readPart(texts?.get(i) ?? "[]", seen));
   const rows = parts.flatMap((p) => p.rows);
   if (sorted) rows.sort((a, b) => first(a.sort, b.sort));
   const things = `[${rows.map((r) => `{"kind":${JSON.stringify(r.kind)},"key":${JSON.stringify(r.key)},"fields":${r.fields ?? "null"}}`).join(",")}]`;
-  return { parts, things, rev: revOf(parts.map((p) => p.had)), mayHold: rows.some((r) => hasRef(r.fields)) };
+  return {
+    parts,
+    top: tops(things, doc),
+    rev: revOf(parts.map((p) => p.had)),
+    mayHold: rows.some((r) => hasRef(r.fields)),
+  };
 }
 
 /** What is kept of a doc as it is opened, and its top, to send. Open on another page already (`was`), it is one more. */
 export function opening(as: Who, doc: string, now: Whole, gen: number, was?: OpenDoc): [OpenDoc, Thing[]] {
-  const top = tops(now.things, doc);
-  const kept = top.nested || now.mayHold ? keep(top) : undefined;
+  const kept = now.top.nested || now.mayHold ? keep(now.top) : undefined;
   if (!kept) now.parts.forEach((p, i) => remember(p, was?.parts[i]));
   const parts = now.parts.map((p) => p.had);
-  return [{ who: both(as)[0], doc, view: viewOf(doc), parts, rev: now.rev, kept, gen, n: (was?.n ?? 0) + 1 }, top];
+  return [{ who: both(as)[0], doc, view: viewOf(doc), parts, rev: now.rev, kept, gen, n: (was?.n ?? 0) + 1 }, now.top];
 }
 
 const placesOf = (parts: Had[]) => new Map(parts.flatMap((p) => [...(p.places ?? [])]));
@@ -207,7 +212,7 @@ export function partsNews(
 /** What a page is told of its doc read whole again. */
 export function wholeNews(o: OpenDoc, now: Whole, sorted: boolean): News {
   const parts = now.parts.map((p) => p.had);
-  if (!o.kept && !now.mayHold && !tops(now.things, o.doc).nested) {
+  if (!o.kept && !now.mayHold && !now.top.nested) {
     now.parts.forEach((p, i) => remember(p, o.parts[i]));
     const is: Part["things"] = new Map();
     for (const p of now.parts) for (const [name, t] of p.things) if (!is.has(name)) is.set(name, t);
@@ -217,7 +222,7 @@ export function wholeNews(o: OpenDoc, now: Whole, sorted: boolean): News {
   const before = o.kept ?? { top: had.map(([n]) => n), is: Object.fromEntries(had.map(([n, k]) => [n, k.says])) };
   const [wasAt, isAt] = sorted ? [placesOf(o.parts), placesOf(parts)] : [];
   const moved = wasAt && ((name: string) => wasAt.get(name) !== isAt!.get(name));
-  const [told, kept] = delta(before, now.things, now.rev, moved, o.doc);
+  const [told, kept] = delta(before, now.top, now.rev, moved);
   o.kept = kept.top || now.mayHold ? kept : undefined;
   if (!o.kept) for (const p of now.parts) remember(p);
   return { told, parts };

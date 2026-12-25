@@ -1,9 +1,9 @@
-// `catboat/app`'s store, held by one server at a time: started twice on one store, the second is refused in
-// words; one left by a process that has gone, or by another machine, is taken over.
+// `catboat/app`'s store, which one server at a time has: started twice on one store, the second is refused in words, and
+// has it once the first has ended.
 import { Database } from "bun:sqlite";
-import { afterAll, expect, spyOn, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { hostname, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 
 import { app, database } from "catboat/app";
 import { folder } from "catboat/files";
@@ -12,7 +12,6 @@ import page from "../../examples/lists/index.html";
 
 const dir = mkdtempSync(`${tmpdir()}/catboat-app-`);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const said = (file: string) => readFileSync(`${file}.pid`, "utf8");
 
 test("a store copied as the guide says while its server holds it has its last write, which a plain copy may not", () => {
   const file = `${dir}/backed.sqlite`;
@@ -35,7 +34,7 @@ test("a store copied as the guide says while its server holds it has its last wr
   db.close();
 });
 
-test("blank started twice on one store: the second is refused, and says by which process", async () => {
+test("blank started twice on one store: the second is refused, until the first ends, however it does", async () => {
   const file = `${dir}/blank.sqlite`;
   const start = () =>
     Bun.spawn(["bun", "examples/blank/main.ts"], {
@@ -43,141 +42,65 @@ test("blank started twice on one store: the second is refused, and says by which
       stdout: "pipe",
       stderr: "pipe",
     });
-  const first = start();
-  try {
-    // it is up once it says where it is
-    await first.stdout.getReader().read();
-    expect(said(file)).toBe(`${first.pid} ${hostname()}\n`);
-    const second = start();
-    expect(await second.exited).toBe(1);
-    expect(await new Response(second.stderr).text()).toContain(
-      `${file} is open in another server already (process ${first.pid}): stop it, or take away ${file}.pid`,
-    );
-  } finally {
-    first.kill();
-    await first.exited;
+  for (const signal of ["SIGTERM", "SIGINT", "SIGKILL"] as const) {
+    const first = start();
+    try {
+      // it is up once it says where it is
+      await first.stdout.getReader().read();
+      const second = start();
+      expect(await second.exited).toBe(1);
+      const no = `${file} is open in another server already: stop that one first`;
+      expect(await new Response(second.stderr).text()).toContain(no);
+      expect(() => database(file)).toThrow(no);
+    } finally {
+      first.kill(signal);
+      await first.exited;
+    }
+    expect([first.exitCode, first.signalCode]).toEqual([null, signal]);
   }
 });
 
-test("a store's process gone, or another machine's, or said in no words, is taken over; in memory, none is", async () => {
-  const file = `${dir}/store.sqlite`;
-  const held = (words: string) => {
-    writeFileSync(`${file}.pid`, words);
-    database(file).close();
-    return said(file);
-  };
-  const mine = `${process.pid} ${hostname()}\n`;
-  // a process that has gone
-  const gone = Bun.spawn(["true"]);
-  await gone.exited;
-  expect(held(`${gone.pid} ${hostname()}`)).toBe(mine);
-  // one living on another machine (a container before this one) isn't this one's to ask
-  const living = Bun.spawn(["sleep", "30"]);
-  try {
-    expect(held(`${living.pid} elsewhere`)).toBe(mine);
-    // living here, it has the store
-    expect(() => held(`${living.pid} ${hostname()}`)).toThrow(`${file} is open in another server already`);
-  } finally {
-    living.kill();
-  }
-  // one not ours to signal lives too: the first process
-  expect(() => held(`1 ${hostname()}`)).toThrow("is open in another server already");
-  // nothing that says a process, and its own, are taken over
-  expect([held("not a process"), held(mine)]).toEqual([mine, mine]);
-  database(":memory:").close();
-  expect(existsSync(":memory:.pid")).toBe(false);
+/** What a process of its own prints, given `database` and a store. */
+const prints = (file: string, run: string) =>
+  new Response(
+    Bun.spawn([
+      "bun",
+      "-e",
+      `const { database } = await import("catboat/app"); const file = ${JSON.stringify(file)}; ${run}`,
+    ]).stdout,
+  ).text();
+
+test("of three servers started at once on a new store, one has it", async () => {
+  const at = Date.now() + 500;
+  const run = `while (Date.now() < ${at}); try { database(file); console.log("has it"); await Bun.sleep(500); }
+    catch (e) { console.log(e.message.replace(file, "it")); }`;
+  const said = await Promise.all([1, 2, 3].map(() => prints(`${dir}/at-once.sqlite`, run)));
+  const no = "it is open in another server already: stop that one first\n";
+  expect(said.sort()).toEqual(["has it\n", no, no]);
 });
 
-test("a store's process that ends takes its own away, and leaves one another has", async () => {
-  const end = async (file: string, then = "") => {
-    const run = `const { database } = await import("catboat/app"); database(${JSON.stringify(file)}); ${then}`;
-    expect(await Bun.spawn(["bun", "-e", run]).exited).toBe(0);
-    return existsSync(`${file}.pid`);
-  };
-  expect(await end(`${dir}/ends.sqlite`)).toBe(false);
-  const taken = `${dir}/taken.sqlite`;
-  expect(await end(taken, `require("node:fs").writeFileSync("${taken}.pid", "another")`)).toBe(true);
-  expect(said(taken)).toBe("another");
+test("a server opens its own store again, as `bun --hot` has it do; in memory, nothing is locked", async () => {
+  // read again, as a hot reload reads it
+  const again = `const now = await import(${JSON.stringify(new URL("../../src/app.ts?again", import.meta.url).href)});
+    database(file); now.database(file); console.log(now.database === database);`;
+  expect(await prints(`${dir}/hot.sqlite`, again)).toBe("false\n");
   // and in a store a rename checks every view, on a Mac as on Linux, where it runs
   const db = database(":memory:");
   expect(db.query(`pragma legacy_alter_table`).get()).toEqual({ legacy_alter_table: 0 });
   db.close();
+  expect(existsSync(":memory:.lock")).toBe(false);
 });
 
-/** A process of its own holding two stores, one of whose `.pid` another has written over, and the app's own
- * `listen`ing to SIGTERM, if it says so: told `signal`, how it ended, what the app did, and the `.pid` each left. */
-async function told(signal: "SIGTERM" | "SIGINT", listen = "") {
-  const [mine, theirs, did] = ["mine.sqlite", "theirs.sqlite", "did"].map((name) => `${dir}/${signal}-${name}`) as [
-    string,
-    string,
-    string,
-  ];
-  const run = `const { database } = await import("catboat/app");
-    const { writeFileSync } = require("node:fs");
-    database(${JSON.stringify(mine)});
-    database(${JSON.stringify(theirs)});
-    writeFileSync(${JSON.stringify(theirs)} + ".pid", "another");
-    ${listen && `process.on("SIGTERM", () => setTimeout(() => (writeFileSync(${JSON.stringify(did)}, "done"), ${listen})));`}
-    console.log("ready");
-    setInterval(() => {}, 1000);`;
-  const child = Bun.spawn(["bun", "-e", run], { stdout: "pipe" });
-  await child.stdout.getReader().read();
-  child.kill(signal);
-  await child.exited;
-  return {
-    ended: [child.exitCode, child.signalCode],
-    did: existsSync(did) ? readFileSync(did, "utf8") : null,
-    left: [existsSync(`${mine}.pid`), said(theirs)],
-  };
-}
-
-test("a server told to stop by a signal takes its own away, and ends as the signal ends it; started again, it has the store", async () => {
-  const file = `${dir}/signalled.sqlite`;
-  for (const signal of ["SIGTERM", "SIGINT"] as const) {
-    const server = Bun.spawn(["bun", "examples/blank/main.ts"], {
-      env: { ...process.env, BLANK: file, PORT: "0" },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    await server.stdout.getReader().read();
-    expect(said(file)).toBe(`${server.pid} ${hostname()}\n`);
-    server.kill(signal);
-    await server.exited;
-    expect([server.exitCode, server.signalCode]).toEqual([null, signal]);
-    expect(existsSync(`${file}.pid`)).toBe(false);
-  }
-  // holding two stores, it takes away its own, and leaves the one another wrote over
-  for (const signal of ["SIGTERM", "SIGINT"] as const)
-    expect(await told(signal)).toEqual({ ended: [null, signal], did: null, left: [false, "another"] });
-});
-
-test("an app listening for the signal itself says when it ends, and how: its stores are let go first", async () => {
-  expect(await told("SIGTERM", "process.exit(3)")).toEqual({ ended: [3, null], did: "done", left: [false, "another"] });
-  // here, as the process is told: with the app listening, its own goes, and nothing more is done
-  const [mine, theirs] = [`${dir}/here-mine.sqlite`, `${dir}/here-theirs.sqlite`];
-  database(mine).close();
-  database(theirs).close();
-  writeFileSync(`${theirs}.pid`, "another");
-  // each signal listened for once, however many stores are held
-  const listening = () => [process.listenerCount("SIGTERM"), process.listenerCount("SIGINT")];
-  expect(listening()).toEqual([1, 1]);
-  const kill = spyOn(process, "kill").mockImplementation(() => true);
-  let heard = 0;
-  const app = () => void heard++;
-  process.on("SIGINT", app);
-  try {
-    process.emit("SIGINT", "SIGINT");
-    expect([heard, existsSync(`${mine}.pid`), said(theirs), kill.mock.calls]).toEqual([1, false, "another", []]);
-    // with nobody else listening, it stops listening, and is told again: as if it never had
-    process.off("SIGINT", app);
-    database(mine).close();
-    process.emit("SIGINT", "SIGINT");
-    expect([existsSync(`${mine}.pid`), kill.mock.calls]).toEqual([false, [[process.pid, "SIGINT"]]]);
-    expect(listening()).toEqual([0, 0]);
-  } finally {
-    kill.mockRestore();
-    process.off("SIGINT", app);
-  }
+test("an app's SQL may read the files' tables, where it keeps files", () => {
+  const db = database(":memory:");
+  const kept = `create table picture (id integer primary key, file references catboat_file (name));
+    create view doc_pictures (who, doc, kind, key, fields) as
+      select a.who, 'pictures', 'a-picture', p.id, json_object('file', f.name)
+      from asks a, picture p left join catboat_file f on f.name = p.file;
+    insert into picture values (1, null);`;
+  const { s } = app(db, { pictures: kept }, { root: "first", files: folder(`${dir}/pictures`) });
+  expect(s.read(1, "pictures")).toEqual([{ kind: "a-picture", key: 1, fields: { file: null } }]);
+  db.close();
 });
 
 test("unified app() wires owner, trail, files (inheriting guest from s.page), and mcp", async () => {

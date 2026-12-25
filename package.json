@@ -71,6 +71,7 @@
     "./the-needs": "./src/the-needs.ts",
     "./page.css": "./src/page.css",
     "./blank": "./examples/blank/server.ts",
+    "./blank/postgres": "./examples/blank/postgres.ts",
     "./blank/start": "./examples/blank/start.ts"
   }
 }

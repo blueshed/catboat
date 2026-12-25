@@ -4,10 +4,9 @@
 // a table it changed is told what changed in it.
 import { Database } from "bun:sqlite";
 
-import type { BunRequest, HTMLBundle, Server, ServerWebSocket } from "bun";
+import type { BunRequest, Server, ServerWebSocket } from "bun";
 
-import { attrs, element, split } from "./attrs.ts";
-import { misreads, type Said, type Thing, tops } from "./delta.ts";
+import { misreads, type Said, type Thing } from "./delta.ts";
 import {
   docKey,
   type OpenDoc,
@@ -19,6 +18,7 @@ import {
   type Whole,
   wholeNews,
 } from "./open-doc.ts";
+import { here, pageRoutes, type Visitor, whileUp } from "./page-routes.ts";
 import { NO_LINK } from "./seal.ts";
 import { FencedError, isStoreGone } from "./snapshot.ts";
 import { sqliteDocStore, usesAccounts } from "./sqlite.ts";
@@ -45,6 +45,7 @@ import {
 } from "./store.ts";
 import { couldChange, EVERYTHING, type Invalidation, merged, NOTHING } from "./touched.ts";
 
+export { here, secure } from "./page-routes.ts";
 export { ANYONE, type Around, both, No, type PatchOp, type Recorded, Unchanged, viewOf, type Who, type Write };
 
 /** Who a browser's session is, where people sign in with accounts in place of links (`catboat/sign-in`). It is asked at
@@ -61,8 +62,6 @@ export type Provider = {
   out?(session: string): void | Promise<void>;
   /** A session was used: a page was loaded, or a write kept. */
   touch?(session: string): void | Promise<void>;
-  /** Given what to call when a session ends some other way, so its pages are closed. */
-  attach?(onChanged: () => void): void;
   /** Where people sign in, added to the app's routes. One of these may answer `/in/:link`, which opens nothing without
    * it; none replaces `/out` or `/live`. */
   routes?: Record<string, (req: BunRequest) => Response | Promise<Response>>;
@@ -86,8 +85,7 @@ export type CatboatOptions = {
   unavailable?: () => boolean;
 };
 /** What is told of one thing, to whoever has the doc open. */
-type Told = Said & { who: Who; doc: string };
-type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);
+export type Told = Said & { who: Who; doc: string };
 
 export type Catboat = ReturnType<typeof catboat>;
 
@@ -112,40 +110,12 @@ const OUT_OF_DATE = [4401, "This page is from before an update: load it again."]
 /** Said in place of a provider's own error, which could hold a session. */
 const PROVIDER_FAILED = "the browser sign-in provider failed";
 
-/** Whether a request is from this site's own pages: it has no origin, or this one. */
-export const here = (req: Request) => {
-  const origin = req.headers.get("origin");
-  return origin == null || (URL.canParse(origin) && new URL(origin).host === req.headers.get("host"));
-};
-
-/** Whether a request was made over https, to this server or to the proxy in front of it. */
-export const secure = (req: Request) =>
-  new URL(req.url).protocol === "https:" || /^https\b/i.test(req.headers.get("x-forwarded-proto") ?? "");
-
 const envFlag = (name: string) => !["0", "false"].includes(process.env[name]?.trim().toLowerCase() ?? "");
-
-/** The answer while the store can't be reached: starting, stopping, or another server's. */
-export const unavailableResponse = () =>
-  new Response("Service temporarily unavailable.", { status: 503, headers: { "retry-after": "1" } });
-
-/** That answer, if this is why it failed; any other error is thrown again. */
-export const orUnavailable = (e: unknown): Response => {
-  if (e instanceof FencedError) return unavailableResponse();
-  throw e;
-};
 
 const USES_ACCOUNTS = "This store uses accounts (AUTH): refusing to start in link mode";
 /** Stop where a store's people sign in with accounts and the server would let them in by link. */
 export function refuseLinkModeOnAccountStore(db: Database, hasProvider: boolean) {
   if (!hasProvider && usesAccounts(db)) throw new Error(USES_ACCOUNTS);
-}
-
-/** A thing as HTML, with the things in it. A kind that is no element's name isn't drawn. */
-function html({ kind, key, fields }: Thing): string {
-  if (!element(kind)) return "";
-  const { own, inside } = split(fields);
-  const attributes = attrs(key, own).map(([name, value]) => ` ${name}="${Bun.escapeHTML(value)}"`);
-  return `<${kind}${attributes.join("")}>${inside.map(html).join("")}</${kind}>`;
 }
 
 /** A page's message, or undefined if it isn't one. */
@@ -189,11 +159,10 @@ export function catboat(
   const later = async <T>(step: Step<T>): Promise<T> => run(step);
 
   const { seal, unseal } = store;
-  const isUnavailable = () => (options.unavailable?.() ?? false) || (sqlite?.fenced ?? false);
+  const up = { unavailable: () => (options.unavailable?.() ?? false) || (sqlite?.fenced ?? false) };
   if (provider) {
     // a cookie no browser would keep signs nobody in: Bun says so of its name now
     new Bun.Cookie(provider.cookie, "");
-    provider.attach?.(() => changed());
   } else {
     if (store.hasAccountMode) throw new Error(USES_ACCOUNTS);
     if (!store.hasValidLink) throw new Error(NO_LINK);
@@ -203,8 +172,6 @@ export function catboat(
     4401,
     hasSignIn ? "Sign in to come in." : provider ? "Your session ended." : "That link opens nothing.",
   ] as const;
-  /** Whether any page takes a link in its address. */
-  let hasGuest = false;
   /** Whether the store says who is `present`. Nobody is yet. */
   const { presence } = store;
   if (presence && local) local.db.run(`delete from catboat_present`);
@@ -236,7 +203,6 @@ export function catboat(
   }
   const whoHas = (link: string | null | undefined, agent = false, tx?: unknown) => whose(seal(link ?? "")!, agent, tx);
 
-  type Visitor = { me: Who | null; token: string; kept: string; isGuest: boolean };
   /** Who a request comes in as. A guest page takes the link in its address first, then the browser's cookie. */
   function* visitor(req: BunRequest, guest: boolean): Step<Visitor> {
     const link = guest && allowGuests ? new URL(req.url).searchParams.get("link") : null;
@@ -259,7 +225,7 @@ export function catboat(
 
   /** Note that a page's session was used. What it was used for doesn't wait for it. */
   function touch(ws: Socket) {
-    const session = provider?.touch && !ws.data.guest && !isUnavailable() && unseal(ws.data.link);
+    const session = provider?.touch && !ws.data.guest && !up.unavailable() && unseal(ws.data.link);
     if (!session) return;
     void Promise.try(() => provider.touch!(session)).catch((e) => {
       if (e instanceof FencedError) ws.close(...LEASE_LOST);
@@ -300,7 +266,7 @@ export function catboat(
     const view = viewOf(doc);
     const parts = yield* partsOf(view);
     const texts = parts.length ? yield* of(store.ask(view, [...parts.keys()], [{ who, doc }])) : undefined;
-    return readWhole(parts.length, !!parts[0]?.sort, texts?.get(docKey(who, doc)), seen);
+    return readWhole(doc, parts.length, !!parts[0]?.sort, texts?.get(docKey(who, doc)), seen);
   }
 
   /** Stamp each part of an open view that could read otherwise now. */
@@ -333,7 +299,7 @@ export function catboat(
     if (!rest.length) return;
     const all = yield* of(store.ask(view, [...parts.keys()], rest, tx));
     for (const o of rest) {
-      const now = readWhole(parts.length, sorted, all.get(docKey(o.who, o.doc)), seen);
+      const now = readWhole(o.doc, parts.length, sorted, all.get(docKey(o.who, o.doc)), seen);
       told.push(...tellOf(o, wholeNews(o, now, sorted)));
     }
   }
@@ -447,7 +413,7 @@ export function catboat(
 
   /** Tell every page what was written, whoever wrote it (`writer`, by their page `by`) first. */
   function* tell(what: Invalidation, { writer, by }: { writer?: Who; by?: Socket } = {}): Step<Told[]> {
-    if (isUnavailable()) return [];
+    if (up.unavailable()) return [];
     const left = yield* checkPages(what, by);
     yield* mark(left ? merged(what, written()) : what);
     const isTheirs = (o: OpenDoc) => writer != null && String(o.who) === String(writer);
@@ -547,7 +513,7 @@ export function catboat(
   /** While a doc is open: each second, tell what another connection wrote and what couldn't be told; each minute, ask again
    * what reads the clock. */
   function tick() {
-    if (!opened.size || isUnavailable()) return rest();
+    if (!opened.size || up.unavailable()) return rest();
     const clock = Date.now() - minute >= MINUTE;
     if (clock) minute = Date.now();
     orNotTold(() => {
@@ -560,7 +526,7 @@ export function catboat(
 
   /** Say in the store whether this page's who is here, for an app's views to read (`present`). */
   function present(ws: Socket, isHere: boolean) {
-    if (!presence || isUnavailable()) return;
+    if (!presence || up.unavailable()) return;
     const told = Promise.try(() => store.present(both(ws.data.who)[0], isHere));
     told.catch((e) => {
       if (e instanceof FencedError) ws.close(...LEASE_LOST);
@@ -581,6 +547,16 @@ export function catboat(
     filled.delete(key);
     return fill?.gen === gen && (!local || local.touched.still()) ? fill.now : undefined;
   };
+
+  /** Read a doc to fill a page with. */
+  function* fill(me: Who, doc: string): Step<Whole> {
+    const asked = gen;
+    const read = yield* whole(me, doc, readings().seen);
+    const at = performance.now();
+    for (const [key, f] of filled) if (at - f.at > MINUTE) filled.delete(key);
+    filled.set(docKey(me, doc), { gen: asked, at, now: read });
+    return read;
+  }
 
   type Joined = { top: Thing[]; rev: string };
   /** Keep a doc as open, from what was read of it. */
@@ -647,7 +623,7 @@ export function catboat(
 
   /** What is in a doc now, read once. */
   function* read(me: Who, doc: string): Step<Thing[]> {
-    return tops((yield* whole(me, doc)).things, doc);
+    return (yield* whole(me, doc)).top;
   }
 
   function close(me: Who, docs: string[]) {
@@ -766,103 +742,20 @@ export function catboat(
   /** The last message of each page that waits: the next is heard after it. */
   const lastHeard = new WeakMap<Socket, Promise<void>>();
 
-  // Its routes
-
   /** Let a page's socket in, from this site's own pages alone. One without a link that opens anything is let in to be told
    * so, and closed: a browser doesn't say why a socket was refused. */
-  const upgrade = (guest: boolean) => async (req: BunRequest, s: Server<Socket["data"]>) => {
-    server = s;
-    if (isUnavailable()) return unavailableResponse();
-    if (!here(req)) return new Response("not from here", { status: 403 });
-    try {
+  const live = (guest: boolean) =>
+    whileUp(up, async (req: BunRequest, s: Server<Socket["data"]>) => {
+      server = s;
+      if (!here(req)) return new Response("not from here", { status: 403 });
       const { me, token, kept, isGuest } = await run(visitor(req, guest));
       const why = token || provider ? SHUT[1] : "You need your link to come in: ask whoever invited you for it.";
       const no = me == null ? why : undefined;
       if (!s.upgrade(req, { data: { link: kept, who: me ?? "", docs: [], no, ...(isGuest && { guest: true }) } }))
         return new Response(null, { status: 400 });
-    } catch (e) {
-      return orUnavailable(e);
-    }
-  };
+    });
 
-  /** The routes of one page, to spread into `Bun.serve({ routes })`: `shell`, its HTML as Bun bundles it, at `path` with
-   * each `<catboat-doc>` filled in. The bundled HTML is kept, unless `fresh` (while developing). A `guest` page
-   * takes a link in its address. `without` is a selector of what this app hasn't: it is left out of the page. */
-  function page(path: string, shell: Shell, { fresh = false, guest = false, without = "" } = {}) {
-    hasGuest ||= guest;
-    const suffix = path === "/" ? "" : path;
-    const from = `/_shell${suffix}`;
-    // Bun bundles a page that is a route, so the bundle is asked for as one
-    const load = async (s: Server<Socket["data"]>) => {
-      const r = await fetch(new URL(from, s.url));
-      if (!r.ok) throw new Error(`${from} isn't given: ${r.status}`);
-      if (!without) return r.text();
-      return new HTMLRewriter()
-        .on(without, { element: (el) => void el.remove() })
-        .transform(r)
-        .text();
-    };
-    let kept: Promise<string> | undefined;
-    const bundled = (s: Server<Socket["data"]>) => {
-      if (fresh) return load(s);
-      kept ??= load(s);
-      kept.catch(() => (kept = undefined));
-      return kept;
-    };
-    function* fill(el: HTMLRewriterTypes.Element, me: Who | null): Step<void> {
-      if (guest) el.setAttribute("guest", "");
-      else if (hasSignIn) el.setAttribute("data-sign-in", "");
-      const doc = el.getAttribute("doc");
-      if (me == null || !doc) return;
-      const asked = gen;
-      const now = yield* whole(me, doc, readings().seen);
-      const at = performance.now();
-      for (const [key, f] of filled) if (at - f.at > MINUTE) filled.delete(key);
-      filled.set(docKey(me, doc), { gen: asked, at, now });
-      el.setAttribute("rev", now.rev);
-      el.setInnerContent(tops(now.things, doc).map(html).join(""), { html: true });
-    }
-    const serve = async (req: BunRequest, s: Server<Socket["data"]>) => {
-      if (isUnavailable()) return unavailableResponse();
-      try {
-        const { me, token, isGuest } = await run(visitor(req, guest));
-        if (me == null && !guest && hasSignIn)
-          return new Response(null, { status: 302, headers: { location: "/sign-in" } });
-        if (me != null && token && !isGuest) await provider?.touch?.(token);
-        const bundle = await bundled(s).catch((e: Error) => e);
-        if (bundle instanceof Error) return new Response(bundle.message, { status: 503 });
-        const body = await new HTMLRewriter()
-          .on("catboat-doc", { element: (el) => run(fill(el, me)) })
-          .transform(new Response(bundle))
-          .text();
-        const headers = {
-          "content-type": "text/html; charset=utf-8",
-          "cache-control": "no-store",
-          ...(guest && { "referrer-policy": "no-referrer" }),
-        };
-        return new Response(body, { headers });
-      } catch (e) {
-        return orUnavailable(e);
-      }
-    };
-    const routes: Record<string, Shell | typeof serve | ReturnType<typeof upgrade>> = { [from]: shell, [path]: serve };
-    if (guest) routes[`/_live${suffix}`] = upgrade(true);
-    return routes;
-  }
-
-  const providerRoutes = Object.fromEntries(
-    Object.entries(provider?.routes ?? {}).map(([path, answer]) => [
-      path,
-      async (req: BunRequest) => {
-        if (isUnavailable()) return unavailableResponse();
-        try {
-          return await answer(req);
-        } catch (e) {
-          return orUnavailable(e);
-        }
-      },
-    ]),
-  );
+  const http = pageRoutes({ provider, up, run, visitor, whoHas, fill, shut: SHUT[1], endSession, live });
 
   const closeAll = (code: number = LEASE_LOST[0], reason: string = LEASE_LOST[1]) => {
     for (const ws of [...pages]) ws.close(code, reason);
@@ -898,7 +791,7 @@ export function catboat(
       return onSqlite("db").db;
     },
     store: docStore,
-    unavailable: isUnavailable,
+    unavailable: up.unavailable,
     /** Close every page's socket; it comes back. */
     closeAll,
     /** Whose a link is: a person's opens a page, an agent's the door. */
@@ -909,7 +802,7 @@ export function catboat(
     /** Who a page is now, or null if its link or session opens nothing. */
     current: (ws: Socket) => atOnce(current(ws)),
     /** Whether any page takes a guest's link in its address. */
-    guest: () => hasGuest && allowGuests,
+    guest: () => http.takesGuests() && allowGuests,
     publicFiles: () => allowPublicFiles,
     /** The docs someone can read. */
     list: (me: Who) => atOnce(of(store.list(me))),
@@ -930,57 +823,19 @@ export function catboat(
     write,
     writeAsync: async (me: Who, msg: Write, by?: Socket, link?: string) =>
       local ? write(me, msg, by) : soon(writing(me, msg, by, link)),
-    page,
+    page: http.page,
     /** The app's other routes, to spread into `Bun.serve({ routes: { ...s.page("/", page), ...s.routes } })`. */
-    routes: {
-      "/_ready": () =>
-        isUnavailable() ? unavailableResponse() : new Response("ok", { headers: { "cache-control": "no-store" } }),
-      /** `/in/<link>`: a person's own link signs this browser in as them. Where people sign in with accounts it opens
-       * nothing, unless the provider answers it (an invitation). */
-      async "/in/:link"(req: BunRequest<"/in/:link">) {
-        if (isUnavailable()) return unavailableResponse();
-        const { link } = req.params;
-        if (provider || (await run(whoHas(link))) == null) return new Response(SHUT[1], { status: 401 });
-        const year = 365 * 24 * 3600;
-        req.cookies.set("link", link, {
-          httpOnly: true,
-          sameSite: "lax",
-          secure: secure(req),
-          maxAge: year,
-          path: "/",
-        });
-        return new Response(null, { status: 302, headers: { location: "/", "referrer-policy": "no-referrer" } });
-      },
-      ...providerRoutes,
-      /** `/out`: sign this browser out. Its link still opens what it did; a session is ended, and its pages closed. Only
-       * this site's own page can, by POST. */
-      async "/out"(req: BunRequest<"/out">) {
-        if (isUnavailable()) return unavailableResponse();
-        if (req.method !== "POST")
-          return new Response("the way out is POST alone", { status: 405, headers: { allow: "POST" } });
-        if (!here(req)) return new Response("not from here", { status: 403 });
-        try {
-          const session = provider && req.cookies.get(provider.cookie);
-          if (session) await endSession(session);
-        } catch (e) {
-          return orUnavailable(e);
-        }
-        req.cookies.delete({ name: provider?.cookie ?? "link", path: "/" });
-        return new Response(null, { status: 303, headers: { location: "/" } });
-      },
-      /** `/live`: where a page's socket comes in. */
-      "/live": upgrade(false),
-    },
+    routes: http.routes,
     websocket: {
       open(ws: Socket) {
-        if (isUnavailable()) return ws.close(...LEASE_LOST);
+        if (up.unavailable()) return ws.close(...LEASE_LOST);
         if (ws.data.no) return ws.close(SHUT[0], ws.data.no);
         const isFirst = !hasPage(ws.data.who);
         pages.add(ws);
         if (isFirst) present(ws, true);
       },
       message(ws: Socket, text: string | Buffer) {
-        if (isUnavailable()) return ws.close(...LEASE_LOST);
+        if (up.unavailable()) return ws.close(...LEASE_LOST);
         if (local) return now(message(ws, text));
         const before = lastHeard.get(ws) ?? Promise.resolve();
         const heard = before.then(() => soon(message(ws, text))).catch((e: unknown) => lost(ws, e));

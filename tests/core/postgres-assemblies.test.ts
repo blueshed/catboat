@@ -1,13 +1,12 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, spyOn } from "bun:test";
 import { randomBytes } from "node:crypto";
 
 import { SQL } from "bun";
 
 import type { SignIn } from "../../src/sign-in.ts";
+import { loadPg, pgTest, POSTGRES_URL } from "../pg.ts";
 import { until } from "../until.ts";
 
-const POSTGRES_URL = process.env.POSTGRES_URL;
-const pgTest = POSTGRES_URL ? test : test.skip;
 const SECRET = "catboat-pg-assemblies-secret";
 
 const freshSchema = () => `cb_asm_${randomBytes(6).toString("hex")}`;
@@ -160,9 +159,8 @@ define("home-page", class extends HTMLElement { connectedCallback() { this.inner
 pgTest(
   "full Blank-on-Postgres loop: MCP authoring, JS+schema trial, Preview + MCP trial join, two-replica DDL approval, module routes, and revert",
   async () => {
-    const { remadePg } = await import("../../src/postgres-assemblies.ts");
-    const { blankPostgres } = await import("../../src/postgres.ts");
-    const blankHtml = (await import("../../examples/blank/index.html")).default;
+    const { remadePg } = await import("../../src/postgres-assembly-sql.ts");
+    const { blankPostgres } = await loadPg();
 
     // Direct `remadePg` validation checks.
     expect(
@@ -176,6 +174,12 @@ pgTest(
     expect(() => remadePg("create table x (id int)", "bad.sql")).toThrow(
       /bad\.sql: only views, functions and triggers/,
     );
+    // a trigger here has no body, so a column called `begin` begins none, and hides nothing after it
+    expect(() =>
+      remadePg(
+        "create trigger t instead of update on v for each row when (new.begin is distinct from old.begin) execute function f(); create table x (id int)",
+      ),
+    ).toThrow(/create table/);
     expect(() => remadePg("create temp view v as select 1")).toThrow(/create temp view/);
     expect(() => remadePg("create or replace table x (id int)")).toThrow(/create or replace/);
     expect(() => remadePg("create view other.v as select 1")).toThrow(/create view other\.…/);
@@ -195,7 +199,7 @@ pgTest(
     let replicaB: Awaited<ReturnType<typeof blankPostgres>> | undefined;
     try {
       // Boot Replica A with explicit writer token (and test auto-generated writer token first on fresh schema).
-      replicaA = await blankPostgres(sql, blankHtml, {
+      replicaA = await blankPostgres(sql, {
         port: 0,
         schema,
         root: ROOT,
@@ -206,7 +210,7 @@ pgTest(
       });
       expect(replicaA.writer).toMatch(/^\/mcp\/[0-9a-f]{32}$/);
       // Boot Replica B on the SAME Postgres schema, also exercising explicit writer token seeding + reuse!
-      replicaB = await blankPostgres(sql, blankHtml, {
+      replicaB = await blankPostgres(sql, {
         port: 0,
         schema,
         root: ROOT,
@@ -523,7 +527,7 @@ pgTest(
 pgTest(
   "Postgres assemblies edge cases: JS/SQL/guard/duplicate trial failures, redaction, editing, permissions, guest preview refusal, member leave, and schema cleanup",
   async () => {
-    const { blankPostgres, postgresAssemblies, postgresApp } = await import("../../src/postgres.ts");
+    const { blankPostgres, postgresAssemblies, postgresApp } = await loadPg();
     const sql = new SQL(POSTGRES_URL!);
     const schema = freshSchema();
     const ROOT = `root-${randomBytes(8).toString("hex")}`;
@@ -532,8 +536,7 @@ pgTest(
 
     let started: Awaited<ReturnType<typeof blankPostgres>> | undefined;
     try {
-      const dummyPage = () => new Response('<html><body><catboat-doc doc="code"></catboat-doc></body></html>');
-      started = await blankPostgres(sql, dummyPage, {
+      started = await blankPostgres(sql, {
         port: 0,
         schema,
         root: ROOT,
@@ -900,7 +903,7 @@ pgTest(
       await started.stop();
       started = undefined;
 
-      const restarted = await blankPostgres(sql, dummyPage, {
+      const restarted = await blankPostgres(sql, {
         port: 0,
         schema,
         root: ROOT,
@@ -966,17 +969,16 @@ pgTest(
 pgTest(
   "Postgres assemblies resilience: quoted error redaction, preview expiry, approval DDL rollback, preview open rollback, and shutdown drain",
   async () => {
-    const { blankPostgres } = await import("../../src/postgres.ts");
+    const { blankPostgres } = await loadPg();
     const sql = new SQL(POSTGRES_URL!);
     const schema = freshSchema();
     const ROOT = `root-${randomBytes(8).toString("hex")}`;
     const WRITER = `writer-${randomBytes(8).toString("hex")}`;
-    const dummyPage = () => new Response("<html></html>");
     const trial = await createTrialRole(sql);
 
     let started: Awaited<ReturnType<typeof blankPostgres>> | undefined;
     try {
-      started = await blankPostgres(sql, dummyPage, {
+      started = await blankPostgres(sql, {
         port: 0,
         schema,
         root: ROOT,
@@ -1113,7 +1115,7 @@ pgTest(
 
       // 4. `untested()` error branch (dropping schema right before a scheduled trial runs) & pending `due` timer cleared on `stop()`.
       const schema3 = freshSchema();
-      const s3 = await blankPostgres(sql, dummyPage, {
+      const s3 = await blankPostgres(sql, {
         port: 0,
         schema: schema3,
         root: ROOT,
@@ -1132,7 +1134,7 @@ pgTest(
       const closedTrialSql = new SQL(POSTGRES_URL!);
       await closedTrialSql.close();
       const failed = spyOn(console, "error").mockImplementation(() => {});
-      const s4 = await blankPostgres(sql4, dummyPage, {
+      const s4 = await blankPostgres(sql4, {
         port: 0,
         schema: schema3,
         root: ROOT,
@@ -1175,7 +1177,7 @@ pgTest(
 pgTest(
   "Blank-on-Postgres isolation & multi-replica: fail-closed trialSql, verifyTrialSql guard, catboat_json_patch in views, multi-replica catboat_pass, and AUTH signIn",
   async () => {
-    const { blankPostgres } = await import("../../src/postgres.ts");
+    const { blankPostgres } = await loadPg();
     const { folder } = await import("../../src/files.ts");
     const { mkdtempSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
@@ -1189,8 +1191,6 @@ pgTest(
     let repA: Awaited<ReturnType<typeof blankPostgres>> | undefined;
     let repB: Awaited<ReturnType<typeof blankPostgres>> | undefined;
     let repBad: Awaited<ReturnType<typeof blankPostgres>> | undefined;
-    const dummyPage = () =>
-      new Response("<!doctype html><html><body></body></html>", { headers: { "content-type": "text/html" } });
 
     try {
       const fakeSignIn: SignIn = {
@@ -1199,7 +1199,7 @@ pgTest(
         },
       };
 
-      repA = await blankPostgres(sql, dummyPage, {
+      repA = await blankPostgres(sql, {
         port: 0,
         schema,
         root: ROOT,
@@ -1287,7 +1287,7 @@ pgTest(
 
       // Start Replica B WITHOUT `trialSql` (to test fail-closed Preview & background trial refusal for `.sql`,
       // while JS-only drafts and multi-replica `catboat_pass` still work cleanly!).
-      repB = await blankPostgres(sql, dummyPage, {
+      repB = await blankPostgres(sql, {
         port: 0,
         schema,
         root: ROOT,
@@ -1395,7 +1395,7 @@ pgTest(
       // 4. Misconfigured `trialSql` pointing at the live superuser/owner fails `verifyTrialSql` cleanly!
       await repB.stop();
       repB = undefined;
-      repBad = await blankPostgres(sql, dummyPage, {
+      repBad = await blankPostgres(sql, {
         port: 0,
         schema,
         root: ROOT,
@@ -1430,7 +1430,7 @@ pgTest(
         await sql.unsafe(`grant "${ownerRole}" to "${memberTrial.role}"`);
         await repBad.stop();
         repBad = undefined;
-        repMem = await blankPostgres(sql, dummyPage, {
+        repMem = await blankPostgres(sql, {
           port: 0,
           schema,
           root: ROOT,
@@ -1505,41 +1505,47 @@ pgTest(
   },
 );
 
-pgTest("a trial's queries are run as they are, not compiled first, which takes Postgres a second each", async () => {
-  const { blankPostgres } = await import("../../src/postgres.ts");
+/** What the trial of an assembly of this code says, in a Blank of its own. */
+async function tried(says: string, code: Record<string, string>) {
+  const { blankPostgres } = await loadPg();
   const sql = new SQL(POSTGRES_URL!);
   const schema = freshSchema();
   const trial = await createTrialRole(sql);
-  const started = await blankPostgres(sql, () => new Response("<html><body></body></html>"), {
-    port: 0,
-    schema,
-    root: "root-jit",
-    trialSql: trial.trialSql,
-  });
+  const started = await blankPostgres(sql, { port: 0, schema, root: "root-tried", trialSql: trial.trialSql });
   try {
-    await started.s.writeAsync(1, {
-      doc: "assemblies",
-      kind: "an-assembly",
-      fields: {
-        says: "What a trial is run with",
-        code: {
-          "run.migration.sql": `create table run_with (jit text check (jit = 'off'));
-            insert into run_with values (current_setting('jit'));`,
-        },
-      },
-    });
-    const { fails, tested } = await until(async () => {
+    await started.s.writeAsync(1, { doc: "assemblies", kind: "an-assembly", fields: { says, code } });
+    return await until(async () => {
       const [row] = (await sql.unsafe(`select tested, fails from "${schema}".catboat_assembly`)) as {
         tested: string | null;
         fails: number;
       }[];
       return row?.tested != null && row;
     });
-    expect([fails, tested]).toEqual([0, expect.stringContaining("It runs on a copy of the store")]);
   } finally {
     await started.stop();
     await dropSchema(sql, schema);
     await trial.cleanup();
     await sql.close();
   }
+}
+const RUNS = { fails: 0, tested: expect.stringContaining("It runs on a copy of the store") };
+
+pgTest("a trial's queries are run as they are, not compiled first, which takes Postgres a second each", async () => {
+  const code = {
+    "run.migration.sql": `create table run_with (jit text check (jit = 'off'));
+      insert into run_with values (current_setting('jit'));`,
+  };
+  expect(await tried("What a trial is run with", code)).toEqual(RUNS);
 });
+
+pgTest(
+  "an assembly's migrations run in the order of their names' letters, whatever the database's own order",
+  async () => {
+    // en_US.utf8 leaves a hyphen out of its order, and puts `box1` before `box-2`
+    const code = {
+      "box1.migration.sql": `insert into box values (1);`,
+      "box-2.migration.sql": `create table box (id integer);`,
+    };
+    expect(await tried("A box, and one thing in it", code)).toEqual(RUNS);
+  },
+);

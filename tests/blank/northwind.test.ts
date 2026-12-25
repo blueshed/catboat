@@ -35,7 +35,7 @@ test("Northwind is written through the door in one call, its scripts importing f
   expect(code["an-order.js"]).toContain(`import { day, money, stands, to } from "./fields.js";`);
   // a page's imports stay at the top, as a web component's are
   expect(code["home-page.js"]).toStartWith(
-    `import { define as _define } from "catboat/thing";\nimport"catboat/the-members";\nimport { mark } from "catboat/route";\nimport { adds } from "catboat/thing";\nimport { stands, to } from "./fields.js";\nimport { $, route } from "./route.js";\n`,
+    `import { define as _define } from "catboat/thing";\nimport"catboat/the-members";\nimport { mark } from "catboat/route";\nimport { adds } from "catboat/thing";\nimport { choices } from "./choices.js";\nimport"./an-order.js";\n`,
   );
   expect(await tried(await write(door))).toMatchObject({
     says,

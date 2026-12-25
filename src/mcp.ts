@@ -4,19 +4,12 @@ import type { BunRequest } from "bun";
 
 import { version } from "../package.json";
 import { every } from "./attrs.ts";
-import {
-  type Catboat,
-  orUnavailable,
-  secure,
-  unavailableResponse,
-  Unchanged,
-  type Who,
-  type Write,
-} from "./catboat.ts";
+import { type Catboat, secure, Unchanged, type Who, type Write } from "./catboat.ts";
 import compute from "./compute.md" with { type: "text" };
 import { pair, type Thing } from "./delta.ts";
 import skill from "./door.md" with { type: "text" };
 import { openKept, readBounded, type Store } from "./files.ts";
+import { whileUp } from "./page-routes.ts";
 import { FencedError } from "./snapshot.ts";
 import { RevokedError } from "./store.ts";
 
@@ -411,10 +404,9 @@ export function mcp(
     return fail(m.id, -32601, `no method called ${m.method}`, modern ? 404 : 200);
   }
 
-  return async function handle(req: BunRequest<"/mcp/:token">) {
-    if (req.method !== "POST")
-      return new Response("this door is POST alone", { status: 405, headers: { allow: "POST" } });
-    if (s.unavailable()) return unavailableResponse();
-    return answer(req).catch(orUnavailable);
-  };
+  return whileUp(s, async (req: BunRequest<"/mcp/:token">) =>
+    req.method === "POST"
+      ? answer(req)
+      : new Response("this door is POST alone", { status: 405, headers: { allow: "POST" } }),
+  );
 }

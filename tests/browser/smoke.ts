@@ -12,7 +12,6 @@ import { tmpdir } from "node:os";
 import { SQL } from "bun";
 import { folder } from "catboat/files";
 
-import page from "../../examples/blank/index.html";
 import { blank } from "../../examples/blank/server.ts";
 import { cafe } from "../../examples/cafe/server.ts";
 import { calendar } from "../../examples/calendar/server.ts";
@@ -359,14 +358,14 @@ async function testPreviewGoesNowhere(view: Bun.WebView, dir: string) {
 /** The same on PostgreSQL, where there is one (`POSTGRES_URL`): a draft's own table, doc and element are drawn in Preview, and
  * live once it is approved. In a schema of its own, and with a role of its own to try it as. */
 async function testPreviewOnPostgres(view: Bun.WebView, consoleErrors: string[], dir: string, url: string) {
-  const { blankPostgres } = await import("catboat/postgres");
+  const { blankPostgres } = await import("catboat/blank/postgres");
   const name = `cb_smoke_${crypto.randomUUID().slice(0, 8)}`;
   const sql = new SQL(url);
   await sql.unsafe(`create role "${name}" login password 'trial'`);
   const as = new URL(url);
   [as.username, as.password] = [name, "trial"];
   const trialSql = new SQL(as.href);
-  const started = await blankPostgres(sql, page, {
+  const started = await blankPostgres(sql, {
     port: 0,
     root: "foo",
     schema: name,
@@ -942,6 +941,50 @@ async function main() {
       "calendar",
       () => calendar(":memory:", 0, "foo", ""),
       async (v) => {
+        for (const width of [1280, 375]) {
+          await v.resize(width, 812);
+          await v.evaluate(`(() => {
+            const doc = document.getElementById("win");
+            const add = doc.add.bind(doc);
+            window.finishEarlierAdd = null;
+            doc.add = async (...args) => {
+              doc.add = add;
+              const no = await add(...args);
+              return new Promise((resolve) => { window.finishEarlierAdd = () => resolve(no); });
+            };
+          })()`);
+          await v.click("#new-event-btn");
+          await v.type(`Earlier event ${width}`);
+          await v.press("Enter");
+          await waitFor(
+            () => v.evaluate(`typeof window.finishEarlierAdd === "function"`),
+            "the earlier event to be stored, with its answer waiting",
+          );
+          await v.press("Escape");
+          await waitFor(
+            () => v.evaluate(`!document.getElementById("new-event-dialog").open`),
+            "the earlier dialog to close",
+          );
+          await v.click("#new-event-btn");
+          await v.type(`Next event ${width}`);
+          await v.evaluate(`window.finishEarlierAdd()`);
+          const draft = await v.evaluate<{ open: boolean; title: string }>(`({
+            open: document.getElementById("new-event-dialog").open,
+            title: document.querySelector('#add-event [name="title"]').value,
+          })`);
+          assert(
+            draft.open && draft.title === `Next event ${width}`,
+            `a late add erased the next event at ${width}px: ${JSON.stringify(draft)}`,
+          );
+          await v.click('#new-event-dialog button[form="add-event"]');
+          await waitFor(
+            () =>
+              v.evaluate(`!document.getElementById("new-event-dialog").open &&
+                Boolean(document.querySelector('an-event[data-title="Earlier event ${width}"]')) &&
+                Boolean(document.querySelector('an-event[data-title="Next event ${width}"]'))`),
+            "both events stored and the next dialog closed by its own answer",
+          );
+        }
         await addsInDialog(v, "#new-event-btn", "#new-event-dialog", "Tea", 'an-event[data-title="Tea"]');
 
         const checkView = async (stage: string) => {

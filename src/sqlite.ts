@@ -51,7 +51,7 @@ export function viewIn(db: Database, doc: string) {
 }
 
 /** Whose a link is, as it is kept. */
-export function whoIn(db: Database, kept: string, agent = false) {
+function whoIn(db: Database, kept: string, agent = false) {
   const found = db.query<{ who: Who }, [string, number, string]>(
     `select who from link where token = ? and (agent <> 0) = ? and who <> ?`,
   );
@@ -77,7 +77,7 @@ export function markAccountsIn(db: Database, now: number, maxAgeMs = DEFAULT_MAX
 }
 
 /** The accounts and sessions of a store on SQLite. */
-export function sqliteAuth(
+function sqliteAuth(
   getDb: () => Database,
   run: <T>(work: (db: Database) => T) => Promise<T>,
   secret?: string,
@@ -393,7 +393,7 @@ export function applyWithHooks(
 }
 
 /** One write through its doc's view. Only what the app itself refuses is answered so; anything else that fails is thrown. */
-export function executeWrite(db: Database, since: Touched, me: Who, msg: Write, its: Hooks): Outcome {
+function executeWrite(db: Database, since: Touched, me: Who, msg: Write, its: Hooks): Outcome {
   const view = viewIn(db, msg.doc);
   since.drain();
   let wrote = false;

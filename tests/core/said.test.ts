@@ -6,15 +6,15 @@ import { enter, leave } from "../dom.ts";
 
 beforeAll(() => {
   enter("http://localhost/");
-  document.body.innerHTML = `<p id="no" role="status"></p>`;
 });
 afterAll(leave);
 
 test("a refusal stays on the line until a write; a notice is said at the top, one at a time, until it has been seen", async () => {
   const { notice, say } = await import("catboat/said");
-  // where a notice is said is there before anything is, so what it says is heard
+  // where each is said is there before anything is, so what it says is heard, and "Not connected" has its line
   const at = document.getElementById("said")!;
-  expect([at.getAttribute("role"), at.textContent]).toEqual(["status", ""]);
+  for (const line of [document.getElementById("no")!, at])
+    expect([line.getAttribute("role"), line.textContent]).toEqual(["status", ""]);
 
   dispatchEvent(new CustomEvent("no", { detail: "somebody has that name" }));
   dispatchEvent(new CustomEvent("said", { detail: "Sam’s link is copied" }));

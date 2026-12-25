@@ -25,27 +25,20 @@ import assembly from "./assemblies.md" with { type: "text" };
 import rules from "./assemblies.rules.sql" with { type: "text" };
 import views from "./assemblies.sql" with { type: "text" };
 import tables from "./assemblies.tables.sql" with { type: "text" };
-import {
-  APPROVED_SINCE,
-  approves,
-  CODE_AT,
-  heard,
-  moduleRoutes,
-  PREVIEW_MINUTES,
-  PreviewExpired,
-  previewRefuses,
-  tryable,
-} from "./assembly-serve.ts";
-import { checkGuards, computes, findTwice, fit, liveSql, makeLive, runSteps } from "./assembly-sql.ts";
+import { PREVIEW_MINUTES, previewing, previewRefuses, SEEN, type Trying, WAITING } from "./assembly-preview.ts";
+import { approves, CODE_AT, moduleRoutes } from "./assembly-serve.ts";
+import { computes, findTwice, fit, forward, liveOn, makeLiveOn } from "./assembly-sql.ts";
 import { runTrial, runTrialStdin, type Task } from "./assembly-trial.ts";
 import { type Catboat, catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
 import { attachCompute, settle } from "./compute.ts";
 import { heldPass, pass } from "./files.ts";
+import { rowsIn } from "./in-write.ts";
 import type { Instructions, Preview } from "./mcp.ts";
 import { dropViews } from "./members.ts";
 import { has, migrations } from "./migrations.ts";
 import needs from "./needs.md" with { type: "text" };
-import { examples, toSetUp } from "./needs.ts";
+import { examples } from "./needs.ts";
+import { now } from "./step.ts";
 import type { SqliteDocStore } from "./store.ts";
 import { attachUndo, undoOptionsOf } from "./undo.ts";
 
@@ -103,7 +96,7 @@ function again(remake: Remake, on: Database) {
 
 /** An assembly made live on a copy of the store, as approving it would. */
 function apply(remake: Remake, on: Database, assembly: Who) {
-  makeLive(on, assembly);
+  makeLiveOn(on, assembly);
   made(remake, on, assembly);
 }
 
@@ -117,45 +110,13 @@ function made(remake: Remake, on: Database, assembly: Who, run: () => boolean | 
   try {
     on.transaction(() => {
       if (run() === false) return;
-      runSteps(on, assembly);
-      again(remake, on);
-      checkGuards(on);
+      forward(on, assembly, () => again(remake, on));
       // what its migrations changed of the cells is worked out in the same transaction, as a write's is
       if (has(on, "catboat_cell_dirty")) settle(on);
     })();
   } finally {
     on.run(`pragma foreign_keys = ${foreign_keys}`);
   }
-}
-
-/** A page's Preview: the assembly it tries, which draft of it on which version of the app, its copy of the store and the
- * app on it; the id an agent joins it by, the pass its frame reads by, and when that ends. */
-type Trying = {
-  id: string;
-  assembly: Who;
-  draft: number;
-  version: number;
-  on: Database;
-  t: Catboat;
-  pass: string;
-  expiresAt: number;
-};
-
-/** What an assembly needs of the member previewing it set up on their copy; one that can't be (a credential, or one
- * refused) is left as it is, to be said in Needs. */
-function setUp(t: Catboat, on: Database, me: Who, assembly: Who) {
-  const files = on
-    .query<{ name: string }, [Who]>(`select name from catboat_assembly_code where assembly = ?`)
-    .all(assembly);
-  for (const key of toSetUp(
-    t.read(me, "needs"),
-    files.map((f) => f.name),
-  ))
-    try {
-      t.write(me, { doc: "needs", kind: "a-need", key, fields: { use: "mine" } });
-    } catch {
-      // refused in the member's own terms, as it would be in Needs: the copy shows the rest
-    }
 }
 
 /** The app's version: how many assemblies have been approved. */
@@ -169,30 +130,54 @@ const keep = (s: Catboat, write: (on: Database) => unknown) =>
   (s.store as SqliteDocStore).mutate((on) => void write(on) as never);
 
 /** The Previews open: each page's copy of the store, with the assembly it tries made. */
-function previewing(s: Catboat, remake: Remake) {
-  const trying = new Map<Socket, Trying>();
-  /** Pages whose Preview ended before they shut it: the assembly it tried, and why. */
-  const ended = new Map<Socket, { assembly: Who; why: No }>();
-  function letGo(ws: Socket) {
-    trying.get(ws)?.on.close();
-    trying.delete(ws);
-    ended.delete(ws);
-  }
-  function end(ws: Socket, assembly: Who, why: No) {
-    letGo(ws);
-    ended.set(ws, { assembly, why });
-    return why;
-  }
-  /** Another is approved: what each shows is an app that is no longer. */
-  function endAll() {
-    for (const [ws, { assembly }] of trying) end(ws, assembly, new No(APPROVED_SINCE));
-  }
+function previewsOf(s: Catboat, remake: Remake) {
   const waiting = (assembly: Who) =>
-    s.db
-      .query<{ draft: number; tested: string | null; fails: number | null }, [Who]>(
-        `select draft, tested, fails from catboat_assembly where id = ? and approved is null`,
-      )
-      .get(assembly);
+    s.db.query<{ draft: number; tested: string | null; fails: number | null }, [Who]>(WAITING).get(assembly);
+
+  const { trying, ...its } = previewing<Trying & { on: Database }>({
+    waiting,
+    files: (assembly) =>
+      s.db
+        .query<{ name: string }, [Who]>(`select name from catboat_assembly_code where assembly = ?`)
+        .all(assembly)
+        .map((f) => f.name),
+    make({ id, ws, me, assembly, draft, relay, held }) {
+      const on = copy(s.db, remake);
+      try {
+        apply(remake, on, assembly);
+        const t = catboat(on, undefined, undefined, (told) => {
+          if (s.current(ws) === me) relay(told);
+        });
+        // a copy of an app with compute works its formulas out as the app does, and runs no source, showing the examples
+        // its needs give of what they bring; before undo, as the app has it, so what undo keeps of a write is the
+        // write worked out
+        if (computes(on)) attachCompute(t, examples);
+        if (has(on, "catboat_undo")) attachUndo(t, undoOptionsOf(s));
+        const { pass: opens, until } = pass(s, me, held, PREVIEW_MINUTES, t, "try");
+        return {
+          id,
+          assembly,
+          draft,
+          version: latest(s.db),
+          on,
+          t,
+          pass: opens,
+          expiresAt: until,
+        };
+      } catch (e) {
+        on.close();
+        throw e;
+      }
+    },
+    lasts: (at) => !!heldPass(s, at.pass, "try"),
+    drop: (at) => at.on.close(),
+    seen({ assembly, draft, version }, me) {
+      keep(s, (on) => rowsIn(on)(SEEN, assembly, me, draft, version)).catch((e) =>
+        console.error("recording preview seen failed:", e),
+      );
+    },
+    goes: () => !s.unavailable(),
+  });
 
   /** The copy an agent joins by its trial's id: only one still let in for the person who holds this very Preview. It is
    * never given the pass its frame reads by. */
@@ -214,91 +199,7 @@ function previewing(s: Catboat, remake: Remake) {
       return { t: active.t, refuses: previewRefuses };
     }
   };
-
-  /** The copy a page tries an assembly in: the one it has, or one made now. */
-  function copyFor(ws: Socket, assembly: Who, me: Who) {
-    const was = ended.get(ws);
-    if (was?.assembly === assembly) throw was.why;
-    const { draft } = tryable(waiting(assembly));
-    const had = trying.get(ws);
-    if (had && had.assembly === assembly && had.draft === draft) {
-      if (heldPass(s, had.pass, "try")) return had;
-      throw end(ws, assembly, new PreviewExpired());
-    }
-    letGo(ws);
-    const on = copy(s.db, remake);
-    try {
-      apply(remake, on, assembly);
-      const holds = () => trying.get(ws)?.on === on;
-      // every publish, a delayed one too, goes by the frame's own relay
-      const t = catboat(on, undefined, undefined, ({ who, ...thing }) => {
-        if (who === me && holds() && s.current(ws) === me) ws.send(JSON.stringify({ try: assembly, ...thing }));
-      });
-      // a copy of an app with compute works its formulas out as the app does, and runs no source, showing the examples
-      // its needs give of what they bring; before undo, as the app has it, so what undo keeps of a write is the
-      // write worked out
-      const compute = computes(on);
-      if (compute) attachCompute(t, examples);
-      if (has(on, "catboat_undo")) attachUndo(t, undoOptionsOf(s));
-      if (compute) setUp(t, on, me, assembly);
-      const active = {
-        id: crypto.randomUUID(),
-        assembly,
-        draft,
-        version: latest(s.db),
-        on,
-        t,
-        pass: pass(s, me, holds, PREVIEW_MINUTES, t, "try").pass,
-        expiresAt: Date.now() + PREVIEW_MINUTES * 60_000,
-      };
-      trying.set(ws, active);
-      return active;
-    } catch (e) {
-      on.close();
-      throw e;
-    }
-  }
-
-  /** Keep that a person has previewed it, on which of the app's versions: an approval asks it of one the app moved past. */
-  function seen({ assembly, draft, version }: Trying, me: Who) {
-    keep(s, (on) =>
-      on.run(
-        `insert or replace into catboat_assembly_seen (assembly, member, draft, version)
-         select ?1, ?2, ?3, ?4
-         where (select coalesce(max(version), 0) from catboat_assembly) = ?4
-           and exists (select 1 from catboat_assembly where id = ?1 and draft = ?3 and approved is null)`,
-        [assembly, me, draft, version],
-      ),
-    ).catch((e) => console.error("recording preview seen failed:", e));
-  }
-
-  /** What a page trying an assembly says, done in its copy of the store. */
-  function trial(ws: Socket, m: Record<string, unknown>, me: Who) {
-    if (m.shut) return letGo(ws);
-    const active = trying.get(ws);
-    if (m.seen) {
-      if (active && String(active.assembly) === String(m.try) && heldPass(s, active.pass, "try")) seen(active, me);
-      return;
-    }
-    const { open, close, tell, ...answer } = heard(ws, m);
-    try {
-      if (!answer.allowed()) return answer.opened();
-      const { t, pass, id, expiresAt } = copyFor(ws, m.try as Who, me);
-      if (close !== undefined) return t.close(me, [close]);
-      if (open !== undefined) {
-        tell({ pass, trial: id, expiresAt });
-        // told whole, in one, as the server tells a page
-        tell({ doc: open, things: t.open(me, open) });
-        return answer.opened();
-      }
-      if (active && active.id !== id) tell({ trial: id, expiresAt });
-      t.write(me, m as Write);
-      answer.done();
-    } catch (e) {
-      answer.refused(e);
-    }
-  }
-  return { endAll, letGo, lookup, trial };
+  return { ...its, lookup };
 }
 
 /** The app's SQL, and the assemblies' around it: their views before, what is live of their SQL after it (in the order
@@ -366,7 +267,7 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
   /** What is live of the assemblies' SQL, run at every start; or, while a trial's parts are taken (`tested`), a mark in
    * its place, which the trial puts what is live by then in. */
   let liveMark: string | undefined;
-  const live = (on: Database) => liveMark ?? liveSql(on);
+  const live = (on: Database) => liveMark ?? liveOn(on);
 
   /** Try an assembly on a copy of the store, as approving it would, and say what it did. */
   async function tested(on: Database, remake: Remake, assembly: Who) {
@@ -442,7 +343,7 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       const fault = findTwice(s.db);
       if (fault) console.warn(`catboat/assemblies: ${fault}`);
       const test = testing(s, remake);
-      const { endAll, letGo, lookup, trial } = previewing(s, remake);
+      const { endAll, letGo, lookup, trial } = previewsOf(s, remake);
       look = lookup;
       s.around((_me: Who, w: Write, run: () => void, on: Database) => {
         if (w.doc !== "assemblies" || w.kind !== "an-assembly") return run();
@@ -484,7 +385,7 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       s.hear({
         message(ws, m, me) {
           if (m.try != null) {
-            if (isPerson(me)) trial(ws, m, me);
+            if (isPerson(me)) now(trial(ws, m, me));
             else ws.send(JSON.stringify({ try: m.try, no: "an assembly is tried by a member" }));
             return true;
           }

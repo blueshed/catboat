@@ -90,6 +90,23 @@ test("a page whose shell isn't given once asks for it again, and doesn't keep it
   }
 });
 
+test("a page is filled on a server with a certificate of its own, whatever name that is for", async () => {
+  const named = (kind: string) => Bun.file(new URL(`tls/test-only.${kind}`, import.meta.url));
+  const secure = Bun.serve({
+    port: 0,
+    tls: { cert: named("pem"), key: named("key") },
+    routes: { ...s.page("/", shell), ...s.routes },
+    websocket: s.websocket,
+  });
+  try {
+    const page = await fetch(secure.url, { headers: { cookie: "link=foo" }, tls: { rejectUnauthorized: false } });
+    expect([page.status, secure.url.protocol]).toEqual([200, "https:"]);
+    expect(await page.text()).toContain(`name="Root list"`);
+  } finally {
+    await secure.stop(true);
+  }
+});
+
 test("a normal page ignores ?link=, while a carried page uses ?link= alone with no-referrer", async () => {
   // Normal page (`/`): ignores ?link=sam-token in both SSR and /live, sticking to cookie `foo`
   const normal = await fetch(`${at}/?link=sam-token`, { headers: { cookie: "link=foo" } });

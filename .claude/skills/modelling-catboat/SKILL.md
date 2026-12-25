@@ -122,7 +122,7 @@ story and the map are enough to build from: nothing comes between them and the S
   a yes.
 - Asked for something small and complete, build it. `says` tells them what you decided, and they approve it or not.
 
-In catboat's repository, the map is drawn by `docs/<app>/map.ts` (step 1 of the `catboat` skill,
+In catboat's repository, the map is drawn by `examples/<app>/map.ts` (step 1 of the `catboat` skill,
 `.claude/skills/catboat/SKILL.md`), the person approves it before anything is built, and the building instructions are
 that skill and its references. The story is tested there as each who, two members at once among them.
 

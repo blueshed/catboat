@@ -4,13 +4,11 @@
 // nothing. It ends when its row goes: signed out, its days past, its member removed, or their link replaced, which
 // signs them out everywhere. An account becomes a member's when their invitation, their own link, is opened before
 // they sign in.
-import type { Database } from "bun:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 
 import type { BunRequest } from "bun";
 
 import { type Provider, secure } from "./catboat.ts";
-import { sqliteAuth } from "./sqlite.ts";
 import type { DocStore } from "./store.ts";
 
 /** Who someone is by another's service: who says so (`https://accounts.google.com`) and its own name for them
@@ -46,20 +44,11 @@ export function sessionLimits({ days, hours = 8, idleMinutes = days == null ? 30
 
 /** The provider for a sign-in, its sessions kept in the store. The store is marked as one of accounts, so that a start
  * without `AUTH`, where a link alone would open it, is refused. */
-export function sessions(source: Database | DocStore, signIn: SignIn, opts: SessionOptions = {}): Provider {
-  const direct = !("auth" in source);
-  const auth = direct
-    ? sqliteAuth(
-        () => source,
-        (work) => Promise.resolve(source.transaction(() => work(source))()),
-      )
-    : source.auth;
+export function sessions({ auth }: DocStore, signIn: SignIn, opts: SessionOptions = {}): Provider {
   const { maxAgeMs, idleMs } = sessionLimits(opts);
   /** How far behind a session's last use may be: a page that writes often doesn't write its session as often. */
   const touchGrainMs = idleMs ? Math.min(MINUTE, idleMs / 2) : MINUTE;
   void auth.markAccounts(Date.now(), maxAgeMs, idleMs).catch((e) => console.error("failed to mark account mode:", e));
-  /** Tells catboat of a session begun or ended, where the store doesn't by itself: in a database given as it is. */
-  let notify: (() => void) | undefined;
   /** A session made, and last used, no later than these has ended. */
   const ended = (now: number) => [now - maxAgeMs, idleMs ? now - idleMs : -1] as const;
   const active = (session: string, tx?: unknown) => auth.findSession(hash(session), ...ended(Date.now()), tx);
@@ -90,7 +79,6 @@ export function sessions(source: Database | DocStore, signIn: SignIn, opts: Sess
     await auth.createSession(hash(session), sid, who, now, ...ended(now), hash(req.cookies.get("session") ?? ""));
     req.cookies.delete({ name: "invited", path: "/" });
     set(req, "session", session, maxAgeMs);
-    if (direct) notify?.();
     return new Response(null, { status: 302, headers: { location: "/" } });
   }
 
@@ -109,11 +97,7 @@ export function sessions(source: Database | DocStore, signIn: SignIn, opts: Sess
       const now = Date.now();
       return auth.touchSession(hash(session), now, now - touchGrainMs);
     },
-    out: async (session) => {
-      await auth.deleteSession(hash(session));
-      if (direct) notify?.();
-    },
-    attach: (fn) => void (notify = fn),
+    out: (session) => auth.deleteSession(hash(session)),
     routes: {
       ...routes,
       /** `/in/<link>`: a member's invitation, kept by this browser for an hour while they sign in. */

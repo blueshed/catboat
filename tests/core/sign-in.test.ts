@@ -72,8 +72,9 @@ function start() {
     insert into catboat_link (token, member, label) values (encrypt('second'), 2, null), (encrypt('helper'), 2, 'Helper');
     insert into list (id, name, maker) values (1, 'Shared', 1), (2, 'Private', 1);
     insert into share (list, member) values (1, 2)`);
-  const provider = sessions(db, standIn);
-  const s = catboat(db, "a key", provider);
+  const store = sqliteDocStore(db, { secret: "a key" });
+  const provider = sessions(store, standIn);
+  const s = catboat(store, "a key", provider);
   const server = Bun.serve({
     port: 0,
     routes: { ...s.page("/", () => new Response('<catboat-doc doc="lists"></catboat-doc>')), ...s.routes },
@@ -228,8 +229,9 @@ test("a sign-in begins at /sign-in", () => {
   const db = new Database(":memory:");
   fileTables(db);
   members(db, "", { migrations: { lists: sql }, root: "first" });
-  expect(() => sessions(db, { routes: () => ({}) })).toThrow("begins at /sign-in");
-  expect(() => sessions(db, { routes: () => null as never })).toThrow("begins at /sign-in");
+  const store = sqliteDocStore(db);
+  expect(() => sessions(store, { routes: () => ({}) })).toThrow("begins at /sign-in");
+  expect(() => sessions(store, { routes: () => null as never })).toThrow("begins at /sign-in");
 });
 
 test("AUTH names the sign-in: unset or links is a link, and a module makes one from the settings", () => {
@@ -493,8 +495,9 @@ function startGuestApp(catboatOpts: CatboatOptions = {}, filesOpts: { publicFile
     insert into guest_pass (id, token) values (1, encrypt('guest-one'));
     insert into list (id, name, maker) values (1, 'Shared', 1);
     insert into share (list, member) values (1, 2)`);
-  const provider = sessions(db, standIn);
-  const s = catboat(db, "a key", provider, undefined, catboatOpts);
+  const store = sqliteDocStore(db, { secret: "a key" });
+  const provider = sessions(store, standIn);
+  const s = catboat(store, "a key", provider, undefined, catboatOpts);
   const dir = `${tmpdir()}/catboat-guest-${crypto.randomUUID()}`;
   const server = Bun.serve({
     port: 0,

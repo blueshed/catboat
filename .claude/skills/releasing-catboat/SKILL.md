@@ -33,6 +33,9 @@ What a version is, its CHANGELOG, its tag, and the `feedback/` and `todo.jsonl` 
 - What the version holds has been reviewed (`reviewing-catboat`), and the review mended: a version is made after
   its review, not patched after it. Mends since the review are small and said in the CHANGELOG; anything larger
   waits for another review. If a review is still to come, say so, and wait.
+- No "no" stands (`reviewing-catboat`, The straight answer), in a review in `feedback/` or in the `note` of an open todo.
+  The todo doesn't settle it: the release waits until the work is written again and reviewed. Where one stands, say what
+  it is of, and wait. Only Peter can release with it standing, told so, and the CHANGELOG then says what was left.
 - What blank's door says has been read as it is served. If one of them changed since the last tag (`git diff v<last> -- …`),
   start blank on a store of its own in the scratchpad, ask its door for `read_instructions`, and read it whole as an agent with
   nothing else would: `src/door.md`, `src/assemblies.md` (and `.pg.md`), `src/compute.md`, `src/needs.md`, the

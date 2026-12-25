@@ -65,14 +65,19 @@ export async function sent(answer: Promise<string>, ...fields: Field[]) {
  * that says only spaces says nothing. */
 export function adds(form: HTMLFormElement, add: (says: Record<string, string>) => Promise<string>) {
   const dialog = form.closest("dialog");
-  dialog?.addEventListener("close", () => form.reset());
+  let closed = 0;
+  dialog?.addEventListener("close", () => {
+    closed++;
+    form.reset();
+  });
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const fields = fieldsOf(form);
     if (fields.some((f) => f.required && !f.value.trim())) return;
     const data = new FormData(form);
+    const when = closed;
     const answer = add(Object.fromEntries([...data.keys()].map((name) => [name, text(data, name).trim()])));
-    if (dialog) void answer.then((no) => no || dialog.close());
+    if (dialog) void answer.then((no) => no || when !== closed || dialog.close());
     else void sent(answer, ...fields.filter((f) => f.matches("input:not([type=checkbox]), textarea")));
   });
 }

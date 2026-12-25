@@ -8,7 +8,6 @@ import { join } from "node:path";
 
 import { folder } from "catboat/files";
 
-import page from "../../examples/blank/index.html";
 import { blank } from "../../examples/blank/server.ts";
 import type { Net } from "../../src/credentials.ts";
 import { spread } from "../dom.ts";
@@ -22,7 +21,7 @@ const dir = mkdtempSync(join(tmpdir(), "catboat-pg-needs-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 type Blank = Awaited<ReturnType<Awaited<ReturnType<typeof loadPg>>["blankPostgres"]>>;
-type Options = Partial<Parameters<Awaited<ReturnType<typeof loadPg>>["blankPostgres"]>[2]>;
+type Options = Partial<Parameters<Awaited<ReturnType<typeof loadPg>>["blankPostgres"]>[1]>;
 type Cell = { json: string | null; type: string | null; trouble: string | null; formula: string | null };
 
 const net: Net = {
@@ -31,7 +30,7 @@ const net: Net = {
 };
 const start = async (options: Options = {}) => {
   const { blankPostgres } = await loadPg();
-  return blankPostgres(sql, page, {
+  return blankPostgres(sql, {
     port: 0,
     schema: fresh(),
     root: ROOT,

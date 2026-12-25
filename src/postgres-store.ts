@@ -6,7 +6,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { SQL, TransactionSQL } from "bun";
 
 import { docKey } from "./open-doc.ts";
-import { applyPatch, deepEqual, PatchError } from "./patch.ts";
+import { applyPatch, deepEqual } from "./patch.ts";
 import { checkIdent, pastPg, qi } from "./postgres-sql.ts";
 import { sealer } from "./seal.ts";
 import type { Soon } from "./step.ts";
@@ -16,7 +16,8 @@ import {
   both,
   type DocStore,
   type DocViewPart,
-  No,
+  isAppRefusal,
+  isPassing,
   type Outcome,
   registerHooks,
   RevokedError,
@@ -148,22 +149,7 @@ const bindWho = (kind: ColKind, who: Who, col: string): { val: unknown; pred: st
 };
 
 type PgErr = { errno?: string; message: string; constraint?: string };
-const RAISED = "P0001";
 const CHECKED = "23514";
-
-/** True only for deliberate app refusals (`No`, `PatchError`, trigger `RAISE EXCEPTION`, or `CHECK` constraint). What else
- * goes wrong in a function has a code beside `raise exception`'s, as `P0002` where no row was found. */
-export function isPgAppRefusal(e: unknown): boolean {
-  const { errno } = e as PgErr;
-  return e instanceof No || e instanceof PatchError || errno === RAISED || errno === CHECKED;
-}
-
-/** Whether what went wrong is of the moment (a deadlock, a lock not had in time, a server stopping, a connection lost),
- * so it may go well the next time; anything else is wrong with what was asked. */
-export const isPassing = (e: unknown) => {
-  const { errno, code } = e as { errno?: string; code?: string };
-  return typeof errno === "string" ? /^(?:08|40|53|55|57|58)/.test(errno) : !!code?.startsWith("ERR_POSTGRES");
-};
 
 /** Human-readable refusal words for a Postgres app refusal. */
 export function pgRefusal(e: unknown): string {
@@ -796,7 +782,7 @@ export async function openPostgresDocStore(
         { skip },
       ));
     } catch (e) {
-      if (isPgAppRefusal(e)) return { no: pgRefusal(e) };
+      if (isAppRefusal(e)) return { no: pgRefusal(e) };
       throw e;
     }
     if (!tables.length) return { wrote: null };

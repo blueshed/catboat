@@ -22,7 +22,7 @@ to work out the stories and the docs for the map.
 Copy this, and tick each step as it passes:
 
 ```
-- [ ] 1 The map: docs/<app>/map.ts draws map.svg; the person approves it before anything is built
+- [ ] 1 The map: examples/<app>/map.ts draws map.svg; the person approves it before anything is built
 - [ ] 2 The query: tables with named checks; who sees what; a branch per doc; members
 - [ ] 3 The triggers: on their doc's view, guarded by kind; an insert checks the writer; `is not` for each field
 - [ ] 4 The story test: every rule and refusal, written as each who
@@ -41,8 +41,8 @@ passes. Handed over, it is reviewed (`reviewing-catboat`, its `diff` lens).
 **The map** (step 1) is one picture of the docs. Each is a box named as its route (`orders`, `order/<id>`), with
 its kinds, who reads it, who writes what, and the rules in a line each. Arrows show how one leads to another. The
 picture is the brief: what is built is what was drawn, and a change to the plan is a change to the picture first.
-Northwind's is `docs/northwind/map.ts` (`bun docs/northwind/map.ts` writes `docs/northwind/map.svg`). Its words
-are the rules' own: when a rule changes in the SQL, its line on the map changes too.
+It is kept beside the app: Northwind's is `examples/northwind/map.ts` (`bun examples/northwind/map.ts` writes
+`map.svg` beside it). Its words are the rules' own: when a rule changes in the SQL, its line on the map changes too.
 
 ## Reference
 

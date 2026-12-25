@@ -37,6 +37,7 @@ import { MAX_VALUE } from "./credentials.ts";
 import needsSql from "./needs.pg.sql" with { type: "text" };
 import { examples } from "./needs.ts";
 import { evalAppSql, type PgAppSql } from "./postgres-extras.ts";
+import { PG_SQL } from "./postgres-sql.ts";
 import { type PostgresDocStore, reading } from "./postgres-store.ts";
 import { seals } from "./seal.ts";
 import type { Json } from "./shinko/formula.ts";
@@ -430,7 +431,7 @@ export function postgresCompute(appSql: PgAppSql, secret: string, options: Compu
   return {
     sql: async (tx: TransactionSQL) => {
       const own = await evalAppSql(appSql, tx);
-      on ??= mayStart([own], await holdsAssemblies(tx), options);
+      on ??= mayStart([own], await holdsAssemblies(tx), options, PG_SQL);
       return on ? `${own}\n;\n${await computeSqlPg(tx)}` : own;
     },
     /** Whether it started: not beside an app with a doc of its own that compute says too, where it yields to it. */

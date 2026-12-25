@@ -8,8 +8,7 @@
 //
 // SQL given as a string, or as a function of the store, is run at every start: Blank's is, as an assembly may change it.
 import { Database } from "bun:sqlite";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { hostname } from "node:os";
+import { resolve } from "node:path";
 
 import { type Catboat, catboat, refuseLinkModeOnAccountStore } from "./catboat.ts";
 import { besides, compute as makeCompute, type ComputeOptions } from "./compute.ts";
@@ -30,7 +29,7 @@ export const ROOT = process.env.ROOT_TOKEN?.trim() || (dev ? "foo" : "");
 /** What links are sealed with in the store, if it is said: LINK_KEY. Unsaid, they are kept as they are. */
 export const SECRET = process.env.LINK_KEY ?? "";
 
-/** A store, opened as catboat keeps one: by one server at a time (`<file>.pid`), a row may not point at one that
+/** A store, opened as catboat keeps one: by one server at a time (`<file>.lock`), a row may not point at one that
  * isn't there, a rename checks every view (on a Mac as on Linux), and a file is written so that readers needn't
  * wait. */
 export function database(file: string) {
@@ -153,6 +152,9 @@ const answers = ({ remake, compute, audited, undone }: ReturnType<typeof surroun
   ...(undone && { undo: undone }),
 });
 
+/** What stops a process: SIGTERM (a deploy) and SIGINT (ctrl-c). */
+const SIGNALS = ["SIGTERM", "SIGINT"] as const;
+
 export type SnapshotAppOptions = AppOptions & {
   /** Snapshot store options (`storeKey`, `leaseKey`, `leaseTtlMs`, `onFence`, etc.). */
   snapshot?: SnapshotOptions;
@@ -238,51 +240,22 @@ export async function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
   };
 }
 
+/** The lock on each store this process has, kept where `bun --hot`, which reads this file again, leaves it. */
+const kept = globalThis as { catboatHolds?: Map<string, Database> };
+const holding = (kept.catboatHolds ??= new Map());
+
 /** Two servers on one store would each step it forward and sweep its files, and a write through one would never
- * reach the pages open on the other: so the store says which process has it, on which machine (`<file>.pid`), and
- * a second is refused while that one lives. One that has gone, or is another machine's (a container before this
- * one), is taken over. */
+ * reach the pages open on the other: so the first has it, by a lock that SQLite takes on `<file>.lock`, and a second is
+ * refused. The lock goes with its process, however that ends. */
 function held(file: string) {
-  const at = `${file}.pid`;
-  const [pid, host] = existsSync(at) ? readFileSync(at, "utf8").trim().split(" ") : [];
-  if (host === hostname() && Number(pid) !== process.pid && alive(Number(pid)))
-    throw new Error(`${file} is open in another server already (process ${pid}): stop it, or take away ${at}`);
-  const mine = `${process.pid} ${hostname()}\n`;
-  writeFileSync(at, mine);
-  holding.set(at, mine);
-  // a process that ends takes its own away, so none is left for a process given its number later, and
-  // one told to stop does too: each listened for once, however many stores it holds
-  if (!process.listeners("exit").includes(letGo)) process.on("exit", letGo);
-  for (const signal of SIGNALS) if (!process.listeners(signal).includes(stopped)) process.on(signal, stopped);
-}
-
-/** Each store's `.pid` this process holds, and what it wrote there. */
-const holding = new Map<string, string>();
-/** What stops a process: SIGTERM (a deploy, `bun --watch`) and SIGINT (ctrl-c). */
-const SIGNALS = ["SIGTERM", "SIGINT"] as const;
-/** Each `.pid` this process holds taken away, where it is still its own: one another process has written since is
- * left. */
-function letGo() {
-  for (const [at, mine] of holding) if (existsSync(at) && readFileSync(at, "utf8") === mine) rmSync(at);
-  holding.clear();
-}
-/** A process told to stop is ended by Bun without exiting, and nothing it would do as it exits is done: so it lets
- * its stores go as it is told. What follows is the app's, if it listens too: it may have its own to finish,
- * and exits when it has. If it doesn't, the signal is given again, unheard, and ends the process as it would have: as
- * one a signal ends, not one that exited well. */
-function stopped(signal: NodeJS.Signals) {
-  letGo();
-  if (process.listenerCount(signal) > 1) return;
-  for (const s of SIGNALS) process.off(s, stopped);
-  process.kill(process.pid, signal);
-}
-
-/** Whether a process lives: asked by a signal that does nothing (0). Not ours to signal is alive too. */
-function alive(pid: number) {
-  if (!(pid > 0)) return false;
+  const at = resolve(`${file}.lock`);
+  if (holding.has(at)) return;
+  const lock = new Database(at);
   try {
-    return process.kill(pid, 0);
-  } catch (e) {
-    return (e as { code?: string }).code === "EPERM";
+    lock.run(`begin immediate`);
+  } catch (cause) {
+    lock.close();
+    throw new Error(`${file} is open in another server already: stop that one first`, { cause });
   }
+  holding.set(at, lock);
 }

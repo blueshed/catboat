@@ -1,5 +1,5 @@
-// The map of Japan (card decks, day timelines, and interactive maps) on catboat.
-// `bun docs/japan/map.ts` writes docs/japan/map.svg beside it.
+// The map of Japan's docs on catboat: who reads and writes each, and its rules in a line. Placed by hand.
+// `bun examples/japan/map.ts` writes map.svg beside it. The app's own Map view is `components/japan-map.ts`.
 
 const W = 1180;
 const H = 640;
@@ -48,15 +48,16 @@ function doc(x: number, y: number, d: { route: string; is: string; kinds: string
 function arrow(x1: number, y1: number, x2: number, y2: number, label: string) {
   const L = 10;
   const hw = 5;
-  const dx = Math.sign(x2 - x1);
-  const dy = Math.sign(y2 - y1);
+  const long = Math.hypot(x2 - x1, y2 - y1);
+  const dx = (x2 - x1) / long;
+  const dy = (y2 - y1) / long;
   const bx = x2 - dx * L;
   const by = y2 - dy * L;
   out.push(`<line x1="${x1}" y1="${y1}" x2="${bx}" y2="${by}" class="link"/>`);
   const px = -dy * hw;
   const py = dx * hw;
   out.push(`<path d="M${x2} ${y2} L${bx + px} ${by + py} L${bx - px} ${by - py} z" class="linkhead"/>`);
-  text((x1 + x2) / 2, (y1 + y2) / 2 - 8, label, "linklabel", "middle");
+  text((x1 + x2) / 2, (y1 + y2) / 2 - 8, label, "linklabel", y1 === y2 ? "middle" : "end");
 }
 
 text(30, 38, "Japan — travel card decks, day timeline & live map on catboat", "title");
@@ -78,8 +79,7 @@ doc(30, 95, {
   rules: [
     "• everyone in sees and adds decks",
     "• stops, visited, mins & route km computed in SQL",
-    "• cover picks first card photo or uploaded file",
-    "• delete a deck removes all its cards",
+    "• cover is the first uploaded file, or first photo",
   ],
 });
 
@@ -92,10 +92,11 @@ doc(430, 95, {
     ["agent", "w"],
   ],
   rules: [
-    "• cards ordered chronologically, numbered seq 1..N",
+    "• planned cards numbered 1..N by day and time",
     "• end time computed from start + mins",
     "• opt=1 marks a backup option (off the route line)",
     "• QR opens read-only pocket link /deck?link=…",
+    "• deleting the deck removes its cards",
   ],
 });
 
@@ -107,14 +108,14 @@ doc(840, 95, {
   rules: [
     "• same Deck · Timeline · Map views, read-only",
     "• never sees path or member links",
-    "• updates live while people or Claude edit",
+    "• updates live while people or agents edit",
     "• writes refused cleanly (nothing changed)",
   ],
 });
 
 doc(30, 365, {
   route: "calendar",
-  is: "Whole-trip schedule across all decks, by day & time",
+  is: "Whole-trip schedule, by day & time",
   kinds: "a-plan",
   chips: [
     ["member", "w"],
@@ -145,16 +146,14 @@ doc(430, 365, {
 });
 
 doc(840, 365, {
-  route: "skill",
-  is: "Instructions served to AI agents at /mcp/<token>",
+  route: "instructions",
+  is: "What an agent is told of the trip at its door",
   kinds: "a-word",
-  chips: [["agent", "r"]],
-  rules: [
-    "• live list of decks so Claude knows what exists",
-    "• how to add decks & cards with lat, lng, timings",
-    "• photo URLs (https://) or uploaded files",
-    "• swap options in/out of a day's plan",
+  chips: [
+    ["member", "r"],
+    ["agent", "r"],
   ],
+  rules: ["• each deck as it is now: stops, options & km", "• japan.md after it: docs, fields, worked calls"],
 });
 
 arrow(300, 192, 430, 192, "open #/deck/<id>");
@@ -183,4 +182,4 @@ ${out.join("\n")}
 `;
 
 await Bun.write(new URL("./map.svg", import.meta.url), svg);
-console.log("Wrote docs/japan/map.svg");
+console.log("Wrote examples/japan/map.svg");

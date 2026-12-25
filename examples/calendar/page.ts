@@ -69,6 +69,7 @@ function draw() {
     event.toggleAttribute("new-day", dayOf(event.dataset.starts!) !== dayOf(before));
   });
 }
+// once for all that comes of a change
 new MutationObserver(draw).observe(win, { attributeFilter: ["rev"] });
 
 function entry(event: HTMLElement): Entry {

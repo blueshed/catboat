@@ -180,7 +180,7 @@ test("a thing taken away is let go: the doc keeps no hold on it, nor on what it 
 });
 
 test("places are put in the order SQLite puts them: none, then numbers, then words", () => {
-  const places = ["b", 10, null, "10", 9, "9", -1, "a", 2.5];
+  const places = ["b", 10, null, "10", 9, "9", -1, "a", 2.5, "\uE000", "\u{10000}", "😀", "é"];
   const db = new Database(":memory:");
   const sorted = db
     .query<{ value: unknown }, [string]>(`select value from json_each(?) order by value`)

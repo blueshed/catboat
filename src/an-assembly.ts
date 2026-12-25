@@ -481,7 +481,6 @@ export class AnAssembly extends Thing {
         `${stylesheetLinks()}<script type="importmap">${json}</script></head><body>` +
         `<catboat-doc id="code" doc="code"></catboat-doc>` +
         `<header class="shell"><catboat-doc id="undo" doc="undo"></catboat-doc><the-members id="shell-members" as="avatar"><catboat-doc id="members" doc="members"></catboat-doc></the-members></header>` +
-        `<p id="no" role="status"></p>` +
         `<script type="module" src="${escapeAttr(origin)}/_catboat/frame.js"></script></body></html>`,
     );
     this.#refill(page);

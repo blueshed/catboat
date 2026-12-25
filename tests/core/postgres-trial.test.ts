@@ -11,7 +11,6 @@ import { until } from "../until.ts";
 import { shown } from "./assemblies-harness.ts";
 
 const { sql, fresh, rows, trialRole } = onPostgres();
-const page = () => new Response("<html><body></body></html>");
 const ROOT = "root-trial";
 const JS = `export default class extends HTMLElement {}`;
 
@@ -76,7 +75,7 @@ pgTest("a draft's SQL is tried by a role that can do nothing else in the databas
   await sql.unsafe(`create schema "${theirs}"; create table "${theirs}".secret (words text)`);
   await sql.unsafe(`create function "${theirs}".tell() returns text security definer language sql as 'select 1::text'`);
   await sql.unsafe(`revoke all on function "${theirs}".tell() from public`);
-  const b = await blankPostgres(sql, page, { port: 0, schema, root: ROOT, trialSql });
+  const b = await blankPostgres(sql, { port: 0, schema, root: ROOT, trialSql });
   try {
     await b.s.writeAsync(1, draft({ "a.sql": "create view a_one as select 1 as n" }));
     expect((await tested(schema, 1)).fails).toBe(0);
@@ -116,7 +115,7 @@ pgTest(
     const { trialSql } = await trialRole();
     const [schema, theirs, later] = [fresh(), fresh(), fresh()];
     await sql.unsafe(`create schema "${theirs}"; create table "${theirs}".secret (words text)`);
-    const b = await blankPostgres(sql, page, { port: 0, schema, root: ROOT, trialSql });
+    const b = await blankPostgres(sql, { port: 0, schema, root: ROOT, trialSql });
     try {
       // plpgsql reads a function's body as it runs, so nothing but its text says where it would write
       const reads = (from: string) => ({
@@ -158,7 +157,7 @@ pgTest("what Postgres says of a failure is told without a value only a row holds
   const { blankPostgres } = await loadPg();
   const { trialSql } = await trialRole();
   const schema = fresh();
-  const b = await blankPostgres(sql, page, { port: 0, schema, root: ROOT, trialSql });
+  const b = await blankPostgres(sql, { port: 0, schema, root: ROOT, trialSql });
   const p = await owner(b);
   try {
     await sql.unsafe(`create table "${schema}".entry (words text)`);
@@ -194,7 +193,7 @@ pgTest("what Postgres says of a failure is told without a value only a row holds
 
 pgTest("an assembly named by no number is none", async () => {
   const { blankPostgres } = await loadPg();
-  const b = await blankPostgres(sql, page, { port: 0, schema: fresh(), root: ROOT });
+  const b = await blankPostgres(sql, { port: 0, schema: fresh(), root: ROOT });
   const p = await owner(b);
   try {
     p.send({ try: "mine", open: "members" });
@@ -223,7 +222,7 @@ pgTest("a Preview whose page has gone is taken away, and one page's are made in 
     copies++;
     await held;
   });
-  const b = await blankPostgres(slow, page, { port: 0, schema, root: ROOT });
+  const b = await blankPostgres(slow, { port: 0, schema, root: ROOT });
   try {
     await b.s.writeAsync(1, draft({ "a-one.js": JS }));
     expect((await tested(schema, 1)).fails).toBe(0);
@@ -265,7 +264,7 @@ pgTest("a Preview is any server's: its code, a file, and an agent that joins it"
     if (down && typeof how === "function") throw new Error("the copy can't be reached");
   });
   const start = (by: typeof sql) =>
-    blankPostgres(sql, page, { port: 0, schema, root: ROOT, trialSql: by, store: folder(dir) });
+    blankPostgres(sql, { port: 0, schema, root: ROOT, trialSql: by, store: folder(dir) });
   const a = await start(trialSql);
   const b = await start(failing);
   const p = await owner(a);
@@ -336,7 +335,7 @@ pgTest("a Preview is any server's: its code, a file, and an agent that joins it"
 pgTest("a Preview goes on as its page does, once the page's link is replaced", async () => {
   const { blankPostgres } = await loadPg();
   const schema = fresh();
-  const b = await blankPostgres(sql, page, { port: 0, schema, root: ROOT });
+  const b = await blankPostgres(sql, { port: 0, schema, root: ROOT });
   try {
     await b.s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
     const [bob] = await rows<{ member: number; token: string }>(
@@ -364,7 +363,7 @@ pgTest("a Preview goes on as its page does, once the page's link is replaced", a
 pgTest("a pass is gone with its page, and one that can't be taken away is said", async () => {
   const { blankPostgres } = await loadPg();
   const schema = fresh();
-  const b = await blankPostgres(sql, page, { port: 0, schema, root: ROOT });
+  const b = await blankPostgres(sql, { port: 0, schema, root: ROOT });
   const passes = async () => (await rows(`select 1 from "${schema}".catboat_pass`)).length;
   const error = spyOn(console, "error").mockImplementation(() => {});
   try {
@@ -392,7 +391,7 @@ pgTest("what a draft reads in Preview, and does as it is approved, is given a ti
   const { blankPostgres } = await loadPg();
   const { trialSql } = await trialRole();
   const schema = fresh();
-  const b = await blankPostgres(sql, page, { port: 0, schema, root: ROOT, trialSql, timeout: 500 });
+  const b = await blankPostgres(sql, { port: 0, schema, root: ROOT, trialSql, timeout: 500 });
   const p = await owner(b);
   const LONG = "(select count(*) from entry e, generate_series(1, e.n))";
   try {
@@ -420,7 +419,7 @@ pgTest("what a draft reads in Preview, and does as it is approved, is given a ti
 pgTest("a draft's scripts are read in a process of their own, given a time to end", async () => {
   const { blankPostgres } = await loadPg();
   const schema = fresh();
-  const b = await blankPostgres(sql, page, { port: 0, schema, root: ROOT, timeout: 1 });
+  const b = await blankPostgres(sql, { port: 0, schema, root: ROOT, timeout: 1 });
   try {
     await b.s.writeAsync(1, draft({ "a-one.js": JS }));
     expect((await tested(schema, 1)).tested).toBe("It fails on a copy of the store: it didn't end in 0.001 seconds");
@@ -432,7 +431,7 @@ pgTest("a draft's scripts are read in a process of their own, given a time to en
 pgTest("a draft another server left is tried by Postgres's clock, not this server's", async () => {
   const { blankPostgres } = await loadPg();
   const schema = fresh();
-  const first = await blankPostgres(sql, page, { port: 0, schema, root: ROOT });
+  const first = await blankPostgres(sql, { port: 0, schema, root: ROOT });
   await first.s.writeAsync(1, draft({ "a-one.js": JS }));
   await tested(schema, 1);
   await first.stop();
@@ -440,7 +439,7 @@ pgTest("a draft another server left is tried by Postgres's clock, not this serve
     trying_until = extract(epoch from now()) * 1000 - 1`);
   setSystemTime(new Date(Date.now() - 3_600_000)); // this server's is an hour behind
   try {
-    const b = await blankPostgres(sql, page, { port: 0, schema, root: ROOT });
+    const b = await blankPostgres(sql, { port: 0, schema, root: ROOT });
     try {
       expect((await tested(schema, 1)).fails).toBe(0);
     } finally {
@@ -456,7 +455,7 @@ pgTest(
   async () => {
     const { blankPostgres } = await loadPg();
     const { trialSql } = await trialRole();
-    const b = await blankPostgres(sql, page, { port: 0, schema: fresh(), root: ROOT, trialSql, trail: true });
+    const b = await blankPostgres(sql, { port: 0, schema: fresh(), root: ROOT, trialSql, trail: true });
     try {
       for (const [view, wants] of [
         [
@@ -483,7 +482,7 @@ pgTest(
 pgTest("the whole app an agent is shown is one, in PostgreSQL's SQL", async () => {
   const { blankPostgres, postgresAssemblies } = await loadPg();
   const { trialSql } = await trialRole();
-  const b = await blankPostgres(sql, page, { port: 0, schema: fresh(), root: ROOT, trialSql });
+  const b = await blankPostgres(sql, { port: 0, schema: fresh(), root: ROOT, trialSql });
   try {
     const { instructions } = postgresAssemblies.words;
     // it is said first which SQL is written here, and SQLite's isn't shown beside it
@@ -514,7 +513,7 @@ pgTest(
   async () => {
     const { blankPostgres } = await loadPg();
     const { trialSql } = await trialRole();
-    const b = await blankPostgres(sql, page, { port: 0, schema: fresh(), root: ROOT, trialSql });
+    const b = await blankPostgres(sql, { port: 0, schema: fresh(), root: ROOT, trialSql });
     const doc = (name: string) => `create view doc_${name} (who, doc, kind, key, fields) as
     select a.who, '${name}/' || a.member, 'a-note', to_jsonb(n.id), jsonb_build_object('words', n.words)
     from asks a join ${name} n on n.member = a.member;`;

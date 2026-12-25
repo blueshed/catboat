@@ -61,7 +61,8 @@ Set `LINK_KEY`, long and unguessable, and keep it where the database isn't. A co
 it.
 
 - `encrypt()` and `decrypt()` are SQL functions with or without a secret. With none, they give back what they are given. So
-  write them from the start, and a secret can be set later.
+  write them from the start, and a secret can be set later. They are catboat's: another program (`sqlite3`) can't read a
+  migration's view that says one.
 - The first start with a secret encrypts every link that the `link` view says, in its own table: the members', and the app's.
   From then on, a link written to one of those tables without `encrypt` is refused.
 - Once set it is needed at every start, and can't be changed: a start without it, or with another, stops and says so.

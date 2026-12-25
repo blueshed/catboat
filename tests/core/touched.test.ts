@@ -6,7 +6,7 @@ import { expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import { catboat, Unchanged } from "catboat";
+import { catboat, No, Unchanged } from "catboat";
 import { fileTables } from "catboat/files";
 import { members } from "catboat/members";
 
@@ -122,8 +122,8 @@ test("after many writes, of every kind and by every hand, no doc anyone has open
   for (let n = 0; n < 300; n++) {
     try {
       writes[random(writes.length)]!();
-    } catch {
-      // refused, or nothing changed: as a page's write may be
+    } catch (error) {
+      expect(error instanceof No || error instanceof Unchanged).toBe(true);
     }
     expect(behind(db, s)).toEqual([]);
   }

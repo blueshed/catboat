@@ -114,12 +114,7 @@ export async function postgresApp(
   };
 }
 
-export {
-  blankPostgres,
-  type BlankPostgresOptions,
-  postgresAssemblies,
-  type PostgresAssembliesOptions,
-} from "./postgres-assemblies.ts";
+export { postgresAssemblies, type PostgresAssembliesOptions } from "./postgres-assemblies.ts";
 export { postgresFiles, postgresFileTables, postgresTrail, postgresUndo } from "./postgres-extras.ts";
 export { postgresMembers, type PostgresMembersOptions } from "./postgres-members.ts";
 export { sqliteToPostgres, type SqliteToPostgresOptions, type SqliteToPostgresResult } from "./postgres-migrate.ts";

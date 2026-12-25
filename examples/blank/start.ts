@@ -5,10 +5,9 @@
 // it does (`S3_BUCKET` and its `S3_*`), by `Bun.s3`; or in that Google bucket.
 import { SQL } from "bun";
 import { dev, ROOT } from "catboat/app";
-import type { BlankPostgresOptions } from "catboat/postgres";
 import { gcsFileStore, gcsObjectStore } from "catboat/snapshot";
 
-import page from "./index.html";
+import type { BlankPostgresOptions } from "./postgres.ts";
 import { blank, blankSnapshot, defaultDir, defaultStore } from "./server.ts";
 
 /** Start it, its store and files in `dir` unless its settings say where. It says its address; on your own machine, the
@@ -23,13 +22,7 @@ export async function start(dir = defaultDir()) {
   const store =
     bucket && !said("S3_BUCKET") ? gcsFileStore({ bucket, prefix: `${prefix}files/` }) : defaultStore(process.env, dir);
   const { server, writer } = postgres
-    ? await onPostgres(postgres, said("POSTGRES_TRIAL_URL"), {
-        root: ROOT,
-        secret: process.env.LINK_KEY ?? "",
-        store,
-        schema: said("POSTGRES_SCHEMA") ?? "public",
-        fresh: dev,
-      })
+    ? await onPostgres(postgres, said("POSTGRES_TRIAL_URL"), { store, schema: said("POSTGRES_SCHEMA") })
     : bucket
       ? await blankSnapshot(gcsObjectStore({ bucket, prefix: `${prefix}store/` }), { store })
       : blank(file ?? `${dir}/blank.sqlite`, { store });
@@ -40,9 +33,9 @@ export async function start(dir = defaultDir()) {
 
 /** On PostgreSQL, a draft tried by `trial`'s role: told to stop, it stops, and lets its connections go. */
 async function onPostgres(url: string, trial: string | undefined, options: BlankPostgresOptions) {
-  const { blankPostgres } = await import("catboat/postgres");
+  const { blankPostgres } = await import("./postgres.ts");
   const [sql, trialSql] = [new SQL(url), trial ? new SQL(trial) : undefined];
-  const started = await blankPostgres(sql, page, { ...options, trialSql });
+  const started = await blankPostgres(sql, { ...options, trialSql });
   for (const signal of ["SIGINT", "SIGTERM"] as const)
     process.once(signal, () => {
       void started

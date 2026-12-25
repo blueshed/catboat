@@ -7,9 +7,9 @@ import type { Database } from "bun:sqlite";
 import rules from "./members.rules.sql" with { type: "text" };
 import views from "./members.sql" with { type: "text" };
 import tables from "./members.tables.sql" with { type: "text" };
-import { has, migrations } from "./migrations.ts";
+import { has, hasRun, migrations } from "./migrations.ts";
 import { checkLink, plain, SEALED_BUT_NO_KEY, sealedWithAnother, seals } from "./seal.ts";
-import { leaves } from "./sql.ts";
+import { leaves, without } from "./sql.ts";
 
 export type Options = {
   /** What links are encrypted with, if they are (`LINK_KEY`): as `catboat(db, secret)` is told. */
@@ -101,8 +101,8 @@ function checkSealed(on: Database, sealed: boolean) {
   if (lost) throw new Error(sealedWithAnother(lost));
 }
 
-/** Enforce encryption on every table whose `token` column is exposed by `link`, using temp triggers so unencrypted
- * databases stay plain SQLite with no custom functions in `sqlite_master`. */
+/** Enforce encryption on every table whose `token` column is exposed by `link`, using temp triggers, so none is
+ * kept in the store. */
 export function enforceEncrypted(on: Database) {
   for (const { name } of on
     .query<{ name: string }, []>(
@@ -238,29 +238,38 @@ export function members(db: Database, sql: SQL, { secret, root, owner = {}, migr
   const shared = computed ? views : views.replace(/^.*-- compute's$/m, "");
   // its who, as `asks` says it, found without reading every member (as `catboat_link_agent` finds an agent's)
   if (computed) db.run(`create index if not exists catboat_member_compute on member ('compute/' || id)`);
-  // Run as written, `encrypt` and `decrypt` in it, as a secret may be said later. The first is made on a clear store: one
-  // whose SQL was run at every start has these views and triggers already.
-  for (const [i, [name, text]] of Object.entries(once).entries())
-    step(name, () => {
-      if (!i) dropViews(db);
-      db.run(text);
-    });
-  const stay = leaves(Object.values(once));
   const app = typeof sql === "string" ? () => sql : sql;
   const appSql = (on: Database) => said_(app(on));
+  // every view and trigger but a migration's is made again by the SQL that says it, so one no longer said (an
+  // assembly taken back) is gone, and nothing it made is left behind. Tables are never dropped: what they
+  // hold stays. Then the members' own, the app's, and the members' rules (including default `link` and `doc_members`)
+  const make = (on: Database, between = false) => {
+    const ran = Object.entries(once).filter(([name]) => hasRun(on, name));
+    const stay = leaves(ran.map(([, text]) => text));
+    dropViews(on, stay);
+    on.run(said_(shared));
+    const own = appSql(on);
+    // an app may have no doc of its own: who's in, and what else is said around it, are enough
+    if (own.trim()) on.run(between ? without(own, stay) : own);
+    on.run(said_(rules));
+    return stay;
+  };
+  // Each is run on what those before it left, on a new store as on an old one: with catboat's views, which theirs read, but
+  // for `docs`, which reads each doc a migration may drop, those it says itself (a `link` or `doc_members` of its own), and
+  // those an earlier one says that a later one takes away (`doc_cells`, renamed so that the app may have compute). It is run
+  // as written, `encrypt` and `decrypt` in it, as a secret may be said later.
+  for (const [name, text] of Object.entries(once))
+    step(name, () => {
+      const stay = make(db, true);
+      for (const own of leaves([text]))
+        if (!stay.has(own)) db.run(`drop view if exists "${own.replaceAll('"', '""')}"`);
+      db.run(text);
+    });
   const remake = Object.assign(
     (on: Database) =>
       on.transaction(() => {
-        // every view and trigger but a migration's is made again by the SQL that says it, so one no longer said (an
-        // assembly taken back) is gone, and nothing it made is left behind. Tables are never dropped: what they
-        // hold stays. Then the members' own, the app's, the members' rules (including default `link` and
-        // `doc_members`), `docs` of every doc's view, and encryption guards where encrypted
-        dropViews(on, stay);
-        on.run(said_(shared));
-        const own = appSql(on);
-        // an app may have no doc of its own: who's in, and what else is said around it, are enough
-        if (own.trim()) on.run(own);
-        on.run(said_(rules));
+        make(on);
+        // and `docs` of every doc's view, and encryption guards where encrypted
         docs(on);
         checkLink(on);
         enforceEncrypted(on);

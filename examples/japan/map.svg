@@ -28,8 +28,7 @@
 <text x="126.4" y="190" class="chip" style="fill: #fff" text-anchor="middle">agent</text>
 <text x="42" y="217" class="rule" text-anchor="start">• everyone in sees and adds decks</text>
 <text x="42" y="233" class="rule" text-anchor="start">• stops, visited, mins &amp; route km computed in SQL</text>
-<text x="42" y="249" class="rule" text-anchor="start">• cover picks first card photo or uploaded file</text>
-<text x="42" y="265" class="rule" text-anchor="start">• delete a deck removes all its cards</text>
+<text x="42" y="249" class="rule" text-anchor="start">• cover is the first uploaded file, or first photo</text>
 <rect x="430" y="95" width="270" height="195" rx="8" class="box"/>
 <path d="M430 103 a8 8 0 0 1 8 -8 h254 a8 8 0 0 1 8 8 v22 h-270 z" class="head"/>
 <text x="442" y="115" class="route" text-anchor="start">deck/&lt;id&gt;</text>
@@ -39,10 +38,11 @@
 <text x="469.2" y="190" class="chip" style="fill: #fff" text-anchor="middle">member</text>
 <rect x="502.4" y="177" width="48" height="18" rx="9" fill="#5f6670" stroke="#5f6670" stroke-width="1.5"/>
 <text x="526.4" y="190" class="chip" style="fill: #fff" text-anchor="middle">agent</text>
-<text x="442" y="217" class="rule" text-anchor="start">• cards ordered chronologically, numbered seq 1..N</text>
+<text x="442" y="217" class="rule" text-anchor="start">• planned cards numbered 1..N by day and time</text>
 <text x="442" y="233" class="rule" text-anchor="start">• end time computed from start + mins</text>
 <text x="442" y="249" class="rule" text-anchor="start">• opt=1 marks a backup option (off the route line)</text>
 <text x="442" y="265" class="rule" text-anchor="start">• QR opens read-only pocket link /deck?link=…</text>
+<text x="442" y="281" class="rule" text-anchor="start">• deleting the deck removes its cards</text>
 <rect x="840" y="95" width="270" height="195" rx="8" class="box"/>
 <path d="M840 103 a8 8 0 0 1 8 -8 h254 a8 8 0 0 1 8 8 v22 h-270 z" class="head"/>
 <text x="852" y="115" class="route" text-anchor="start">/deck?link=…</text>
@@ -52,12 +52,12 @@
 <text x="895.2" y="190" class="chip" style="fill: #7b3fc4" text-anchor="middle">pocket link</text>
 <text x="852" y="217" class="rule" text-anchor="start">• same Deck · Timeline · Map views, read-only</text>
 <text x="852" y="233" class="rule" text-anchor="start">• never sees path or member links</text>
-<text x="852" y="249" class="rule" text-anchor="start">• updates live while people or Claude edit</text>
+<text x="852" y="249" class="rule" text-anchor="start">• updates live while people or agents edit</text>
 <text x="852" y="265" class="rule" text-anchor="start">• writes refused cleanly (nothing changed)</text>
 <rect x="30" y="365" width="270" height="195" rx="8" class="box"/>
 <path d="M30 373 a8 8 0 0 1 8 -8 h254 a8 8 0 0 1 8 8 v22 h-270 z" class="head"/>
 <text x="42" y="385" class="route" text-anchor="start">calendar</text>
-<text x="42" y="413" class="is" text-anchor="start">Whole-trip schedule across all decks, by day &amp; time</text>
+<text x="42" y="413" class="is" text-anchor="start">Whole-trip schedule, by day &amp; time</text>
 <text x="42" y="433" class="kinds" text-anchor="start">a-plan</text>
 <rect x="42" y="447" width="54.400000000000006" height="18" rx="9" fill="#2e7d32" stroke="#2e7d32" stroke-width="1.5"/>
 <text x="69.2" y="460" class="chip" style="fill: #fff" text-anchor="middle">member</text>
@@ -82,22 +82,22 @@
 <text x="442" y="535" class="rule" text-anchor="start">• member removal hands decks to inviter</text>
 <rect x="840" y="365" width="270" height="195" rx="8" class="box"/>
 <path d="M840 373 a8 8 0 0 1 8 -8 h254 a8 8 0 0 1 8 8 v22 h-270 z" class="head"/>
-<text x="852" y="385" class="route" text-anchor="start">skill</text>
-<text x="852" y="413" class="is" text-anchor="start">Instructions served to AI agents at /mcp/&lt;token&gt;</text>
+<text x="852" y="385" class="route" text-anchor="start">instructions</text>
+<text x="852" y="413" class="is" text-anchor="start">What an agent is told of the trip at its door</text>
 <text x="852" y="433" class="kinds" text-anchor="start">a-word</text>
-<rect x="852" y="447" width="48" height="18" rx="9" fill="#fff" stroke="#5f6670" stroke-width="1.5"/>
-<text x="876" y="460" class="chip" style="fill: #5f6670" text-anchor="middle">agent</text>
-<text x="852" y="487" class="rule" text-anchor="start">• live list of decks so Claude knows what exists</text>
-<text x="852" y="503" class="rule" text-anchor="start">• how to add decks &amp; cards with lat, lng, timings</text>
-<text x="852" y="519" class="rule" text-anchor="start">• photo URLs (https://) or uploaded files</text>
-<text x="852" y="535" class="rule" text-anchor="start">• swap options in/out of a day's plan</text>
+<rect x="852" y="447" width="54.400000000000006" height="18" rx="9" fill="#fff" stroke="#2e7d32" stroke-width="1.5"/>
+<text x="879.2" y="460" class="chip" style="fill: #2e7d32" text-anchor="middle">member</text>
+<rect x="912.4" y="447" width="48" height="18" rx="9" fill="#fff" stroke="#5f6670" stroke-width="1.5"/>
+<text x="936.4" y="460" class="chip" style="fill: #5f6670" text-anchor="middle">agent</text>
+<text x="852" y="487" class="rule" text-anchor="start">• each deck as it is now: stops, options &amp; km</text>
+<text x="852" y="503" class="rule" text-anchor="start">• japan.md after it: docs, fields, worked calls</text>
 <line x1="300" y1="192" x2="420" y2="192" class="link"/>
 <path d="M430 192 L420 197 L420 187 z" class="linkhead"/>
 <text x="365" y="184" class="linklabel" text-anchor="middle">open #/deck/&lt;id&gt;</text>
 <line x1="700" y1="192" x2="830" y2="192" class="link"/>
 <path d="M840 192 L830 197 L830 187 z" class="linkhead"/>
 <text x="770" y="184" class="linklabel" text-anchor="middle">QR / pocket link</text>
-<line x1="165" y1="365" x2="420" y2="270" class="link"/>
-<path d="M430 260 L425 275 L415 265 z" class="linkhead"/>
-<text x="297.5" y="304.5" class="linklabel" text-anchor="middle">jump to deck</text>
+<line x1="165" y1="365" x2="420.7031849953455" y2="263.6836436810895" class="link"/>
+<path d="M430 260 L422.54500683589026 268.33205118341675 L418.86136315480076 259.03523617876226 z" class="linkhead"/>
+<text x="297.5" y="304.5" class="linklabel" text-anchor="end">jump to deck</text>
 </svg>

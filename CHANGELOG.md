@@ -33,6 +33,11 @@ What changed, and may need something of you:
   columns (`token`, `who`, `agent`) before a start or an approval, as nobody would get in without them.
 - **Breaking:** a store (`catboat/store`) no longer has `who`, `list`, `read` and `write` of its own. `catboat(store)` answers
   all four, on any store: `whoAsync`, `listAsync`, `readAsync` and `writeAsync`. `mutate` and `watch` are as they were.
+  `whoIn`, `executeWrite` and `sqliteAuth` are no longer given.
+- **Breaking:** `sessions(store, …)` (`catboat/sign-in`) takes a store, `sqliteDocStore(db, …)`, and no longer a database. A
+  provider of your own has no `attach`.
+- **The server that has a store holds a lock on `<file>.lock`**, where it wrote `<file>.pid`. Leave the `.lock` where it is; a
+  `.pid` left beside a store may be thrown away.
 - **Breaking:** `trail(…)` has no `sweep` or `sweepAsync`, as the trail trims itself, and `undo(…)` no `undo`, `redo`,
   `undoAsync` or `redoAsync`: a step is a write, `s.write(me, { doc: "undo", kind: "the-undo", fields: { step: "undo" } })`.
 - **Breaking:** `catboat()` answers `whoOfAsync`, `holdsAsync` and `calledAsync` alone, on any store, and not `whoOf`, `holds`
@@ -53,6 +58,12 @@ What changed, and may need something of you:
 
 ### Each change
 
+- **Review 106 of `examples/assemblies/` holds the release (todos 492–503).** The Lists assembly cuts off its Share
+  dialog. A change to the file picker breaks both Aisles and Due Dates. The writers need to preserve the rest of the
+  app as it grows. The review also records how the pages interfere with one another and where they get a wrong answer.
+- **Review 107 of the library and the other examples (504–507)** says yes to the trail and the six examples, and no to undo and
+  to how an assembly goes live, each for one rule still said more than once. It also found a day that Japan keeps and can't
+  draw.
 - **The examples are small apps, each rule in them said once (`examples/`):**
   - Each has one migration, a `server.ts` that ends in `Bun.serve` with its routes, and a page of its own.
   - **A form that adds something is `adds(form, add)` (`catboat/thing`)**: it asks for what the form holds, empties it once it
@@ -62,7 +73,18 @@ What changed, and may need something of you:
   - **A page of Calendar's agenda is one position**, `page` and `next_page`, where it was five fields. Filtering to a
     calendar that isn't shared with someone shows them nothing, where it was refused.
   - **The café says in one place why an order can't be changed**, and an order's label and status may be changed together.
+- **Lists has a README (`examples/lists/README.md`)**: try it as two people, follow one tick from the page to the SQL and back,
+  and where to change what.
 - **Mended:**
+  - **Text sort values keep SQLite's binary order (`src/store.ts`; review 105 addendum)**: characters outside the basic
+    multilingual plane could put an opened doc and its later moves in a different order from SQL. Tests compare the actual
+    published DOM with SQL, independently check nested delivery to two readers after 600 writes, and reject unexpected
+    errors in the existing randomized invalidation test.
+  - **A late answer to an add leaves a reopened dialog alone (`src/thing.ts`; review 105)**: after closing a dialog and
+    starting the next entry, the earlier write's success could close it again and erase the new draft. The shared form
+    helper now closes only the opening that submitted it, checked in Calendar with real clicks and keys at desk and phone sizes.
+  - **A page is filled on a server with a certificate of its own (`src/catboat.ts`)**, where it answered 503: the server asks
+    itself for its bundled page, and refused its own certificate.
   - **A formula that read everyone's cells at a path could be given one shared with someone else alone (`src/compute.ts`)**,
     where a cell stood below one it was shared.
   - **A cell with `__proto__` in its name wrote to the server's own objects (`src/compute.ts`).**
@@ -76,6 +98,7 @@ What changed, and may need something of you:
   - **A write is refused where the bucket refuses the app's token (`src/snapshot.ts`)**, and a file is recorded before its bytes
     are kept (`src/files.ts`), so none is kept that nothing knows of.
 - **What was written twice is written once:**
+  - **A doc's text is parsed as it is read (`src/open-doc.ts`)**, where each of the five that used it parsed it.
   - **A step that asks the store (`src/step.ts`)** was one for SQLite and one for PostgreSQL, and is one generator, run at once
     or awaited.
   - **An assembly's trial, approval and Preview's words** are the same code on both databases (`src/assembly-trial.ts`,
@@ -93,9 +116,53 @@ What changed, and may need something of you:
   for the next to be typed.
 - **The guide, the spec, the skills and the door's words are shorter, and checked against the code**: the guide is a third of
   its length, as it says how catboat behaves and leaves how to build an app to the skill.
+- **Examples and modules are reviewed whole, and a "no" holds a release (`CLAUDE.md`,
+  `.claude/skills/{reviewing,releasing}-catboat/SKILL.md`; why is in `docs/archive/exemplary.md`):** a review
+  reads the finished code before its diff and its history, the examples as well as the library, and says whether it is fit
+  to publish as an example of how to write software. A "no" waits for the work to be written again and reviewed, where a
+  todo was enough. The first is of undo (488), written once for SQLite and again for PostgreSQL.
+- **An app's map is beside the app (`examples/{japan,northwind}/map.ts`, the `catboat` and `modelling-catboat` skills)**:
+  the two were in `docs/`, away from the SQL they draw, and Japan's was behind it. It draws `instructions`, which members
+  read too, where it drew `skill`, a doc that is retired; and a deck is deleted from `deck/<id>`, not from `decks`.
+  Northwind's was still the plan it was built from: it draws the app as it is, `employees` and `instructions` with the rest.
 - **Blank leads to an app's pages where it has none at the address opened (`examples/blank/page.ts`)**: an app whose only
   page is at `/harbour` left `/`, the address Blank says as it starts, empty.
-- **Mend reviews 102 and 103 (`feedback/archive/102-ee1182f.md`, `feedback/103-ee1182f.md`; todos 464, 465, 469–473):**
+- **A later migration runs on a new store as on an old one (490; `src/members.ts`, `src/assembly-sql.ts`,
+  `src/postgres-assemblies.ts`)**: each is run on what those before it left. A second migration that renamed a table or a
+  column, or dropped one, stopped a new store from starting. One that dropped a doc's view to change its table was refused
+  on a store that had run the first, and in an assembly. And an app couldn't say its own `link` or `doc_members` later.
+- **Mend review 104 (`feedback/archive/104-06be716.md`; todos 474–487):**
+  - **PostgreSQL's SQL is read as PostgreSQL's (F1, F2; 482, 483; `src/sql.ts`, `src/compute.ts`)**: a `.sql` file could make
+    a table behind a trigger that named a column `begin`, and an app whose SQL quoted in dollars couldn't start with compute.
+  - **Of servers started at once on one store, one has it (F3, 484; `src/app.ts`)**: SQLite holds the lock, and it goes with
+    its process. Two could each find the other, and neither start.
+  - **What a migration keeps of `encrypt` and `decrypt` is said (F4, 485)**: they stay in it, so that a secret may be said
+    later, and a program without catboat can't read a view that has them. The comments said otherwise.
+  - **The café's order status is refused in words (F5, 486)**, the same on both databases.
+  - **The guide and the skills match the code (F6, 487).** Calendar still draws once for all that comes of a change, where
+    `changed` would have it draw three times.
+  - **Blank on PostgreSQL is Blank's (D1, 474; `catboat/blank/postgres`)**, and no longer in `catboat/postgres`.
+  - **There is one way to sign in to a store (D2, 475)**, and one way to sweep each hour (D4, 477).
+  - **`catboat/said` makes the line a refusal is said on (D5, 478)**, as a page loads, where each page wrote `<p id="no">`. One
+    that has its own keeps it.
+  - **Less in the examples (D3, D6, D7; 476, 479, 480)**: Blank makes no files' tables, four `sql.d.ts` files are gone, and a
+    page of Northwind's loads the components it draws. Left: `files` takes a store or its options, as examples use both;
+    `examples/dragging.ts` is a file of its own; and Blank's import map is written out, as its page is a plain file.
+  - **What no one imports isn't exported (D8, 481)**, but the types of options an app is given.
+  - **Undo, the trail and the rules of assemblies are written once for both databases (D9, 488).** Each had them twice, and a
+    rule was changed in two places. Undo is in `src/undo.ts`, the trail in `src/trail.ts`, how an assembly goes live in
+    `src/assembly-sql.ts`, and a page's Preview in `src/assembly-preview.ts`. Each database still copies a store and tries
+    an assembly in its own way. Compute was written once already. 488 stays open for one rule of undo and one of approving
+    (504, 505).
+  - **An assembly's files run in the same order on both databases (491)**: by the letters of their names. PostgreSQL went by
+    its own order, which may put `box1` before `box-2`.
+  - **Two files that held several jobs are split (D10, 489).** `src/page-routes.ts` has an app's pages, the link in and the
+    way out, which were in `src/catboat.ts`. PostgreSQL's assemblies have a file for their SQL, for a trial and for a
+    Preview, beside what serves them.
+  - **Every route says 503 where the store can't be reached**, by one rule (`whileUp`). `/in/<link>` and the routes of an
+    app's modules failed with an error where it was lost as it was asked. `orUnavailable` and `unavailableResponse` are no
+    longer exported from `catboat`.
+- **Mend reviews 102 and 103 (`feedback/archive/102-ee1182f.md`, `feedback/archive/103-ee1182f.md`; todos 464, 465, 469–473):**
   - **A bag and a doc source keep up with what changes many times very quickly (464; `src/compute.ts`, `src/sources.ts`)**,
     where they stopped, saying they fed themselves. One that does feed itself still stops.
   - **A post's answer is kept though its entry is changed as it comes (465; `src/sources.ts`)**, where it was lost and the

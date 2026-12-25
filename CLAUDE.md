@@ -28,6 +28,12 @@ tests run the app in `src/assemblies.md` (and `src/assemblies.pg.md`) as it is w
   `docs/spec.md`'s, how catboat behaves, its limits and its upgrades `docs/guide.md`'s, how an app is built the `catboat`
   skill's references.
   A copy is how they drift.
+- **Code here is copied, by people and by agents, so all of it is fit to copy.** Whoever changes an example or a module,
+  and whoever reviews it, answers for the whole of what they leave, what was there before included. A change to an
+  example or a public API starts from a blank file: the lines a newcomer should copy, then compared with what is there.
+  Each rule is written once, where a reader would look for it. A new feature is proved in `tests/`, and an upgrade that
+  one store needs stays with that store: neither goes in `examples/lists`. What a review asks of the finished work is the
+  `reviewing-catboat` skill's (The straight answer).
 - **Bun only.** Bun and its SQLite run it, and nothing else: no runtime dependency is added. To develop
   it, Bun's types and happy-dom. Scripts are `bun run …`; files are written as files, not by the shell.
 - **The gate is `bun run verify`**: the format, the lint (`[lint]` in `bunfig.toml`, type-aware), the types, and the tests at every line and function of what runs. Not
@@ -51,8 +57,9 @@ tests run the app in `src/assemblies.md` (and `src/assemblies.pg.md`) as it is w
 - **`feedback/` is reviews, and only reviews.** A review is `feedback/NNN-<commit>.md`, numbered continuously across
   `feedback/` and `feedback/archive/` (a new review takes the next number after the highest in either folder), naming
   who wrote it and the commit it reviewed. What it found is mended or made a todo, and the CHANGELOG says which.
-  `feedback/` keeps the last review, and any with something found that is neither yet; the rest are in `feedback/archive/`
-  (flat). How to review is the `reviewing-catboat` skill
+  A "no" to its straight answer isn't settled by a todo: it holds the release.
+  `feedback/` keeps the last review, and any with something found that is neither yet, or a "no" that stands; the rest are
+  in `feedback/archive/` (flat). How to review is the `reviewing-catboat` skill
   (`.claude/skills/reviewing-catboat/SKILL.md`, a plain file any reviewer reads, Claude or Gemini). Specs, stories and design notes are in `docs/`, and in
   `docs/movie/` the films' page (`index.html`), words and posters: the films themselves (`*.mp4`) aren't in the
   repository, so the page plays them only where they have been put beside it.

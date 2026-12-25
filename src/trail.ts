@@ -8,11 +8,13 @@
 //   t.serve(s);
 import type { Database } from "bun:sqlite";
 
-import { both, type Catboat, viewOf, type Who, type Write } from "./catboat.ts";
+import type { Catboat, Who, Write } from "./catboat.ts";
 import { hourly } from "./hourly.ts";
+import { added, type Hand, inSqlite, type InWrite, keptOnSqlite } from "./in-write.ts";
 import { dropViews, type SQL } from "./members.ts";
 import { has, migrations } from "./migrations.ts";
 import type { PatchOp } from "./patch.ts";
+import { now, of, type Step } from "./step.ts";
 import type { SqliteDocStore } from "./store.ts";
 import rules from "./trail.rules.sql" with { type: "text" };
 import tables from "./trail.sql" with { type: "text" };
@@ -28,9 +30,8 @@ export type TrailOptions = {
   limit?: number;
 };
 
-/** Whose hand made a write: the member's, by name, and the agent's that acted for them. A guest's is nobody's. */
-export type Hand = { by: number | null; by_name: string | null; via: string | null };
-export const NOBODY: Hand = { by: null, by_name: null, via: null };
+/** A guest's hand is nobody's. */
+const NOBODY: Hand = { by: null, by_name: null, via: null };
 
 /** What a trail never keeps, by doc: a credential's value, which is said nowhere again, and what a member's cell holds,
  * which is theirs to share. That it was written is kept, and what it is called. */
@@ -50,7 +51,7 @@ function codeNamed(said: object): object {
 
 /** How what a write says is kept, once it is written: in full, or past `maxFields` bytes by its size and its names (a
  * patch, by how many ops it has). */
-export function kept(w: Write, { maxFields = 4096, redact }: TrailOptions): string | null {
+function kept(w: Write, { maxFields = 4096, redact }: TrailOptions): string | null {
   const said = w.patch ?? w.fields;
   if (said == null) return null;
   // whatever `redact` says
@@ -81,32 +82,49 @@ export function limitOf({ limit = 200 }: TrailOptions) {
 }
 
 /** Whether a write is a step of undo's: what it does is kept, as the write it is, and not that it was asked for. */
-export const isStep = (w: Write) => w.doc === "undo" && w.kind === "the-undo";
+const isStep = (w: Write) => w.doc === "undo" && w.kind === "the-undo";
 
-/** The things a doc says to someone, by key: what is answered says which have been added since. */
-export function added(on: Database, me: Who, { doc, kind }: Pick<Write, "doc" | "kind">) {
-  const keys = () =>
-    on
-      .query<{ key: string | number }, [Who, string, string, string]>(
-        `select distinct key from "${viewOf(doc)}" where who in (?, ?) and doc = ? and kind = ?`,
-      )
-      .all(...both(me), doc, kind)
-      .map((r) => r.key);
-  const before = new Set(keys().map(String));
-  return () => keys().filter((key) => !before.has(String(key)));
-}
+/** What the trail keeps with a write, on whichever database. */
+export const trailing = (options: TrailOptions) =>
+  function* (t: InWrite, me: Who, w: Write): Step<void | (() => Step<void>)> {
+    if (isStep(w)) return;
+    // whose hand it is, as it is now: what is kept of them stays as links are replaced and members leave
+    const { by, by_name, via } = (yield* of(t.hand(me))) ?? NOBODY;
+    function* put(key: string | number | null): Step<void> {
+      yield* of(
+        t.rows(
+          `insert into catboat_trail (who, by, by_name, via, op, doc, kind, key, fields)
+           values ($1, $2, $3, $4, $5, $6, $7, ${t.key(8)}, $9)`,
+          ...[String(me), by, by_name, via, doing(w), w.doc, w.kind, t.kept(key), kept(w, options)],
+        ),
+      );
+    }
+    if (w.key != null) return () => put(w.key!);
+    const since = yield* added(t, me, w);
+    return function* () {
+      const [key, ...others] = yield* since();
+      yield* put(key == null || others.length ? null : key);
+    };
+  };
 
-/** Whose hand a write is, as it is now: what is kept of them stays as links are replaced and members leave. */
-function handOf(on: Database, me: Who): Hand {
-  // `catboat()` alone has no members
-  if (!has(on, "asks")) return NOBODY;
-  return (
-    on
-      .query<Hand, [Who, string]>(
-        `select a.member by, m.name by_name, n.name via from asks a join member m on m.id = a.member
-         left join catboat_agent_name n on n.who = a.who where a.who in (?, ?) limit 1`,
-      )
-      .get(...both(me)) ?? NOBODY
+/** Trim the trail to what `keep` says, now and every hour: `commit` does some work in a commit of its own. */
+export function trimming(
+  s: Catboat,
+  { keep }: TrailOptions,
+  commit: (work: (t: InWrite) => Step<void>) => Promise<unknown>,
+) {
+  if (!keep) return;
+  hourly(s, "sweeping the trail", () =>
+    commit(function* (t) {
+      if (keep.days != null) {
+        const since = new Date(Date.now() - keep.days * 86_400_000).toISOString();
+        yield* of(t.rows(`delete from catboat_trail where at < $1`, since.replace(/\.\d+Z$/, "Z")));
+      }
+      if (keep.rows != null) {
+        const last = `select id from catboat_trail order by id desc limit $1`;
+        yield* of(t.rows(`delete from catboat_trail where id not in (${last})`, keep.rows));
+      }
+    }),
   );
 }
 
@@ -133,36 +151,8 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
     /** The app's SQL with the trail's default views after it, as `app` / `members` takes it. */
     sql: (on: Database) => `${typeof sql === "string" ? sql : sql(on)}\n;\n${rules}`,
     serve(s: Catboat) {
-      s.recorded((me, w, on) => {
-        if (isStep(w)) return;
-        const { by, by_name, via } = handOf(on, me);
-        const put = (key: string | number | null) =>
-          on.run(
-            `insert into catboat_trail (who, by, by_name, via, op, doc, kind, key, fields) values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [String(me), by, by_name, via, doing(w), w.doc, w.kind, key, kept(w, options)],
-          );
-        if (w.key != null) return () => put(w.key!);
-        const since = added(on, me, w);
-        return () => {
-          const [key, ...others] = since();
-          put(key == null || others.length ? null : key);
-        };
-      });
-      const { keep } = options;
-      if (keep)
-        hourly(s, "sweeping the trail", () =>
-          (s.store as SqliteDocStore).mutate((on) => {
-            if (keep.days != null)
-              on.run(`delete from catboat_trail where at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)`, [
-                `-${keep.days} days`,
-              ]);
-            if (keep.rows != null)
-              on.run(
-                `delete from catboat_trail where id not in (select id from catboat_trail order by id desc limit ?)`,
-                [keep.rows],
-              );
-          }),
-        );
+      s.recorded(keptOnSqlite(trailing(options)));
+      trimming(s, options, (work) => (s.store as SqliteDocStore).mutate((on) => now(work(inSqlite(on)))));
     },
   };
 }
