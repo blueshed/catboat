@@ -26,7 +26,7 @@ export type UndoOptions = {
 
 /** A step, as `catboat_undo` has it. An add holds the thing as it was left, and what it was asked for with; a remove, the
  * thing as it was; an edit, a patch each way. */
-export type UndoStep = Thing & {
+type UndoStep = Thing & {
   id: number;
   who: string;
   op: ReturnType<typeof doing>;
@@ -164,8 +164,6 @@ const NONE_NAMED: Named = () => ({});
 
 /** What undo asks of a store in its own way. */
 export type UndoStore = {
-  /** The next step back, or forward, that someone would take: none, or one. */
-  next: (t: InWrite, me: Who, back: boolean) => Soon<UndoStep[]>;
   /** Those of some steps in a doc whose thing isn't there, as each step's writer reads it. */
   gone: (t: InWrite, doc: string, steps: UndoStep[]) => Soon<UndoStep[]>;
   /** Drop some steps, apart from the write that found them over, which is taken back. */
@@ -194,6 +192,14 @@ function* kin(t: InWrite, who: string): Step<{ member: string; all: string[] }> 
   const member = links[0]?.member ?? who;
   return { member, all: [member, ...links.map((l) => l.who)] };
 }
+
+/** The next step back, or forward, that someone would take: none, or one. */
+const next = (t: InWrite, me: Who, back: boolean) =>
+  t.rows<UndoStep>(
+    `select u.*, n.${back ? "lastBy" : "nextBy"} as whose from catboat_undo_next n
+     join catboat_undo u on u.id = n.${back ? "lastId" : "nextId"} where n.who in ($1, $2)`,
+    ...t.asWho(me),
+  );
 
 /** Whether a step's thing, no longer there, comes back by its writer's own steps: by the add before it, undone, or the
  * remove after it, not undone. */
@@ -310,7 +316,7 @@ export function undoing(store: UndoStore, { max, skip }: ReturnType<typeof undoB
    * `over`. */
   function* nextStep(t: InWrite, me: Who, asked: Asked, over: number[]): Step<UndoStep> {
     for (;;) {
-      const [step] = yield* of(store.next(t, me, asked.back));
+      const [step] = yield* of(next(t, me, asked.back));
       if (!step) throw noStep(asked.back, over);
       if (!needsThing(step, asked.back) || ((yield* of(t.has(step.doc))) && (yield* of(t.thing(me, step))))) {
         mustBeAsked(asked, step);
@@ -479,12 +485,6 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
   const store = s.store as SqliteDocStore;
   const { around, keeping } = undoing(
     {
-      next: (t, me, back) =>
-        t.rows<UndoStep>(
-          `select u.*, o.${back ? "lastBy" : "nextBy"} whose from catboat_undo_next o
-           join catboat_undo u on u.id = o.${back ? "lastId" : "nextId"} where o.who in ($1, $2)`,
-          ...both(me),
-        ),
       gone: (t, _doc, steps) => steps.filter((step) => !now(of(t.thing(step.who, step)))),
       drop(ids) {
         const gone = (db: Database) =>

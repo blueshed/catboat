@@ -69,7 +69,7 @@ test("calendar moves and resizes planned stops live across deck and decks, prese
   );
 
   // Validation refusals hold via `calendar` too
-  expect(() => write(1, "calendar", "a-plan", id, { day: "tomorrow" })).toThrow("a day is YYYY-MM-DD");
+  expect(() => write(1, "calendar", "a-plan", id, { day: "tomorrow" })).toThrow("a day is a real one, as YYYY-MM-DD");
   expect(() => write(1, "calendar", "a-plan", id, { start: "25:00" })).toThrow("a time is HH:MM");
   for (const mins of [2, null])
     expect(() => write(1, "calendar", "a-plan", id, { mins })).toThrow(
@@ -147,7 +147,14 @@ test("adding, editing, swapping options, ticking visited, and deleting cards and
 
 test("validation refusals in the app's own words", () => {
   expect(() => write(1, "decks", "a-deck", null, { name: "   " })).toThrow("a deck needs a name");
-  expect(() => write(1, "decks", "a-deck", null, { name: "Bad day", day: "tomorrow" })).toThrow("a day is YYYY-MM-DD");
+  for (const day of ["tomorrow", "2027-13-01", "2027-02-31", "-2027-01-01"]) {
+    expect(() => write(1, "decks", "a-deck", null, { name: "Bad day", day })).toThrow(
+      "a day is a real one, as YYYY-MM-DD",
+    );
+    expect(() => write(1, "deck/1", "a-card", null, { name: "Bad day", day })).toThrow(
+      "a day is a real one, as YYYY-MM-DD",
+    );
+  }
   expect(() => write(1, "deck/1", "a-card", null, { name: "" })).toThrow("a card needs a name");
   expect(() => write(1, "deck/1", "a-card", null, { name: "Fly", mode: "plane" })).toThrow(
     "mode is see, bike, walk, ferry, train, eat or stay",

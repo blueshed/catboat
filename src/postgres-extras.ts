@@ -16,7 +16,7 @@ import trailTablesSql from "./trail.pg.sql" with { type: "text" };
 import { limitOf, trailing, type TrailOptions, trimming } from "./trail.ts";
 import undoRulesSql from "./undo.pg.rules.sql" with { type: "text" };
 import undoTablesSql from "./undo.pg.sql" with { type: "text" };
-import { undoBy, undoing, type UndoOptions, type UndoStep } from "./undo.ts";
+import { undoBy, undoing, type UndoOptions } from "./undo.ts";
 
 export type PgAppSql = string | ((tx: TransactionSQL) => string | Promise<string>);
 
@@ -43,79 +43,11 @@ export function postgresFiles(s: Catboat, store: PostgresDocStore, blobStore: St
   if (store.sql.options.max === 1)
     throw new Error("files need a pool of two connections or more: a sweep holds one, and writes on another");
   const read = reading(store.sql, store.schema);
-  const heldIn = async (tx: TransactionSQL) => {
-    const rows = (await tx.unsafe(
-      `${valuesIn("docs d where d.fields is not null")}
-       select distinct v #>> '{}' as name from tree where jsonb_typeof(v) = 'string' and v #>> '{}' like 'file:%'`,
-    )) as { name: string }[];
-    return rows.map((r) => r.name);
-  };
-  const needed = async (tx: TransactionSQL, name: string, before: number) => {
-    const [file] = (await tx`
-      select unheld is null or unheld > ${before} as lately from catboat_file where name = ${name}
-    `) as { lately: boolean }[];
-    return !!file && (file.lately || (await heldIn(tx)).includes(name));
-  };
-  /** Claim a file (`FileRecords`), told which of theirs are `held` only where all of them come to too much. */
-  async function claim(
-    name: string,
-    who: Who,
-    size: number,
-    unheld: number,
-    held?: string[],
-  ): Promise<{ at: number; fresh: boolean } | undefined> {
-    const at = Date.now();
-    const fresh = await store.mutate(async (tx) => {
-      const had = (await tx`
-        update catboat_file set unheld = case when unheld is null then null else ${at}::bigint end
-        where name = ${name} returning 1
-      `) as unknown[];
-      if (had.length) return false;
-      const [kept] = (await tx`
-        select coalesce(sum(size), 0)::float8 as n from catboat_file
-        where who = ${String(who)} and name not in (select jsonb_array_elements_text(${JSON.stringify(held ?? [])}::text::jsonb))
-      `) as { n: number }[];
-      if (kept!.n + size > unheld) return undefined;
-      await tx`
-        insert into catboat_file (name, who, size, at, unheld) values (${name}, ${String(who)}, ${size}, ${at}, ${at})
-      `;
-      return true;
-    });
-    if (fresh !== undefined) return { at, fresh };
-    return held ? undefined : claim(name, who, size, unheld, await read(heldIn));
-  }
   return fileRoutes(s, blobStore, options, {
-    claim,
-    unclaim: (name, at) => store.mutate((tx) => tx`delete from catboat_file where name = ${name} and unheld = ${at}`),
-    due: (before) =>
-      store.mutate(async (tx) => {
-        const held = JSON.stringify(await heldIn(tx));
-        const names = (await tx`
-          select name from catboat_file
-          where unheld <= ${before} and name not in (select jsonb_array_elements_text(${held}::text::jsonb))
-          union select name from catboat_sweeping
-        `) as { name: string }[];
-        await tx`
-          update catboat_file set unheld = null
-          where unheld is not null and name in (select jsonb_array_elements_text(${held}::text::jsonb))
-        `;
-        await tx`
-          update catboat_file set unheld = ${Date.now()}
-          where unheld is null and name not in (select jsonb_array_elements_text(${held}::text::jsonb))
-        `;
-        return names.map((f) => f.name);
-      }),
-    needed: (name, before) => read((tx) => needed(tx, name, before)),
-    forget: (name, before) =>
-      store.mutate(async (tx) => {
-        if (await needed(tx, name, before)) return false;
-        await tx`delete from catboat_file where name = ${name}`;
-        return true;
-      }),
-    isCopied: (name) =>
-      read(async (tx) => ((await tx`select 1 from catboat_sweeping where name = ${name}`) as unknown[]).length > 0),
-    copied: (name) => store.mutate((tx) => tx`insert into catboat_sweeping (name) values (${name})`),
-    swept: (name) => store.mutate((tx) => tx`delete from catboat_sweeping where name = ${name}`),
+    write: (work) => store.mutate((tx) => soon(work(inPostgres(tx, store)))),
+    read: (work) => read((tx) => soon(work(inPostgres(tx, store)))),
+    held: `${valuesIn("docs d where d.fields is not null")}
+      select distinct v #>> '{}' as name from tree where jsonb_typeof(v) = 'string' and v #>> '{}' like 'file:%'`,
     // one server sweeps at a time: another, whose turn comes meanwhile, leaves it to the one that is. A server that stops
     // lets go as its connection closes
     async alone(sweep) {
@@ -145,6 +77,7 @@ const inPostgres = (tx: TransactionSQL, store: PostgresDocStore): InWrite => {
     key: (n) => `$${n}::text::jsonb`,
     names: (n) => `(select jsonb_array_elements_text($${n}::text::jsonb))`,
     kept: (key) => (key == null ? null : JSON.stringify(key)),
+    asWho: (me) => [String(me), String(me)],
     has: async (doc) =>
       (await rows<{ is: boolean }>(`select to_regclass($1) is not null as is`, qi(viewOf(doc))))[0]!.is,
     keys: async (me, { doc, kind }) =>
@@ -199,12 +132,6 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
   let dropped: Promise<unknown> = Promise.resolve();
   const { around, keeping } = undoing(
     {
-      next: (t, me, back) =>
-        t.rows<UndoStep>(
-          `select u.*, o.by as whose from catboat_undo_of o join catboat_undo u on u.id = o.id
-           where o.who = $1 and o.undone = $2 order by o.id ${back ? "desc" : "asc"} limit 1`,
-          ...[String(me), back ? 0 : 1],
-        ),
       // asked once for them all: a doc many share has many, and the store may be a network away
       gone: async (t, doc, steps) => {
         const gone = await t.rows<{ id: number }>(

@@ -1,11 +1,12 @@
-// What is written twice, for SQLite and for PostgreSQL, and must answer the same: who may do what among members, and what
-// a page is told of a doc that can't be read. Without `POSTGRES_URL` it runs on SQLite alone.
+// What must answer the same on SQLite and on PostgreSQL: who may do what among members, what a page is told of a doc that
+// can't be read, and what is kept of an approval that is refused. Without `POSTGRES_URL` it runs on SQLite alone.
 import { expect, test } from "bun:test";
 
 import { app, database } from "../../src/app.ts";
 import type { Catboat, Who } from "../../src/catboat.ts";
 import { loadPg, onPostgres, pgTest, POSTGRES_URL } from "../pg.ts";
 import { until } from "../until.ts";
+import { makeAssemblyStore } from "./assemblies-harness.ts";
 
 const { sql, fresh } = onPostgres();
 const ROOT = "root-both";
@@ -180,6 +181,63 @@ onBoth(
       select who, 'broken', 'a-thing', 1, jsonb_build_object('n', 1 / (member - member)) from asks;`,
   },
 );
+
+/** Two drafts, tried: approving one is refused where the last thing it does fails (`stop`), and then nothing of it is kept. */
+async function approvingStopped(s: Catboat, stop: () => unknown, go: () => unknown) {
+  type Draft = { says: string; tested: string | null; approves: number };
+  const drafts = () => s.readAsync(1, "assemblies");
+  const live = async () => (await s.readAsync(1, "code")).map((t) => t.key).filter((key) => /\.css$/.test(String(key)));
+  const write = (fields: object, key?: string | number) =>
+    s.writeAsync(1, { doc: "assemblies", kind: "an-assembly", key, fields });
+  const tried = (n: number) =>
+    until(async () => {
+      const all = await drafts();
+      return all.length === n && all.every((d) => (d.fields as Draft).tested != null) && all;
+    }, `${n} waiting, each tried`);
+  for (const name of ["one", "two"]) await write({ says: name, code: { [`${name}.css`]: "p { color: red }" } });
+  const was = await tried(2);
+  const approve = () =>
+    write({ approve: { draft: 1, version: 0 } }, was.find((d) => (d.fields as Draft).says === "one")!.key);
+
+  await stop();
+  await expect(approve()).rejects.toThrow("stopped");
+  expect([await live(), await drafts()]).toEqual([[], was]);
+
+  await go();
+  await approve();
+  expect(await live()).toEqual(["one.css"]);
+  await tried(1);
+}
+
+test("an approval refused at its last step is not kept, on SQLite", async () => {
+  const { db, s } = makeAssemblyStore();
+  await approvingStopped(
+    s,
+    () =>
+      db.run(`create temp trigger stopped before update of tested on main.catboat_assembly
+        when old.approved is null and new.tested is null begin select raise(abort, 'stopped'); end`),
+    () => db.run(`drop trigger temp.stopped`),
+  );
+});
+
+pgTest("an approval refused at its last step is not kept, on PostgreSQL", async () => {
+  const { postgresApp, postgresAssemblies } = await loadPg();
+  const schema = fresh();
+  const a = postgresAssemblies(sql, "", { schema, secret: "" });
+  const { s, store, remake, stop } = await postgresApp(sql, a.sql, { schema, root: ROOT, secret: "" });
+  try {
+    a.serve(s, store, remake);
+    await approvingStopped(
+      s,
+      () =>
+        sql.unsafe(`alter table "${schema}".catboat_assembly
+          add constraint stopped check (approved is not null or tested is not null)`),
+      () => sql.unsafe(`alter table "${schema}".catboat_assembly drop constraint stopped`),
+    );
+  } finally {
+    await stop();
+  }
+});
 
 pgTest("a page asking as the database is lost is closed, to come back", async () => {
   const { postgresApp } = await loadPg();

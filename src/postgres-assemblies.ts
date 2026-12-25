@@ -12,6 +12,7 @@ import assembliesTablesSql from "./assemblies.pg.tables.sql" with { type: "text"
 import { assemblies, served, told } from "./assemblies.ts";
 import { PREVIEW_MINUTES } from "./assembly-preview.ts";
 import { approves, CODE_AT, moduleRoutes } from "./assembly-serve.ts";
+import { approving } from "./assembly-sql.ts";
 import { type Catboat, No, type Socket, type Who } from "./catboat.ts";
 import { hourly } from "./hourly.ts";
 import type { Instructions, Preview } from "./mcp.ts";
@@ -21,9 +22,10 @@ import { testAssemblyPg } from "./postgres-assembly-trial.ts";
 import { settlePg } from "./postgres-compute.ts";
 import type { PostgresRemake } from "./postgres-members.ts";
 import { issuePgPass, verifyPgPass } from "./postgres-pass.ts";
-import { checkIdent } from "./postgres-sql.ts";
+import { checkIdent, rowsPg } from "./postgres-sql.ts";
 import { type PostgresDocStore, reading } from "./postgres-store.ts";
 import { sweepTrialSchemas } from "./postgres-trial.ts";
+import { soon } from "./step.ts";
 
 /** A store made before an assembly said what it needs holds its code to names that can't say it: it is held to those that
  * can. */
@@ -159,26 +161,25 @@ export function postgresAssemblies(
       const readPg = reading(sql, store.schema);
 
       store.around(async (_me, w, run, tx) => {
-        if (w.doc !== "assemblies" || w.kind !== "an-assembly") return run();
+        if (w.doc !== "assemblies" || w.kind !== "an-assembly" || !approves(w)) return run();
         const key = Number(w.key);
-        const waits = async () =>
-          ((await tx`select 1 from catboat_assembly where id = ${key} and approved is null`) as unknown[]).length > 0;
-        if (!approves(w) || !(await waits())) return run();
+        const make = async () => {
+          // what its trial ran on a copy, so given a time to end too: pages wait behind it to write
+          await tx.unsafe(`set local statement_timeout = ${4 * timeout}`);
+          await tx
+            .savepoint((sp) => forwardPg(sp, key, () => remake(sp)))
+            .catch(async (e: unknown) => {
+              if (e instanceof No) throw e;
+              const words = await fitPg(tx, store.schema, e);
+              throw new No(e instanceof StepError ? words : `its SQL: ${words}`, { cause: e });
+            });
+          // what its migrations changed of the cells is worked out in the same transaction, as a write's is
+          if (compute) await settlePg(tx, secret);
+        };
         await tx.unsafe(`set local lock_timeout = '10s'`);
-        await run();
-        if (await waits()) return;
-        // what its trial ran on a copy, so given a time to end too: pages wait behind it to write
-        await tx.unsafe(`set local statement_timeout = ${4 * timeout}`);
-        await tx
-          .savepoint((sp) => forwardPg(sp, key, () => remake(sp)))
-          .catch(async (e: unknown) => {
-            if (e instanceof No) throw e;
-            const words = await fitPg(tx, store.schema, e);
-            throw new No(e instanceof StepError ? words : `its SQL: ${words}`, { cause: e });
-          });
-        // what its migrations changed of the cells is worked out in the same transaction, as a write's is
-        if (compute) await settlePg(tx, secret);
-        await tx`update catboat_assembly set tested = null, fails = null, trying_until = null where approved is null`;
+        if (!(await soon(approving(rowsPg(tx), key, run, make)))) return;
+        // a server trying one tries it on what was live: it is free for whichever server is first
+        await tx`update catboat_assembly set trying_until = null where approved is null`;
         await tx`select set_config('catboat.ddl', '1', true)`;
       });
 

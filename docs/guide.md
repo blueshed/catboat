@@ -225,6 +225,10 @@ Keep with it what the database doesn't hold: the files, in their folder (`FILES`
 encrypted links and credentials can't be opened. To restore, stop the server, put the copy and the files where they were,
 and start it with the same `LINK_KEY`.
 
+To look in a database, or copy it, with the `sqlite3` command, have version 3.47 or newer. An older one can't read a trigger
+that works out the words of its refusal, as compute's do, and stops with `malformed database schema`. The line above runs
+Bun's own SQLite.
+
 ## PostgreSQL
 
 An app's database is one SQLite file, or a schema in PostgreSQL 16 or later, which several servers may share: what is

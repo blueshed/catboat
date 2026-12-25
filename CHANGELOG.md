@@ -52,6 +52,8 @@ What changed, and may need something of you:
 - **An app with a doc of its own called `cells`, `credentials` or `needs`** starts without compute, and the log says which to
   rename.
 - **`$`, `@`, `:` and `#` outside quotes are refused in an assembly's SQL.**
+- **The `sqlite3` command has to be 3.47 or newer to open a database with compute**, which Blank has unless told
+  `compute: false`: an older one stops with `malformed database schema`. A server isn't affected, as Bun has its own SQLite.
 - **Blank reads `DATABASE_URL` and `S3_BUCKET`** where it is started by `catboat/blank/start`, as `bun run blank` is: with `BLANK`
   not said, a `DATABASE_URL` in its environment puts it on PostgreSQL.
 - **`fillIn` leaves a field alone that someone has written in**, until it is saved or its form is reset.
@@ -64,6 +66,16 @@ What changed, and may need something of you:
 - **Review 107 of the library and the other examples (504–507)** says yes to the trail and the six examples, and no to undo and
   to how an assembly goes live, each for one rule still said more than once. It also found a day that Japan keeps and can't
   draw.
+- **An approval is kept whole or not at all, and PostgreSQL finds undo's next step in one place (504, 505).**
+  - What approving an assembly does, in order, is `approving` (`src/assembly-sql.ts`), and each database runs it in one
+    transaction. On SQLite the drafts still waiting were set to be tested again after it: where that failed, the approval
+    was said to be refused, and was live.
+  - PostgreSQL has the view SQLite has, `catboat_undo_next`. The `undo` doc, its trigger and `src/undo.ts` read it, where
+    each found the step for itself.
+- **Which files are needed, claimed and due is written once (`src/files.ts`; 506)**, where each database had its own. Each
+  says only how it is written to and read, and how it finds the files its docs hold.
+- **Japan refuses a day that doesn't exist (507).** A deck or a card for `2027-13-01` was kept, and the page couldn't draw it;
+  `2027-02-31` was drawn as 3 March. The refusal is now "a day is a real one, as YYYY-MM-DD".
 - **The examples are small apps, each rule in them said once (`examples/`):**
   - Each has one migration, a `server.ts` that ends in `Bun.serve` with its routes, and a page of its own.
   - **A form that adds something is `adds(form, add)` (`catboat/thing`)**: it asks for what the form holds, empties it once it
@@ -152,8 +164,8 @@ What changed, and may need something of you:
   - **Undo, the trail and the rules of assemblies are written once for both databases (D9, 488).** Each had them twice, and a
     rule was changed in two places. Undo is in `src/undo.ts`, the trail in `src/trail.ts`, how an assembly goes live in
     `src/assembly-sql.ts`, and a page's Preview in `src/assembly-preview.ts`. Each database still copies a store and tries
-    an assembly in its own way. Compute was written once already. 488 stays open for one rule of undo and one of approving
-    (504, 505).
+    an assembly in its own way. Compute was written once already. 488 stays open until it is
+    reviewed again.
   - **An assembly's files run in the same order on both databases (491)**: by the letters of their names. PostgreSQL went by
     its own order, which may put `box1` before `box-2`.
   - **Two files that held several jobs are split (D10, 489).** `src/page-routes.ts` has an app's pages, the link in and the

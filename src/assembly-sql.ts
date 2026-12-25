@@ -140,6 +140,21 @@ export function* checkGuards(rows: Rows, first: Who): Step<void> {
   if ((yield* seen("assemblies")) !== waiting.length) throw new No("it takes assemblies from the page");
 }
 
+/** What approving an assembly does, in order: the write that approves it (`run`); its migrations, and the docs and rules made
+ * again (`make`); then what still waits is to be tested again, on what is live now. Each database runs it in one
+ * transaction, so that all of it is kept or none. Answers whether this write approved it. */
+export function* approving(rows: Rows, assembly: Who, run: () => Soon<void>, make: () => Soon<unknown>): Step<boolean> {
+  const waits = function* (): Step<boolean> {
+    return (yield* of(rows(`select 1 from catboat_assembly where id = $1 and approved is null`, assembly))).length > 0;
+  };
+  const waited = yield* waits();
+  yield* of(run());
+  if (!waited || (yield* waits())) return false;
+  yield* of(make());
+  yield* of(rows(`update catboat_assembly set tested = null, fails = null where approved is null`));
+  return true;
+}
+
 /** What is live of the assemblies' SQL, on SQLite. */
 export const liveOn = (on: Database) => now(liveSql(rowsIn(on), (code, name) => remade(own(code), name)));
 

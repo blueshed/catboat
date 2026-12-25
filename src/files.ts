@@ -13,8 +13,10 @@ import type { BunRequest } from "bun";
 
 import { ANYONE, type Catboat, type Who } from "./catboat.ts";
 import { hourly } from "./hourly.ts";
+import { inSqlite, type InWrite } from "./in-write.ts";
 import { has, migrations } from "./migrations.ts";
 import { here, whileUp } from "./page-routes.ts";
+import { now, of, type Soon, type Step } from "./step.ts";
 import { isLocalDocStore, type SqliteDocStore } from "./store.ts";
 
 /** A file as it is kept: what a store gives for a name, and what Bun's own files and S3's are. */
@@ -198,37 +200,105 @@ export type FilesOptions = {
 /** Whose a pass is, and the copy of the app it reads through, if it is a copy's. */
 type Bearer = { who: Who; copy?: Catboat };
 
-/** The record of the files kept, and the passes to them, as SQLite (`files`) or PostgreSQL (`postgresFiles`) has it. A
- * file is needed while a doc holds it, or one has since `before`. */
-export type FileRecords = {
-  /** Say a file is kept, before its bytes are, so that all someone keeps at once counts towards what they may keep that no
-   * doc holds. Answers when, and whether for the first time; nothing, where there is no room. */
-  claim(name: string, who: Who, size: number, unheld: number): Promise<{ at: number; fresh: boolean } | undefined>;
-  /** Take back a claim whose bytes couldn't be kept. */
-  unclaim(name: string, at: number): Promise<unknown>;
-  /** Find which files no doc holds, and since when. Answers those to sweep, and those a sweep left half done. */
-  due(before: number): Promise<string[]>;
-  needed(name: string, before: number): boolean | Promise<boolean>;
-  /** Take a file's record away, unless it is needed. Answers whether it is gone. */
-  forget(name: string, before: number): Promise<boolean>;
-  /** Whether a sweep has copied a file; `copied` says it has, and `swept` that the copy is gone. */
-  isCopied(name: string): boolean | Promise<boolean>;
-  copied(name: string): Promise<unknown>;
-  swept(name: string): Promise<unknown>;
+/** What the record of the files kept asks of a store in its own way. */
+export type FileStore = {
+  /** Do some work in a write of its own; or ask something, and write nothing. */
+  write: <T>(work: (t: InWrite) => Step<T>) => Promise<T>;
+  read: <T>(work: (t: InWrite) => Step<T>) => Soon<T>;
+  /** SQL for the `name` of each file some doc holds, as anyone sees it. */
+  held: string;
   /** Sweep, where no other server is sweeping. */
-  alone(sweep: () => Promise<void>): Promise<void>;
-  bearer(pass: string): Bearer | undefined | Promise<Bearer | undefined>;
+  alone: (sweep: () => Promise<void>) => Promise<void>;
+  /** Whose a pass to a file is, while it is good. */
+  bearer: (pass: string) => Soon<Bearer | undefined>;
 };
 
-/** `/file/:name`, over either database's record: PUT keeps a file and answers its name; GET (or HEAD), with `?doc=…`,
+/** The record of the files kept (`catboat_file`), and of those a sweep has copied (`catboat_sweeping`): its rules, once for
+ * every database. A file is needed while a doc holds it, or one has since `before`. */
+function recordIn({ write, read, held }: FileStore) {
+  /** The names of the files some doc holds. It reads every doc, so it is asked for only where it is needed. */
+  function* heldIn(t: InWrite): Step<string[]> {
+    return (yield* of(t.rows<{ name: string }>(held))).map((f) => f.name);
+  }
+  function* needed(t: InWrite, name: string, before: number): Step<boolean> {
+    const lately = `select unheld is null or unheld > $2 as lately from catboat_file where name = $1`;
+    const [file] = yield* of(t.rows<{ lately: number | boolean }>(lately, name, before));
+    return !!file && (!!file.lately || (yield* heldIn(t)).includes(name));
+  }
+  /** Claim a file, where all they have kept, but for these files, leaves room for it. */
+  function* claiming(t: InWrite, name: string, who: Who, size: number, unheld: number, but: string[]) {
+    const at = Date.now();
+    if ((yield* of(t.rows(`select 1 from catboat_file where name = $1`, name))).length) {
+      // kept again while no doc holds it, it is unheld from now
+      yield* of(t.rows(`update catboat_file set unheld = $2 where name = $1 and unheld is not null`, name, at));
+      return { at, fresh: false };
+    }
+    const its = t.asWho(who);
+    const kept = `select coalesce(sum(size), 0) as n from catboat_file where who in ($1, $2) and name not in ${t.names(3)}`;
+    const [sum] = yield* of(t.rows<{ n: number | string }>(kept, ...its, JSON.stringify(but)));
+    if (Number(sum!.n) + size > unheld) return undefined;
+    const add = `insert into catboat_file (name, who, size, at, unheld) values ($1, $2, $3, $4, $4)`;
+    yield* of(t.rows(add, name, its[0], size, at));
+    return { at, fresh: true };
+  }
+  return {
+    /** Say a file is kept, before its bytes are, so that all someone keeps at once counts towards what they may keep that no
+     * doc holds. Answers when, and whether for the first time; nothing, where there is no room. */
+    async claim(name: string, who: Who, size: number, unheld: number) {
+      const claim = (but: string[]) => write((t) => claiming(t, name, who, size, unheld, but));
+      // which are held reads every doc: it is asked outside a write, and only where all they have kept is too much
+      return (await claim([])) ?? claim(await read(heldIn));
+    },
+    /** Take back a claim whose bytes couldn't be kept. */
+    unclaim: (name: string, at: number) =>
+      write((t) => of(t.rows(`delete from catboat_file where name = $1 and unheld = $2`, name, at))),
+    /** Find which files no doc holds, and since when. Answers those to sweep, and those a sweep left half done. */
+    due: (before: number) =>
+      write(function* (t) {
+        // a store that keeps no file has nothing to ask its docs
+        const any = (yield* of(t.rows(`select 1 from catboat_file limit 1`))).length > 0;
+        const held = JSON.stringify(any ? yield* heldIn(t) : []);
+        const names = yield* of(
+          t.rows<{ name: string }>(
+            `select name from catboat_file where unheld <= $2 and name not in ${t.names(1)}
+             union select name from catboat_sweeping`,
+            ...[held, before],
+          ),
+        );
+        const free = `update catboat_file set unheld = null where unheld is not null and name in ${t.names(1)}`;
+        yield* of(t.rows(free, held));
+        const mark = `update catboat_file set unheld = $2 where unheld is null and name not in ${t.names(1)}`;
+        yield* of(t.rows(mark, held, Date.now()));
+        return names.map((f) => f.name);
+      }),
+    needed: (name: string, before: number) => read((t) => needed(t, name, before)),
+    /** Take a file's record away, unless it is needed. Answers whether it is gone. */
+    forget: (name: string, before: number) =>
+      write(function* (t) {
+        if (yield* needed(t, name, before)) return false;
+        yield* of(t.rows(`delete from catboat_file where name = $1`, name));
+        return true;
+      }),
+    /** Whether a sweep has copied a file; `copied` says it has, and `swept` that the copy is gone. */
+    isCopied: (name: string) =>
+      read(function* (t) {
+        return (yield* of(t.rows(`select 1 from catboat_sweeping where name = $1`, name))).length > 0;
+      }),
+    copied: (name: string) => write((t) => of(t.rows(`insert into catboat_sweeping (name) values ($1)`, name))),
+    swept: (name: string) => write((t) => of(t.rows(`delete from catboat_sweeping where name = $1`, name))),
+  };
+}
+
+/** `/file/:name`, over either database: PUT keeps a file and answers its name; GET (or HEAD), with `?doc=…`,
  * gives one that doc holds, to them or to anyone. Who asks is the browser's link, the page's own carried one
  * (`?link=…`), or a pass (`?pass=…`). */
 export function fileRoutes(
   s: Catboat,
   store: Store,
   { max = 8 * MiB, guest, publicFiles = s.publicFiles(), unheld = 64 * MiB, after = wait() }: FilesOptions,
-  records: FileRecords,
+  its: FileStore,
 ) {
+  const records = recordIn(its);
   const no = (status: number, words: string) => new Response(words, { status });
   const shut = () => no(401, "That link opens nothing.");
 
@@ -279,7 +349,7 @@ export function fileRoutes(
       });
     }
   }
-  hourly(s, "sweeping the files", () => records.alone(sweep));
+  hourly(s, "sweeping the files", () => its.alone(sweep));
 
   /** Keep what's sent, and answer its name, for the page to write into a thing. Its name is its content's, so the same
    * file sent twice is kept once. */
@@ -355,7 +425,7 @@ export function fileRoutes(
     "/file/:name": whileUp(s, async (req: BunRequest<"/file/:name">) => {
       const at = new URL(req.url).searchParams;
       const pass = at.get("pass");
-      const held = pass == null ? undefined : await records.bearer(pass);
+      const held = pass == null ? undefined : await its.bearer(pass);
       const me = pass == null ? await s.whoOfAsync(req, guest ?? s.guest()) : (held?.who ?? null);
       if (req.method === "GET" || req.method === "HEAD") return await give(req, me, at.get("doc") ?? "", held?.copy);
       if (me == null) return shut();
@@ -369,82 +439,10 @@ export function fileRoutes(
 /** The route to spread into `Bun.serve({ routes: { ...files(s, store) } })` (or pass via `app(db, sql, { files })`). */
 export function files(s: Catboat, store: Store, options: FilesOptions = {}) {
   if (isLocalDocStore(s.store)) fileTables(s.db);
-  const run = <T>(work: (db: Database) => T) => (s.store as SqliteDocStore).mutate(work as (db: Database) => never);
-  /** The names of the files some doc holds, as anyone sees it: read of every doc, so asked for once. */
-  const heldIn = (db: Database) =>
-    db
-      .query<{ name: string }, []>(
-        `select distinct f.atom name from docs d, json_tree(d.fields) f where f.atom glob 'file:*'`,
-      )
-      .all()
-      .map((f) => f.name);
-  /** How many bytes someone has kept, but for these files. */
-  const keeps = (db: Database, who: Who, but: string[]) =>
-    db
-      .query<{ n: number }, [Who, string]>(
-        `select coalesce(sum(size), 0) n from catboat_file
-         where who = ? and name not in (select value from json_each(?))`,
-      )
-      .get(who, JSON.stringify(but))!.n;
-  const needed = (db: Database, name: string, before: number) => {
-    const file = db
-      .query<{ unheld: number | null }, [string]>(`select unheld from catboat_file where name = ?`)
-      .get(name);
-    if (!file) return false;
-    return file.unheld == null || file.unheld > before || heldIn(db).includes(name);
-  };
   return fileRoutes(s, store, options, {
-    claim: (name, who, size, unheld) =>
-      run((db) => {
-        const at = Date.now();
-        if (db.query(`select 1 from catboat_file where name = ?`).get(name)) {
-          // kept again while no doc holds it, it is unheld from now
-          db.run(`update catboat_file set unheld = ? where name = ? and unheld is not null`, [at, name]);
-          return { at, fresh: false };
-        }
-        // which are held is asked only where all they have kept would come to too much
-        if (keeps(db, who, []) + size > unheld && keeps(db, who, heldIn(db)) + size > unheld) return undefined;
-        db.run(`insert into catboat_file (name, who, size, at, unheld) values (?1, ?2, ?3, ?4, ?4)`, [
-          name,
-          who,
-          size,
-          at,
-        ]);
-        return { at, fresh: true };
-      }),
-    unclaim: (name, at) =>
-      run((db) => void db.run(`delete from catboat_file where name = ? and unheld = ?`, [name, at])),
-    due: (before) =>
-      run((db) => {
-        // a store that keeps no file has nothing to ask its docs
-        const held = JSON.stringify(db.query(`select 1 from catboat_file limit 1`).get() ? heldIn(db) : []);
-        const names = db
-          .query<{ name: string }, [string, number]>(
-            `select name from catboat_file where unheld <= ?2 and name not in (select value from json_each(?1))
-             union select name from catboat_sweeping`,
-          )
-          .all(held, before);
-        db.run(
-          `update catboat_file set unheld = null
-           where unheld is not null and name in (select value from json_each(?))`,
-          [held],
-        );
-        db.run(
-          `update catboat_file set unheld = ?2 where unheld is null and name not in (select value from json_each(?1))`,
-          [held, Date.now()],
-        );
-        return names.map((f) => f.name);
-      }),
-    needed: (name, before) => needed(s.db, name, before),
-    forget: (name, before) =>
-      run((db) => {
-        if (needed(db, name, before)) return false;
-        db.run(`delete from catboat_file where name = ?`, [name]);
-        return true;
-      }),
-    isCopied: (name) => s.db.query(`select 1 from catboat_sweeping where name = ?`).get(name) != null,
-    copied: (name) => run((db) => void db.run(`insert into catboat_sweeping values (?)`, [name])),
-    swept: (name) => run((db) => void db.run(`delete from catboat_sweeping where name = ?`, [name])),
+    write: (work) => (s.store as SqliteDocStore).mutate((db) => now(work(inSqlite(db)))),
+    read: (work) => now(work(inSqlite(s.db))),
+    held: `select distinct f.atom name from docs d, json_tree(d.fields) f where f.atom glob 'file:*'`,
     // a store on SQLite is one server's
     alone: (sweep) => sweep(),
     bearer: (pass) => heldPass(s, pass, "file", "try"),

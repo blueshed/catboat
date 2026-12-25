@@ -27,7 +27,7 @@ import views from "./assemblies.sql" with { type: "text" };
 import tables from "./assemblies.tables.sql" with { type: "text" };
 import { PREVIEW_MINUTES, previewing, previewRefuses, SEEN, type Trying, WAITING } from "./assembly-preview.ts";
 import { approves, CODE_AT, moduleRoutes } from "./assembly-serve.ts";
-import { computes, findTwice, fit, forward, liveOn, makeLiveOn } from "./assembly-sql.ts";
+import { approving, computes, findTwice, fit, forward, liveOn, makeLiveOn } from "./assembly-sql.ts";
 import { runTrial, runTrialStdin, type Task } from "./assembly-trial.ts";
 import { type Catboat, catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
 import { attachCompute, settle } from "./compute.ts";
@@ -94,28 +94,46 @@ function again(remake: Remake, on: Database) {
   }
 }
 
-/** An assembly made live on a copy of the store, as approving it would. */
-function apply(remake: Remake, on: Database, assembly: Who) {
-  makeLiveOn(on, assembly);
-  made(remake, on, assembly);
-}
-
-/** An assembly made live, on the store or a copy of it: its migrations run, and views and triggers are remade in one
- * transaction (with the write that approves it, `run`), or none of it. If `run` answers false, as no
- * approval was written, nothing more runs. */
-function made(remake: Remake, on: Database, assembly: Who, run: () => boolean | void = () => true) {
+/** Do what makes an assembly live, on the store or a copy of it, in one transaction, or none of it: a row its migrations
+ * leave pointing at none is found by `forward`, after them all. */
+function inOne(on: Database, work: () => void) {
   const { foreign_keys } = on.query<{ foreign_keys: number }, []>(`pragma foreign_keys`).get()!;
   on.run(`pragma foreign_keys = off`);
   on.run(`pragma legacy_alter_table = off`);
   try {
-    on.transaction(() => {
-      if (run() === false) return;
-      forward(on, assembly, () => again(remake, on));
-      // what its migrations changed of the cells is worked out in the same transaction, as a write's is
-      if (has(on, "catboat_cell_dirty")) settle(on);
-    })();
+    on.transaction(work)();
   } finally {
     on.run(`pragma foreign_keys = ${foreign_keys}`);
+  }
+}
+
+/** Run an assembly's migrations, and make the views and triggers again. */
+function make(remake: Remake, on: Database, assembly: Who) {
+  forward(on, assembly, () => again(remake, on));
+  // what its migrations changed of the cells is worked out in the same transaction, as a write's is
+  if (has(on, "catboat_cell_dirty")) settle(on);
+}
+
+/** An assembly made live on a copy of the store, as approving it would. */
+const apply = (remake: Remake, on: Database, assembly: Who) =>
+  inOne(on, () => {
+    makeLiveOn(on, assembly);
+    make(remake, on, assembly);
+  });
+
+/** Say who approves, to one who doesn't. The rule itself can't: an older `sqlite3` (3.46, say) doesn't open a store that
+ * has a rule whose words are worked out. */
+function sayingWho(on: Database, run: () => void) {
+  try {
+    run();
+  } catch (e) {
+    if ((e as Error).message !== "only an approver approves what is everyone's") throw e;
+    const { who } = on
+      .query<{ who: string }, []>(
+        `select group_concat(name, ' or ') who from (select name from member where id in (select approvers.member from approvers) order by id)`,
+      )
+      .get()!;
+    throw new No(`what is everyone's is approved by ${who}`);
   }
 }
 
@@ -346,28 +364,10 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       const { endAll, letGo, lookup, trial } = previewsOf(s, remake);
       look = lookup;
       s.around((_me: Who, w: Write, run: () => void, on: Database) => {
-        if (w.doc !== "assemblies" || w.kind !== "an-assembly") return run();
-        const waits = () =>
-          !!on.query(`select 1 from catboat_assembly where id = ? and approved is null`).get(w.key ?? null);
-        if (!approves(w) || !waits()) return run();
-        made(remake, on, w.key!, () => {
-          try {
-            run();
-          } catch (e) {
-            if ((e as Error).message === "only an approver approves what is everyone's") {
-              const who = on
-                .query<{ who: string }, []>(
-                  `select group_concat(name, ' or ') who from (select name from member where id in (select approvers.member from approvers) order by id)`,
-                )
-                .get()!.who;
-              throw new No(`what is everyone's is approved by ${who}`);
-            }
-            throw e;
-          }
-          return !waits();
-        });
-        // what was tested before is tested again, on what is live now
-        if (!waits()) on.run(`update catboat_assembly set tested = null, fails = null where approved is null`);
+        if (w.doc !== "assemblies" || w.kind !== "an-assembly" || !approves(w)) return run();
+        const its = w.key!;
+        const write = () => sayingWho(on, run);
+        inOne(on, () => void now(approving(rowsIn(on), its, write, () => make(remake, on, its))));
       });
       let version = latest(s.db);
       s.store.watch((tables) => {

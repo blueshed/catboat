@@ -7,7 +7,9 @@ create table deck (
   id integer primary key,
   name constraint "a deck needs a name" check (name is not null and trim(name) <> ''),
   place,
-  day constraint "a day is YYYY-MM-DD" check (day is null or day glob '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'),
+  day constraint "a day is a real one, as YYYY-MM-DD" check (
+    day is null or (length(day) = 10 and coalesce(date(day, '+0 days') = day, false))
+  ),
   summary,
   maker integer references member,
   -- pocket link for carrying a deck on a phone with no sign-in, encrypted where LINK_KEY is set
@@ -21,7 +23,9 @@ create table card (
   mode not null default 'see'
     constraint "mode is see, bike, walk, ferry, train, eat or stay"
     check (mode in ('see', 'bike', 'walk', 'ferry', 'train', 'eat', 'stay')),
-  day constraint "a day is YYYY-MM-DD" check (day is null or day glob '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'),
+  day constraint "a day is a real one, as YYYY-MM-DD" check (
+    day is null or (length(day) = 10 and coalesce(date(day, '+0 days') = day, false))
+  ),
   start constraint "a time is HH:MM" check (
     start is null or (start glob '[0-2][0-9]:[0-5][0-9]' and cast(substr(start, 1, 2) as integer) < 24)
   ),

@@ -1,6 +1,6 @@
-// A store as it is inside one write, to what is kept with the write: the trail (`trail.ts`) and undo (`undo.ts`). What each
-// keeps is said once, as steps (`step.ts`), and each database answers here: SQLite at once, PostgreSQL later
-// (`postgres-extras.ts`). SQL given to `rows` is read by both.
+// A store as it is inside one write, to what catboat keeps there: the trail (`trail.ts`), undo (`undo.ts`) and the record of
+// files (`files.ts`). What each keeps is said once, as steps (`step.ts`), and each database answers here: SQLite at once,
+// PostgreSQL later (`postgres-extras.ts`). SQL given to `rows` is read by both.
 import type { Database } from "bun:sqlite";
 
 import { has } from "./migrations.ts";
@@ -24,6 +24,8 @@ export type InWrite = {
   key: (n: number) => string;
   names: (n: number) => string;
   kept: (key: string | number | null) => unknown;
+  /** Someone, both ways a row may have them, for `who in ($1, $2)`. */
+  asWho: (me: Who) => [Who, Who];
   /** Whether a doc has a view; the keys of the things it says to someone; and one of them, its fields as JSON. */
   has: (doc: string) => Soon<boolean>;
   keys: (me: Who, of: Of) => Soon<(string | number)[]>;
@@ -65,6 +67,7 @@ export const inSqlite = (on: Database): InWrite => ({
   key: (n) => `$${n}`,
   names: (n) => `(select value from json_each($${n}))`,
   kept: (key) => key,
+  asWho: both,
   has: (doc) => viewIn(on, doc) != null,
   keys: (me, { doc, kind }) =>
     on
