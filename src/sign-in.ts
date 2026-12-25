@@ -42,13 +42,26 @@ export function sessionLimits({ days, hours = 8, idleMinutes = days == null ? 30
   return { maxAgeMs: days == null ? hours * HOUR : days * DAY, idleMs: Math.max(0, idleMinutes) * MINUTE };
 }
 
-/** The provider for a sign-in, its sessions kept in the store. The store is marked as one of accounts, so that a start
+/** A sign-in's routes: refused where there is none to begin at. */
+export function begins(routes: ReturnType<SignIn["routes"]>) {
+  if (typeof routes?.["/sign-in"] === "function") return routes;
+  throw new Error("A sign-in begins at /sign-in, and this one has no such route");
+}
+
+/** The provider for a sign-in, for a server put together by hand. The store is marked as one of accounts, so that a start
  * without `AUTH`, where a link alone would open it, is refused. */
-export function sessions({ auth }: DocStore, signIn: SignIn, opts: SessionOptions = {}): Provider {
+export function sessions(store: DocStore, signIn: SignIn, opts: SessionOptions = {}): Provider {
+  const its = signedInBy(store, signIn, opts);
+  const { maxAgeMs, idleMs } = sessionLimits(opts);
+  void store.auth.markAccounts(Date.now(), maxAgeMs, idleMs).catch((e) => logged("failed to mark account mode:", e));
+  return its;
+}
+
+/** The provider for a sign-in, its sessions kept in the store. One with no `/sign-in` is refused, and nothing is changed. */
+export function signedInBy({ auth }: DocStore, signIn: SignIn, opts: SessionOptions = {}): Provider {
   const { maxAgeMs, idleMs } = sessionLimits(opts);
   /** How far behind a session's last use may be: a page that writes often doesn't write its session as often. */
   const touchGrainMs = idleMs ? Math.min(MINUTE, idleMs / 2) : MINUTE;
-  void auth.markAccounts(Date.now(), maxAgeMs, idleMs).catch((e) => logged("failed to mark account mode:", e));
   /** A session made, and last used, no later than these has ended. */
   const ended = (now: number) => [now - maxAgeMs, idleMs ? now - idleMs : -1] as const;
   const active = (session: string, tx?: unknown) => auth.findSession(hash(session), ...ended(Date.now()), tx);
@@ -82,9 +95,7 @@ export function sessions({ auth }: DocStore, signIn: SignIn, opts: SessionOption
     return new Response(null, { status: 302, headers: { location: "/" } });
   }
 
-  const routes = signIn.routes(signedIn);
-  if (typeof routes?.["/sign-in"] !== "function")
-    throw new Error("A sign-in begins at /sign-in, and this one has no such route");
+  const routes = begins(signIn.routes(signedIn));
   return {
     cookie: "session",
     who(session) {

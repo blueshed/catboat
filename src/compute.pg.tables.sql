@@ -28,14 +28,11 @@ create table if not exists catboat_source_set (
   primary key (member, source)
 );
 
-create table if not exists catboat_source_posts (
+create table if not exists catboat_post (
   member integer not null,
   source text not null,
-  last text not null,
-  sent text,
-  done integer,
-  next text,
-  tries integer not null default 0,
+  asks text not null,
+  why text,
   primary key (member, source)
 );
 
@@ -54,11 +51,6 @@ create table if not exists catboat_bag_due (
   source text not null,
   due text not null,
   primary key (member, source)
-);
-
-create table if not exists catboat_compute_left (
-  member integer primary key,
-  times integer not null
 );
 
 -- A credential's `value` is sealed by the server before it is sent here, as a link is: `LINK_KEY` never is.
@@ -144,13 +136,11 @@ begin
   if tg_op = 'DELETE' or tg_op = 'UPDATE' and (old.member, old.path) is distinct from (new.member, new.path) then
     insert into catboat_cell_dirty (member, path) values (old.member, old.path) on conflict do nothing;
   end if;
-  -- when a source last set its cell, what it last sent, what it is still to keep and what it said of the cell it feeds are
-  -- its entry's: changed, or taken away, none of them is what it says now
+  -- when a source last set its cell, what it is still to keep and what it said of the cell it feeds are its entry's:
+  -- changed, or taken away, none of them is what it says now
   if tg_op <> 'INSERT' and old.path like 'sources/%' and (tg_op = 'DELETE' or old.value is distinct from new.value) then
     delete from catboat_source_set where member = old.member and 'sources/' || source = old.path;
     delete from catboat_bag_due where member = old.member and 'sources/' || source = old.path;
-    update catboat_source_posts set sent = null, next = null, tries = 0
-      where member = old.member and 'sources/' || source = old.path;
     update catboat_cell set trouble = null
       where member = old.member and formula is null and starts_with(trouble, old.path || ': ');
   end if;
@@ -160,17 +150,14 @@ $$;
 create or replace trigger catboat_marks after insert or update or delete on catboat_cell
 for each row execute function catboat_cell_marks();
 
--- A member taken away takes their compute: their cells, their credentials, and what was shared with them. A member
--- invited later, given the same id, starts with none of it.
+-- A member taken away takes their compute: their cells, their credentials, and what was shared with them.
 create or replace function catboat_compute_member_gone() returns trigger language plpgsql as $$
 begin
   delete from catboat_cell where member = old.id;
   delete from catboat_compute_credential where who = old.id::text;
-  delete from catboat_source_posts where member = old.id;
+  delete from catboat_post where member = old.id;
   delete from catboat_credential_posts where member = old.id;
   delete from catboat_bag_due where member = old.id;
-  insert into catboat_compute_left (member, times) values (old.id, 1)
-    on conflict (member) do update set times = catboat_compute_left.times + 1;
   update catboat_cell set shared = (
       select coalesce(jsonb_agg(s.v order by s.n), '[]'::jsonb)
       from jsonb_array_elements(shared) with ordinality s (v, n) where s.v <> to_jsonb(old.id)

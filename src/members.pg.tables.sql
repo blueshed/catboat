@@ -56,11 +56,14 @@ create table if not exists catboat_present_instance (
 );
 create index if not exists catboat_present_instance_who on catboat_present_instance (who);
 
--- Migration ledger (mirrors SQLite's `catboat_forward`).
+-- Migration ledger (mirrors SQLite's `catboat_forward`): each that has run, and, in a row of its own, the names of what the last
+-- start made (`src/postgres-made.ts`).
 create table if not exists catboat_forward (
   name text primary key,
-  at text not null default to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+  at text not null default to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+  made text
 );
+alter table catboat_forward add column if not exists made text;
 
 -- Multi-replica short-lived passes (`file` and `code` scopes) so agent file uploads/downloads and
 -- guest `/code/p/:pass/...` module loads work across replicas without sticky sessions.

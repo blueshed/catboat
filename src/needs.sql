@@ -4,7 +4,7 @@
 --   `what`      it is: a `cell`, a `source` or a `credential`
 --   `need`      as its file says it, but for its `example`, which is for Preview alone
 --   `file`      that says it: the first by name, where two do, shared, or to post, where any says so
---   `optional`  whether the member may do without it
+--   `optional`  whether the member may do without it, as every file that says it says so
 --   `met`       whether the member has the cell, or the source, or the cell it feeds as a formula, read from another
 --               member's; or a credential by that name for that host, which may post where one is needed to
 --   `differs`   whether the member's formula, or source's entry, is otherwise than the need says it, and isn't read from
@@ -31,18 +31,19 @@ every_one as (
 ),
 -- each once, by the first file to say it; shared with everyone, or to post, where any file says so
 said as (
-  select file, key, what, everyone,
+  select file, key, what, everyone, optional,
     iif(everyone, json_set(need, '$.shared', json('["*"]')), iif(posts, json_set(need, '$.posts', json('true')), need)) need,
     posts
   from (select *, row_number() over (partition by key order by file) nth,
       max(json_extract(need, '$.shared[0]') is '*') over (partition by key) everyone,
-      max(json_extract(need, '$.posts') is 1) over (partition by key) posts
+      max(json_extract(need, '$.posts') is 1) over (partition by key) posts,
+      min(json_extract(need, '$.optional') is 1) over (partition by key) optional
     from every_one)
   where nth = 1
 ),
 -- the cell each need is: its own name, or the cell a source feeds
 named as (
-  select file, key, what, need, everyone, posts, iif(what = 'source', substr(json_extract(need, '$.json.into'), 3), key) cell from said
+  select file, key, what, need, everyone, posts, optional, iif(what = 'source', substr(json_extract(need, '$.json.into'), 3), key) cell from said
 ),
 -- each cell or source a file once live said, that none live says now, the latest first
 once as (
@@ -54,7 +55,7 @@ once as (
 )
 select a.who, 'needs', 'a-need', n.key,
   json_object('what', n.what, 'need', json(n.need), 'file', n.file, 'left', json('false'),
-    'optional', json(iif(json_extract(n.need, '$.optional') = 1, 'true', 'false')),
+    'optional', json(iif(n.optional, 'true', 'false')),
     'met', json(iif(case n.what
       when 'credential' then exists (select 1 from catboat_compute_credential k
         where k.who = a.member and k.name = substr(n.key, 13) and k.host = json_extract(n.need, '$.host')

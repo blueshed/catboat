@@ -150,7 +150,7 @@ begin
     if coalesce((old.fields ->> 'approves')::integer, 0) = 0 then
       select string_agg(name, ' or ' order by id) into approver_names
       from member
-      where id in (select approvers.member from approvers);
+      where agent = 0 and id in (select approvers.member from approvers);
       if approver_names is null then
         raise exception 'nobody here approves what is everyone''s yet' using errcode = 'P0001';
       end if;

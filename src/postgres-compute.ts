@@ -37,12 +37,14 @@ import { MAX_VALUE } from "./credentials.ts";
 import needsSql from "./needs.pg.sql" with { type: "text" };
 import { examples } from "./needs.ts";
 import { evalAppSql, type PgAppSql } from "./postgres-extras.ts";
+import { viewsPg } from "./postgres-made.ts";
 import { PG_SQL } from "./postgres-sql.ts";
 import { type PostgresDocStore, reading } from "./postgres-store.ts";
 import { seals } from "./seal.ts";
 import type { Json } from "./shinko/formula.ts";
 import { FencedError } from "./snapshot.ts";
 import { sourceOf, TIMERS } from "./sources.ts";
+import { viewsLeft } from "./sql.ts";
 import { hooksOf, logged, viewOf } from "./store.ts";
 
 /** What a server has a copy of: what compute keeps, and who the members are. Each table is said with the columns that say
@@ -51,10 +53,9 @@ export const COPIED = {
   member: ["id"],
   catboat_cell: ["member", "path"],
   catboat_source_set: ["member", "source"],
-  catboat_source_posts: ["member", "source"],
+  catboat_post: ["member", "source"],
   catboat_credential_posts: ["member", "credential"],
   catboat_bag_due: ["member", "source"],
-  catboat_compute_left: ["member"],
   catboat_compute_credential: ["who", "name"],
 } as const;
 type Copied = keyof typeof COPIED;
@@ -155,7 +156,9 @@ function computeCopy(secret: string) {
       `select c.tbl, c.owner, c.name, c.seq::float8 as seq, case c.tbl ${TABLES.map(
         ([tbl, keys]) => `when '${tbl}' then (select to_jsonb(t) from ${tbl} t where ${isRow(keys, "c")})`,
       ).join(" ")} end::text as said
-       from catboat_compute_log c where c.seq > $1 order by c.seq`,
+       from catboat_compute_log c
+       -- a server of a later version beside this one may keep more
+       where c.seq > $1 and c.tbl in (${TABLES.map(([tbl]) => `'${tbl}'`).join(", ")}) order by c.seq`,
       [last],
     )) as News[];
 
@@ -431,10 +434,11 @@ export function postgresCompute(appSql: PgAppSql, secret: string, options: Compu
   return {
     sql: async (tx: TransactionSQL) => {
       const own = await evalAppSql(appSql, tx);
-      on ??= mayStart([own], await holdsAssemblies(tx), options, PG_SQL);
+      // a doc that a migration made stands already, and one of this SQL's isn't made yet
+      on ??= mayStart((await viewsPg(tx)).union(viewsLeft([own], PG_SQL)), await holdsAssemblies(tx));
       return on ? `${own}\n;\n${await computeSqlPg(tx)}` : own;
     },
-    /** Whether it started: not beside an app with a doc of its own that compute says too, where it yields to it. */
+    /** Whether it started: not beside an assembly with a doc that compute says too (`mayStart`). */
     on: () => !!on,
     async serve(s: Catboat, store: PostgresDocStore) {
       const copy = await attachComputePg(s, store, secret);

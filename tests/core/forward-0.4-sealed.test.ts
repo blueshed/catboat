@@ -325,6 +325,9 @@ test("checkSealed skips ended member links and unexposed app rows while still re
       [seals(db).seal("old-agent")!],
     );
     db.close();
+    // Root's own live link, as it was before it was sealed: only the ended agent link and the unexposed app row are sealed
+    using bare = new Database(file);
+    bare.run(`update catboat_link set token = 'foo' where member = 1 and label is null`);
     return { file, oldToken };
   };
 
@@ -336,8 +339,6 @@ test("checkSealed skips ended member links and unexposed app rows while still re
 
   const withNone = make("sealed-reach-none");
   const reopenNone = new Database(withNone.file);
-  // Replace Root's live sealed link with plaintext so only the ended agent link and unexposed app row remain sealed
-  reopenNone.run(`update catboat_link set token = 'foo' where member = 1 and label is null`);
   expect(() => app(reopenNone, sql, { root: "foo" })).not.toThrow();
   reopenNone.close();
 

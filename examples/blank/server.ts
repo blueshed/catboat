@@ -1,9 +1,6 @@
-import type { Database } from "bun:sqlite";
-
 import type { BunRequest, Server } from "bun";
 import type { Catboat } from "catboat";
-import { app, type AppOptions, checkStart, chosen, database, dev, snapshotApp } from "catboat/app";
-import { assemblies } from "catboat/assemblies";
+import { app, type AppOptions, chosen, database, dev, snapshotApp } from "catboat/app";
 import { folder, type Store } from "catboat/files";
 import type { SignIn } from "catboat/sign-in";
 import type { ObjectStore, SnapshotOptions } from "catboat/snapshot";
@@ -24,8 +21,7 @@ export type BlankOptions = {
   undo?: boolean;
   max?: number;
   signIn?: SignIn;
-  /** What compute runs its sources on: the platform clock and net, or a test's own (`src/compute.ts`); or `false`, none.
-   * Unless said, compute is on, but for an app with a doc of its own that compute says too, which starts without it. */
+  /** Each member's cells and sources (`src/compute.ts`), on unless this is `false`; or the clock and net they run on. */
   compute?: AppOptions["compute"];
 };
 
@@ -54,47 +50,27 @@ export function settled({
   undo = true,
   max,
   signIn = chosen(),
-  compute = { yields: true },
+  compute = true,
 }: BlankOptions) {
   const kept = trail ? { keep: { rows: 1000, days: 90 } } : (false as const);
-  const given = { root, secret, signIn, trail: kept, undo, files: { store, max }, mcp: assemblies.told, compute };
-  return { port, writer, given };
+  const agent = { name: "Writer", token: writer };
+  const given = {
+    root,
+    secret,
+    signIn,
+    trail: kept,
+    undo,
+    files: { store, max },
+    mcp: true,
+    compute,
+    assemblies: true,
+    agent,
+  };
+  return { port, given };
 }
 
-/** Ensure member 1 has a Writer agent link (using `WRITER_TOKEN` when set, else creating one once) and return its path. */
-function seedWriter(db: Database, token?: string): string {
-  // Said, it is the writer's link as the first member's own is: one said before goes, and an end given it is
-  // taken away, so it opens at every start
-  if (token) {
-    db.run(`delete from catboat_link where member = 1 and label = 'Writer' and decrypt(token) is not ?`, [token]);
-    if (!db.query(`select 1 from catboat_link where decrypt(token) = ?`).get(token))
-      db.run(`insert into catboat_link (token, member, label) values (encrypt(?), 1, 'Writer')`, [token]);
-    db.run(`update catboat_link set until = null where decrypt(token) = ?`, [token]);
-    return `/mcp/${token}`;
-  }
-  const existing = db
-    .query<{ token: string }, []>(
-      `select decrypt(token) token from catboat_link where member = 1 and label is not null
-       and (until is null or until > strftime('%Y-%m-%dT%H:%M:%SZ')) order by id limit 1`,
-    )
-    .get()?.token;
-  if (existing) return `/mcp/${existing}`;
-  const made = db
-    .query<{ token: string }, []>(
-      `insert into catboat_link (token, member, label) values (encrypt(lower(hex(randomblob(16)))), 1, 'Writer')
-       returning decrypt(token) token`,
-    )
-    .get()!.token;
-  return `/mcp/${made}`;
-}
-
-/** Serve it: its page, the pages that assemblies add, and what tries a draft. */
-export function serveBlank(
-  s: Catboat,
-  tries: ReturnType<ReturnType<typeof assemblies>["serve"]>,
-  port: number,
-  compute: boolean,
-) {
+/** Serve it: its page, and the pages that assemblies add. */
+export function serveBlank(s: Catboat, port: number, compute: boolean) {
   const without = compute ? "" : "[data-compute]";
   // a page of its own, by its path (`<customer-page>` at `/customer`): guest, its link in the address, or the
   // cookie with none. Its name is an element's: another (`/favicon.ico`) is no page
@@ -112,7 +88,6 @@ export function serveBlank(
       ...pages,
       "/:page": only,
       ...s.routes,
-      ...tries,
     },
     websocket: s.websocket,
   });
@@ -122,40 +97,20 @@ export function serveBlank(
  * kept and what a write means, are written. `max` is the most bytes one file may be, as `files` has it unless said; a
  * `signIn` is how someone signs in with a browser in place of a link, as `catboat/app` has it unless said. */
 export function blank(file = process.env.BLANK ?? `${defaultDir()}/blank.sqlite`, options: BlankOptions = {}) {
-  const { port, writer: token, given } = settled(options);
+  const { port, given } = settled(options);
   const db = database(file);
-  // first, as assemblies() brings a store from before forward: a start that is refused changes nothing in it
-  checkStart(db, given);
-  const a = assemblies(db, sql);
-  const { s, remake, compute } = app(db, a.sql, { ...given, preview: a.preview });
-  const tries = a.serve(s, remake);
-  const writer = seedWriter(db, token);
-  const server = serveBlank(s, tries, port, compute);
-  return { db, server, s, writer };
+  const { s, compute, door } = app(db, sql, given);
+  const server = serveBlank(s, port, compute);
+  return { db, server, s, writer: door! };
 }
 
 /** The blank page backed by a fenced remote snapshot store (e.g. Cloud Run + GCS via `gcsObjectStore` / `gcsFileStore`):
  * the same page, door, assemblies and undo, without a local volume. */
 export async function blankSnapshot(objects: ObjectStore, options: BlankSnapshotOptions = {}) {
-  const { port, writer: token, given } = settled(options);
-  let a: ReturnType<typeof assemblies> | undefined;
-  const composed = (db: Database) => (a ??= assemblies(db, sql)).sql(db);
-  const started = await snapshotApp(objects, composed, {
-    ...given,
-    preview: (agent, id) => a?.preview(agent, id),
-    snapshot: options.snapshot,
-    signals: options.signals,
-  });
-  const tries = a!.serve(started.s, started.remake);
-  const writer = await started.store.mutate((db) => seedWriter(db, token));
-  const server = serveBlank(started.s, tries, port, started.compute);
-  started.s.onStop(() => server.stop());
-  return {
-    server,
-    s: started.s,
-    store: started.store,
-    snapshot: started.snapshot,
-    writer,
-    stop: started.stop,
-  };
+  const { port, given } = settled(options);
+  const { snapshot, signals } = options;
+  const { s, compute, door, ...its } = await snapshotApp(objects, sql, { ...given, snapshot, signals });
+  const server = serveBlank(s, port, compute);
+  s.onStop(() => server.stop());
+  return { server, s, writer: door!, store: its.store, snapshot: its.snapshot, stop: its.stop };
 }

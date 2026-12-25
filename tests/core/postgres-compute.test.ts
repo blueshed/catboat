@@ -10,7 +10,7 @@ import { app, database } from "../../src/app.ts";
 import type { Catboat } from "../../src/catboat.ts";
 import { MAX_VALUE, type Net } from "../../src/credentials.ts";
 import { sealer } from "../../src/seal.ts";
-import type { Timers } from "../../src/sources.ts";
+import { CELL, type Timers } from "../../src/sources.ts";
 import type { SqliteDocStore } from "../../src/store.ts";
 import type { UndoOptions } from "../../src/undo.ts";
 import { until, untilMoved } from "../until.ts";
@@ -323,7 +323,7 @@ onBoth("a member taken away takes their compute, and what was shared with them",
   await add(1, { name: "x", json: "1", shared: [2, "*"] });
   await add(2, { name: "y", json: "1" });
   await run(`insert into catboat_compute_credential (who, name, host, value) values ('2', 'k', 'example.com', 'v')`);
-  await run(`insert into catboat_source_posts (member, source, last) values (2, 'p', '2026-12-21T00:00:00Z')`);
+  await run(`insert into catboat_post (member, source, asks) values (2, 'p', 'a hash')`);
   await run(`insert into catboat_credential_posts values (2, 'a', '2026-12-21T00:00:00Z', 5)`);
   expect(await write(1, { doc: "members", kind: "a-member", key: 2, fields: null })).toBe("");
   const [left] = await rows(`select member, path, shared from catboat_cell`);
@@ -331,9 +331,8 @@ onBoth("a member taken away takes their compute, and what was shared with them",
     "x",
     ["*"],
   ]);
-  for (const table of ["compute_credential", "source_posts", "credential_posts"])
+  for (const table of ["compute_credential", "post", "credential_posts"])
     expect(await rows(`select * from catboat_${table}`)).toEqual([]);
-  expect(await rows(`select member, times from catboat_compute_left`)).toEqual([{ member: 2, times: 1 }]);
 });
 
 onBoth("why another's shared formula couldn't be worked out isn't said", async (start) => {
@@ -591,34 +590,135 @@ onBoth(
   },
 );
 
-onBoth("a post is sent only with a credential that may post, and a restart waits out its minute", async (start) => {
-  let answered = 0;
+onBoth(
+  "a post is sent only with a credential that may post, once: not again by a restart, nor its entry changed",
+  async (start) => {
+    let answered = 0;
+    const first = await start({
+      net: { lookup: at, fetch: () => Promise.resolve(Response.json(`answer ${++answered}`)) },
+    });
+    const says = (w: Walk, why: string) => until(async () => (await w.cells(1))["sources/p"] === why, why);
+    await first.add(1, { name: "ask", json: '"wind?"' });
+    const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
+    await first.add(1, { name: "sources/p", json: JSON.stringify(post) });
+    await says(first, "no credential called a");
+    await first.credential(1, null, { name: "a", host: "a.example", header: "X-Key", value: "test-not-a-real-key" });
+    await says(first, "a may not post: say it may, in Credentials at your page");
+    const kept = (w: Walk) => w.rows(`select credential, posts from catboat_credential_posts`);
+    expect([await kept(first), answered]).toEqual([[], 0]);
+    await first.credential(1, "a", { posts: true });
+    await until(async () => (await first.cells(1)).answer === "answer 1");
+    expect(await kept(first)).toEqual([{ credential: "a", posts: 1 }]);
+    const second = await first.again();
+    await second.edit(1, "sources/p", { json: JSON.stringify({ ...post, headers: { "x-a": "1" } }) });
+    await second.edit(1, "sources/p", null);
+    await second.add(1, { name: "sources/p", json: JSON.stringify(post) });
+    await Bun.sleep(50);
+    expect([await kept(second), answered]).toEqual([[{ credential: "a", posts: 1 }], 1]);
+    // run, or asked something else, it is sent
+    await second.edit(1, "sources/p", { run: true });
+    await until(async () => (await second.cells(1)).answer === "answer 2");
+    await second.edit(1, "ask", { json: '"rain?"' });
+    await until(async () => (await second.cells(1)).answer === "answer 3");
+    expect(await kept(second)).toEqual([{ credential: "a", posts: 3 }]);
+  },
+);
+
+onBoth("what one account is answered isn't kept once another is given by its credential's name", async (start) => {
+  const out: ((r: Response) => void)[] = [];
+  const net = { lookup: at, fetch: () => new Promise<Response>((ok) => void out.push(ok)) };
+  const { credential, add, cells, cell, rows } = await start({ net });
+  await credential(1, null, { name: "a", host: "a.example", header: "X-Key", value: "one", posts: true });
+  await add(1, { name: "ask", json: '"wind?"' });
+  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
+  await add(1, { name: "sources/p", json: JSON.stringify(post) });
+  await until(() => out.length === 1);
+  await credential(1, "a", { value: "another" });
+  out[0]!(Response.json("the first account's"));
+  const why = "it was changed before its answer came, so that was let go. Run it to ask again";
+  await until(async () => (await cells(1))["sources/p"] === why);
+  expect([await cell(1, "answer"), out.length, await rows(`select why from catboat_post`)]).toEqual([
+    undefined,
+    1,
+    [{ why }],
+  ]);
+});
+
+onBoth("a post never answered as its server stopped isn't sent again by a restart, which says so", async (start) => {
+  const sent: string[] = [];
   const first = await start({
-    net: { lookup: at, fetch: () => Promise.resolve(Response.json(`answer ${++answered}`)) },
+    net: { lookup: at, fetch: (_url, init) => (sent.push(String(init.body)), new Promise<Response>(() => {})) },
   });
-  const says = (w: Walk, why: string) => until(async () => (await w.cells(1))["sources/p"] === why, why);
+  await first.credential(1, null, { name: "a", host: "a.example", header: "X-Key", value: "a-value", posts: true });
   await first.add(1, { name: "ask", json: '"wind?"' });
   const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
   await first.add(1, { name: "sources/p", json: JSON.stringify(post) });
-  await says(first, "no credential called a");
-  await first.credential(1, null, { name: "a", host: "a.example", header: "X-Key", value: "test-not-a-real-key" });
-  await says(first, "a may not post: say it may, in Credentials at your page");
-  const kept = (w: Walk) => w.rows(`select credential, posts from catboat_credential_posts`);
-  expect([await kept(first), answered]).toEqual([[], 0]);
-  await first.credential(1, "a", { posts: true });
-  await until(async () => (await first.cells(1)).answer === "answer 1");
-  expect(await kept(first)).toEqual([{ credential: "a", posts: 1 }]);
-  await first.edit(1, "ask", { json: '"rain?"' });
-  await until(async () => (await first.cell(1, "answer"))!.trouble === "sources/p: asked, and not answered yet");
+  await until(() => sent.length === 1);
   const second = await first.again();
-  await second.edit(1, "ask", { json: '"tide?"' });
+  const why = "its answer never came: it may have been charged for. Run it to ask again";
+  await until(async () => (await second.cells(1))["sources/p"] === why, why);
   await Bun.sleep(50);
-  expect([await kept(second), answered]).toEqual([[{ credential: "a", posts: 1 }], 1]);
-  // its entry changed, what it last sent is another's
-  await second.edit(1, "sources/p", { json: JSON.stringify({ ...post, headers: { "x-a": "1" } }) });
-  expect(await second.rows(`select sent, next, tries from catboat_source_posts`)).toEqual([
-    { sent: null, next: null, tries: 0 },
-  ]);
+  expect(sent).toEqual(['"wind?"']);
+  await second.edit(1, "sources/p", { run: true });
+  await until(() => sent.length === 2);
+});
+
+onBoth("a name is one to the doc's own rules where it is one to a source and a needs file", async (start) => {
+  const { add, cells } = await start();
+  const names = ["a", "max wind", "cart/total", "a / b", "é", "a.b", ".a", "...", "a\nb", "x-1_2", "a\t"];
+  const not = [
+    "",
+    " ",
+    ".",
+    "..",
+    "a/..",
+    "./a",
+    "a/./b",
+    "a//b",
+    "~a",
+    "a*",
+    "{a",
+    "a}",
+    " a",
+    "a ",
+    "/a",
+    "a/",
+    "a\0b",
+    "a\0*",
+  ];
+  expect([names.filter((name) => !CELL.test(name)), not.filter((name) => CELL.test(name))]).toEqual([[], []]);
+  for (const name of [...names, ...not]) await add(1, { name, json: "1" });
+  // the doc takes what stands at the ends of a name away: each is kept as one that a source could say, or not at all
+  expect(Object.keys(await cells(1)).toSorted()).toEqual(names.toSorted());
+  // and is read by it from any root, a line in it broken or not
+  await add(1, { name: "sum", formula: "{~/a\nb} + {/1/a\nb}" });
+  await add(1, { name: "sources/been", json: '{"kind":"bag","from":"/1/a\\nb","into":"~/been","keep":2}' });
+  await until(async () => (await cells(1)).been);
+  expect(await cells(1)).toMatchObject({ sum: 2, been: [1] });
+});
+
+onBoth("a credential is written in credentials alone, and one written to another doc is none", async (start) => {
+  const { credential, write, rows } = await start();
+  const fields = { name: "a", host: "a.example", header: "X-Key", value: "a-value" };
+  expect(await write(1, { doc: "credentials/x", kind: "a-credential", fields })).not.toBe("");
+  expect(await rows(`select name from catboat_compute_credential`)).toEqual([]);
+  expect(await credential(1, null, fields)).toBe("");
+});
+
+onBoth("what Undo shares again with a member since taken away is nobody else's", async (start) => {
+  const { add, edit, write, things, rows, run } = await start({ undo: true });
+  await add(1, { name: "plans", json: '"secret"', shared: [2] });
+  await edit(1, "plans", { shared: [] });
+  expect(await write(1, { doc: "members", kind: "a-member", key: 2, fields: null })).toBe("");
+  expect(await write(1, { doc: "members", kind: "a-member", fields: { name: "Cara" } })).toBe("");
+  const [cara] = await rows(`select id from member where name = 'Cara'`);
+  expect(cara!.id).toBe(3);
+  await write(1, { doc: "undo", kind: "the-undo", fields: { step: "undo" } });
+  expect(await things(3, "cells/1")).toEqual([]);
+  // nor is a number given again by SQL of the app's
+  expect(await write(1, { doc: "members", kind: "a-member", key: 3, fields: null })).toBe("");
+  await run(`insert into member (name, inviter) values ('Dan', 1)`);
+  expect(await rows(`select id from member where name = 'Dan'`)).toEqual([{ id: 4 }]);
 });
 
 onBoth("a member's cells are undone and redone as they were", async (start) => {
@@ -695,6 +795,24 @@ pgTest("two servers work out each other's cells, however their writes fall toget
   expect(await b.edit(1, "n/3", null)).toBe("");
   expect((await a.cells(1)).sum).toBe(273);
 });
+
+pgTest(
+  "a server goes on beside one of a later version, which keeps the changes to more tables than it knows",
+  async () => {
+    const { a, b, schema } = await two(() => ({}));
+    await sql.unsafe(
+      `insert into "${schema}".catboat_compute_log (tbl, owner, name) values ('catboat_later', '1', '')`,
+    );
+    await a.s.writeAsync(1, { doc: "cells", kind: "a-cell", fields: { name: "a", json: "1", shared: [] } });
+    await b.s.writeAsync(1, { doc: "cells", kind: "a-cell", fields: { name: "b", formula: "{~/a} + 1", shared: [] } });
+    const its = async () => (await a.s.readAsync(1, "cells")).map((t) => [t.key, (t.fields as { json: string }).json]);
+    await until(async () => (await its()).length === 2);
+    expect(await its()).toEqual([
+      ["a", "1"],
+      ["b", "2"],
+    ]);
+  },
+);
 
 pgTest("a bag keeps each value its from was, whichever server wrote it, and while none ran the sources", async () => {
   const { a, b, schema } = await two(() => ({}));
@@ -938,7 +1056,8 @@ pgTest("a server that takes up the sources works out first what the app's SQL ch
 pgTest("an app whose SQL quotes in dollars has compute, unless a doc of its own is one compute has", async () => {
   const { postgresApp } = await loadPg();
   const quoting = `create or replace function said() returns text language sql as $$ select $w$don't [say$w$ $$;`;
-  const start = (own: string) => postgresApp(sql, own, { schema: fresh(), root: "alice", compute: { yields: true } });
+  const start = (own: string) =>
+    postgresApp(sql, own, { schema: fresh(), root: "alice", compute: true, assemblies: true });
   const { compute, stop } = await start(quoting);
   stops.push(stop);
   expect(compute).toBe(true);

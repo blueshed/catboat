@@ -14,12 +14,12 @@ import { type Catboat, No, viewOf, type Who, type Write } from "./catboat.ts";
 import rules from "./compute.sql" with { type: "text" };
 import { credentials, credentialTables, given, MAX_VALUE, NET, type Net, REFUSED } from "./credentials.ts";
 import type { Migrations, SQL } from "./members.ts";
-import { has } from "./migrations.ts";
+import { has, left } from "./migrations.ts";
 import needs from "./needs.sql" with { type: "text" };
 import { check, FormulaError, type HostFunction, type Json, refs, run } from "./shinko/formula.ts";
 import { FencedError, isStoreGone } from "./snapshot.ts";
-import { type By, type Cells, sources, TIMERS, type Timers } from "./sources.ts";
-import { type Dialect, leaves } from "./sql.ts";
+import { AT, type By, type Cells, type Kept, sources, TIMERS, type Timers } from "./sources.ts";
+import { viewsLeft } from "./sql.ts";
 import { logged, type SqliteDocStore } from "./store.ts";
 import { type Touched, touched } from "./touched.ts";
 
@@ -30,20 +30,20 @@ const holdsAssemblies = (db: Database) => has(db, "catboat_assembly_live");
 export function besides(db: Database, sql: SQL, once: Migrations, asked: boolean | ComputeOptions | undefined) {
   if (!asked) return { sql, compute: undefined };
   const compute = asked === true ? {} : asked;
-  const own = [...Object.values(once), typeof sql === "string" ? sql : sql(db)];
-  if (!mayStart(own, holdsAssemblies(db), compute)) return { sql, compute: undefined };
+  const own = [...left(db, once), typeof sql === "string" ? sql : sql(db)];
+  if (!mayStart(viewsLeft(own), holdsAssemblies(db))) return { sql, compute: undefined };
   computeTables(db);
   return { sql: computeSql(sql), compute };
 }
 
-/** Whether compute may start beside the app's SQL (`own`): not where the app has a doc of its own that compute has too
- * (`cells`, `credentials` and, where the store holds assemblies, `needs`), as one made before compute may. That is
- * refused, before anything is changed; or, where compute `yields`, the app starts without it, and the log says why. */
-export function mayStart(own: string[], holds: boolean, { yields }: ComputeOptions, dialect?: Dialect): boolean {
-  const made = leaves(own, dialect);
-  const doc = ["cells", "credentials", ...(holds ? ["needs"] : [])].find((name) => made.has(`doc_${name}`));
+/** Whether compute may start beside the app's `views`: not where the app has a doc of its own that compute has too
+ * (`cells`, `credentials` and, where the store `holds` assemblies, `needs`), as one made before compute may. That is
+ * refused, before anything is changed; but an app with assemblies, whose docs its people wrote, starts without compute, and
+ * the log says why. */
+export function mayStart(views: Set<string>, holds: boolean): boolean {
+  const doc = ["cells", "credentials", ...(holds ? ["needs"] : [])].find((name) => views.has(`doc_${name}`));
   if (!doc) return true;
-  if (!yields)
+  if (!holds)
     throw new Error(
       `the app has a doc of its own called ${doc}, which compute has too, so compute wasn't started: the ` +
         `store opens as before on the catboat it ran on. Rename the app's doc (its view doc_${doc}) there, or start it ` +
@@ -72,17 +72,13 @@ export function computeTables(db: Database) {
     -- when each source last set the cell it feeds
     create table if not exists catboat_source_set (member integer not null, source text not null, at text not null,
       primary key (member, source)) without rowid;
-    -- each post source's last post, kept though the source is changed or taken away, so an edit doesn't begin its minute
-    -- again: when it was, what it sent (a hash) and whether that is done with, and, where its service was too busy, when it
-    -- is asked next and how often it has been
-    create table if not exists catboat_source_posts (member integer not null, source text not null,
-      last text not null, sent text, done integer, next text, tries integer not null default 0,
+    -- each post source's last post (LastPost, src/sources.ts), kept though the source is changed or taken away, so neither
+    -- sends it again
+    create table if not exists catboat_post (member integer not null, source text not null, asks text not null, why text,
       primary key (member, source)) without rowid;
     -- each credential's day: when it began, and how many posts were sent with it since
     create table if not exists catboat_credential_posts (member integer not null, credential text not null,
-      day text not null, posts integer not null, primary key (member, credential)) without rowid;
-    -- how often a member of each id has been taken away, as the id may be given again
-    create table if not exists catboat_compute_left (member integer primary key, times integer not null)`);
+      day text not null, posts integer not null, primary key (member, credential)) without rowid`);
   credentialTables(db);
 }
 
@@ -141,10 +137,8 @@ export const FUNCTIONS: Record<string, HostFunction> = {
 
 /** Where a reference in a formula of `owner`'s, at `at`, points: a path of a member's, or of everyone's (`*`); or nowhere. */
 export function resolve(owner: number, at: string, ref: string): { member: number | "*"; path: string } | undefined {
-  const own = /^~\/(.+)$/.exec(ref);
-  if (own) return { member: owner, path: own[1]! };
-  const theirs = /^\/(\d+|\*)\/(.+)$/.exec(ref);
-  if (theirs) return { member: theirs[1] === "*" ? "*" : Number(theirs[1]), path: theirs[2]! };
+  const [, whose, path] = AT.exec(ref) ?? [];
+  if (path) return { member: whose === undefined ? owner : whose === "*" ? "*" : Number(whose), path };
   const parts = at.split("/").slice(0, -1);
   for (const part of ref.split("/")) {
     if (part === "..") {
@@ -502,7 +496,7 @@ function sayCell(
 }
 
 /** Say on the cell a source feeds why it isn't kept up; or, with no why, take away what that source said. A cell since
- * made a formula isn't the source's to say of. */
+ * made a formula isn't the source's to say of, nor is one it no longer feeds, as it was changed or taken away since. */
 function trouble(db: Database, member: number, source: string, into: string, why: string | undefined) {
   if (why === undefined)
     db.run(
@@ -512,8 +506,9 @@ function trouble(db: Database, member: number, source: string, into: string, why
     );
   else
     db.run(
-      `update catboat_cell set trouble = ?3 where member = ?1 and path = ?2 and formula is null and trouble is not ?3`,
-      [member, fedBy(into), `${source}: ${why}`],
+      `update catboat_cell set trouble = ?3 where member = ?1 and path = ?2 and formula is null and trouble is not ?3
+         and exists (select 1 from catboat_cell where member = ?1 and path = ?4 and value ->> 'into' = ?5)`,
+      [member, fedBy(into), `${source}: ${why}`, source, into],
     );
 }
 
@@ -571,18 +566,17 @@ export function credentialWritten(db: Database, asks: Asking | undefined, me: Wh
   } catch (e) {
     throw new No((e as Error).message);
   }
-  // a source whose service refused the last one did nothing, so it is run again with this one. A post never answered may
-  // have been done, and is let be
+  // a fetch whose service refused the last one is run again with this one; a post is its member's to run
   db.run(
     `update catboat_cell set asked = asked + 1 where member = ? and path glob 'sources/*' and formula is null
-       and value ->> 'credential' = ? and instr(error, ?)`,
+       and value ->> 'kind' = 'fetch' and value ->> 'credential' = ? and instr(error, ?)`,
     [asks.member, String(name), REFUSED],
   );
 }
 
 /** What compute runs its sources on: a clock (`timers`), and the net a fetch goes out on. An app with a doc of its own that
- * compute has too is refused, or, where compute `yields`, starts without it. */
-export type ComputeOptions = { timers?: Timers; net?: Net; yields?: boolean };
+ * compute has too is refused; one with assemblies starts without it (`mayStart`). */
+export type ComputeOptions = { timers?: Timers; net?: Net };
 
 /** What the members' sources run on: the store's own database; or, on PostgreSQL, this server's copy of what compute
  * keeps there (`src/postgres-compute.ts`). */
@@ -638,29 +632,29 @@ export function compute(s: Catboat, options: ComputeOptions = {}) {
 }
 
 /** Work done in commits (`mutate`), all that is asked for at once in one, as each is an upload on a snapshot store. One
- * that is refused is refused alone. None is begun once compute has stopped. */
+ * that is refused is refused alone: the rest are done again without it, so nothing hears of what it wrote. None is begun
+ * once compute has stopped. */
 function together(mutate: Ground["mutate"], stopped: () => boolean) {
   type One = { work: (on: Database) => void } & Omit<PromiseWithResolvers<void>, "promise">;
   let asked: One[] = [];
   async function commit() {
-    const now = asked;
+    let now = asked;
     asked = [];
-    const refused = new Map<One, unknown>();
-    try {
-      if (stopped()) throw new Error("compute has stopped");
-      await mutate((on) => {
-        for (const one of now)
-          try {
-            on.transaction(one.work)(on);
-          } catch (e) {
-            refused.set(one, e);
-          }
-      });
-      for (const one of now)
-        if (refused.has(one)) one.reject(refused.get(one));
-        else one.resolve();
-    } catch (e) {
-      for (const { reject } of now) reject(e);
+    while (now.length) {
+      let doing: One | undefined;
+      try {
+        if (stopped()) throw new Error("compute has stopped");
+        await mutate((on) => {
+          for (doing of now) doing.work(on);
+          doing = undefined;
+        });
+        for (const { resolve } of now) resolve();
+        return;
+      } catch (e) {
+        const refused = doing ? [doing] : now;
+        for (const { reject } of refused) reject(e);
+        now = now.filter((one) => !refused.includes(one));
+      }
     }
   }
   return (work: One["work"]) => {
@@ -757,17 +751,66 @@ export function runSources(ground: Ground, { timers = TIMERS, net = NET }: Compu
   function cellsOf(member: number, batched: (work: (on: Database) => void) => Promise<void>): Cells {
     /** How many sets there had been when each source last asked how deep they go. */
     const asked = new Map<string, number>();
-    const iso = (ms: number) => new Date(ms).toISOString();
-    return {
+    const reads = (at: () => Database): Kept => ({
       entries: () =>
-        db()
+        at()
           .query<{ path: string; value: string | null; asked: number }, [number]>(
             `select path, value, asked from catboat_cell where member = ? and path glob 'sources/*' and path not glob 'sources/*/*'
                and formula is null order by path`,
           )
           .all(member)
           .map(({ path, value, asked }) => [path.slice("sources/".length), parsed(value), asked]),
-      get: (path) => lookup(db(), member, "", path),
+      get: (path) => lookup(at(), member, "", path),
+      post: (id) => {
+        const kept = at()
+          .query<{ asks: string; why: string | null }, [number, string]>(
+            `select asks, why from catboat_post where member = ? and source = ?`,
+          )
+          .get(member, id);
+        return kept ? { asks: kept.asks, why: kept.why ?? undefined } : undefined;
+      },
+      day: (credential) => {
+        const kept = at()
+          .query<{ day: string; posts: number }, [number, string]>(
+            `select day, posts from catboat_credential_posts where member = ? and credential = ?`,
+          )
+          .get(member, credential);
+        return kept ? { day: Date.parse(kept.day), posts: kept.posts } : undefined;
+      },
+    });
+    /** What `into` says of the source that feeds it, where that says `why`, or is `late`. */
+    const behind = (why?: string, late?: boolean) => (late ? "asked, and not answered yet" : why);
+    const commit: Cells["commit"] = async (work) => {
+      let done: ReturnType<typeof work>;
+      await batched((on) => {
+        done = work({
+          ...reads(() => on),
+          set: (into, value, type, by) => {
+            const changed = on.transaction(() => setCell(on, member, into, value, type, by))();
+            if (changed) sets.changed(by.depth, changed);
+            ground.bags?.kept(on, member, by.id);
+            return !!changed;
+          },
+          say: (id, why, into, late) => sayCell(on, member, `sources/${id}`, why, into, behind(why, late)),
+          posted: (id, { asks, why }) =>
+            on.run(
+              `insert into catboat_post (member, source, asks, why) values (?1, ?2, ?3, ?4)
+               on conflict (member, source) do update set asks = ?3, why = ?4`,
+              [member, id, asks, why ?? null],
+            ),
+          counted: (credential, { day, posts }) =>
+            on.run(
+              `insert into catboat_credential_posts (member, credential, day, posts) values (?1, ?2, ?3, ?4)
+               on conflict (member, credential) do update set day = ?3, posts = ?4`,
+              [member, credential, new Date(day).toISOString(), posts],
+            ),
+        });
+      });
+      return done!;
+    };
+    return {
+      ...reads(db),
+      commit,
       been: (id, path) => [...(ground.bags?.been(member, id) ?? []), lookup(db(), member, "", path)],
       since: (id, into) =>
         db()
@@ -776,69 +819,22 @@ export function runSources(ground: Ground, { timers = TIMERS, net = NET }: Compu
              where s.member = ?1 and s.source = ?2`,
           )
           .get(member, id, fedBy(into))?.at,
-      posts: (id) => {
-        const kept = db()
-          .query<
-            { last: string; sent: string | null; done: number; next: string | null; tries: number },
-            [number, string]
-          >(`select last, sent, done, next, tries from catboat_source_posts where member = ? and source = ?`)
-          .get(member, id);
-        if (!kept) return undefined;
-        const { last, sent, done, next, tries } = kept;
-        return {
-          last: Date.parse(last),
-          sent: sent ?? undefined,
-          done: !!done,
-          next: next === null ? undefined : Date.parse(next),
-          tries,
-        };
-      },
-      day: (credential) => {
-        const kept = db()
-          .query<{ day: string; posts: number }, [number, string]>(
-            `select day, posts from catboat_credential_posts where member = ? and credential = ?`,
-          )
-          .get(member, credential);
-        return kept ? { day: Date.parse(kept.day), posts: kept.posts } : undefined;
-      },
-      posted: (id, { last, sent, done, next, tries = 0 }, credential, { day, posts }) =>
-        batched((on) => {
-          on.run(
-            `insert into catboat_source_posts (member, source, last, sent, done, next, tries)
-             values (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-             on conflict (member, source) do update set last = ?3, sent = ?4, done = ?5, next = ?6, tries = ?7`,
-            [member, id, iso(last), sent ?? null, done ? 1 : 0, next === undefined ? null : iso(next), tries],
-          );
-          on.run(
-            `insert into catboat_credential_posts (member, credential, day, posts) values (?1, ?2, ?3, ?4)
-             on conflict (member, credential) do update set day = ?3, posts = ?4`,
-            [member, credential, iso(day), posts],
-          );
-        }),
       depth: (id, path) => {
         const since = asked.get(id) ?? 0;
         asked.set(id, sets.count());
         return sets.after(since, path === undefined ? undefined : resolve(member, "", path));
       },
-      set: async (into, value, type, by) => {
-        let changed: Set<string> | undefined;
-        await batched((on) => {
-          changed = setCell(on, member, into, value, type, by);
-          if (changed) sets.changed(by.depth, changed);
-          ground.bags?.kept(on, member, by.id);
-        });
-        return !!changed;
-      },
+      set: (...of) => commit((on) => on.set(...of)),
       // what is said already isn't written again, as a write is an upload on a snapshot store
       say: async (id, why, into, late) => {
         const source = `sources/${id}`;
-        const behind = late ? "asked, and not answered yet" : why;
         const said = rowOf(db(), member, source)?.error === (why ?? null);
         const fed = into === undefined ? null : rowOf(db(), member, fedBy(into));
+        const now = behind(why, late);
         const told =
           fed?.formula !== null ||
-          (behind === undefined ? !fed.trouble?.startsWith(`${source}: `) : fed.trouble === `${source}: ${behind}`);
-        if (!said || !told) await batched((on) => sayCell(on, member, source, why, into, behind));
+          (now === undefined ? !fed.trouble?.startsWith(`${source}: `) : fed.trouble === `${source}: ${now}`);
+        if (!said || !told) await commit((on) => on.say(id, why, into, late));
       },
       heard: (hear) => (hearing.add(hear), () => void hearing.delete(hear)),
       tap: (see) => (seeing.add(see), () => void seeing.delete(see)),
@@ -856,35 +852,30 @@ export function runSources(ground: Ground, { timers = TIMERS, net = NET }: Compu
     return now;
   }
 
-  /** How often a member of this id has been taken away: one invited since may be given the same id, and is another. */
-  const left = (on: Database, member: number) =>
-    on.query<{ times: number }, [number]>(`select times from catboat_compute_left where member = ?`).get(member)
-      ?.times ?? 0;
   /** Each member whose sources are run, from the first they have until the member is gone: one whose last source is taken
    * away may have a post out still, which a source added again waits for. */
-  const running = new Map<number, { times: number; end: () => void }>();
+  const running = new Map<number, () => void>();
   /** Run the sources of each member who has any, and end those of each who is gone; `resumed`, as the server starts. */
   function members(resumed = false) {
     if (run.stopped) return;
     const now = new Map(
       db()
-        .query<{ id: number; runs: number; times: number }, []>(
-          `select id, exists (select 1 from catboat_cell c where c.member = m.id and c.path glob 'sources/*') runs,
-             coalesce(l.times, 0) times
-           from member m left join catboat_compute_left l on l.member = m.id where not agent`,
+        .query<{ id: number; runs: number }, []>(
+          `select id, exists (select 1 from catboat_cell c where c.member = m.id and c.path glob 'sources/*') runs
+           from member m where not agent`,
         )
         .all()
-        .map(({ id, runs, times }) => [id, { runs, times }]),
+        .map(({ id, runs }) => [id, runs]),
     );
-    for (const [member, { times, end }] of running)
-      if (now.get(member)?.times !== times) {
+    for (const [member, end] of running)
+      if (!now.has(member)) {
         running.delete(member);
         end();
       }
-    for (const [member, { runs, times }] of now) {
+    for (const [member, runs] of now) {
       if (!runs || running.has(member)) continue;
       const still = (on: Database) => {
-        if (left(on, member) !== times) throw new Error("its member was taken away");
+        if (!on.query(`select 1 from member where id = ?`).get(member)) throw new Error("its member was taken away");
       };
       const cells = cellsOf(member, (work) =>
         batched((on) => {
@@ -899,11 +890,12 @@ export function runSources(ground: Ground, { timers = TIMERS, net = NET }: Compu
           still(db());
           return keys.fetched(String(member), url, credential, sent);
         },
-        mayNot: (credential) => keys.mayNot(String(member), credential),
+        mayNot: (credential, url) => keys.mayNot(String(member), credential, url),
+        holds: (credential) => JSON.stringify(keys.kept(String(member), credential)),
         doc: (doc) => docOf(member, doc),
         resumed,
       });
-      running.set(member, { times, end });
+      running.set(member, end);
     }
   }
 
@@ -956,7 +948,7 @@ export function runSources(ground: Ground, { timers = TIMERS, net = NET }: Compu
     clearTimeout(soon);
     unwatch();
     hearing.clear();
-    for (const { end } of running.values()) end();
+    for (const end of running.values()) end();
     running.clear();
   }
   return run;

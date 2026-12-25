@@ -48,6 +48,10 @@ const BESIDE_NOTE: Record<string, string> = {
   apps: "static examples, blank template, verify gate & deploys",
 };
 
+/** The open todos of a box, as its badge says them: their numbers, or how many, where they wouldn't fit. */
+const badge = (nums: number[]) =>
+  nums.length > 4 ? `${nums.length} todos` : `${nums.length === 1 ? "todo" : "todos"} ${nums.join(" · ")}`;
+
 /** Each loop's phases from its own section's table, and what sits beside them from its list. */
 export function phases(spec: string) {
   const loops = [...spec.matchAll(/^## (The [a-z]+ loop)\n([\s\S]*?)(?=^## )/gm)].map((l) => ({
@@ -110,7 +114,7 @@ export function draw(spec: string, todos: string) {
     out.push(`<text class="xf" x="${mid}" y="${y + 43}">${esc(t1)}</text>`);
     out.push(`<text class="xf" x="${mid}" y="${y + 58}">${esc(t2)}</text>`);
     if (nums.length) {
-      pill(mid, y + 85, `${nums.length === 1 ? "todo" : "todos"} ${nums.join(" · ")}`);
+      pill(mid, y + 85, badge(nums));
     } else {
       out.push(`<text class="slug" x="${mid}" y="${y + 85}">${esc(slug)}</text>`);
     }
@@ -395,7 +399,7 @@ export function draw(spec: string, todos: string) {
       );
       out.push(`<text class="xf" x="${mid}" y="${y + 45}">${esc(note)}</text>`);
       if (nums.length) {
-        pill(mid, y + 72, `${nums.length === 1 ? "todo" : "todos"} ${nums.join(" · ")}`);
+        pill(mid, y + 72, badge(nums));
       } else {
         out.push(`<text class="slug" x="${mid}" y="${y + 72}">no open todos</text>`);
       }
@@ -406,7 +410,7 @@ export function draw(spec: string, todos: string) {
 
   const H = y + 32;
   out.push(
-    `<text class="foot l" x="30" y="${H - 16}">Generated from docs/spec.md &amp; todo.jsonl. Badges show open todo numbers; solid arrows show primary flow, dashed show branches/relays.</text>`,
+    `<text class="foot l" x="30" y="${H - 16}">Generated from docs/spec.md &amp; todo.jsonl. Badges show open todos; solid arrows show primary flow, dashed show branches/relays.</text>`,
   );
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-labelledby="t d">

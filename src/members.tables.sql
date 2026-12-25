@@ -2,7 +2,9 @@
 -- `member` is a shared table apps may reference and attach `before delete` triggers to;
 -- internal tables and indexes are prefixed `catboat_`.
 create table if not exists member (
-  id integer primary key,
+  -- `autoincrement`: a number is never given again, so what still names a member taken away, as what Undo would bring back
+  -- does, is nobody else's
+  id integer primary key autoincrement,
   name unique constraint "a member needs a name" check (name is not null and trim(name) <> ''),
   inviter integer references member,
   -- 1 for an agent that is a member itself: its own link opens the door, not a page
@@ -11,7 +13,7 @@ create table if not exists member (
   said default '{}'
 );
 -- `token` is encrypt(the link), and decrypt(token) says it to whoever may be told: encrypted where a secret is said,
--- the link itself where none is. `autoincrement` ensures a removed agent's who (`agent/<id>`) is never given again.
+-- the link itself where none is. `autoincrement` here too: a removed agent's who (`agent/<id>`) is never given again.
 create table if not exists catboat_link (
   id integer primary key autoincrement,
   token unique not null,

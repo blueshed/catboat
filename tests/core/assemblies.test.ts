@@ -6,6 +6,7 @@ import { expect, spyOn, test } from "bun:test";
 import { tmpdir } from "node:os";
 
 import { catboat } from "catboat";
+import { app } from "catboat/app";
 import { assemblies, served } from "catboat/assemblies";
 import { files, folder } from "catboat/files";
 import { briefing, type Instructions, mcp } from "catboat/mcp";
@@ -134,6 +135,45 @@ test("its migrations come first, then its styles, and what is run last", async (
   s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
   expect(page(2)).toEqual(["page.css", "a.js", "an-item.js"]);
+});
+
+test("an assembly on an app of migrations reads what they made, and changes it by a migration of its own", async () => {
+  const view = (title: string) => `create view doc_items (who, doc, kind, key, fields) as
+    select who, 'items', 'an-item', id, json_object('title', ${title}) from asks, item;`;
+  const once = {
+    items: `create table item (id integer primary key, title); insert into item (title) values ('milk');
+      create view shouted (id, title) as select id, upper(title) from item; ${view("title")}`,
+  };
+  const db = new Database(":memory:");
+  const start = () => app(db, once, { root: "foo", secret: "", assemblies: true }).s;
+  const s = start();
+  const tried = async (code: Record<string, string>) => {
+    s.write(1, assembly(code));
+    const its = () => s.read(1, "assemblies").at(-1)!;
+    await until(() => (its().fields as { tested: string | null }).tested != null);
+    const { key, fields } = its();
+    const { tested, fails, version } = fields as { tested: string; fails: number; version: number };
+    return { tested, fails, approved: no(() => s.write(1, edit(key as number, approve(1, version)))) };
+  };
+  const loud = `create view doc_loud (who, doc, kind, key, fields) as
+    select who, 'loud', 'a-shout', id, json_object('title', title) from asks, shouted;`;
+  expect(await tried({ "loud.sql": loud })).toMatchObject({ fails: 0, approved: undefined });
+  expect(s.read(1, "loud").map((t) => t.fields)).toEqual([{ title: "MILK" }]);
+  // SQL run at every start doesn't say again what a migration made
+  expect(await tried({ "items.sql": view("'a ' || title") })).toMatchObject({
+    tested: "It fails on a copy of the store: its SQL: view doc_items already exists",
+    fails: 1,
+    approved: "it failed on a copy of the store: it is written again first",
+  });
+  // a change to it is another migration, and stays
+  expect(await tried({ "items.migration.sql": `drop view doc_items; ${view("'a ' || title")}` })).toMatchObject({
+    fails: 0,
+    approved: undefined,
+  });
+  for (const its of [s, start()]) {
+    expect(its.read(1, "items").map((t) => t.fields)).toEqual([{ title: "a milk" }]);
+    expect(its.read(1, "loud")).toHaveLength(1);
+  }
 });
 
 test("an assembly's migration: its migrations run once when it is approved, and what is everyone's of it at every start", async () => {
@@ -268,16 +308,37 @@ test("written again, an assembly is tried again only if its code changed: what i
 
 test("where the app's approvers are nobody yet, approving says so; an agent is said to approve none", async () => {
   const none = new Database(":memory:");
-  const w = assemblies(none, "create view approvers (member) as select null where 0;");
+  const w = assemblies(none, "create view approvers (member) as select id from member where agent;");
   const r = members(none, w.sql, { root: "foo" });
   const t = catboat(none);
   w.serve(t, r);
   t.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
+  t.write(1, { doc: "members", kind: "a-member", fields: { name: "Bot", agent: 1 } });
   t.write(1, assembly({ "a.css": "a{}" }));
   await settled(none);
   expect(no(() => t.write(1, edit(1, approve(1, 0))))).toBe("nobody here approves what is everyone's yet");
   expect(t.read(AGENT, "assemblies")[0]!.fields!.approves).toBe(0);
   none.close();
+});
+
+test("approvers with nobody among them, said as a null, give approving to no one who isn't there", async () => {
+  const on = new Database(":memory:");
+  const w = assemblies(
+    on,
+    "create view approvers (member) as select null union all select id from member where id <> 2;",
+  );
+  const r = members(on, w.sql, { root: "foo" });
+  const t = catboat(on);
+  w.serve(t, r);
+  t.write(1, { doc: "members", kind: "a-member", fields: { name: "Brenda" } });
+  // nor to an agent, though it is a member the app names
+  t.write(1, { doc: "members", kind: "a-member", fields: { name: "Bot", agent: 1 } });
+  t.write(1, assembly({ "a.css": "a{}" }));
+  await settled(on);
+  expect([1, 2].map((who) => t.read(who, "assemblies")[0]!.fields!.approves)).toEqual([1, 0]);
+  expect(no(() => t.write(2, edit(1, approve(1, 0))))).toBe("what is everyone's is approved by Root");
+  expect(no(() => t.write(1, edit(1, approve(1, 0))))).toBeUndefined();
+  on.close();
 });
 
 test("approve and write again aren't one write; an assembly written again still holds its code", async () => {

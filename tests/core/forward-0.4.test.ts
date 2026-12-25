@@ -103,6 +103,7 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
         .get(),
     ).toEqual({ tested: expect.stringContaining("New tables: tag."), fails: 0 });
     const added = [
+      "a member's number is never given again",
       "a store's sign-in says how long a session lasts",
       "an assembly says what it needs",
       "assemblies use draft, version, tested, and migrations",
@@ -118,6 +119,7 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
       "catboat's trail limit table",
       "catboat's trail table",
       "sessions track last use and public id, and store records auth mode",
+      "what a start makes",
     ];
     const migratedHistory = was.history.map((h: any) =>
       h.name === "assembly 3: done.step.sql" ? { ...h, name: "assembly 3: done.migration.sql" } : h,
@@ -299,6 +301,7 @@ test("a member removed takes their account, sessions and links, and their notes 
   const started = start(restore("removed"));
   try {
     await settled(started.db);
+    started.db.run(`insert into catboat_account values ('https://accounts.example.com', 'sam-subject', 2)`);
     started.s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
     const n = (sql: string) => db(started, sql);
     expect([
@@ -450,6 +453,7 @@ test("a fresh store has every step run on it, each doing nothing there, and star
     expect(steps).toEqual(
       [
         ...libraryOwn(before),
+        "a member's number is never given again",
         "an assembly says what it needs",
         "assemblies use draft, version, tested, and migrations",
         "catboat's assembly tables",
@@ -462,6 +466,7 @@ test("a fresh store has every step run on it, each doing nothing there, and star
         "catboat's trail limit table",
         "catboat's trail table",
         "sessions track last use and public id, and store records auth mode",
+        "what a start makes",
         "a store's sign-in says how long a session lasts",
       ].sort(),
     );
@@ -566,7 +571,7 @@ test("a café as 0.4.2 left it starts with what it held, and so does one a start
 test("a store with nothing in it: its record of steps is made, and its first step is the first in it", () => {
   const db = new Database(":memory:");
   const step = migrations(db);
-  expect(record(db)).toEqual({ tables: ["catboat_forward"], columns: ["name", "at"], rows: [] });
+  expect(record(db)).toEqual({ tables: ["catboat_forward"], columns: ["name", "at", "made"], rows: [] });
   expect(db.query(`pragma legacy_alter_table`).get()).toEqual({ legacy_alter_table: 0 });
   step("a thing is kept", `create table thing (id integer primary key)`);
   expect(db.query<{ at: string }, []>(`select at from catboat_forward`).get()!.at).toMatch(
@@ -582,7 +587,7 @@ test("a store from before 0.4.0: brought_forward becomes catboat_forward, every 
   migrations(db);
   expect(record(db)).toEqual({
     tables: ["catboat_forward"],
-    columns: ["name", "at"],
+    columns: ["name", "at", "made"],
     rows: [
       { name: "the second written first", at: "2026-01-02 03:04:05" },
       { name: "a step", at: "2025-12-31 23:59:59" },
@@ -633,7 +638,7 @@ test("a bootstrap that fails mid-copy rolls back catboat_forward, leaves brought
   migrations(db)("second", () => {});
   expect(record(db)).toEqual({
     tables: ["catboat_forward"],
-    columns: ["name", "at"],
+    columns: ["name", "at", "made"],
     rows: [
       { name: "first", at: "2026-01-01 00:00:00" },
       { name: "second", at: expect.any(String) },
@@ -658,6 +663,7 @@ test("a store with the tables 0.3.16 made and no record of its steps: each step 
     expect(steps).toEqual(
       [
         ...libraryOwn(all),
+        "a member's number is never given again",
         "an assembly says what it needs",
         "assemblies use draft, version, tested, and migrations",
         "assembly 1: notes.sql (tables)",
@@ -672,6 +678,7 @@ test("a store with the tables 0.3.16 made and no record of its steps: each step 
         "catboat's trail limit table",
         "catboat's trail table",
         "sessions track last use and public id, and store records auth mode",
+        "what a start makes",
         "a store's sign-in says how long a session lasts",
       ].sort(),
     );
@@ -779,13 +786,17 @@ test("an assembly approved on a store from before records its migration in catbo
 });
 
 test("an account signs in as before, and a session from before goes on", async () => {
-  const file = restore("signed-in");
+  const file = restore("signed-in", undefined, true);
   // a session 0.3.16 kept: its row holds the hash of a value only the browser has
   const session = "a session 0.3.16 began";
   const hashed = new Bun.CryptoHasher("sha256").update(session).digest("base64url");
   const db = new Database(file);
   db.run(`update member_session set token = ?, made = ?`, [hashed, Date.now()]);
   db.close();
+  // no store was marked then as one of accounts: that someone has one says it, and nobody comes in by a link
+  const was = whole(file);
+  expect(() => start(file)).toThrow("This store uses accounts (AUTH): refusing to start in link mode");
+  expect(whole(file)).toEqual(was);
   const signIn: SignIn = {
     routes: (signedIn) => ({
       "/sign-in": (req) =>
@@ -1018,6 +1029,8 @@ test("an authentic v0.3.16 sealed Blank store refuses the wrong secret keeping c
     const file = `${dir}/${name}.sqlite`;
     const seed = new Database(file);
     seed.run(SEALED_0316_DUMP);
+    // its people come in by their links
+    seed.run(`delete from member_account`);
     seed.close();
     return file;
   };

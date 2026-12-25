@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { SQL } from "bun";
+import { app, database } from "catboat/app";
 import { folder } from "catboat/files";
 
 import { write as carried } from "../../examples/assemblies/carry.ts";
@@ -619,3 +620,23 @@ pgTest(
     }
   },
 );
+
+pgTest("the number of a member taken away before a move is given to nobody after it", async () => {
+  const { sqliteToPostgres, postgresApp } = await import("../../src/postgres.ts");
+  const sql = new SQL(POSTGRES_URL!);
+  const schema = `cb_mig_${process.pid}_${Date.now()}_gone`;
+  createdSchemas.push(schema);
+  const path = `${mkTmp("gone")}.sqlite`;
+  const db = database(path);
+  const { s } = app(db, "", { root: "foo" });
+  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Brenda" } });
+  s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
+  db.close();
+  await sqliteToPostgres(path, sql, { schema });
+  const moved = await postgresApp(sql, "", { schema, root: "foo" });
+  await moved.s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Cara" } });
+  const members = await moved.s.readAsync(1, "members");
+  expect(members.filter((m) => m.kind === "a-member").map((m) => Number(m.key))).toEqual([1, 3]);
+  await moved.stop();
+  await sql.close();
+});

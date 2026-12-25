@@ -524,19 +524,94 @@ pgTest(
   },
 );
 
-pgTest(
-  "Postgres assemblies edge cases: JS/SQL/guard/duplicate trial failures, redaction, editing, permissions, guest preview refusal, member leave, and schema cleanup",
+pgTest("the writer's door is the one there is where no token is said, or another's by the token said", async () => {
+  const { blankPostgres } = await loadPg();
+  const sql = new SQL(POSTGRES_URL!);
+  const schema = freshSchema();
+  const door = async (writer: string) => {
+    const { stop, ...it } = await blankPostgres(sql, { port: 0, schema, root: "root-door", secret: SECRET, writer });
+    try {
+      return [
+        it.writer,
+        (await it.s.whoAsync("writer-one", true)) ?? null,
+        (await it.s.whoAsync("writer-two", true)) ?? null,
+      ];
+    } finally {
+      await stop();
+    }
+  };
+  try {
+    const made = (await door(""))[0]!;
+    expect(made).toMatch(/^\/mcp\/[0-9a-f]{32}$/);
+    expect(await door("")).toEqual([made, null, null]);
+    expect(await door("writer-one")).toEqual(["/mcp/writer-one", "agent/3", null]);
+    expect(await door("")).toEqual(["/mcp/writer-one", "agent/3", null]);
+    expect(await door("writer-two")).toEqual(["/mcp/writer-two", null, "agent/4"]);
+  } finally {
+    await dropSchema(sql, schema);
+    await sql.close();
+  }
+});
+
+pgTest("where nobody approves, what is everyone's waits", async () => {
+  const { postgresApp } = await loadPg();
+  const sql = new SQL(POSTGRES_URL!);
+  const schema = freshSchema();
+  try {
+    const { s, stop } = await postgresApp(
+      sql,
+      `create view approvers (member) as select id from member where agent <> 0;`,
+      {
+        schema,
+        root: "root-nobody",
+        secret: SECRET,
+        mcp: true,
+        assemblies: true,
+      },
+    );
+    const write = (key: number | null, fields: Record<string, unknown>) =>
+      s.writeAsync(1, { doc: "assemblies", kind: "an-assembly", key, fields });
+    // an agent, though the app names it, approves nothing
+    await s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Bot", agent: 1 } });
+    await write(null, { says: "No approver", code: { "x.css": "x {}" } });
+    const row = await until(async () => {
+      const [it] = await s.readAsync(1, "assemblies");
+      return (it?.fields as { tested?: string | null } | undefined)?.tested != null ? it : undefined;
+    });
+    await expect(write(row.key as number, { approve: { draft: 1, version: 0 } })).rejects.toThrow(
+      "nobody here approves what is everyone's yet",
+    );
+    await stop();
+  } finally {
+    await dropSchema(sql, schema);
+    await sql.close();
+  }
+});
+
+type Blank = Awaited<ReturnType<Awaited<ReturnType<typeof loadPg>>["blankPostgres"]>>;
+type Tested = { tested?: string | null; fails?: number | null; draft?: number };
+
+/** `work` on a Blank of its own, by its writer's door; `waitTested` waits until a draft is tried. No trial's schema is left. */
+const edge =
+  (
+    work: (on: {
+      root: string;
+      started: Blank;
+      door: string;
+      waitTested: (id: number) => Promise<Tested>;
+    }) => Promise<void>,
+  ) =>
   async () => {
-    const { blankPostgres, postgresAssemblies, postgresApp } = await loadPg();
+    const { blankPostgres } = await loadPg();
     const sql = new SQL(POSTGRES_URL!);
     const schema = freshSchema();
     const ROOT = `root-${randomBytes(8).toString("hex")}`;
     const WRITER = `writer-${randomBytes(8).toString("hex")}`;
     const trial = await createTrialRole(sql);
 
-    let started: Awaited<ReturnType<typeof blankPostgres>> | undefined;
+    let started: Blank | undefined;
     try {
-      started = await blankPostgres(sql, {
+      const its = (started = await blankPostgres(sql, {
         port: 0,
         schema,
         root: ROOT,
@@ -544,50 +619,61 @@ pgTest(
         writer: WRITER,
         trialSql: trial.trialSql,
         instance: "blank-edge",
-      });
-      const base = started.server.url.origin;
-      const door = `${base}${started.writer}`;
-      // Seed writer again with unset token -> hits reuse branch in seedWriterPg (also tested via restart below).
+      }));
       const waitTested = (id: number) =>
         until(async () => {
-          const rows = await started!.s.readAsync(1, "assemblies");
-          const row = rows.find((t) => t.key === id);
-          const f = row?.fields as { tested?: string | null; fails?: number | null; draft?: number } | null;
+          const row = (await its.s.readAsync(1, "assemblies")).find((t) => t.key === id);
+          const f = row?.fields as Tested | null;
           return f?.tested != null ? f : undefined;
         });
+      await work({ root: ROOT, started, door: `${started.server.url.origin}${started.writer}`, waitTested });
+      await started.stop();
+      started = undefined;
+      const leaked = (await sql`select nspname from pg_namespace where nspname like 'trial_%'`) as unknown[];
+      expect(leaked).toEqual([]);
+    } finally {
+      await started?.stop();
+      await dropSchema(sql, schema);
+      await trial.cleanup();
+      await sql.close();
+    }
+  };
 
-      // 1. Failing JS assembly (missing sibling import) -> fails: 1 immediately, Preview refuses!
-      const badJs = await mcpCall(door, "add_thing", {
-        doc: "assemblies",
-        kind: "an-assembly",
-        fields: { says: "Bad JS", code: { "bad.js": `import { x } from "./missing.js"; console.log(x);` } },
-      });
-      const badJsId = (badJs.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
-      const badJsTested = await waitTested(badJsId);
-      expect(badJsTested.fails).toBe(1);
-      expect(badJsTested.tested).toContain("imports from missing.js");
+pgTest(
+  "a draft on PostgreSQL that can't work says why as it is tried, and gives away nothing it read",
+  edge(async ({ door, waitTested }) => {
+    // 1. Failing JS assembly (missing sibling import) -> fails: 1 immediately, Preview refuses!
+    const badJs = await mcpCall(door, "add_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: { says: "Bad JS", code: { "bad.js": `import { x } from "./missing.js"; console.log(x);` } },
+    });
+    const badJsId = (badJs.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+    const badJsTested = await waitTested(badJsId);
+    expect(badJsTested.fails).toBe(1);
+    expect(badJsTested.tested).toContain("imports from missing.js");
 
-      // 2. Failing migration SQL: (a) barred `DO` block rejected by `ownPg`, and (b) cast error redaction for unwritten value (`"Root"`).
-      const badDo = await mcpCall(door, "add_thing", {
-        doc: "assemblies",
-        kind: "an-assembly",
-        fields: {
-          says: "Barred DO migration",
-          code: { "do.migration.sql": `do $$ begin perform 1; end $$;` },
-        },
-      });
-      const badDoId = (badDo.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
-      const badDoTested = await waitTested(badDoId);
-      expect(badDoTested.fails).toBe(1);
-      expect(badDoTested.tested).toContain("doesn't say `do`");
+    // 2. Failing migration SQL: (a) barred `DO` block rejected by `ownPg`, and (b) cast error redaction for unwritten value (`"Root"`).
+    const badDo = await mcpCall(door, "add_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: {
+        says: "Barred DO migration",
+        code: { "do.migration.sql": `do $$ begin perform 1; end $$;` },
+      },
+    });
+    const badDoId = (badDo.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+    const badDoTested = await waitTested(badDoId);
+    expect(badDoTested.fails).toBe(1);
+    expect(badDoTested.tested).toContain("doesn't say `do`");
 
-      const badMig = await mcpCall(door, "add_thing", {
-        doc: "assemblies",
-        kind: "an-assembly",
-        fields: {
-          says: "Bad migration",
-          code: {
-            "bad.migration.sql": `
+    const badMig = await mcpCall(door, "add_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: {
+        says: "Bad migration",
+        code: {
+          "bad.migration.sql": `
               create or replace function bad_p0001() returns void language plpgsql as $$
               declare secret text := (select name from member where id = 1);
               begin
@@ -596,374 +682,315 @@ pgTest(
               $$;
               select bad_p0001();
             `,
-          },
         },
-      });
-      const badMigId = (badMig.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
-      const badMigTested = await waitTested(badMigId);
-      expect(badMigTested.fails).toBe(1);
-      // Error redaction: `Root` was dynamically read from `member`, not written literally in SQL!
-      expect(badMigTested.tested).not.toContain("Root");
-      expect(badMigTested.tested).toContain("a rule refused it");
+      },
+    });
+    const badMigId = (badMig.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+    const badMigTested = await waitTested(badMigId);
+    expect(badMigTested.fails).toBe(1);
+    // Error redaction: `Root` was dynamically read from `member`, not written literally in SQL!
+    expect(badMigTested.tested).not.toContain("Root");
+    expect(badMigTested.tested).toContain("a rule refused it");
 
-      // 3. Failing start-time SQL (`create table` in non-migration `.sql`) + redaction of unwritten single-quoted error + written P0001!
-      const badStart = await mcpCall(door, "add_thing", {
-        doc: "assemblies",
-        kind: "an-assembly",
-        fields: { says: "Bad start SQL", code: { "bad.sql": "create table nope (id int);" } },
-      });
-      const badStartId = (badStart.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
-      expect((await waitTested(badStartId)).fails).toBe(1);
+    // 3. Failing start-time SQL (`create table` in non-migration `.sql`) + redaction of unwritten single-quoted error + written P0001!
+    const badStart = await mcpCall(door, "add_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: { says: "Bad start SQL", code: { "bad.sql": "create table nope (id int);" } },
+    });
+    const badStartId = (badStart.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+    expect((await waitTested(badStartId)).fails).toBe(1);
 
-      const badSyntax = await mcpCall(door, "add_thing", {
-        doc: "assemblies",
-        kind: "an-assembly",
-        fields: {
-          says: "Unwritten quote err",
-          code: {
-            "err.sql": `create view doc_err (who, doc, kind, key, fields) as select a.who, 'err', 'k', 1, to_jsonb(nonexistent_col) from asks a;`,
-          },
+    const badSyntax = await mcpCall(door, "add_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: {
+        says: "Unwritten quote err",
+        code: {
+          "err.sql": `create view doc_err (who, doc, kind, key, fields) as select a.who, 'err', 'k', 1, to_jsonb(nonexistent_col) from asks a;`,
         },
-      });
-      const badSyntaxId = (badSyntax.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
-      const badSyntaxTested = await waitTested(badSyntaxId);
-      expect(badSyntaxTested.fails).toBe(1);
+      },
+    });
+    const badSyntaxId = (badSyntax.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+    const badSyntaxTested = await waitTested(badSyntaxId);
+    expect(badSyntaxTested.fails).toBe(1);
 
-      // 4. Hiding `doc_assemblies` -> caught by `checkGuardsPg`!
-      const hideAsm = await mcpCall(door, "add_thing", {
-        doc: "assemblies",
-        kind: "an-assembly",
-        fields: {
-          says: "Hide assemblies",
-          code: {
-            "hide.sql": `create view doc_assemblies (who, doc, kind, key, fields, sort) as select '1'::text, 'assemblies'::text, 'an-assembly'::text, 1, '{}'::jsonb, 1 where false;`,
-          },
+    // 4. Hiding `doc_assemblies` -> caught by `checkGuardsPg`!
+    const hideAsm = await mcpCall(door, "add_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: {
+        says: "Hide assemblies",
+        code: {
+          "hide.sql": `create view doc_assemblies (who, doc, kind, key, fields, sort) as select '1'::text, 'assemblies'::text, 'an-assembly'::text, 1, '{}'::jsonb, 1 where false;`,
         },
-      });
-      const hideAsmId = (hideAsm.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
-      const hideAsmTested = await waitTested(hideAsmId);
-      expect(hideAsmTested.fails).toBe(1);
-      expect(hideAsmTested.tested).toContain("it takes assemblies from the page");
+      },
+    });
+    const hideAsmId = (hideAsm.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+    const hideAsmTested = await waitTested(hideAsmId);
+    expect(hideAsmTested.fails).toBe(1);
+    expect(hideAsmTested.tested).toContain("it takes assemblies from the page");
 
-      // 5. Hiding `doc_code` -> caught by `checkGuardsPg`!
-      const hideCode = await mcpCall(door, "add_thing", {
-        doc: "assemblies",
-        kind: "an-assembly",
-        fields: {
-          says: "Hide code",
-          code: {
-            "hidec.sql": `create view doc_code (who, doc, kind, key, fields, sort) as select '1'::text, 'code'::text, 'a-plan'::text, to_jsonb('x'::text), '{}'::jsonb, '1'::text where false;`,
-          },
+    // 5. Hiding `doc_code` -> caught by `checkGuardsPg`!
+    const hideCode = await mcpCall(door, "add_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: {
+        says: "Hide code",
+        code: {
+          "hidec.sql": `create view doc_code (who, doc, kind, key, fields, sort) as select '1'::text, 'code'::text, 'a-plan'::text, to_jsonb('x'::text), '{}'::jsonb, '1'::text where false;`,
         },
-      });
-      const hideCodeId = (hideCode.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
-      const hideCodeTested = await waitTested(hideCodeId);
-      expect(hideCodeTested.fails).toBe(1);
-      expect(hideCodeTested.tested).toContain("it takes code from the page");
+      },
+    });
+    const hideCodeId = (hideCode.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+    const hideCodeTested = await waitTested(hideCodeId);
+    expect(hideCodeTested.fails).toBe(1);
+    expect(hideCodeTested.tested).toContain("it takes code from the page");
 
-      // 6. Duplicate differing rows AND legacy inline `"fields"` mismatch -> caught by `findTwicePg`!
-      const dupAsm = await mcpCall(door, "add_thing", {
-        doc: "assemblies",
-        kind: "an-assembly",
-        fields: {
-          says: "Dup rows",
-          code: {
-            "dup.sql": `create view doc_dup (who, doc, kind, key, fields) as
+    // 6. Duplicate differing rows AND legacy inline `"fields"` mismatch -> caught by `findTwicePg`!
+    const dupAsm = await mcpCall(door, "add_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: {
+        says: "Dup rows",
+        code: {
+          "dup.sql": `create view doc_dup (who, doc, kind, key, fields) as
               select a.who, 'dup', 'a-dup', 1, '{"v":1}'::jsonb from asks a
               union all
               select a.who, 'dup', 'a-dup', 1, '{"v":2}'::jsonb from asks a;`,
-          },
         },
-      });
-      const dupId = (dupAsm.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
-      const dupTested = await waitTested(dupId);
-      expect(dupTested.fails).toBe(1);
-      expect(dupTested.tested).toContain("is said twice");
+      },
+    });
+    const dupId = (dupAsm.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+    const dupTested = await waitTested(dupId);
+    expect(dupTested.fails).toBe(1);
+    expect(dupTested.tested).toContain("is said twice");
 
-      const inlineAsm = await mcpCall(door, "add_thing", {
-        doc: "assemblies",
-        kind: "an-assembly",
-        fields: {
-          says: "Inline mismatch",
-          code: {
-            "inl.sql": `create view doc_inl (who, doc, kind, key, fields) as
+    const inlineAsm = await mcpCall(door, "add_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: {
+        says: "Inline mismatch",
+        code: {
+          "inl.sql": `create view doc_inl (who, doc, kind, key, fields) as
               select a.who, 'inl', 'a-parent', 1, '{"child":{"kind":"a-child","key":1,"fields":{"x":1}}}'::jsonb from asks a
               union all
               select a.who, 'inl', 'a-child', 1, '{"x":2}'::jsonb from asks a;`,
-          },
         },
-      });
-      const inlineId = (inlineAsm.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
-      const inlineTested = await waitTested(inlineId);
-      expect(inlineTested.fails).toBe(1);
-      expect(inlineTested.tested).toContain("is said twice");
+      },
+    });
+    const inlineId = (inlineAsm.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+    const inlineTested = await waitTested(inlineId);
+    expect(inlineTested.fails).toBe(1);
+    expect(inlineTested.tested).toContain("is said twice");
+  }),
+);
 
-      // 7. Edit an assembly (draft -> 2), test approval refusals (approve+edit, approve: null, edited without preview),
-      //    and also verify row-loss / row-growth reporting in trial prose!
-      const editAsm = await mcpCall(door, "add_thing", {
-        doc: "assemblies",
-        kind: "an-assembly",
-        fields: { says: "Initial", code: { "note.css": "body { color: black; }", "temp.css": "p {}" } },
-      });
-      const editId = (editAsm.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
-      await waitTested(editId);
-      // Drop `temp.css` via `null` and update `note.css` -> draft becomes 2, re-tested automatically!
-      await mcpCall(door, "edit_thing", {
+pgTest(
+  "a draft on PostgreSQL is edited, approved and tried by those who may; a guest may not, and a member's go with them",
+  edge(async ({ root, started, door, waitTested }) => {
+    const badJs = await mcpCall(door, "add_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: { says: "Bad JS", code: { "bad.js": `import "./missing.js";` } },
+    });
+    const badJsId = (badJs.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+    expect((await waitTested(badJsId)).fails).toBe(1);
+
+    // Edit an assembly (draft -> 2), test approval refusals (approve+edit, approve: null, edited without preview),
+    //    and also verify row-loss / row-growth reporting in trial prose!
+    const editAsm = await mcpCall(door, "add_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: { says: "Initial", code: { "note.css": "body { color: black; }", "temp.css": "p {}" } },
+    });
+    const editId = (editAsm.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+    await waitTested(editId);
+    // Drop `temp.css` via `null` and update `note.css` -> draft becomes 2, re-tested automatically!
+    await mcpCall(door, "edit_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      key: editId,
+      fields: { says: "Updated", code: { "note.css": "body { color: navy; }", "temp.css": null } },
+    });
+    const editedTested = await until(async () => {
+      const rows = await started.s.readAsync(1, "assemblies");
+      const f = rows.find((t) => t.key === editId)?.fields as { draft?: number; tested?: string | null } | undefined;
+      return f?.draft === 2 && f.tested != null ? f : undefined;
+    });
+    expect(editedTested.draft).toBe(2);
+
+    // Approval refusals in `around`: approve + code together, approve: null, edited without preview, non-existent key.
+    await expect(
+      started.s.writeAsync(1, {
         doc: "assemblies",
         kind: "an-assembly",
         key: editId,
-        fields: { says: "Updated", code: { "note.css": "body { color: navy; }", "temp.css": null } },
-      });
-      const editedTested = await until(async () => {
-        const rows = await started!.s.readAsync(1, "assemblies");
-        const f = rows.find((t) => t.key === editId)?.fields as { draft?: number; tested?: string | null } | undefined;
-        return f?.draft === 2 && f.tested != null ? f : undefined;
-      });
-      expect(editedTested.draft).toBe(2);
-
-      // Approval refusals in `around`: approve + code together, approve: null, edited without preview, non-existent key.
-      await expect(
-        started.s.writeAsync(1, {
-          doc: "assemblies",
-          kind: "an-assembly",
-          key: editId,
-          fields: { approve: { draft: 2, version: 0 }, says: "Both" },
-        }),
-      ).rejects.toThrow("not both at once");
-      await expect(
-        started.s.writeAsync(1, {
-          doc: "assemblies",
-          kind: "an-assembly",
-          key: editId,
-          fields: { approve: null },
-        }),
-      ).rejects.toThrow("approve names the draft and app version");
-      await expect(
-        started.s.writeAsync(1, {
-          doc: "assemblies",
-          kind: "an-assembly",
-          key: editId,
-          fields: { approve: { draft: 2, version: 0 } },
-        }),
-      ).rejects.toThrow("it has been edited: preview it before approving");
-      await expect(
-        started.s.writeAsync(1, {
-          doc: "assemblies",
-          kind: "an-assembly",
-          key: 999999,
-          fields: { approve: { draft: 1, version: 0 } },
-        }),
-      ).rejects.toThrow();
-
-      // Invite Bob (member 2) + Bob agent link: non-approver refusal, non-owner edit/drop, wrong-owner trial join, and member leave cleanup!
-      await started.s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
-      const members = await started.s.readAsync(1, "members");
-      const bob = members.find((t) => (t.fields as { name?: string } | null)?.name === "Bob")!;
-      const bobId = Number(bob.key);
-      const bobLink = (bob.fields as { path: string }).path.slice(4);
-      await started.s.writeAsync(bobId, { doc: "members", kind: "a-link", fields: { name: "BobBot" } });
-      const bobMembers = await started.s.readAsync(bobId, "members");
-      const bobDoor = `${base}${(bobMembers.find((t) => t.kind === "a-link")!.fields as { path: string }).path}`;
-
-      // Bob cannot approve (only member 1 approves).
-      await expect(
-        started.s.writeAsync(bobId, {
-          doc: "assemblies",
-          kind: "an-assembly",
-          key: editId,
-          fields: { approve: { draft: 2, version: 0 } },
-        }),
-      ).rejects.toThrow("what is everyone's is approved by Root");
-
-      // Bob writes his own assembly (tests non-owner drop refusal & member-delete cleanup).
-      const bobAsm = await mcpCall(bobDoor, "add_thing", {
+        fields: { approve: { draft: 2, version: 0 }, says: "Both" },
+      }),
+    ).rejects.toThrow("not both at once");
+    await expect(
+      started.s.writeAsync(1, {
         doc: "assemblies",
         kind: "an-assembly",
-        fields: { says: "Bob's draft", code: { "bob.css": "b {}" } },
-      });
-      const bobAsmId = (bobAsm.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
-      await waitTested(bobAsmId);
-
-      // Root WS preview: test failed assembly refusal, nonexistent assembly refusal, edited preview + wrong-agent trial lookup!
-      const wsRoot = await openWs(`ws://127.0.0.1:${started.server.port}/live`, {
-        cookie: `link=${ROOT}`,
-        origin: `http://127.0.0.1:${started.server.port}`,
-      });
-      try {
-        wsRoot.send({ try: badJsId, open: "code" });
-        const failPrev = await wsRoot.next((m) => m.try === badJsId && typeof m.no === "string");
-        expect(String(failPrev.no)).toContain("missing.js");
-
-        wsRoot.send({ try: 888888, open: "code" });
-        const missingPrev = await wsRoot.next((m) => m.try === 888888 && typeof m.no === "string");
-        expect(String(missingPrev.no)).toContain("isn't there to try");
-
-        // Open Preview on `editId`, verify Bob's agent CANNOT join Root's trial!
-        wsRoot.send({ try: editId, open: "code" });
-        const editTrial = (await wsRoot.next((m) => m.try === editId && typeof m.trial === "string")).trial as string;
-        await wsRoot.next((m) => m.try === editId && m.doc === "code" && m.opened === 1);
-        const bobJoin = await mcpCall(bobDoor, "list_docs", { trial: editTrial });
-        expect(bobJoin.body.result?.isError).toBe(true);
-        // Mark seen & approve `editId`!
-        wsRoot.send({ try: editId, seen: 1 });
-        await until(async () => {
-          const rows = await started!.s.readAsync(1, "assemblies");
-          return (rows.find((t) => t.key === editId)?.fields as { seen?: number } | null)?.seen === 0
-            ? true
-            : undefined;
-        });
-        await started.s.writeAsync(1, {
-          doc: "assemblies",
-          kind: "an-assembly",
-          key: editId,
-          fields: { approve: { draft: 2, version: 0 } },
-        });
-      } finally {
-        await wsRoot.close();
-      }
-
-      // Remove failing drafts via `remove_thing` + remove Bob (triggers `catboat_assembly_member_leaves`!).
-      for (const id of [badJsId, badMigId, badStartId, badSyntaxId, hideAsmId, hideCodeId, dupId, inlineId]) {
-        await mcpCall(door, "remove_thing", { doc: "assemblies", kind: "an-assembly", key: id });
-      }
-      await started.s.writeAsync(1, { doc: "members", kind: "a-member", key: bobId, fields: null });
-      // Bob's unapproved draft was deleted cleanly when Bob left!
-      expect((await started.s.readAsync(1, "assemblies")).find((t) => t.key === bobAsmId)).toBeUndefined();
-
-      // Add a migration that deletes a row & adds a row, plus guest link testing (`an assembly is tried by a member`).
-      const { sealer } = await import("../../src/seal.ts");
-      const sealedGuest = sealer(SECRET).seal("guest-tok")!;
-      const guestAsm = await mcpCall(door, "add_thing", {
+        key: editId,
+        fields: { approve: null },
+      }),
+    ).rejects.toThrow("approve names the draft and app version");
+    await expect(
+      started.s.writeAsync(1, {
         doc: "assemblies",
         kind: "an-assembly",
-        fields: {
-          says: "Guest & row diff",
-          code: {
-            "seed.migration.sql": `create table if not exists note (id integer generated by default as identity primary key, body text); insert into note (body) values ('one'), ('two');`,
-            "guest.sql": `
+        key: editId,
+        fields: { approve: { draft: 2, version: 0 } },
+      }),
+    ).rejects.toThrow("it has been edited: preview it before approving");
+    await expect(
+      started.s.writeAsync(1, {
+        doc: "assemblies",
+        kind: "an-assembly",
+        key: 999999,
+        fields: { approve: { draft: 1, version: 0 } },
+      }),
+    ).rejects.toThrow();
+
+    // Invite Bob (member 2) + Bob agent link: non-approver refusal, non-owner edit/drop, wrong-owner trial join, and member leave cleanup!
+    await started.s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
+    const members = await started.s.readAsync(1, "members");
+    const bob = members.find((t) => (t.fields as { name?: string } | null)?.name === "Bob")!;
+    const bobId = Number(bob.key);
+    await started.s.writeAsync(bobId, { doc: "members", kind: "a-link", fields: { name: "BobBot" } });
+    const bobMembers = await started.s.readAsync(bobId, "members");
+    const bobDoor = `${started.server.url.origin}${(bobMembers.find((t) => t.kind === "a-link")!.fields as { path: string }).path}`;
+
+    // Bob cannot approve (only member 1 approves).
+    await expect(
+      started.s.writeAsync(bobId, {
+        doc: "assemblies",
+        kind: "an-assembly",
+        key: editId,
+        fields: { approve: { draft: 2, version: 0 } },
+      }),
+    ).rejects.toThrow("what is everyone's is approved by Root");
+
+    // Bob writes his own assembly (tests non-owner drop refusal & member-delete cleanup).
+    const bobAsm = await mcpCall(bobDoor, "add_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: { says: "Bob's draft", code: { "bob.css": "b {}" } },
+    });
+    const bobAsmId = (bobAsm.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+    await waitTested(bobAsmId);
+
+    // Root WS preview: test failed assembly refusal, nonexistent assembly refusal, edited preview + wrong-agent trial lookup!
+    const wsRoot = await openWs(`ws://127.0.0.1:${started.server.port}/live`, {
+      cookie: `link=${root}`,
+      origin: `http://127.0.0.1:${started.server.port}`,
+    });
+    try {
+      wsRoot.send({ try: badJsId, open: "code" });
+      const failPrev = await wsRoot.next((m) => m.try === badJsId && typeof m.no === "string");
+      expect(String(failPrev.no)).toContain("missing.js");
+
+      wsRoot.send({ try: 888888, open: "code" });
+      const missingPrev = await wsRoot.next((m) => m.try === 888888 && typeof m.no === "string");
+      expect(String(missingPrev.no)).toContain("isn't there to try");
+
+      // Open Preview on `editId`, verify Bob's agent CANNOT join Root's trial!
+      wsRoot.send({ try: editId, open: "code" });
+      const editTrial = (await wsRoot.next((m) => m.try === editId && typeof m.trial === "string")).trial as string;
+      await wsRoot.next((m) => m.try === editId && m.doc === "code" && m.opened === 1);
+      const bobJoin = await mcpCall(bobDoor, "list_docs", { trial: editTrial });
+      expect(bobJoin.body.result?.isError).toBe(true);
+      // Mark seen & approve `editId`!
+      wsRoot.send({ try: editId, seen: 1 });
+      await until(async () => {
+        const rows = await started.s.readAsync(1, "assemblies");
+        return (rows.find((t) => t.key === editId)?.fields as { seen?: number } | null)?.seen === 0 ? true : undefined;
+      });
+      await started.s.writeAsync(1, {
+        doc: "assemblies",
+        kind: "an-assembly",
+        key: editId,
+        fields: { approve: { draft: 2, version: 0 } },
+      });
+    } finally {
+      await wsRoot.close();
+    }
+
+    // Remove the failing draft via `remove_thing` + remove Bob (triggers `catboat_assembly_member_leaves`!).
+    await mcpCall(door, "remove_thing", { doc: "assemblies", kind: "an-assembly", key: badJsId });
+    await started.s.writeAsync(1, { doc: "members", kind: "a-member", key: bobId, fields: null });
+    // Bob's unapproved draft was deleted cleanly when Bob left!
+    expect((await started.s.readAsync(1, "assemblies")).find((t) => t.key === bobAsmId)).toBeUndefined();
+
+    // Add a migration that deletes a row & adds a row, plus guest link testing (`an assembly is tried by a member`).
+    const { sealer } = await import("../../src/seal.ts");
+    const sealedGuest = sealer(SECRET).seal("guest-tok")!;
+    const guestAsm = await mcpCall(door, "add_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: {
+        says: "Guest & row diff",
+        code: {
+          "seed.migration.sql": `create table if not exists note (id integer generated by default as identity primary key, body text); insert into note (body) values ('one'), ('two');`,
+          "guest.sql": `
               create view link (token, who, agent) as
               select token, who, agent from member_links
               union all
               select '${sealedGuest}', 'guest/1', 0;
             `,
-          },
         },
-      });
-      const guestAsmId = (guestAsm.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
-      await waitTested(guestAsmId);
-      await started.s.writeAsync(1, {
-        doc: "assemblies",
-        kind: "an-assembly",
-        key: guestAsmId,
-        fields: { approve: { draft: 1, version: 1 } },
-      });
+      },
+    });
+    const guestAsmId = (guestAsm.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+    await waitTested(guestAsmId);
+    await started.s.writeAsync(1, {
+      doc: "assemblies",
+      kind: "an-assembly",
+      key: guestAsmId,
+      fields: { approve: { draft: 1, version: 1 } },
+    });
 
-      // Guest connects via `/_live/customer?link=guest-tok` and tries to open Preview -> refused!
-      const wsGuest = await openWs(`ws://127.0.0.1:${started.server.port}/_live/customer?link=guest-tok`, {
-        origin: `http://127.0.0.1:${started.server.port}`,
-      });
-      try {
-        wsGuest.send({ try: 1, open: "code" });
-        const noGuest = await wsGuest.next((m) => m.try === 1 && typeof m.no === "string");
-        expect(noGuest.no).toBe("an assembly is tried by a member");
-      } finally {
-        await wsGuest.close();
-      }
-
-      // Test row-loss + row-growth reporting in trial prose!
-      const diffAsm = await mcpCall(door, "add_thing", {
-        doc: "assemblies",
-        kind: "an-assembly",
-        fields: {
-          says: "Delete a note",
-          code: { "del.migration.sql": `delete from note where body = 'one';` },
-        },
-      });
-      const diffId = (diffAsm.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
-      const diffTested = await waitTested(diffId);
-      expect(diffTested.fails).toBe(0);
-      expect(diffTested.tested).toContain("Rows are lost: note 2 → 1.");
-
-      const growAsm = await mcpCall(door, "add_thing", {
-        doc: "assemblies",
-        kind: "an-assembly",
-        fields: {
-          says: "Grow notes",
-          code: { "add.migration.sql": `insert into note (body) values ('three');` },
-        },
-      });
-      const growId = (growAsm.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
-      const growTested = await waitTested(growId);
-      expect(growTested.fails).toBe(0);
-      expect(growTested.tested).toContain("Rows added: note 2 → 3.");
-
-      // Test custom `postgresAssemblies` with empty `approvers` (`nobody here approves what is everyone's yet`),
-      // and restarting `blankPostgres` on an existing schema with no `writer` token (hits existing writer reuse!).
-      expect(bobLink).toBeTruthy();
-      await started.stop();
-      started = undefined;
-
-      const restarted = await blankPostgres(sql, {
-        port: 0,
-        schema,
-        root: ROOT,
-        secret: SECRET,
-        writer: "",
-        instance: "blank-restarted",
-      });
-      expect(restarted.writer).toBe(`/mcp/${WRITER}`);
-      await restarted.stop();
-
-      // Custom `postgresAssemblies` with default options + empty `approvers` view -> `nobody here approves what is everyone's yet`.
-      expect(postgresAssemblies(sql, "").words.instructions).toContain("PostgreSQL");
-      const schema2 = freshSchema();
-      try {
-        const a2 = postgresAssemblies(sql, `create view approvers (member) as select null::integer where false;`, {
-          schema: schema2,
-          secret: SECRET,
-        });
-        const app2 = await postgresApp(sql, a2.sql, {
-          schema: schema2,
-          root: ROOT,
-          secret: SECRET,
-          mcp: a2.words,
-          preview: a2.preview,
-        });
-        a2.serve(app2.s, app2.store, app2.remake);
-        await app2.s.writeAsync(1, {
-          doc: "assemblies",
-          kind: "an-assembly",
-          fields: { says: "No approver", code: { "x.css": "x {}" } },
-        });
-        const row2 = await until(async () => {
-          const rows = await app2.s.readAsync(1, "assemblies");
-          return rows[0]?.fields && (rows[0].fields as { tested?: string | null }).tested != null ? rows[0] : undefined;
-        });
-        await expect(
-          app2.s.writeAsync(1, {
-            doc: "assemblies",
-            kind: "an-assembly",
-            key: row2.key,
-            fields: { approve: { draft: 1, version: 0 } },
-          }),
-        ).rejects.toThrow("nobody here approves what is everyone's yet");
-        await app2.stop();
-      } finally {
-        await dropSchema(sql, schema2);
-      }
-
-      // Confirm zero leaked `trial_*` schemas remain in Postgres!
-      const leaked = (await sql`select nspname from pg_namespace where nspname like 'trial_%'`) as {
-        nspname: string;
-      }[];
-      expect(leaked).toEqual([]);
+    // Guest connects via `/_live/customer?link=guest-tok` and tries to open Preview -> refused!
+    const wsGuest = await openWs(`ws://127.0.0.1:${started.server.port}/_live/customer?link=guest-tok`, {
+      origin: `http://127.0.0.1:${started.server.port}`,
+    });
+    try {
+      wsGuest.send({ try: 1, open: "code" });
+      const noGuest = await wsGuest.next((m) => m.try === 1 && typeof m.no === "string");
+      expect(noGuest.no).toBe("an assembly is tried by a member");
     } finally {
-      await started?.stop();
-      await dropSchema(sql, schema);
-      await trial.cleanup();
-      await sql.close();
+      await wsGuest.close();
     }
-  },
+
+    // Test row-loss + row-growth reporting in trial prose!
+    const diffAsm = await mcpCall(door, "add_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: {
+        says: "Delete a note",
+        code: { "del.migration.sql": `delete from note where body = 'one';` },
+      },
+    });
+    const diffId = (diffAsm.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+    const diffTested = await waitTested(diffId);
+    expect(diffTested.fails).toBe(0);
+    expect(diffTested.tested).toContain("Rows are lost: note 2 → 1.");
+
+    const growAsm = await mcpCall(door, "add_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: {
+        says: "Grow notes",
+        code: { "add.migration.sql": `insert into note (body) values ('three');` },
+      },
+    });
+    const growId = (growAsm.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+    const growTested = await waitTested(growId);
+    expect(growTested.fails).toBe(0);
+    expect(growTested.tested).toContain("Rows added: note 2 → 3.");
+  }),
 );
 
 pgTest(

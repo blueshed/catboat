@@ -2,10 +2,9 @@
 // their own host over https, and a fetch that reaches only a public address, says what went wrong by its host alone,
 // and answers JSON or text. They are given and forgotten through the `credentials` doc: `compute.test.ts`.
 import { Database } from "bun:sqlite";
-import { expect, setSystemTime, spyOn, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 
 import {
-  Again,
   credentials,
   credentialTables,
   given,
@@ -184,51 +183,44 @@ test("a credential posts only where its member said it may; a fetch takes it eit
   keep("1", "one", place);
   const post = () => keys.fetched("1", "https://api.example.com/", "one", { body: "1" }).catch((e: Error) => e.message);
   const held = "one may not post: say it may, in Credentials at your page";
-  expect([keys.mayNot("1", "one"), await post(), asked.length]).toEqual([held, held, 0]);
+  expect([keys.mayNot("1", "one", "https://api.example.com/"), await post(), asked.length]).toEqual([held, held, 0]);
   expect(await keys.fetched("1", "https://api.example.com/", "one")).toEqual({ c: 1 });
   keep("1", "one", { ...place, posts: true });
-  expect([keys.mayNot("1", "one"), await post(), asked.length]).toEqual([undefined, { c: 1 }, 2]);
-  expect(keys.mayNot("2", "one")).toBe("no credential called one");
+  expect([keys.mayNot("1", "one", "https://api.example.com/"), await post(), asked.length]).toEqual([
+    undefined,
+    { c: 1 },
+    2,
+  ]);
+  expect(keys.mayNot("2", "one", "https://api.example.com/")).toBe("no credential called one");
+  expect(keys.mayNot("1", "one", "https://b.example/")).toBe("one goes only to https://api.example.com");
   expect(() => given("one", { ...place, posts: "yes" })).toThrow("posts is true or false: whether it may post");
 });
 
-test("a post waits longer than a fetch; one the service was too busy for, or never reached, is one to ask again", async () => {
+test("a post waits longer than a fetch; one sent and not answered says it may have been charged for", async () => {
   let answer: () => Response | Promise<Response> = () => Response.json(1);
   const { db, keys } = kept(() => answer());
   const waits = spyOn(AbortSignal, "timeout");
   const asked = (sent?: { body: string }, by = keys) =>
     by.fetched("1", "https://a.example/", undefined, sent).then(
       () => undefined,
-      (e: Error & { after?: number }) => [e instanceof Again ? `again ${e.after}` : "no", e.message],
+      (e: Error) => e.message,
     );
   await asked();
   await asked({ body: "1" });
   expect(waits.mock.calls).toEqual([[10_000], [POST_WAIT]]);
   waits.mockRestore();
-  answer = () => new Response("", { status: 429, headers: { "Retry-After": "90" } });
-  expect(await asked({ body: "1" })).toEqual(["again 90000", "a.example answered 429"]);
-  // or as a date: one to come, or gone by, or no date at all
-  const until = async (date: string) => {
-    answer = () => new Response("", { status: 529, headers: { "Retry-After": date } });
-    return await asked({ body: "1" });
-  };
-  setSystemTime(new Date("2026-12-21T08:50:00Z"));
-  expect(await until("Mon, 21 Dec 2026 09:00:00 GMT")).toEqual(["again 600000", "a.example answered 529"]);
-  expect(await until("Mon, 21 Dec 2026 08:00:00 GMT")).toEqual(["again 0", "a.example answered 529"]);
-  expect(await until("in a while")).toEqual(["again 0", "a.example answered 529"]);
-  setSystemTime();
-  answer = () => new Response("", { status: 400 });
-  expect(await asked({ body: "1" })).toEqual(["no", "a.example answered 400"]);
+  answer = () => new Response("", { status: 429 });
+  expect(await asked({ body: "1" })).toBe("a.example answered 429");
   const lost = credentials(() => db, { ...NET, lookup: () => Promise.resolve([]) });
-  expect(await asked({ body: "1" }, lost)).toEqual(["again 0", "a.example can't be found"]);
-  // what was sent and not answered may have been done: it says so, and isn't one to ask again
+  expect(await asked({ body: "1" }, lost)).toBe("a.example can't be found");
+  // what was sent and not answered may have been done: it says so
   const had = "it may have had what was posted, and charged for it";
   answer = () => Promise.reject(new DOMException("timed out", "TimeoutError"));
-  expect(await asked({ body: "1" })).toEqual(["no", `a.example didn't answer in 120 s: ${had}`]);
+  expect(await asked({ body: "1" })).toBe(`a.example didn't answer in 120 s: ${had}`);
   answer = () =>
     new Response(new ReadableStream({ start: (c) => (c.enqueue(new Uint8Array(1)), c.error(new Error("reset"))) }));
-  expect(await asked({ body: "1" })).toEqual(["no", `a.example stopped as it answered: ${had}`]);
-  expect(await asked()).toEqual(["no", "a.example stopped as it answered"]);
+  expect(await asked({ body: "1" })).toBe(`a.example stopped as it answered: ${had}`);
+  expect(await asked()).toBe("a.example stopped as it answered");
 });
 
 test("a fetch reaches only a public address, and what goes wrong is said by its host, never its address", async () => {

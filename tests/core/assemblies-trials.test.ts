@@ -385,6 +385,14 @@ test("on a store whose links are sealed, an assembly's migrations read them on t
   t.write(1, assembly({ "links.migration.sql": "create table seen as select decrypt(token) link from catboat_link" }));
   await settled(sealed);
   expect(t.open(1, "assemblies")[0]!.fields!.tested).toStartWith("It runs");
+  // and one that would keep a link as it is is refused there, as approving it would be
+  const kept = (token: string) => `insert into catboat_link (token, member, label) values (${token}, 1, 'an agent''s')`;
+  t.write(1, edit(1, { code: { "links.migration.sql": kept("'as it is'") } }));
+  await settled(sealed);
+  expect(t.read(1, "assemblies")[0]!.fields!.tested).toContain("a link is kept encrypted");
+  t.write(1, edit(1, { code: { "links.migration.sql": kept("encrypt('as it is')") } }));
+  await settled(sealed);
+  expect(t.read(1, "assemblies")[0]!.fields!.tested).toStartWith("It runs");
   sealed.close();
 });
 

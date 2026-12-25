@@ -1,8 +1,10 @@
 // End-to-end tests for Blank on fenced remote snapshots (`blankSnapshot`, `gcsFileStore`, revision handoff).
+import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 
 import { blankSnapshot } from "catboat/blank";
+import { folder } from "catboat/files";
 import { ConflictError, gcsFileStore, type ObjectMeta, type ObjectStore } from "catboat/snapshot";
 
 import { until } from "../until.ts";
@@ -213,4 +215,20 @@ test("blankSnapshot supports default options and auto-generated writer link acro
     if (prevFiles === undefined) delete process.env.FILES;
     else process.env.FILES = prevFiles;
   }
+});
+
+test("a Blank from 0.3.16 kept in a bucket starts, with compute or without", async () => {
+  const old = new Database(":memory:");
+  old.run(await Bun.file(new URL("../core/before/store-0.3.16.sql", import.meta.url)).text());
+  // its people come in by their links
+  old.run(`delete from member_account`);
+  for (const compute of [false, true]) {
+    const objects = memoryObjects();
+    await objects.put("store.sqlite", old.serialize(), { ifGenerationMatch: "0", opId: "before" });
+    const store = folder(`${tmpdir()}/catboat-blank-old-${crypto.randomUUID()}`);
+    const { s, stop } = await blankSnapshot(objects, { port: 0, root: "foo", store, compute, signals: false });
+    expect([s.who("foo"), s.list(1).includes("notes"), await s.hasViewAsync("cells")]).toEqual([1, true, compute]);
+    await stop();
+  }
+  old.close();
 });

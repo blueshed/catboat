@@ -3,6 +3,7 @@
 import { Database } from "bun:sqlite";
 
 import { enforceEncrypted } from "./members.ts";
+import { has } from "./migrations.ts";
 import { docKey } from "./open-doc.ts";
 import { applyPatch, deepEqual } from "./patch.ts";
 import { linkOpens, seals } from "./seal.ts";
@@ -257,10 +258,14 @@ function asksOf(
   };
 }
 
-/** Whether people sign in to a store with accounts (`catboat/sign-in`), not with links. */
+/** Whether people sign in to a store with accounts (`catboat/sign-in`), not with links: it is marked so; or, from before
+ * stores were marked (0.4.3), someone has one. Where the store has catboat's own table of them, one of the name that had
+ * before 0.4.0 is the app's. */
 export const usesAccounts = (db: Database) =>
-  db.query(`select 1 from sqlite_master where type = 'table' and name = 'catboat_auth'`).get() != null &&
-  db.query(`select 1 from catboat_auth where mode = 'accounts'`).get() != null;
+  Object.entries({
+    catboat_auth: "mode = 'accounts'",
+    [has(db, "catboat_account") ? "catboat_account" : "member_account"]: "true",
+  }).some(([table, where]) => has(db, table) && db.query(`select 1 from ${table} where ${where}`).get() != null);
 
 /** How many open docs of one view are asked one by one. Each then names its who and doc, which SQLite can search by. */
 const FEW = 3;
@@ -474,7 +479,8 @@ export function sqliteDocStore(db: Database, { secret }: SqliteDocStoreOptions =
   storeHooks.set(store, added);
   const its: Pick<StoreHooks, "write" | "present"> = {
     present: (who, here) => markPresent(db, who, here),
-    write(me, msg, skip) {
+    write(me, msg, skip, may) {
+      if (may && !may()) throw new RevokedError();
       const out = executeWrite(db, since, me, msg, added);
       if ("wrote" in out && out.wrote) notify(out.wrote, skip);
       return out;

@@ -90,22 +90,24 @@ An assembly kept as files is a folder. `examples/assemblies/due/` is one, a day 
 Blank's server is `examples/blank/server.ts`. What makes an app one that grows:
 
 ```ts
-checkStart(db); // "catboat/app": a start that is refused (no ROOT_TOKEN, another LINK_KEY) changes nothing in the store
-const a = assemblies(db, sql); // "catboat/assemblies"; `sql` says who approves: create view approvers (member) as select 1;
-const { s, remake } = app(db, a.sql, {
+const sql = "create view approvers (member) as select 1;"; // who approves: the first member
+const { s, door } = app(db, sql, {
+  assemblies: true,
+  agent: { name: "Writer", token: process.env.WRITER_TOKEN },
+  mcp: true,
+  compute: true,
+  undo: true,
   files: store,
-  mcp: assemblies.told,
-  compute: { yields: true },
-  preview: a.preview,
 });
-const tries = a.serve(s, remake); // before Bun.serve: it adds to the websocket's handlers
-Bun.serve({ port, routes: { ...pages, ...s.routes, ...tries }, websocket: s.websocket });
+Bun.serve({ port, routes: { ...pages, ...s.routes }, websocket: s.websocket });
 ```
 
-`checkStart` takes `app`'s options. Give it the `root`, `secret` and `signIn` that `app` is given, where it is given any.
-
-`compute: { yields: true }` is for a Blank whose app already has a doc named `cells`, `credentials` or `needs`: it starts without
-compute, and logs why. An agent is then told so, and an assembly that needs compute is refused.
+- `assemblies: true` puts what is live of them round the app's SQL, their scripts and styles in `s.routes`, and their Preview at
+  an agent's endpoint. With it, `mcp: true` tells an agent how an assembly is written.
+- `agent` is a link for an agent of the first member's, and `door` its endpoint, `/mcp/<token>`. With no `token`, it is the first
+  of their agents' links that still opens, or a new one.
+- An app that already has a doc named `cells`, `credentials` or `needs` starts without compute, and logs why. An agent is then told
+  so, and an assembly that needs compute is refused.
 
 ## Blank on PostgreSQL
 
@@ -114,19 +116,16 @@ servers, with no need for a person to stay with one. An app that starts it for i
 
 ```ts
 import { SQL } from "bun";
-import { dev, ROOT } from "catboat/app";
+import { ROOT } from "catboat/app";
 import { folder } from "catboat/files";
-import { blankPostgres } from "catboat/postgres";
+import { blankPostgres } from "catboat/blank/postgres";
 
-import page from "./index.html";
-
-const { server, writer, stop } = await blankPostgres(new SQL(process.env.POSTGRES_URL!), page, {
+const { server, writer, stop } = await blankPostgres(new SQL(process.env.POSTGRES_URL!), {
   root: ROOT,
   secret: process.env.LINK_KEY ?? "",
   store: process.env.S3_BUCKET ? Bun.s3 : folder(process.env.FILES ?? "./files"),
   schema: process.env.POSTGRES_SCHEMA || "public",
   trialSql: process.env.POSTGRES_TRIAL_URL ? new SQL(process.env.POSTGRES_TRIAL_URL) : undefined,
-  fresh: dev,
 });
 ```
 

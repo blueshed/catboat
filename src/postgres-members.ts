@@ -1,10 +1,16 @@
 // The trust network on PostgreSQL (`src/members.ts` is SQLite's): the members' tables, the first member and their link, and
 // the views and triggers over them, the app's among them, made again at each start.
+import { randomBytes } from "node:crypto";
+
 import type { SQL, TransactionSQL } from "bun";
 
+import { USES_ACCOUNTS } from "./catboat.ts";
 import membersRulesSql from "./members.pg.rules.sql" with { type: "text" };
 import membersViewsSql from "./members.pg.sql" with { type: "text" };
 import membersTablesSql from "./members.pg.tables.sql" with { type: "text" };
+import type { Agent, Migrations } from "./members.ts";
+import { evalAppSql, type PgAppSql } from "./postgres-extras.ts";
+import { dropMadePg, makingPg } from "./postgres-made.ts";
 import { checkIdent, qi } from "./postgres-sql.ts";
 import { installPgTriggers, linkOpensPg, lockSchema } from "./postgres-store.ts";
 import { NO_LINK, SEALED_BUT_NO_KEY, sealedWithAnother, sealer } from "./seal.ts";
@@ -36,30 +42,6 @@ export async function rebuildPgDocsView(tx: SQL, schema: string) {
   await tx.unsafe(`create view ${qSchema}.docs (who, doc, kind, key, fields) as ${union}`);
 }
 
-/** Drop every view and non-`catboat_` user trigger in `schema` before remaking them on start or approval. */
-export async function dropPgViews(tx: SQL, schema: string) {
-  checkIdent(schema, "schema");
-  const qSchema = qi(schema);
-  const trigs = (await tx`
-    select c.relname as tbl, t.tgname as name
-    from pg_trigger t
-    join pg_class c on c.oid = t.tgrelid
-    join pg_namespace n on n.oid = c.relnamespace
-    where n.nspname = ${schema} and c.relkind in ('r', 'p')
-      and not t.tgisinternal and t.tgname !~ '^catboat_'
-    order by c.relname, t.tgname
-  `) as { tbl: string; name: string }[];
-  for (const { tbl, name } of trigs) await tx.unsafe(`drop trigger if exists ${qi(name)} on ${qSchema}.${qi(tbl)}`);
-  const views = (await tx`
-    select c.relname as name
-    from pg_class c
-    join pg_namespace n on n.oid = c.relnamespace
-    where n.nspname = ${schema} and c.relkind = 'v'
-    order by c.relname
-  `) as { name: string }[];
-  for (const { name } of views) await tx.unsafe(`drop view if exists ${qSchema}.${qi(name)} cascade`);
-}
-
 export type PostgresMembersOptions = {
   /** Target Postgres schema (default: `"public"`). */
   schema?: string;
@@ -71,6 +53,10 @@ export type PostgresMembersOptions = {
   owner?: string;
   /** `LISTEN`/`NOTIFY` channel for installed triggers (default: `catboat_<schema>`). */
   channel?: string;
+  /** The app's migrations, each run once, by its name: what they make is made once, and stays. */
+  migrations?: Migrations;
+  /** Whether its people sign in with accounts (default: `false`): where they have, a start without is refused. */
+  accounts?: boolean;
 };
 
 /** Makes the app's docs and rules again, in its own schema, or in a copy of it (`copy`), which tells no page of a change. */
@@ -79,12 +65,44 @@ export type PostgresRemake = ((tx: TransactionSQL, copy?: string) => Promise<voi
   secret: string;
 };
 
+/** The door of an agent of the first member's, as `agentDoor` (`src/members.ts`) says it on SQLite. Its token is sealed here,
+ * so `LINK_KEY` is never sent to PostgreSQL. */
+export async function agentDoorPg(tx: TransactionSQL, secret: string, { name, token }: Agent) {
+  const { seal, unseal } = sealer(secret);
+  if (token) {
+    const kept = seal(token)!;
+    await tx`delete from catboat_link where member = 1 and label = ${name} and token <> ${kept}`;
+    const [there] = (await tx`select 1 from catboat_link where token = ${kept}`) as unknown[];
+    if (!there) await tx`insert into catboat_link (token, member, label) values (${kept}, 1, ${name})`;
+    await tx`update catboat_link set until = null where token = ${kept}`;
+    return `/mcp/${token}`;
+  }
+  const [first] = (await tx`
+    select token from catboat_link
+    where member = 1 and label is not null
+      and (until is null or until > to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))
+    order by id limit 1
+  `) as { token: string }[];
+  if (first) return `/mcp/${unseal(first.token)}`;
+  const fresh = randomBytes(16).toString("hex");
+  await tx`insert into catboat_link (token, member, label) values (${seal(fresh)!}, 1, ${name})`;
+  return `/mcp/${fresh}`;
+}
+
 /** Create Postgres trust-network tables, seed owner `ROOT_TOKEN` (sealed in Bun, never passing `LINK_KEY` to PG),
- * run app SQL, create `link`, `doc_members`, `docs`, and install change-tracking triggers. */
+ * run the app's migrations and its SQL, create `link`, `doc_members`, `docs`, and install change-tracking triggers. */
 export async function postgresMembers(
   sql: SQL,
-  appSql: string | ((tx: TransactionSQL) => string | Promise<string>),
-  { schema = "public", root, secret = "", owner = "Root", channel = `catboat_${schema}` }: PostgresMembersOptions,
+  appSql: PgAppSql,
+  {
+    schema = "public",
+    root,
+    secret = "",
+    owner = "Root",
+    channel = `catboat_${schema}`,
+    migrations = {},
+    accounts = false,
+  }: PostgresMembersOptions,
 ): Promise<PostgresRemake> {
   checkIdent(schema, "schema");
   checkIdent(channel, "channel");
@@ -121,17 +139,36 @@ export async function postgresMembers(
       await tx`update catboat_compute_credential set value = ${seal(value)} where value = ${value}`;
   };
 
+  /** Drop what the last start made, and replace catboat's views where they stand, as the app's read them. */
+  const beginAgain = async (tx: TransactionSQL, on: string) => {
+    await tx.unsafe(`set local search_path to ${qi(on)}`);
+    await dropMadePg(tx, on);
+    await tx.unsafe(membersViewsSql);
+  };
+
   const remakeViews = async (tx: TransactionSQL, copy?: string) => {
     const on = copy ?? schema;
-    await tx.unsafe(`set local search_path to ${qi(on)}`);
-    await dropPgViews(tx, on);
-    await tx.unsafe(membersViewsSql);
-    const body = typeof appSql === "function" ? await appSql(tx) : appSql;
-    if (body.trim()) await tx.unsafe(body);
-    await tx.unsafe(membersRulesSql);
-    if (!(await linkOpensPg(tx, on))) throw new Error(NO_LINK);
-    await rebuildPgDocsView(tx, on);
+    await beginAgain(tx, on);
+    await makingPg(tx, on, async () => {
+      const own = await evalAppSql(appSql, tx);
+      if (own.trim()) await tx.unsafe(own);
+      await tx.unsafe(membersRulesSql);
+      if (!(await linkOpensPg(tx, on))) throw new Error(NO_LINK);
+      await rebuildPgDocsView(tx, on);
+    });
     if (!copy) await installPgTriggers(tx, schema, channel);
+  };
+
+  /** Run the app's migrations, each once. They read catboat's views, and find none that a start makes besides: `link`, say,
+   * may be the app's own. */
+  const migrate = async (tx: TransactionSQL) => {
+    await beginAgain(tx, schema);
+    for (const [name, text] of Object.entries(migrations)) {
+      const [ran] = (await tx`select 1 from catboat_forward where name = ${name}`) as unknown[];
+      if (ran) continue;
+      await tx`insert into catboat_forward (name) values (${name})`;
+      await tx.unsafe(text);
+    }
   };
 
   await sql.begin(async (tx) => {
@@ -140,6 +177,8 @@ export async function postgresMembers(
     await tx.unsafe(`create schema if not exists ${qSchema}`);
     await tx.unsafe(`set local search_path to ${qSchema}`);
     await tx.unsafe(membersTablesSql);
+    const marked = (await tx`select 1 from catboat_auth where mode = 'accounts'`) as unknown[];
+    if (!accounts && marked.length) throw new Error(USES_ACCOUNTS);
     const sealedRoot = seal(root)!;
     const existing = (await tx`select id from member where id = 1`) as { id: number }[];
     if (!existing.length) {
@@ -151,8 +190,7 @@ export async function postgresMembers(
         id: number;
         token: string;
       }[];
-      // the first member's own is ROOT_TOKEN's, whatever sealed the last; with no secret said, theirs is asked of too
-      await keepSealed(tx, "catboat_link", sealed ? "(member is distinct from 1 or label is not null)" : "true");
+      await keepSealed(tx, "catboat_link", "true");
       if (!linkRow.length) {
         await tx`insert into catboat_link (token, member, label, until) values (${sealedRoot}, 1, null, null)`;
       } else if (linkRow[0]!.token !== sealedRoot) {
@@ -164,6 +202,7 @@ export async function postgresMembers(
         }
       }
     }
+    await migrate(tx);
     await remakeViews(tx);
     const others = (await tx`
       select c.relname as name

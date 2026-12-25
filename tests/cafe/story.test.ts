@@ -651,7 +651,7 @@ test("a café whose customers' links were sealed doesn't start with another key,
   await first.server.stop(true);
   first.db.close();
   expect(() => cafe(file, 0, "foo", "another key")).toThrow(
-    "LINK_KEY isn't the secret 1 of this store's links were sealed with",
+    "LINK_KEY isn't the secret 2 of this store's links were sealed with",
   );
   const again = cafe(file, 0, "foo", "one key");
   expect(again.db.query(`select count(*) n from orders`).get()).toEqual({ n: 1 });

@@ -1134,3 +1134,13 @@ test("compute on the snapshot store: formulas are worked out in the write, and d
   await Bun.sleep(100);
   expect(await name()).toBe("Pat");
 });
+
+test("a sign-in with no way in is refused before the snapshot is one of accounts", async () => {
+  const { objects } = memoryObjects();
+  const start = (signIn?: SignIn) => snapshotApp(objects, "", { root: "foo", signals: false, signIn });
+  await (await start()).stop();
+  await expect(start({ routes: () => ({}) })).rejects.toThrow("begins at /sign-in");
+  const { s, stop } = await start();
+  expect(s.who("foo")).toBe(1);
+  await stop();
+});

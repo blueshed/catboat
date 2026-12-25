@@ -59,7 +59,7 @@ when old.kind = 'an-assembly' and json_type(new.fields, '$.approve') is not null
   select raise(abort, 'approving is a person''s') where exists (select 1 from asks where who = old.who and agent);
   select raise(abort, 'nobody here approves what is everyone''s yet')
     where not old.fields ->> 'approves'
-      and not exists (select 1 from member where id in (select approvers.member from approvers));
+      and not exists (select 1 from member where not agent and id in (select approvers.member from approvers));
   select raise(abort, 'only an approver approves what is everyone''s')
     where not old.fields ->> 'approves';
   select raise(abort, 'an assembly is approved, or written again: not both at once')

@@ -628,6 +628,14 @@ test("guestLinks and publicFiles options and env vars disable guests and public 
   }
 });
 
+test("an app's own table called member_account, as catboat's was before 0.4.0, is no store of accounts", () => {
+  const db = database(":memory:");
+  const sales = { sales: "create table member_account (sales); insert into member_account values (3)" };
+  for (let n = 0; n < 2; n++) expect(app(db, sales, { root: "foo" }).s.who("foo")).toBe(1);
+  expect(db.query(`select sales from member_account`).values()).toEqual([[3]]);
+  db.close();
+});
+
 test("app() refuses account store before mutating links, rebind/replace guards, bound members skip startup link, and local touch errors don't abort publish", async () => {
   const { db, s, browser } = start();
   const desk = browser();

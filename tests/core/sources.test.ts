@@ -3,7 +3,6 @@
 // them to reach with), and an entry that can't run said on its own cell. `compute.test.ts` runs them on a store.
 import { expect, onTestFinished, spyOn, test } from "bun:test";
 
-import { Again } from "../../src/credentials.ts";
 import type { Json } from "../../src/shinko/formula.ts";
 import {
   type Cells,
@@ -12,7 +11,7 @@ import {
   type LastPost,
   LONGEST,
   MAX_SOURCES,
-  POST_GAP,
+  PATH,
   POSTS_A_DAY,
   type Reach,
   sources,
@@ -56,6 +55,7 @@ type Web = Reach["web"];
 const reach = (said: Partial<Reach> = {}): Reach => ({
   web: () => Promise.reject(new Error("nothing answers")),
   mayNot: () => undefined,
+  holds: () => "",
   doc: (doc) => Promise.reject(new Error(`no doc called ${doc}`)),
   resumed: true,
   ...said,
@@ -77,7 +77,8 @@ function member(timers: Timers, said: Partial<Reach> = {}) {
   const sets = new Map<string, { depth: number; nth: number }>();
   const asked = new Map<string, number>();
   let nth = 0;
-  const fault = { on: false, say: false };
+  /** What the store refuses: every commit, what a source says, or a value. */
+  const fault = { on: false, say: false, set: false };
   // each change is told at once to what taps, and heard after, as the store's commits are
   const told = (set?: { cell: string; depth: number }) => {
     if (set) sets.set(set.cell, { depth: set.depth, nth: ++nth });
@@ -98,14 +99,41 @@ function member(timers: Timers, said: Partial<Reach> = {}) {
   const runs = new Map<string, number>();
   /** Why each cell isn't kept up, as the source that feeds it says. */
   const behind = new Map<string, string>();
+  const say = (id: string, why?: string, into?: string, late?: boolean) => {
+    if (why === undefined) errors.delete(id);
+    else errors.set(id, why);
+    const said = late ? "asked, and not answered yet" : why;
+    if (into !== undefined && said === undefined) behind.delete(into);
+    else if (into !== undefined && (values.get(`sources/${id}`) as { into?: Json } | undefined)?.into === into)
+      behind.set(into, said!);
+  };
   const cells: Cells = {
-    posts: (id) => kept.get(id),
+    post: (id) => kept.get(id),
     day: (credential) => days.get(credential),
-    posted: (id, posts, credential, day) => {
-      if (fault.on) return Promise.reject(new Error("the disk is full"));
-      kept.set(id, posts);
-      days.set(credential, day);
-      return Promise.resolve();
+    commit: async (work) => {
+      await Promise.resolve();
+      if (fault.on) throw new Error("the disk is full");
+      let set: { cell: string; depth: number } | undefined;
+      const done = work({
+        ...cells,
+        set: (p, value, type, by) => {
+          if (fault.set) throw new Error("a value is at most 5 MiB, as JSON");
+          // as the store checks it: set only while its entry says what it said as it began
+          if (JSON.stringify(values.get(`sources/${by.id}`)) !== by.said) return false;
+          values.set(path(p), value);
+          at.set(path(p), timers.now().toISOString());
+          setBy.set(path(p), by.id);
+          types.set(path(p), type);
+          behind.delete(p);
+          set = { cell: path(p), depth: by.depth };
+          return true;
+        },
+        say,
+        posted: (id, post) => void kept.set(id, post),
+        counted: (credential, day) => void days.set(credential, day),
+      });
+      told(set);
+      return done;
     },
     entries: () =>
       [...values]
@@ -115,39 +143,31 @@ function member(timers: Timers, said: Partial<Reach> = {}) {
     get: (p) => values.get(path(p)),
     been: (_, p) => [values.get(path(p))],
     since: (id, p) => (setBy.get(path(p)) === id ? at.get(path(p)) : undefined),
-    set: (p, value, type, by) => {
-      if (fault.on) return Promise.reject(new Error("the disk is full"));
-      // as the store checks it: set only while its entry says what it said as it began
-      if (JSON.stringify(values.get(`sources/${by.id}`)) !== by.said) return Promise.resolve(false);
-      values.set(path(p), value);
-      at.set(path(p), timers.now().toISOString());
-      setBy.set(path(p), by.id);
-      types.set(path(p), type);
-      behind.delete(p);
-      told({ cell: path(p), depth: by.depth });
-      return Promise.resolve(true);
-    },
+    set: (...of) => cells.commit((on) => on.set(...of)),
     depth: (id, p) => {
       const since = asked.get(id) ?? 0;
       asked.set(id, nth);
       const deep = [...sets].filter(([cell, set]) => set.nth > since && (p === undefined || cell === path(p)));
       return Math.max(0, ...deep.map(([, { depth }]) => depth));
     },
-    say: (id, why, into, late) => {
-      if (fault.say) return Promise.reject(new Error("the disk is full"));
-      if (why === undefined) errors.delete(id);
-      else errors.set(id, why);
-      const said = late ? "asked, and not answered yet" : why;
-      if (into !== undefined && said === undefined) behind.delete(into);
-      else if (into !== undefined) behind.set(into, said!);
-      return Promise.resolve();
+    say: async (...of) => {
+      await Promise.resolve();
+      if (fault.on || fault.say) throw new Error("the disk is full");
+      // as the store's, written and heard only where it says something else
+      const was = JSON.stringify([...errors, ...behind]);
+      say(...of);
+      if (JSON.stringify([...errors, ...behind]) !== was) told();
     },
     heard: (hear) => (hears.add(hear), () => void hears.delete(hear)),
     tap: (see) => (taps.add(see), () => void taps.delete(see)),
   };
   /** What the member writes, and reads. */
   const me = {
-    set: (p: string, value: Json) => (values.set(path(p), value), setBy.delete(path(p)), told()),
+    set: (p: string, value: Json) => {
+      values.set(path(p), value);
+      setBy.delete(path(p));
+      told();
+    },
     rm: (p: string) => (values.delete(path(p)), setBy.delete(path(p)), told()),
     get: (p: string) => values.get(path(p)),
     type: (p: string) => types.get(path(p)),
@@ -344,11 +364,14 @@ test("a source whose cell can't be set says why", async () => {
   me.set("~/sources/onto", { kind: "cron", every: 1000, into: "~/now" });
   me.set("~/sources/bagged", { kind: "bag", from: "~/x", into: "~/seen", keep: 2 });
   await settled();
-  fault.on = true;
+  fault.set = true;
   await move(1000);
   me.set("~/x", 1);
   await settled();
-  expect([me.why("onto"), me.why("bagged")]).toEqual(["the disk is full", "the disk is full"]);
+  expect([me.why("onto"), me.why("bagged")]).toEqual([
+    "a value is at most 5 MiB, as JSON",
+    "a value is at most 5 MiB, as JSON",
+  ]);
 });
 
 test("a bag of what is not a path says why", async () => {
@@ -495,7 +518,23 @@ test("a source fed by what it sets stops, and says so; a doc source reads no cel
   await settled();
   expect(me.why("cells")).toBe("a doc source reads a doc of the app's: a formula reads cells");
   for (const id of ["self", "under"]) expect(me.why(id)).toBe("a bag keeps what another cell was, not its own into");
-  expect(me.why("up")).toBe("into is a path of your own, ~/…, not under ~/sources");
+  expect(me.why("up")).toBe(`into is ~/ and ${PATH}`);
+});
+
+test("a source reads and fills a cell whose name has spaces in it, as a formula reads one", async () => {
+  const { timers } = clock();
+  const { me } = member(timers);
+  me.set("~/max wind", 3);
+  me.set("~/sources/seen", { kind: "bag", from: "~/max wind", into: "~/winds seen/so far", keep: 2 });
+  me.set("~/sources/edge", { kind: "bag", from: "~/max wind ", into: "~/x", keep: 2 });
+  me.set("~/sources/onto", { kind: "bag", from: "~/max wind", into: "~/x ", keep: 2 });
+  await settled();
+  expect(me.get("~/winds seen/so far")).toEqual([3]);
+  expect([me.why("seen"), me.why("edge"), me.why("onto")]).toEqual([
+    undefined,
+    "from is a path, as ~/now or /2/guests",
+    `into is ~/ and ${PATH}`,
+  ]);
 });
 
 test("a fetch that fails says why, tries again, and takes the why away once it works", async () => {
@@ -665,13 +704,13 @@ test("a doc source sets the doc's things, and again only when a write changes ho
   await settled();
   expect(reads).toBe(before + 2); // once by each doc source
   // one whose cell can't be set says why
-  fault.on = true;
+  fault.set = true;
   things = [];
   for (const hear of hears) hear();
   await settled();
-  expect(me.why("list")).toBe("the disk is full");
+  expect(me.why("list")).toBe("a value is at most 5 MiB, as JSON");
   // what wasn't kept is written at the next commit, though the doc is as it was then
-  fault.on = false;
+  fault.set = false;
   for (const hear of hears) hear();
   await settled();
   expect([me.get("~/list"), me.why("list")]).toEqual([[], undefined]);
@@ -685,7 +724,7 @@ test("a doc source sets the doc's things, and again only when a write changes ho
 });
 
 test("a post sends from's value as it changes, with its credential and headers, and keeps what is answered", async () => {
-  const { timers, move } = clock();
+  const { timers } = clock();
   const posted: [string, string | undefined, Json][] = [];
   const web: Web = (url, credential, sent) => {
     posted.push([url, credential, sent]);
@@ -715,140 +754,239 @@ test("a post sends from's value as it changes, with its credential and headers, 
     { content: [{ type: "text", text: "asked: wind?" }] },
     "application/json",
   ]);
-  // nothing posted while from is as it was sent; changed within the minute, the latest is sent once the minute is up
-  await move(30_000);
   me.set("~/ask", ask("tide?"));
   await settled();
-  me.set("~/ask", ask("rain?"));
-  await move(29_999);
-  expect(posted.length).toBe(1);
-  await move(1);
-  expect([posted.length, me.get("~/answer")]).toEqual([2, { content: [{ type: "text", text: "asked: rain?" }] }]);
+  expect([posted.length, me.get("~/answer")]).toEqual([2, { content: [{ type: "text", text: "asked: tide?" }] }]);
   // from taken away sends nothing; set as it was last sent, nothing either
   me.rm("~/ask");
-  await move(60_000);
-  me.set("~/ask", ask("rain?"));
-  await move(60_000);
+  await settled();
+  me.set("~/ask", ask("tide?"));
+  await settled();
   expect(posted.length).toBe(2);
 });
 
-test("a post is bounded: 100 a day, then it says why and waits for the day; started again, it sends nothing new", async () => {
-  const { timers, move } = clock();
-  let n = 0;
-  const web: Web = () => Promise.resolve(++n as Json);
-  const { me, stop, cells } = member(timers, { web });
-  me.set("~/ask", 0);
-  me.set("~/sources/p", { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" });
-  await settled();
-  for (let i = 1; i < POSTS_A_DAY + 5; i++) {
-    me.set("~/ask", i);
-    await move(POST_GAP);
-  }
-  expect([n, me.why("p")]).toEqual([
-    POSTS_A_DAY,
-    `your sources posted with a ${POSTS_A_DAY} times today: they post with it again a day after the first of them`,
-  ]);
-  await move(86_400_000);
-  expect([n, me.why("p"), me.get("~/answer")]).toEqual([POSTS_A_DAY + 1, undefined, POSTS_A_DAY + 1]);
-  // the server stops and starts again: what from holds was answered, so nothing is posted until it changes
-  stop();
-  const again = sources(cells, timers, reach({ web }));
-  await move(POST_GAP);
-  expect(n).toBe(POSTS_A_DAY + 1);
-  me.set("~/ask", "new");
-  await settled();
-  expect(n).toBe(POSTS_A_DAY + 2);
-  again();
-});
-
-test("a post's minute and day are kept: a restart or an edit begins neither; the day's why goes with the day", async () => {
-  const { timers, move } = clock();
-  let n = 0;
-  const web: Web = () => Promise.resolve(++n as Json);
-  const { me, stop, cells } = member(timers, { web });
+/** A member's post source and what it asks, its service answering as each test tells it. */
+function asking(said: Partial<Reach> = {}) {
+  const time = clock();
+  const out: { url: string; credential?: string; body: string; ok: (v: Json) => void; no: (e: Error) => void }[] = [];
+  const web: Web = (url, credential, sent) =>
+    new Promise((ok, no) => void out.push({ url, credential, body: sent!.body, ok, no }));
+  const own = member(time.timers, { web, ...said });
   const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
-  me.set("~/ask", 0);
-  me.set("~/sources/p", post);
+  own.me.set("~/ask", "q");
+  own.me.set("~/sources/p", post);
+  /** The server started again on the same cells, its posts answered as before. */
+  const again = () => (own.stop(), void onTestFinished(sources(own.cells, time.timers, reach({ web, ...said }))));
+  return { ...time, ...own, out, post, again };
+}
+const LATE = "asked, and not answered yet";
+const LET_GO = "it was changed before its answer came, so that was let go. Run it to ask again";
+const UNANSWERED = "its answer never came: it may have been charged for. Run it to ask again";
+const DAY = 86_400_000;
+
+test("a post that fails says why, and is sent again only as it is run, or asks something else", async () => {
+  const t = asking();
   await settled();
-  expect(n).toBe(1);
-  // started again within the minute, a change waits out what is left of it
-  stop();
-  const again = sources(cells, timers, reach({ web }));
-  me.set("~/ask", 1);
-  await move(POST_GAP - 1);
-  expect(n).toBe(1);
-  await move(1);
-  expect(n).toBe(2);
-  // changed, as its headers are, it waits out the minute still
-  me.set("~/sources/p", { ...post, headers: { "x-a": "b" } });
-  me.set("~/ask", 2);
-  await move(POST_GAP - 1);
-  expect(n).toBe(2);
-  await move(1);
-  expect(n).toBe(3);
-  for (let i = 3; n < POSTS_A_DAY; i++) {
-    me.set("~/ask", i);
-    await move(POST_GAP);
+  let commits = 0;
+  t.cells.tap(() => commits++);
+  const busy = "a.example answered 529";
+  t.out[0]!.no(new Error(busy));
+  await settled();
+  // how it ended and what its cells say of that are one commit
+  expect([commits, t.me.why("p"), t.behind.get("~/answer")]).toEqual([1, busy, busy]);
+  // not for the time that passes, nor a server started again, nor its entry changed, or taken away and added again
+  await t.move(DAY);
+  t.again();
+  await settled();
+  t.me.set("~/sources/p", { ...t.post, url: "https://b.example/", headers: { "x-a": "1" } });
+  await settled();
+  expect([t.out.length, t.me.why("p"), t.behind.get("~/answer")]).toEqual([1, busy, busy]);
+  t.me.rm("~/sources/p");
+  await settled();
+  t.me.set("~/sources/p", { ...t.post, url: "https://b.example/" });
+  await settled();
+  expect([t.out.length, t.me.why("p")]).toEqual([1, busy]);
+  t.me.run("p");
+  await settled();
+  expect([t.out.length, t.out[1]!.url, t.me.why("p"), t.behind.get("~/answer")]).toEqual([
+    2,
+    "https://b.example/",
+    undefined,
+    LATE,
+  ]);
+  t.out[1]!.ok("south");
+  await settled();
+  expect([t.me.get("~/answer"), t.me.why("p"), t.behind.size]).toEqual(["south", undefined, 0]);
+  t.me.set("~/ask", "r");
+  await settled();
+  expect(t.out.map(({ body }) => body)).toEqual(['"q"', '"q"', '"r"']);
+});
+
+test("a post sends nothing beside one that is out: run then, that is the one, and what it asks since is sent after", async () => {
+  const t = asking();
+  await settled();
+  expect([t.out.length, t.behind.get("~/answer")]).toEqual([1, LATE]);
+  t.me.run("p");
+  await settled();
+  expect([t.out.length, t.behind.get("~/answer")]).toEqual([1, LATE]);
+  t.out[0]!.ok("south");
+  await settled();
+  expect([t.out.length, t.me.get("~/answer")]).toEqual([1, "south"]);
+  t.me.set("~/ask", "r");
+  await settled();
+  for (const ask of ["s", "t"]) t.me.set("~/ask", ask);
+  await settled();
+  expect(t.out.length).toBe(2);
+  t.out[1]!.ok("dry");
+  await settled();
+  expect([t.out.map(({ body }) => body), t.me.get("~/answer"), t.behind.get("~/answer")]).toEqual([
+    ['"q"', '"r"', '"t"'],
+    "dry",
+    LATE,
+  ]);
+});
+
+test("an answer goes to the entry that asked it alone, with the credential it asked with", async () => {
+  let held = "one";
+  const changes: ((t: ReturnType<typeof asking>) => void)[] = [
+    (t) => t.me.set("~/sources/p", { ...t.post, credential: "b" }),
+    (t) => (t.me.rm("~/sources/p"), t.me.set("~/sources/p", { ...t.post, into: "~/shared" })),
+    (t) => t.me.set("~/sources/a", { kind: "bag", from: "~/none", into: "~/answer", keep: 1 }),
+    () => (held = "another by the same name"),
+  ];
+  for (const change of changes) {
+    const t = asking({ holds: () => held });
+    await settled();
+    change(t);
+    await settled();
+    t.out[0]!.ok("private");
+    await settled();
+    t.me.rm("~/sources/a");
+    await settled();
+    expect([t.me.get("~/answer") ?? [], t.me.get("~/shared"), t.out.length, t.me.why("p")]).toEqual([
+      [],
+      undefined,
+      1,
+      LET_GO,
+    ]);
+    t.me.run("p");
+    await settled();
+    expect(t.out.length).toBe(2);
   }
-  // the day's posts are spent, and a restart doesn't give them back
-  again();
-  const later = sources(cells, timers, reach({ web }));
-  me.set("~/ask", "one more");
-  await move(POST_GAP);
-  expect([n, me.why("p")]).toEqual([
-    POSTS_A_DAY,
-    `your sources posted with a ${POSTS_A_DAY} times today: they post with it again a day after the first of them`,
-  ]);
-  // from put back as it was last sent: nothing is posted when the day is up, and the day's why goes
-  me.set("~/ask", POSTS_A_DAY - 1);
-  await move(86_400_000);
-  expect([n, me.why("p")]).toEqual([POSTS_A_DAY, undefined]);
-  later();
+  // taken away, it is let go, and nothing is said of it
+  const t = asking();
+  await settled();
+  t.me.rm("~/sources/p");
+  t.out[0]!.ok("private");
+  await settled();
+  expect([t.me.get("~/answer"), t.me.why("p")]).toEqual([undefined, undefined]);
 });
 
-test("a post with nothing to ask waits for nothing", async () => {
-  const { timers, waiting } = clock();
-  const { me, days } = member(timers, { web: () => Promise.resolve("never asked") });
-  days.set("a", { day: timers.now().getTime(), posts: POSTS_A_DAY });
-  me.set("~/ask", "q");
-  me.set("~/sources/p", { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" });
+test("a post whose server stopped before its answer came says so, and isn't sent again till it is run", async () => {
+  const t = asking();
   await settled();
-  expect(waiting.length).toBe(1);
-  me.rm("~/ask");
+  t.again();
+  await t.move(DAY);
+  expect([t.out.length, t.me.why("p"), t.behind.get("~/answer")]).toEqual([1, UNANSWERED, UNANSWERED]);
+  t.me.run("p");
   await settled();
-  expect(waiting).toEqual([]);
+  t.out[1]!.ok("south");
+  await settled();
+  expect([t.out.length, t.me.why("p"), t.me.get("~/answer")]).toEqual([2, undefined, "south"]);
 });
 
-test("a post fed by what it answers stops before it posts past the tenth, and says so", async () => {
-  const { timers, move } = clock();
+test("a credential is posted with a hundred times a day, by all its member's sources; one past that is run by its member", async () => {
+  const t = asking();
+  await settled();
+  t.out[0]!.ok(1);
+  await settled();
+  expect(t.days.get("a")!.posts).toBe(1);
+  t.days.set("a", { ...t.days.get("a")!, posts: POSTS_A_DAY - 1 });
+  t.me.set("~/sources/two", { ...t.post, into: "~/two" });
+  t.me.set("~/sources/three", { ...t.post, into: "~/three" });
+  await settled();
+  const most = "your sources posted with a 100 times today, the most they may. Run it a day after the first";
+  expect([t.out.length, t.days.get("a")!.posts, t.me.why("three"), t.me.why("two")]).toEqual([2, 100, undefined, most]);
+  // neither a day gone by nor a server started again sends it
+  await t.move(DAY);
+  t.again();
+  await settled();
+  expect([t.out.length, t.me.why("two")]).toEqual([2, most]);
+  t.me.run("two");
+  await settled();
+  expect([t.out.length, t.days.get("a")!.posts]).toEqual([3, 1]);
+});
+
+test("a post fed by what it answers stops before it posts past the tenth, however slow its answers, and says so", async () => {
+  for (const slow of [false, true]) {
+    const { timers } = clock();
+    const answers: (() => void)[] = [];
+    let n = 0;
+    const web: Web = (_url, _credential, sent) =>
+      new Promise((ok) => (n++, answers.push(() => ok(JSON.parse(sent!.body) as Json)), slow || answers.pop()!()));
+    const { me, cells, stop } = member(timers, { web });
+    // a formula that reads the answer into what is asked
+    me.formula("~/ask", () => ((me.get("~/answer") as number | undefined) ?? 0) + 1);
+    me.set("~/sources/p", {
+      kind: "post",
+      url: "https://a.example/",
+      from: "~/ask",
+      into: "~/answer",
+      credential: "a",
+    });
+    for (let i = 0; i < 25; i++) {
+      answers.pop()?.();
+      await settled();
+    }
+    const stops = [DEEPEST, `it feeds itself, round about, ${DEEPEST} times. Run it to go on`];
+    expect([n, me.why("p")]).toEqual(stops);
+    // nor does a server started again begin it again
+    stop();
+    onTestFinished(sources(cells, timers, reach({ web })));
+    await settled();
+    expect([n, me.why("p")]).toEqual(stops);
+  }
+});
+
+test("a post the store can't record isn't sent, nor counted, and goes once it can; an answer it can't keep is said", async () => {
+  const { timers } = clock();
   let n = 0;
-  const web: Web = (_url, _credential, sent) => (n++, Promise.resolve(JSON.parse(sent!.body) as Json));
-  const { me } = member(timers, { web });
-  // a formula that reads the answer into what is asked
-  me.formula("~/ask", () => ((me.get("~/answer") as number | undefined) ?? 0) + 1);
-  me.set("~/sources/p", { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" });
-  for (let i = 0; i < 15; i++) await move(POST_GAP);
-  expect([n, me.why("p")]).toEqual([
-    DEEPEST,
-    `it feeds itself, round about, ${DEEPEST} times: it stops until it is changed`,
-  ]);
-});
-
-test("a post that fails says why, and sends again once from changes; one said wrongly says why", async () => {
-  const { timers, move } = clock();
-  const web: Web = () => Promise.reject(new Error("api.anthropic.com answered 401"));
-  const { me, stop, cells } = member(timers, { web });
+  const { me, fault, days, kept } = member(timers, { web: () => Promise.resolve(++n) });
+  const post = { kind: "post", url: "https://a.example/", from: "~/ask", credential: "a" };
   me.set("~/ask", "q");
-  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
-  me.set("~/sources/p", post);
+  fault.on = true;
+  me.set("~/sources/one", { ...post, into: "~/one" });
   await settled();
-  expect(me.why("p")).toBe("api.anthropic.com answered 401");
-  // a server started again leaves that said, whatever else is written
-  stop();
-  sources(cells, timers, reach({ web }));
+  expect([n, kept.has("one"), days.size]).toEqual([0, false, 0]);
+  fault.on = false;
   me.set("~/other", 1);
   await settled();
-  expect(me.why("p")).toBe("api.anthropic.com answered 401");
+  expect([n, days.get("a")!.posts, me.why("one")]).toEqual([1, 1, undefined]);
+  // one it won't have, and one it can't write
+  const t = asking();
+  await settled();
+  t.fault.set = true;
+  t.out[0]!.ok("south");
+  await settled();
+  expect([t.me.why("p"), t.me.get("~/answer")]).toEqual(["a value is at most 5 MiB, as JSON", undefined]);
+  t.fault.set = false;
+  t.me.run("p");
+  await settled();
+  t.fault.on = true;
+  t.out[1]!.ok("south");
+  await settled();
+  t.fault.on = false;
+  t.me.set("~/other", 1);
+  await settled();
+  expect([t.me.why("p"), t.me.get("~/answer"), t.out.length]).toEqual([UNANSWERED, undefined, 2]);
+});
+
+test("a post said wrongly says why", async () => {
+  const { timers } = clock();
+  const web: Web = () => Promise.reject(new Error("api.anthropic.com answered 401"));
+  const { me } = member(timers, { web });
+  me.set("~/ask", "q");
+  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
   const said: Record<string, Json> = {
     a: { ...post, credential: undefined },
     b: { ...post, url: "http://a.example/" },
@@ -860,12 +998,13 @@ test("a post that fails says why, and sends again once from changes; one said wr
     h: { ...post, headers: [] },
     i: { ...post, into: "~/other", headers: { "anthropic-version": "2026-10-21" } },
     j: { ...post, into: "~/third", url: "https://me@a.example/" },
+    k: { ...post, into: "~/fourth", headers: { "x-a": "one", "X-A": "two" } },
   };
   for (const [id, entry] of Object.entries(said)) me.set(`~/sources/${id}`, JSON.parse(JSON.stringify(entry)) as Json);
-  await move(POST_GAP);
+  await settled();
   const headers =
-    'headers are at most 8 names and their words, as { "anthropic-version": "2026-10-21" }, none of host, content-type, content-length, cookie, connection or transfer-encoding';
-  expect(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"].map((id) => me.why(id))).toEqual([
+    'headers are at most 8 names, each said once whatever its case, and their words, as { "anthropic-version": "2026-10-21" }, none of host, content-type, content-length, cookie, connection or transfer-encoding';
+  expect(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"].map((id) => me.why(id))).toEqual([
     "a post is { kind, url, from, into, credential, headers? }",
     "url is an https address",
     "credential is a credential's name: a post asks as you",
@@ -876,347 +1015,8 @@ test("a post that fails says why, and sends again once from changes; one said wr
     headers,
     "api.anthropic.com answered 401",
     "url carries no name or password: a secret is a credential's, given as each member's own",
+    headers,
   ]);
-});
-
-test("a post the service was too busy for is asked again, later each time, within its bounds, and no sooner than it says", async () => {
-  const { timers, move } = clock();
-  const answers: unknown[] = [];
-  let n = 0;
-  const web: Web = () => {
-    const answer = answers.shift();
-    n++;
-    return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
-  };
-  const { me, kept, days, behind, stop, cells } = member(timers, { web });
-  answers.push(new Again("a.example answered 529"), new Again("a.example answered 529"), new Again("busy", 600_000));
-  me.set("~/ask", "q");
-  me.set("~/sources/p", { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" });
-  await settled();
-  // the cell it feeds waits for its answer still
-  expect([n, me.why("p"), behind.get("~/answer")]).toEqual([
-    1,
-    "a.example answered 529: it is asked again at 2026-12-21T09:00:30.000Z",
-    "asked, and not answered yet",
-  ]);
-  expect([kept.get("p")!.sent, kept.get("p")!.done, days.get("a")!.posts]).toEqual([undefined, true, 1]);
-  await move(POST_GAP);
-  expect([n, me.why("p")]).toEqual([2, "a.example answered 529: it is asked again at 2026-12-21T09:02:30.000Z"]);
-  await move(2 * POST_GAP - 1);
-  expect(n).toBe(2);
-  await move(1);
-  // it said to wait ten minutes, longer than the next of its own
-  expect([n, me.why("p")]).toEqual([3, "busy: it is asked again at 2026-12-21T09:12:30.000Z"]);
-  // and from there later each time: after the fourth, eight minutes
-  answers.push(new Again("a.example answered 529"), "yes");
-  await move(600_000);
-  expect([n, me.why("p")]).toEqual([4, "a.example answered 529: it is asked again at 2026-12-21T09:20:30.000Z"]);
-  await move(8 * POST_GAP);
-  expect([n, me.get("~/answer"), me.why("p"), behind.size]).toEqual([5, "yes", undefined, 0]);
-  // answered, it isn't asked again, nor by a server started again
-  stop();
-  const again = sources(cells, timers, reach({ web }));
-  await move(10 * POST_GAP);
-  expect(n).toBe(5);
-  again();
-});
-
-test("a server started again waits out what a busy service asked for, and later each time from there; one changed, its minute", async () => {
-  const { timers, move } = clock();
-  let n = 0;
-  const web: Web = () => (n++, Promise.reject(new Again("busy", n === 1 ? 600_000 : 0)));
-  const { me, stop, cells } = member(timers, { web });
-  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
-  me.set("~/ask", "q");
-  me.set("~/sources/p", post);
-  await settled();
-  expect([n, me.why("p")]).toEqual([1, "busy: it is asked again at 2026-12-21T09:09:30.000Z"]);
-  stop();
-  const again = sources(cells, timers, reach({ web }));
-  await move(600_000 - 1);
-  expect(n).toBe(1);
-  await move(1);
-  // the second time it is too busy, it is two minutes, not one: it is counted on
-  expect([n, me.why("p")]).toEqual([2, "busy: it is asked again at 2026-12-21T09:11:30.000Z"]);
-  // another address is another service: it waits its minute alone
-  me.set("~/sources/p", { ...post, url: "https://b.example/" });
-  await move(POST_GAP);
-  expect(n).toBe(3);
-  again();
-});
-
-test("a wait keeps no process going whose server has stopped", async () => {
-  const from = JSON.stringify(`${import.meta.dir}/../../src/sources.ts`);
-  const p = Bun.spawn([process.execPath, "-e", `(await import(${from})).TIMERS.after(60_000, () => {})`], {
-    timeout: 4000,
-  });
-  expect(await p.exited).toBe(0);
-});
-
-test("a source asked to run runs at once, once: a post asks the same again within its bounds, and a bag loses nothing", async () => {
-  const { timers, move } = clock();
-  let n = 0;
-  const { me, days } = member(timers, { web: () => Promise.resolve(++n) });
-  me.set("~/ask", "q");
-  me.set("~/sources/p", { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" });
-  me.set("~/sources/week", { kind: "cron", at: "0 9 1 1 *", into: "~/week" });
-  await settled();
-  expect([n, me.get("~/week")]).toEqual([1, undefined]);
-  // the schedule is months away
-  me.run("week");
-  await settled();
-  expect(me.get("~/week")).toBe("2026-12-21T08:59:30.000Z");
-  // what was answered is asked again, once its minute is up, and counted
-  me.run("p");
-  await settled();
-  expect(n).toBe(1);
-  await move(POST_GAP);
-  expect([n, me.get("~/answer"), days.get("a")!.posts]).toEqual([2, 2, 2]);
-  await move(10 * POST_GAP);
-  expect(n).toBe(2);
-  me.set("~/sources/b", { kind: "bag", from: "~/ask", into: "~/asked", keep: 5 });
-  await settled();
-  me.set("~/ask", "r");
-  await settled();
-  me.run("b");
-  await settled();
-  expect(me.get("~/asked")).toEqual(["q", "r"]);
-});
-
-test("a post changed or asked to run while it is out sends nothing beside it: it waits for that answer, which counts as sent", async () => {
-  const { timers, move } = clock();
-  const out: { ok: (v: Json) => void; no: (e: Error) => void }[] = [];
-  const web: Web = () => new Promise((ok, no) => void out.push({ ok, no }));
-  const { me, kept } = member(timers, { web });
-  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
-  me.set("~/ask", "q");
-  me.set("~/sources/p", post);
-  await settled();
-  // past its minute, what it asks changed and changed back, asked to run and then changed while the first is out: nothing
-  // is sent beside it
-  await move(POST_GAP + 5_000);
-  me.set("~/ask", "another");
-  await settled();
-  me.set("~/ask", "q");
-  await settled();
-  me.run("p");
-  await settled();
-  me.set("~/sources/p", { ...post, credential: "b" });
-  await move(10 * POST_GAP);
-  expect(out.length).toBe(1);
-  // answered, the one running now keeps the answer, and it counts as sent
-  out[0]!.ok("south");
-  await move(10 * POST_GAP);
-  expect([out.length, me.get("~/answer"), kept.get("p")!.done]).toEqual([1, "south", true]);
-  // not answered, the one running now asks again, within its minute
-  me.set("~/ask", "r");
-  await settled();
-  me.run("p");
-  await settled();
-  out[1]!.no(new Error("a.example answered 401: it refused the credential"));
-  await settled();
-  expect(out.length).toBe(2);
-  await move(POST_GAP);
-  expect(out.length).toBe(3);
-  out[2]!.ok("west");
-  await settled();
-  expect(me.get("~/answer")).toBe("west");
-  // changed to post elsewhere while it is out, what the old address answers is no answer to it: it asks the new one
-  me.set("~/ask", "s");
-  await move(POST_GAP);
-  me.set("~/sources/p", { ...post, url: "https://b.example/" });
-  await settled();
-  out[3]!.ok("from the old address");
-  await settled();
-  expect([out.length, me.get("~/answer")]).toEqual([4, "west"]);
-  await move(POST_GAP);
-  out[4]!.ok("from the new");
-  await settled();
-  expect([out.length, me.get("~/answer")]).toEqual([5, "from the new"]);
-  // its headers said in another order, or case, are the same: the answer to them is its answer
-  me.set("~/sources/p", { ...post, headers: { "x-a": "1", "x-b": "2" } });
-  me.set("~/ask", "t");
-  await move(POST_GAP);
-  me.set("~/sources/p", { ...post, headers: { "X-B": "2", "x-a": "1" } });
-  await settled();
-  out[5]!.ok("the same");
-  await move(10 * POST_GAP);
-  expect([out.length, me.get("~/answer")]).toEqual([6, "the same"]);
-});
-
-test("an answer that comes as its post's entry is changed is kept by the one after it, and not asked for again", async () => {
-  const { timers, move } = clock();
-  let asked = 0;
-  const { me, cells, kept } = member(timers, { web: () => Promise.resolve(`answer ${++asked}`) });
-  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
-  // changed as each answer is about to be kept: twice, so the one after it can't keep it either
-  const changes: Json[] = [
-    { ...post, headers: {} },
-    { ...post, credential: "b" },
-  ];
-  const set = cells.set.bind(cells);
-  cells.set = async (...of) => {
-    const change = changes.shift();
-    if (change) me.set("~/sources/p", change);
-    return set(...of);
-  };
-  me.set("~/ask", "q");
-  me.set("~/sources/p", post);
-  await settled();
-  await move(10 * POST_GAP);
-  expect([asked, me.get("~/answer"), me.why("p"), kept.get("p")!.done]).toEqual([1, "answer 1", undefined, true]);
-  // and goes on from there
-  me.set("~/ask", "r");
-  await move(POST_GAP);
-  expect([asked, me.get("~/answer")]).toEqual([2, "answer 2"]);
-  // changed to ask elsewhere, that answer is no answer to it: it asks there
-  changes.push({ ...post, url: "https://b.example/" });
-  me.set("~/ask", "s");
-  await move(POST_GAP);
-  expect([asked, me.get("~/answer")]).toEqual([3, "answer 2"]);
-  await move(POST_GAP);
-  expect([asked, me.get("~/answer")]).toEqual([4, "answer 4"]);
-});
-
-test("a post changed as what it asks is asks as it is now; one taken away is answered nothing, and added again asks anew", async () => {
-  const { timers, move } = clock();
-  const out: { url: string; body: string; answer: (v: Json) => void }[] = [];
-  const web: Web = (url, _, sent) => new Promise((answer) => void out.push({ url, body: sent!.body, answer }));
-  const { me, stop, cells } = member(timers, { web });
-  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
-  me.set("~/ask", 1);
-  me.set("~/sources/p", post);
-  await settled();
-  out[0]!.answer("one");
-  await move(POST_GAP);
-  stop();
-  const again = sources(cells, timers, reach({ web }));
-  // both changed before either is heard: nothing is sent to the address it had
-  me.set("~/ask", 2);
-  me.set("~/sources/p", { ...post, url: "https://b.example/" });
-  await settled();
-  expect(out.slice(1).map(({ url, body }) => [url, body])).toEqual([["https://b.example/", "2"]]);
-  me.rm("~/sources/p");
-  await settled();
-  out[1]!.answer("two");
-  await settled();
-  me.set("~/sources/p", { ...post, url: "https://b.example/" });
-  await move(POST_GAP);
-  expect([me.get("~/answer"), out.length]).toEqual(["one", 3]);
-  out[2]!.answer("two, asked again");
-  await settled();
-  expect(me.get("~/answer")).toBe("two, asked again");
-  again();
-});
-
-test("an answer that can't be kept, to a post whose source was started again while it was out, says why", async () => {
-  const { timers } = clock();
-  let answer = (_: Json) => {};
-  const { me, fault } = member(timers, { web: () => new Promise((ok) => (answer = ok)) });
-  me.set("~/ask", "q");
-  me.set("~/sources/p", { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" });
-  await settled();
-  me.run("p");
-  await settled();
-  fault.on = true;
-  answer("south");
-  await settled();
-  expect([me.why("p"), me.get("~/answer")]).toEqual(["the disk is full", undefined]);
-});
-
-test("a post the store can't keep isn't sent, nor counted in its credential's day", async () => {
-  const { timers } = clock();
-  let n = 0;
-  const { me, fault, days, kept } = member(timers, { web: () => Promise.resolve(++n) });
-  const post = { kind: "post", url: "https://a.example/", from: "~/ask", credential: "a" };
-  me.set("~/ask", "q");
-  fault.on = true;
-  me.set("~/sources/one", { ...post, into: "~/one" });
-  await settled();
-  fault.on = false;
-  await settled();
-  expect([n, me.why("one"), kept.has("one")]).toEqual([0, "the disk is full", false]);
-  me.set("~/sources/two", { ...post, into: "~/two" });
-  await settled();
-  expect([n, days.get("a")!.posts]).toEqual([1, 1]);
-});
-
-test("a credential's hundred a day are all its sources', those due at once and those since taken away among them", async () => {
-  const { timers, move } = clock();
-  let n = 0;
-  const { me, days } = member(timers, { web: () => Promise.resolve(++n) });
-  days.set("a", { day: timers.now().getTime(), posts: POSTS_A_DAY - 1 });
-  const post = { kind: "post", url: "https://a.example/", from: "~/ask", credential: "a" };
-  me.set("~/ask", "q");
-  me.set("~/sources/one", { ...post, into: "~/one" });
-  me.set("~/sources/two", { ...post, into: "~/two" });
-  await settled();
-  const spent = `your sources posted with a ${POSTS_A_DAY} times today: they post with it again a day after the first of them`;
-  expect([n, me.why("one"), me.why("two")]).toEqual([1, undefined, spent]);
-  // the one that posted taken away, and another made: the day's are spent still, and with another credential they aren't
-  me.rm("~/sources/one");
-  me.set("~/sources/three", { ...post, into: "~/three" });
-  me.set("~/sources/four", { ...post, into: "~/four", credential: "b" });
-  await settled();
-  expect([n, me.why("three"), me.get("~/four")]).toEqual([2, spent, 2]);
-  // nothing left to ask, it says so no more; the day up, the rest ask with no one writing
-  me.set("~/sources/two", { ...post, into: "~/two", from: "~/none" });
-  await settled();
-  expect(me.why("two")).toBeUndefined();
-  await move(86_400_000);
-  expect([n, me.why("three"), me.get("~/three")]).toEqual([3, undefined, 3]);
-});
-
-test("a post whose from goes back to what was answered, or goes, before its minute is up, is late no more", async () => {
-  const { timers, move } = clock();
-  let n = 0;
-  const { me, behind } = member(timers, { web: () => Promise.resolve(++n) });
-  const says = () => behind.get("~/answer");
-  const late = "asked, and not answered yet";
-  me.set("~/ask", "q");
-  me.set("~/sources/p", { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" });
-  await settled();
-  me.set("~/ask", "r");
-  await settled();
-  expect([n, says()]).toEqual([1, late]);
-  me.set("~/ask", "q");
-  await settled();
-  // late no more, its minute up or not
-  expect(says()).toBeUndefined();
-  await move(POST_GAP);
-  expect([n, says()]).toEqual([1, undefined]);
-  // its minute up, a change is posted at once; the next waits, and goes before it is asked
-  me.set("~/ask", "s");
-  await settled();
-  expect([n, says()]).toEqual([2, undefined]);
-  me.set("~/ask", "t");
-  await settled();
-  expect([n, says()]).toEqual([2, late]);
-  me.rm("~/ask");
-  await move(POST_GAP);
-  expect([n, says()]).toEqual([2, undefined]);
-});
-
-test("a post sent and not answered isn't sent again by a server started again, which says so, until from changes", async () => {
-  const { timers, move } = clock();
-  let n = 0;
-  const never: Web = () => (n++, new Promise(() => {}));
-  const { me, stop, cells } = member(timers, { web: never });
-  me.set("~/ask", "q");
-  me.set("~/sources/p", { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" });
-  await settled();
-  expect([n, me.why("p")]).toEqual([1, undefined]);
-  stop();
-  const again = sources(cells, timers, reach({ web: () => Promise.resolve(++n) }));
-  await move(10 * POST_GAP);
-  expect([n, me.why("p")]).toEqual([
-    1,
-    "the server stopped before its answer came: it may have been charged for, and is asked again once from changes",
-  ]);
-  me.set("~/ask", "r");
-  await settled();
-  expect([n, me.why("p"), me.get("~/answer")]).toEqual([2, undefined, 2]);
-  again();
 });
 
 test("a post with a credential that may not says why, sends and counts nothing, and goes once it may", async () => {
@@ -1240,6 +1040,42 @@ test("a post with a credential that may not says why, sends and counts nothing, 
   me.set("~/ask", "q");
   await settled();
   expect([n, me.why("p")]).toEqual([1, undefined]);
+});
+
+test("a source asked to run runs at once, once: a post asks the same again, and a bag loses nothing", async () => {
+  const { timers, move } = clock();
+  let n = 0;
+  const { me, days } = member(timers, { web: () => Promise.resolve(++n) });
+  me.set("~/ask", "q");
+  me.set("~/sources/p", { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" });
+  me.set("~/sources/week", { kind: "cron", at: "0 9 1 1 *", into: "~/week" });
+  await settled();
+  expect([n, me.get("~/week")]).toEqual([1, undefined]);
+  // the schedule is months away
+  me.run("week");
+  await settled();
+  expect(me.get("~/week")).toBe("2026-12-21T08:59:30.000Z");
+  // what was answered is asked again, and counted
+  me.run("p");
+  await settled();
+  expect([n, me.get("~/answer"), days.get("a")!.posts]).toEqual([2, 2, 2]);
+  await move(3_600_000);
+  expect(n).toBe(2);
+  me.set("~/sources/b", { kind: "bag", from: "~/ask", into: "~/asked", keep: 5 });
+  await settled();
+  me.set("~/ask", "r");
+  await settled();
+  me.run("b");
+  await settled();
+  expect(me.get("~/asked")).toEqual(["q", "r"]);
+});
+
+test("a wait keeps no process going whose server has stopped", async () => {
+  const from = JSON.stringify(`${import.meta.dir}/../../src/sources.ts`);
+  const p = Bun.spawn([process.execPath, "-e", `(await import(${from})).TIMERS.after(60_000, () => {})`], {
+    timeout: 4000,
+  });
+  expect(await p.exited).toBe(0);
 });
 
 test("a server started again says what a source last said until it works; and one past the twentieth says what it leaves unfed", async () => {

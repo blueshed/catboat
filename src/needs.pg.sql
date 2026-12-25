@@ -21,11 +21,12 @@ every_one as (
 ),
 -- each once, by the first file to say it; shared with everyone, or to post, where any file says so
 said as (
-  select file, key, what, everyone, posts,
+  select file, key, what, everyone, posts, optional,
     need || case when everyone then '{"shared": ["*"]}'::jsonb when posts then '{"posts": true}'::jsonb else '{}'::jsonb end as need
   from (select *, row_number() over (partition by key order by file collate "C") as nth,
       bool_or(coalesce(need #> '{shared,0}' = '"*"'::jsonb, false)) over (partition by key) as everyone,
-      bool_or(coalesce(need -> 'posts' = 'true'::jsonb, false)) over (partition by key) as posts
+      bool_or(coalesce(need -> 'posts' = 'true'::jsonb, false)) over (partition by key) as posts,
+      bool_and(coalesce(need -> 'optional' = 'true'::jsonb, false)) over (partition by key) as optional
     from every_one) every_file
   where nth = 1
 ),
@@ -43,7 +44,7 @@ once as (
 )
 select a.who, 'needs'::text, 'a-need'::text, n.key,
   jsonb_build_object('what', n.what, 'need', n.need, 'file', n.file, 'left', false,
-    'optional', coalesce(n.need -> 'optional' = 'true'::jsonb, false),
+    'optional', n.optional,
     'met', case n.what
       when 'credential' then exists (select 1 from catboat_compute_credential k
         where k.who = a.member::text and k.name = substr(n.key, 13) and k.host = n.need ->> 'host'

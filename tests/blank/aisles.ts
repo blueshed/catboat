@@ -4,7 +4,7 @@
 import { read } from "../../examples/assemblies/carry.ts";
 import { live, propose } from "../../examples/assemblies/door.ts";
 import { mergeInstructions } from "../../examples/assemblies/instructions.ts";
-import { without } from "../../src/sql.ts";
+import { without } from "./packed.ts";
 
 const at = `${import.meta.dir}/aisles`;
 
@@ -16,7 +16,7 @@ export async function write(door: string) {
     code: {
       ...(await read(at)),
       // `aisles.sql` says a list's doc; the rest of Lists' SQL stays as it is live
-      "lists.sql": without(now["lists.sql"]!, new Set(["doc_list"])),
+      "lists.sql": without(now["lists.sql"]!, "doc_list"),
       "instructions.sql": mergeInstructions(
         now["instructions.sql"]!,
         "aisles",

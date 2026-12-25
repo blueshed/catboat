@@ -49,6 +49,7 @@ create trigger catboat_cell_add instead of insert on doc_cells when new.kind = '
     where trim(coalesce(new.fields ->> 'name', ''), ' /') = '' or json_type(new.fields, '$.name') <> 'text';
   select raise(abort, 'a name is a path of words, as price or cart/total: no ~, *, { or }, and no part empty or a dot')
     where new.fields ->> 'name' glob '*[~*{}]*' or trim(new.fields ->> 'name', ' /') glob '*//*'
+      or instr(new.fields ->> 'name', char(0)) -- `glob` reads no further than one
       or '/' || trim(new.fields ->> 'name', ' /') || '/' glob '*/./*' or '/' || trim(new.fields ->> 'name', ' /') || '/' glob '*/../*';
   select raise(abort, 'json is the value as JSON text, as "3" or "\"words\""')
     where json_type(new.fields, '$.json') <> 'null'
@@ -143,32 +144,25 @@ create trigger catboat_cell_gone after delete on catboat_cell begin
   insert into catboat_cell_dirty (member, path) select old.member, old.path
     where not exists (select 1 from catboat_cell_dirty where member = old.member and path = old.path);
   delete from catboat_source_set where member = old.member and 'sources/' || source = old.path;
-  update catboat_source_posts set sent = null, next = null, tries = 0
-    where member = old.member and 'sources/' || source = old.path;
   update catboat_cell set trouble = null where old.path glob 'sources/*' and member = old.member and formula is null
     and substr(trouble, 1, length(old.path) + 2) = old.path || ': ';
 end;
 
--- When a source last set its cell, what it last sent, when it asks a busy service again and what it said of the cell it
--- feeds are its entry's: once that is changed, or taken away (above), they are forgotten, and it fetches, or posts, anew.
+-- When a source last set its cell and what it said of the cell it feeds are its entry's: once that is changed, or taken
+-- away (above), they are forgotten, and it fetches anew.
 create trigger catboat_source_said after update of value on catboat_cell
 when old.path glob 'sources/*' and old.value is not new.value begin
   delete from catboat_source_set where member = old.member and 'sources/' || source = old.path;
-  update catboat_source_posts set sent = null, next = null, tries = 0
-    where member = old.member and 'sources/' || source = old.path;
   update catboat_cell set trouble = null where member = old.member and formula is null
     and substr(trouble, 1, length(old.path) + 2) = old.path || ': ';
 end;
 
--- A member taken away takes their compute: their cells, their credentials, and what was shared with them. A member
--- invited later, given the same id, starts with none of it.
+-- A member taken away takes their compute: their cells, their credentials, and what was shared with them.
 create trigger catboat_compute_member_gone after delete on member begin
   delete from catboat_cell where member = old.id;
   delete from catboat_compute_credential where who = old.id;
-  delete from catboat_source_posts where member = old.id;
+  delete from catboat_post where member = old.id;
   delete from catboat_credential_posts where member = old.id;
-  -- what their sources have out still isn't the next member's of this id (`left`, in compute.ts)
-  insert into catboat_compute_left (member, times) values (old.id, 1) on conflict (member) do update set times = times + 1;
   update catboat_cell set shared = (select json_group_array(s.value) from json_each(shared) s where s.value is not old.id)
   where exists (select 1 from json_each(shared) s where s.value = old.id);
 end;
@@ -187,7 +181,8 @@ where a.who not glob 'compute/*';
 
 -- What the server checks (`credentialWritten`) is held here too: an agent only asks for a check, and a value is given
 -- again for a new host.
-create trigger catboat_credential_add instead of insert on doc_credentials when new.kind = 'a-credential' begin
+create trigger catboat_credential_add instead of insert on doc_credentials
+when new.doc = 'credentials' and new.kind = 'a-credential' begin
   select raise(abort, 'a credential is given at your own page, never by an agent')
     where exists (select 1 from asks where who = new.who and agent);
   insert into catboat_compute_credential (who, name, host, header, query, value, checking, posts)

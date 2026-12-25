@@ -119,7 +119,7 @@ export function* columns(sql: string, at: number): Generator<Token[]> {
   if (column !== undefined) yield said;
 }
 
-/** A top-level statement: its first up to eight tokens (words lowercased, quoted names as they are, a string as `""`);
+/** A top-level statement: its first up to ten tokens (words lowercased, quoted names as they are, a string as `""`);
  * the word it begins with, and each statement in a trigger's body; and its text. */
 type Statement = { head: string[]; begins: string[]; text: string };
 
@@ -157,7 +157,7 @@ export function statements(sql: string, { skip, bodies } = SQLITE): Statement[] 
     if (trigger === "body" && fresh && word === "end") trigger = "none";
     else {
       if (fresh && word) begins.push(word);
-      if (trigger !== "body" && head.length < 8)
+      if (trigger !== "body" && head.length < 10)
         head.push(kind === "name" ? sql.slice(from, to) : kind === "string" ? "" : value);
       if (trigger === "head" && word === "begin") trigger = "body";
       else if (bodies && trigger === "none" && /^create( temp| temporary)? trigger$/.test(head.join(" ")))
@@ -169,33 +169,27 @@ export function statements(sql: string, { skip, bodies } = SQLITE): Statement[] 
   return out;
 }
 
-/** What a `create` or a `drop` that begins so (`head`) names, past `or replace` and `if exists`: its kind, and its name, in
- * the schema it is said to be in. */
+/** What a `create`, a `drop` or an `alter` that begins so (`head`) names, past `or replace` and `if exists`: its kind, and
+ * its name, in the schema it is said to be in. PostgreSQL's constraint trigger and recursive view are a trigger and a view. */
 function named(head: string[]): { kind: string; name: string; schema?: string } {
-  const [kind = "", ...rest] = head.slice(head[1] === "or" ? 3 : 1);
+  const at = head[1] === "or" ? 3 : 1;
+  const [kind = "", ...rest] = head.slice(["constraint", "recursive"].includes(head[at]!) ? at + 1 : at);
   const said = rest[0] === "if" ? rest.slice(rest.indexOf("exists") + 1) : rest;
   const [first = "", dot, second = ""] = said.map((word) => folded(unquote(word)));
   return dot === "." ? { kind, schema: first, name: second } : { kind, name: first };
 }
 
-/** The views and triggers some SQL leaves made, by their names in lower case: each it makes, but one it then drops. */
-export function leaves(sql: string[], dialect = SQLITE) {
+/** The views that some SQL leaves made, by their names in lower case: each it makes, but one it then drops. */
+export function viewsLeft(sql: string[], dialect = SQLITE) {
   const left = new Set<string>();
   for (const { head } of sql.flatMap((text) => statements(text, dialect))) {
     const { kind, name } = named(head);
-    if (kind !== "view" && kind !== "trigger") continue;
+    if (kind !== "view") continue;
     if (head[0] === "create") left.add(name);
     if (head[0] === "drop") left.delete(name);
   }
   return left;
 }
-
-/** SQL without the views and triggers it makes by these names. */
-export const without = (sql: string, names: Set<string>) =>
-  statements(sql)
-    .filter(({ head }) => !names.has(named(head).name))
-    .map(({ text }) => text)
-    .join("\n");
 
 /** What a statement that begins so (`head`) does that a start doesn't do again, in a few words; or nothing, where it makes
  * or drops what a start does. One in another schema isn't that: a temporary view isn't dropped before it is made again. */

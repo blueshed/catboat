@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 
 import type { SQL } from "bun";
 
+import { copyMadePg, migratedPg } from "./postgres-made.ts";
 import { checkIdent, qi } from "./postgres-sql.ts";
 import { sealer } from "./seal.ts";
 
@@ -58,7 +59,7 @@ export async function sweepTrialSchemas(
   return dropped;
 }
 
-/** Clone all base tables, constraints, foreign keys, sequences, and non-sensitive rows from `fromSchema` into an
+/** Clone all base tables, constraints, foreign keys, sequences, non-sensitive rows, and what migrations made, from `fromSchema` into an
  * isolated `trial_*` schema inside one `REPEATABLE READ` snapshot, scrubbing every `token` column with fake copy
  * tokens and optionally transferring ownership to `trialRole`. A partitioned table is copied as one plain table. */
 export async function cloneTrialSchema(
@@ -164,6 +165,7 @@ export async function cloneTrialSchema(
       where n.nspname = ${fromSchema} and con.contype = 'f' and con.conparentid = 0
       order by c.relname, con.conname
     `) as { tbl: string; name: string; def: string }[];
+    const migrated = await migratedPg(tx, fromSchema);
     await tx.unsafe(`set local search_path to ${qTrial}`);
     for (const fk of fks)
       await tx.unsafe(`alter table ${qTrial}.${qi(fk.tbl)} add constraint ${qi(fk.name)} ${fk.def}`);
@@ -197,7 +199,9 @@ export async function cloneTrialSchema(
       await tx.unsafe(`alter schema ${qTrial} owner to ${qRole}`);
       for (const { name } of tables) await tx.unsafe(`alter table ${qTrial}.${qi(name)} owner to ${qRole}`);
       for (const seqName of createdSeqs) await tx.unsafe(`alter sequence ${qTrial}.${qi(seqName)} owner to ${qRole}`);
+      await tx.unsafe(`set local role ${qRole}`);
     }
+    await copyMadePg(tx, migrated);
   });
 }
 

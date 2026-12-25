@@ -42,8 +42,8 @@ import { attachCompute } from "./compute.ts";
 import { heldPass, pass } from "./files.ts";
 import { type Rows, rowsIn } from "./in-write.ts";
 import type { Instructions, Preview } from "./mcp.ts";
-import { dropViews } from "./members.ts";
-import { has, migrations } from "./migrations.ts";
+import { enforceEncrypted, type SQL } from "./members.ts";
+import { dropViews, has, inOne, migrations } from "./migrations.ts";
 import needs from "./needs.md" with { type: "text" };
 import { examples } from "./needs.ts";
 import { quote } from "./sql.ts";
@@ -89,6 +89,8 @@ function copy(db: Database, remake: Remake) {
   ])
     if (it.query(`select 1 from sqlite_master where type = 'table' and name = ?`).get(cleared))
       it.run(`delete from "${cleared}"`);
+  // and an assembly's SQL keeps a link there as it must on the store
+  enforceEncrypted(it);
   // a credential's value goes nowhere a copy goes: the copy keeps where each goes, and asks for its value again
   if (has(it, "catboat_compute_credential")) it.run(`update catboat_compute_credential set value = ''`);
   return it;
@@ -100,19 +102,6 @@ function again(remake: Remake, on: Database) {
     remake(on);
   } catch (e) {
     throw new No(`its SQL: ${fit(on, e)}`);
-  }
-}
-
-/** Do what makes an assembly live, on the store or a copy of it, in one transaction, or none of it: a row its migrations
- * leave pointing at none is found by `forward`, after them all. */
-function inOne(on: Database, work: () => void) {
-  const { foreign_keys } = on.query<{ foreign_keys: number }, []>(`pragma foreign_keys`).get()!;
-  on.run(`pragma foreign_keys = off`);
-  on.run(`pragma legacy_alter_table = off`);
-  try {
-    on.transaction(work)();
-  } finally {
-    on.run(`pragma foreign_keys = ${foreign_keys}`);
   }
 }
 
@@ -132,7 +121,7 @@ function sayingWho(on: Database, run: () => void) {
     if ((e as Error).message !== "only an approver approves what is everyone's") throw e;
     const { who } = on
       .query<{ who: string }, []>(
-        `select group_concat(name, ' or ') who from (select name from member where id in (select approvers.member from approvers) order by id)`,
+        `select group_concat(name, ' or ') who from (select name from member where not agent and id in (select approvers.member from approvers) order by id)`,
       )
       .get()!;
     throw new No(`what is everyone's is approved by ${who}`);
@@ -193,9 +182,9 @@ function previewsOf(s: Catboat, remake: Remake) {
 }
 
 /** The app's SQL, and the assemblies' around it: their views before, what is live of their SQL after it (in the order
- * of their names), and their rules last. A store from before is brought forward first, so `checkStart` (`catboat/app`) is
- * asked before this. `timeout` is the most a trial may take, in milliseconds. */
-export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { timeout?: number } = {}) {
+ * of their names), and their rules last. `app()` does this where it is given `assemblies`. A store from before is brought
+ * forward first. `timeout` is the most a trial may take, in milliseconds. */
+export function assemblies(db: Database, sql: SQL, { timeout = 5_000 }: { timeout?: number } = {}) {
   preflightRetainedUpgrade(db);
   const step = migrations(db);
   // a step's name is kept in every store that ran it, so it stays as it was said
@@ -293,7 +282,8 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
     };
   }
 
-  const composed = (on: Database) => `${views}\n${sql}\n;\n${live(on)}\n;\n${rules}`;
+  const composed = (on: Database) =>
+    `${views}\n${typeof sql === "string" ? sql : sql(on)}\n;\n${live(on)}\n;\n${rules}`;
 
   let look: Preview | undefined;
   return {

@@ -30,36 +30,17 @@ export type Net = {
 };
 export const NET: Net = { fetch: (url, init) => fetch(url, init), lookup: (host) => Bun.dns.lookup(host) };
 
-/** The most a cell holds, as JSON in bytes (as `src/compute.sql` has it), and so the most read of an answer. */
+/** The most a cell holds, as JSON in bytes (as `src/compute.sql` and `src/compute.pg.rules.sql` have it: a trigger can't read it from here), and so the most read of an answer. */
 export const MAX_VALUE = 5 << 20;
 /** How long a fetch waits for its answer, and a post, whose service may think before it says anything. */
 const WAIT = 10_000;
 export const POST_WAIT = 120_000;
-/** The statuses a service answers when it is too busy to do what it was asked, and did none of it. */
-const BUSY = new Set([429, 503, 529]);
-
-/** Why what was asked wasn't done, where none of it was (the service was too busy, or never reached): it may be asked
- * again, once `after` milliseconds have passed where the service said how long. */
-export class Again extends Error {
-  constructor(
-    why: string,
-    readonly after = 0,
-  ) {
-    super(why);
-  }
-}
 /** What is said where a service wouldn't take the credential itself, and the statuses it says so by: a source that says it
  * is run again once its credential is changed (`credentialWritten`). */
 export const REFUSED = "it refused the credential";
 const REFUSES = new Set([401, 403]);
 /** What Bun says of an address it couldn't connect to, before anything was sent: another of the host's is tried. */
 const UNCONNECTED = new Set(["ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "EADDRNOTAVAIL", "FailedToOpenSocket"]);
-
-/** How long a service says to wait (its `Retry-After`, in seconds or as a date), in milliseconds; 0, where it doesn't. */
-function waitOf(said: string | null) {
-  const ms = /^\d+$/.test(said ?? "") ? Number(said) * 1000 : Date.parse(said ?? "") - Date.now();
-  return ms > 0 ? ms : 0;
-}
 
 /** One credential as it may be told: never its value. */
 export type Told = { name: string; host: string; header?: string; query?: string; posts: boolean };
@@ -84,9 +65,16 @@ type Kept = {
   value: string | null;
   posts: boolean;
 };
-/** Why a credential isn't posted with, where its member hasn't said it may be. */
-const heldBack = ({ name, posts }: Kept) =>
-  posts ? undefined : `${name} may not post: say it may, in Credentials at your page`;
+/** Why a credential doesn't go to `at`, if it doesn't: posted with, where its member hasn't said it may be; to a host that
+ * isn't its own, or not over https; or where it can't be opened. */
+const heldBack = ({ name, host, posts, value }: Kept, at: URL, post: boolean) =>
+  post && !posts
+    ? `${name} may not post: say it may, in Credentials at your page`
+    : at.protocol !== "https:" || at.hostname !== host
+      ? `${name} goes only to https://${host}`
+      : value === null
+        ? `${name} can't be opened with this server's LINK_KEY: give it again`
+        : undefined;
 
 /** Where a credential goes, by its name: its host, and a header or a query parameter there; or why it can't go. What a
  * member gives is held to it, and so is what an assembly says it needs (`src/needs.ts`). */
@@ -156,10 +144,10 @@ export function credentials(db: () => Database, net: Net = NET) {
     return kept;
   }
 
-  /** Why `who` can't post with their credential `name`, before anything is sent; nothing where they can. */
-  function mayNot(who: string, name: string) {
+  /** Why `who` can't post to `url` with their credential `name`, before anything is sent; nothing where they can. */
+  function mayNot(who: string, name: string, url: string) {
     const kept = keptAs(who, name);
-    return kept ? heldBack(kept) : none(name);
+    return kept ? heldBack(kept, new URL(url), true) : none(name);
   }
 
   /** Ask `url`, with a credential where one is given, which goes to its own host alone, over https; or post it `sent`. */
@@ -177,22 +165,18 @@ export function credentials(db: () => Database, net: Net = NET) {
     for (const [name, value] of Object.entries(sent?.headers ?? {})) put(name, value);
     if (sent) put("Content-Type", "application/json");
     if (kept) {
-      const held = sent && heldBack(kept);
+      const held = heldBack(kept, at, !!sent);
       if (held) throw new Error(held);
-      if (at.protocol !== "https:" || at.hostname !== kept.host)
-        throw new Error(`${kept.name} goes only to https://${kept.host}`);
-      if (kept.value === null)
-        throw new Error(`${kept.name} can't be opened with this server's LINK_KEY: give it again`);
-      if (kept.header) put(kept.header, kept.value);
-      else at.searchParams.set(kept.query!, kept.value);
+      if (kept.header) put(kept.header, kept.value!);
+      else at.searchParams.set(kept.query!, kept.value!);
     }
     const host = at.hostname.replace(/^\[|\]$/g, "");
     const named = !isIP(host);
     const addresses = named ? (await net.lookup(host).catch(() => [])).map((a) => a.address) : [host];
-    if (!addresses.length) throw new Again(`${at.hostname} can't be found`);
+    if (!addresses.length) throw new Error(`${at.hostname} can't be found`);
     if (!addresses.every(isPublic)) throw new Error(`${at.hostname} is not a public address`);
     if (named) put("Host", at.host);
-    // a post that was sent and not answered may have been done: it is never one to ask again unsaid
+    // a post that was sent and not answered may have been done
     const had = sent ? ": it may have had what was posted, and charged for it" : "";
     return {
       at,
@@ -230,7 +214,7 @@ export function credentials(db: () => Database, net: Net = NET) {
       // once an address), and answered otherwise than yes (a redirect, a certificate)
       if (!UNCONNECTED.has(answer.code ?? "")) throw new Error(`${at.host} couldn't be reached${had}`);
     }
-    throw new Again(`${at.host} couldn't be reached`);
+    throw new Error(`${at.host} couldn't be reached`);
   }
 
   /** What `url` answers, as JSON (or its text), fetched for `who`, or posted `sent`, with their credential `name` if
@@ -239,9 +223,7 @@ export function credentials(db: () => Database, net: Net = NET) {
     const { at, answer, had } = await asked(url, name === undefined ? undefined : opened(who, name), sent);
     if (!answer.ok) {
       const refused = name !== undefined && REFUSES.has(answer.status);
-      const said = `${at.host} answered ${answer.status}${refused ? `: ${REFUSED}` : ""}`;
-      if (!BUSY.has(answer.status)) throw new Error(said);
-      throw new Again(said, waitOf(answer.headers.get("Retry-After")));
+      throw new Error(`${at.host} answered ${answer.status}${refused ? `: ${REFUSED}` : ""}`);
     }
     // read as it comes, and stopped once it is more than a value may hold
     const bytes = answer.body

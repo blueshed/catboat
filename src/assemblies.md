@@ -132,9 +132,9 @@ It is written with `add_thing`:
 A name is lower-case letters, digits, dots and hyphens, starting with a letter. Its ending says what it is.
 
 - `*.migration.sql` runs once, when it is approved, on the rows there are then: tables, indexes, `alter table`, first
-  rows.
+  rows. What it makes stays, and another `*.migration.sql` changes it. So does what the app's own migrations made.
 - `*.sql` holds views and triggers, nothing else. All of these are dropped and made again at each start and each approval, so
-  one left out is gone. Tables are never dropped.
+  one left out is gone. Tables are never dropped. It can't change a view that a migration made.
 - `*.js` is a browser module. It imports from `catboat/thing`, `catboat/route`, `catboat/said`, `catboat/patch`,
   `catboat/qr`, compute's own elements (`needs` says which), and from its siblings by name (`./fields.js`). `a-job.js` defines the element that draws each `a-job`.
   `home-page.js` defines the page at `/`, and `chat-page.js` one at `/chat`. With no `home-page.js`,

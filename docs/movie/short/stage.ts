@@ -5,7 +5,7 @@ import { folder } from "catboat/files";
 import { read } from "../../../examples/assemblies/carry.ts";
 import { type Assembly, propose } from "../../../examples/assemblies/door.ts";
 import { lists } from "../../../examples/assemblies/lists.ts";
-import { without } from "../../../src/sql.ts";
+import { without } from "../../../tests/blank/packed.ts";
 
 const root = crypto.randomUUID();
 const sam = crypto.randomUUID();
@@ -33,7 +33,7 @@ const cues: Record<string, Assembly> = {
     says: "Group our shopping by aisle.",
     code: {
       ...(await read(`${import.meta.dir}/aisles`)),
-      "lists.sql": without(shop.code["lists.sql"]!, new Set(["doc_list"])),
+      "lists.sql": without(shop.code["lists.sql"]!, "doc_list"),
     },
   },
 };

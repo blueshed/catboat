@@ -110,10 +110,10 @@ What to know of them:
   cell held stays.
 - `{"run": true}` runs one now. A post run so asks its last question again, and may be charged for again: do it only when
   your person asks.
-- A post is sent at most once a minute, and 100 times a day for each credential. While it waits, its `into` has a `trouble`
-  that says so. A busy service (429, 503, 529) is asked again, later each time. A post with no answer in two minutes isn't
-  sent again until `from` changes, as it may have been charged for.
-- `headers` are at most 8. A `url` holds no name, password or key: a secret goes in a credential.
+- A post is sent once, as `from` changes. It is never sent again by itself: one that fails says why, and waits for `from` to
+  change or for `run`. While one is out, its `into` has a `trouble` that says so. A credential is posted with at most 100
+  times a day.
+- `headers` are at most 8, each said once, whatever its case. A `url` holds no name, password or key: a secret goes in a credential.
 
 ## Credentials
 

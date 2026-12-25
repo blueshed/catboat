@@ -47,7 +47,7 @@ select a.who, 'code', 'a-change', d.version, json_object('says', d.says), '5'
 create view doc_assemblies (who, doc, kind, key, fields, sort) as
 select a.who, 'assemblies', 'an-assembly', d.id, json_object('says', d.says, 'by', m.name, 'via', d.via,
       'draft', d.draft, 'tested', d.tested, 'fails', d.fails, 'mine', d.by = a.member, 'colour', c.colour,
-      'approves', not a.agent and a.member in (select approvers.member from approvers),
+      'approves', not a.agent and exists (select 1 from approvers where approvers.member = a.member),
       'code', json((select json_group_object(name, code) from (select name, code from catboat_assembly_code where assembly = d.id order by name))),
       'against', d.against, 'version', (select coalesce(max(version), 0) from catboat_assembly),
       'changed', (select group_concat(name, ', ') from (select distinct c.name from catboat_assembly_code c

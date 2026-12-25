@@ -176,7 +176,7 @@ declare
   asking record;
 begin
   if tg_op = 'INSERT' then
-    if new.kind is distinct from 'a-credential' then return null; end if;
+    if new.doc <> 'credentials' or new.kind is distinct from 'a-credential' then return null; end if;
     select member, agent into asking from asks where who = new.who;
     if asking.agent <> 0 then
       raise exception 'a credential is given at your own page, never by an agent' using errcode = 'P0001';

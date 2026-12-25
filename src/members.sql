@@ -3,7 +3,7 @@
 -- members.ts, as an app with compute has one more who.
 -- `asks`, `member_links`, `link` and `members` are shared views; internal views and triggers are prefixed `catboat_`.
 
--- A member removed takes their account and their sessions: whoever is given their id next isn't signed in by them.
+-- A member removed takes their account and their sessions.
 create trigger catboat_member_gone after delete on member begin
   delete from catboat_account where member = old.id;
   delete from catboat_session where member = old.id;

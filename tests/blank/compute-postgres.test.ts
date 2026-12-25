@@ -38,7 +38,6 @@ pgTest("the harbour and the headcount, on PostgreSQL, are set up in Needs and wo
     trialSql,
     store: folder(dir),
     compute: {
-      yields: true,
       net: {
         lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
         fetch: () => Promise.resolve(Response.json(weather)),

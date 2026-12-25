@@ -31,7 +31,7 @@ export class Unchanged extends Error {
   }
 }
 
-/** A queued async write whose session or token was revoked before it reached the staging copy. */
+/** A write whose session or link was taken away before its turn came. */
 export class RevokedError extends Error {
   constructor() {
     super("session or link revoked before write");
@@ -149,8 +149,8 @@ export type StoreHooks = {
   hasAssembliesFor: (who: Who) => Soon<boolean>;
   /** Someone has a page open, or has closed their last. */
   present: (who: Who, here: boolean) => Soon<void>;
-  /** Write to a doc. Everyone watching is told but `skip`. Where a write waits its turn, `may` is asked whether the
-   * writer still may; and again (`wrote`), where it changed links. */
+  /** Write to a doc. Everyone watching is told but `skip`. As its turn comes, `may` is asked whether the writer still may;
+   * and again (`wrote`), where it changed links. */
   write: (me: Who, msg: Write, skip: Watcher, may?: (tx?: unknown, wrote?: boolean) => Soon<boolean>) => Soon<Outcome>;
   /** Whether what went wrong is of the moment, and may go well next time (PostgreSQL's connection). */
   passing?: (e: unknown) => boolean;

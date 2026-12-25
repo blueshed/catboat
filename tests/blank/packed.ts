@@ -5,7 +5,14 @@ import { Glob } from "bun";
 import { module, moduleName, parted } from "../../examples/assemblies/as-code.ts";
 import { stylesheets } from "../../examples/assemblies/carry.ts";
 import { mergeInstructions } from "../../examples/assemblies/instructions.ts";
-import { statements, without } from "../../src/sql.ts";
+import { statements } from "../../src/sql.ts";
+
+/** SQL without the view it makes by this `name`. */
+export const without = (sql: string, name: string) =>
+  statements(sql)
+    .filter(({ head }) => head[2] !== name)
+    .map(({ text }) => text)
+    .join("\n");
 
 export function packed(name: string) {
   const at = (path: string) => new URL(`../../examples/${name}/${path}`, import.meta.url).pathname;
@@ -25,7 +32,7 @@ export function packed(name: string) {
       const told = statements(all).find(({ head }) => head[2] === "doc_instructions")!.text;
       return {
         tables,
-        sql: without(all, new Set(["doc_instructions"])),
+        sql: without(all, "doc_instructions"),
         instructions: mergeInstructions(told, name, (await text(`${name}.md`)).trim()),
       };
     },

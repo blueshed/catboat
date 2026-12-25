@@ -8,7 +8,7 @@ import { assemblies } from "catboat/assemblies";
 import { members } from "catboat/members";
 
 import { MAX_VALUE } from "../../src/credentials.ts";
-import { needed, workedOut } from "../../src/needs.ts";
+import { heldNeeds, needed, workedOut } from "../../src/needs.ts";
 import { approve, assembly, edit, makeAssemblyStore } from "./assemblies-harness.ts";
 
 const WEATHER = { kind: "fetch", url: "https://api.example.com/wind", every: 600_000, into: "~/harbour/weather" };
@@ -60,9 +60,9 @@ test("a needs file says cells, sources and credentials, each held to what a memb
   expect(credential({ host: "api.example.com", query: "key" }, "two words")).toBe(
     "two words: a credential's name is letters, digits, - or _",
   );
-  for (const name of ["~/x", "a//b", "a/./b", "../a", "a b", "a/{b}"])
+  for (const name of ["~/x", "a//b", "a/./b", "../a", " a", "a/{b}"])
     expect(cell({ json: 1 }, name)).toBe(
-      `${name}: a name is a path of words, as price or cart/total: no ~, *, { or }, no space, and no part empty or a dot`,
+      `${name}: a name is a path of words, as price or cart/total: no ~, *, { or }, and no part empty or a dot`,
     );
   expect(cell(1)).toBe("harbour/x: a cell is { json or formula, type?, shared?, optional? }");
   expect(cell({ json: 1, at: "now" })).toBe("harbour/x: a cell is { json or formula, type?, shared?, optional? }");
@@ -112,9 +112,6 @@ test("a needs file says cells, sources and credentials, each held to what a memb
   for (const url of ["http://api.example.com/wind", "https://elsewhere.example/wind"])
     expect(sent(url)).toBe("sources/s: it fetches with weather, which goes only to https://api.example.com");
   expect(sent("https://api.example.com:8443/wind")).toBe("");
-  expect(why({ cells: { "sources/a": { json: WEATHER }, "sources/b": { json: WEATHER } } })).toBe(
-    "sources/b: ~/harbour/weather is fed by another source",
-  );
   // one that posts says so of its credential, for each member to let it
   const posts = (more: object) =>
     why({
@@ -123,10 +120,41 @@ test("a needs file says cells, sources and credentials, each held to what a memb
     });
   expect(posts({})).toBe('sources/s: it posts with w: say so there, "posts": true, for each member to let it');
   expect(posts({ posts: true })).toBe("");
-  const many = Object.fromEntries(
-    Array.from({ length: 21 }, (_, i) => [`sources/s${i}`, { json: { kind: "cron", every: 60_000, into: `~/t${i}` } }]),
-  );
-  expect(why({ cells: many })).toBe("sources/s20: at most 20 sources run");
+});
+
+test("the sources that every needs file says are ones a member can run together", () => {
+  const ticks = (from: number, to: number, more = {}) =>
+    Object.fromEntries(
+      Array.from({ length: to - from }, (_, i) => [
+        `sources/s${from + i}`,
+        { json: { kind: "cron", every: 60_000, into: `~/t${from + i}` }, ...more },
+      ]),
+    );
+  const file = (name: string, cells: object) => ({ name: `${name}.needs.json`, code: JSON.stringify({ cells }) });
+  const held = (drafts: ReturnType<typeof file>[], live: ReturnType<typeof file>[] = []) => {
+    try {
+      heldNeeds(drafts, live);
+      return "";
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+  const many = "at most 20 sources run for a member, and with this they need 21";
+  expect(held([file("a", ticks(0, 20))])).toBe("");
+  expect(held([file("a", ticks(0, 21))])).toBe(`a.needs.json: ${many}`);
+  // two files together, both written or one live, and one said by both is one
+  expect(held([file("a", ticks(0, 11)), file("b", ticks(11, 21))])).toBe(`b.needs.json: ${many}`);
+  expect(held([file("b", ticks(11, 21))], [file("a", ticks(0, 11))])).toBe(`b.needs.json: ${many}`);
+  expect(held([file("b", ticks(10, 20))], [file("a", ticks(0, 11))])).toBe("");
+  // one a member may do without isn't counted, and what is live already is no reason to refuse a file with none
+  expect(held([file("b", ticks(11, 21, { optional: true }))], [file("a", ticks(0, 11))])).toBe("");
+  expect(held([file("b", { x: { json: 1 } })], [file("a", ticks(0, 21))])).toBe("");
+  // each feeds a cell of its own, whichever file says it
+  const twice = { "sources/z": { json: { kind: "cron", every: 60_000, into: "~/t3" } } };
+  const fed = "sources/z: ~/t3 is fed by another source, sources/s3";
+  expect(held([file("a", { ...ticks(0, 4), ...twice })])).toBe(`a.needs.json: ${fed}`);
+  expect(held([file("b", twice)], [file("a", ticks(0, 4))])).toBe(`b.needs.json: ${fed}`);
+  expect(held([file("c", ticks(8, 9))], [file("a", ticks(0, 4)), file("b", twice)])).toBe("");
 });
 
 test("an assembly whose needs can't be set up fails its trial by their name; one whose can is made live with them", async () => {
@@ -143,6 +171,13 @@ test("an assembly whose needs can't be set up fails its trial by their name; one
   expect(db.query(`select name from catboat_assembly_live`).all()).toEqual([{ name: "harbour.needs.json" }]);
   // a page is given its code, and no needs file is any of it
   expect(read(1, "code").filter((t) => t.key === "harbour.needs.json")).toEqual([]);
+  // what a member may do without for one file, and not for another, they may not do without
+  const optional = () => read(1, "needs").find((t) => t.key === "harbour/notes")!.optional;
+  expect(optional()).toBe(true);
+  s.write(1, assembly({ "notes.needs.json": JSON.stringify({ cells: { "harbour/notes": { json: "" } } }) }));
+  await settled();
+  s.write(1, edit(last().key, approve(last().draft, last().version)));
+  expect(optional()).toBe(false);
 });
 
 test("an assembly that needs a name another live one needs to be something else fails its trial, and says whose", async () => {

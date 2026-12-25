@@ -35,7 +35,7 @@ const start = async (options: Options = {}) => {
     schema: fresh(),
     root: ROOT,
     secret: SECRET,
-    compute: { yields: true, net },
+    compute: { net },
     ...options,
   });
 };
@@ -209,6 +209,12 @@ pgTest(
       const brendas = async () =>
         (await b.s.readAsync(2, "cells")).map((t) => [t.key, (t.fields as unknown as Cell).json]);
       expect(await brendas()).toEqual([["wind/knots", "21"]]);
+
+      // what a member may do without for one file, and not for another, they may not do without
+      expect((await needs())["wind/spare"]!.optional).toBe(true);
+      await b.s.writeAsync(1, written({ "yard.needs.json": { cells: { "wind/spare": { json: 1 } } } }));
+      await approve(b);
+      expect((await needs())["wind/spare"]!.optional).toBe(false);
 
       // needed no more, what was set up for it is left, and may be taken away
       await b.s.writeAsync(1, written({ "wind.needs.json": "" }));

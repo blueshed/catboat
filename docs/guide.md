@@ -186,9 +186,15 @@ create trigger add_item instead of insert on doc_list …;
 
 - Each runs in one transaction with its record (`catboat_forward`), on a new database too. One that fails leaves the database
   as it was, stops the start, and is tried again at the next.
-- Keep every migration in the list, in its order. A view or trigger that no migration in the list makes is dropped at the
-  next start.
-- For the same reason, `migrations(db)`, which runs one after `app()`, is for rows and tables, not for views or triggers:
+- Keep every migration in the list, in its order: a new database is made by all of them.
+- What one makes is left alone: a start drops none of it. So the version of the app before
+  one may be put back for a while.
+- catboat makes its own views at every start, but for one the app has made by that name. While a migration runs, `asks`,
+  `members` and `member_links` are there, and `link`, `docs`, `trail` and catboat's docs (`doc_members`) aren't.
+  - A trigger on `doc_members`, say, goes on a `doc_members` that the app makes itself.
+  - SQLite checks every view as a table is renamed, so one that reads `link`, say, is dropped before that and made again after.
+    PostgreSQL makes no view of one that isn't there.
+- `migrations(db)` runs one after `app()`:
 
   ```ts
   const migrate = migrations(db); // catboat/migrations
@@ -207,7 +213,9 @@ one may not open it again. If an update stops at the start, the way on is a late
   longer for 0.3.16. If 0.3.16 is run on it anyway, it leaves two records of its migrations, `brought_forward` and
   `catboat_forward`, and 0.4 refuses that.
 - **From 0.4.5 to a later version, with compute** (Blank has it unless told `compute: false`). Once the later one has opened
-  it, 0.4.5 stops with `"catboat_cell" uses the reserved catboat_ prefix`. Without compute it opens on either.
+  it, 0.4.5 stops with `"catboat_cell" uses the reserved catboat_ prefix`. Without compute 0.4.5 opens it, and puts the
+  views and triggers of its own version of the app in place of the later one's, which the later one then leaves as they are. So
+  to come forward again, start from the copy.
 
 ## Backing up a database
 
@@ -235,7 +243,7 @@ An app's database is one SQLite file, or a schema in PostgreSQL 16 or later, whi
 written at one is told to the pages open at the others. Docs, members, links, files, trail, undo, compute, assemblies and
 Preview are the same there. The SQL differs: views, functions and triggers are written as PostgreSQL has them.
 
-- An app in code starts with `postgresApp()`, and reads and writes with `await`:
+- An app in code starts with `postgresApp()`, given its migrations as `app()` is, and reads and writes with `await`:
   [the server](../.claude/skills/catboat/reference/server.md#postgresql).
 - Blank starts there where `POSTGRES_URL` or `DATABASE_URL` is set:
   [Blank on PostgreSQL](../.claude/skills/catboat/reference/blank.md#blank-on-postgresql).
@@ -283,8 +291,7 @@ needs of them is [src/needs.md](../src/needs.md). Turning it on and showing it o
 [the server](../.claude/skills/catboat/reference/server.md#compute). How it behaves:
 
 - **Its docs are `cells` and `credentials`** (and `needs`, in an app with assemblies). An app with a doc of its own by one of
-  those names stops at its start. One whose SQL is run at every start, as Blank's is, can say `compute: { yields: true }`: it
-  starts without compute instead, and logs which doc to rename.
+  those names stops at its start. One with assemblies starts without compute instead, and logs which doc to rename.
 - **Who writes.** A member and their agents write that member's cells, with no approval. A formula reads only the cells it
   names, and reaches no clock, network or file. A member that is itself an agent has no cells.
 - **Worked out in the write.** Every formula that reads what a write changed is worked out in the same transaction, another
@@ -299,12 +306,15 @@ needs of them is [src/needs.md](../src/needs.md). Turning it on and showing it o
 
 **Sources** run at the server from when it starts, with no page open.
 
-- A server started again doesn't fetch early or post twice: when each last ran, and what it last posted, are kept.
-- What is set is checked against the source as it is then, so an answer that comes after its source was changed or removed is
-  dropped. A post's is kept where the post, as it is then, asks the same of the same address.
-- A post may cost money. It is sent at most once a minute, and 100 times a day for each credential, however many sources use
-  it. A restart, or a changed source, doesn't start the count again. One sent and not answered isn't sent again until its
-  `from` changes.
+- A server started again doesn't fetch early or post twice: when each last fetched, and what it last posted, are kept.
+- An answer that comes after its source was changed or removed is dropped, as is a post's after its credential was.
+- **A post is sent once**, as `from` changes or someone runs it, as each may cost money. It is never sent again by itself: one that
+  fails says why, and its member decides whether to run it.
+  - What it last asked is recorded before it is sent, and one that can't be recorded isn't sent. So neither a restart nor a
+    change to its source sends the same again.
+  - One is out at a time. Where `from` changes meanwhile, that is sent once the answer has come.
+  - A credential is posted with at most 100 times a day, however many of its member's sources use it. Its day begins with the
+    first.
 - A fetch or a post reaches public addresses only, and follows no redirect. An answer is at most 5 MiB, waited for 10 seconds
   (a post, 2 minutes).
 
@@ -345,8 +355,8 @@ for people who trust each other.
   owner, and with no such view any person may. It is refused if the assembly was written again, or another approved, since the
   person was shown it. If the assembly was edited, or the app has moved on since it was written, that person must preview it
   first.
-- **Migrations run once**, at approval, in the transaction that makes it live. A `.sql`'s views and triggers are made again
-  at each approval and each start.
+- **Migrations run once**, at approval, in the transaction that makes it live, and what they make stays. A `.sql`'s views and
+  triggers are made again at each approval and each start, and go when it is left out.
 - **Open pages** take a new style, or a new script that comes after those they have run, where they stand. A script replaced
   or removed reloads the page once. So a new command is best added by a script that registers itself with the page
   ([patterns](../.claude/skills/catboat/reference/patterns.md)): what someone is typing is kept.

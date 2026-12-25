@@ -503,7 +503,7 @@ pgTest("a SQLite Blank moved to Postgres keeps its links, who its agents were, a
 });
 
 pgTest(
-  "a start without LINK_KEY stops where only the owner's link is encrypted, and nothing of theirs is lost",
+  "a start without the store's LINK_KEY stops where only the owner's link is encrypted, and nothing of theirs is lost",
   async () => {
     const { postgresApp } = await loadPg();
     const schema = fresh();
@@ -518,11 +518,11 @@ pgTest(
     expect(before).toEqual([{ token: expect.stringMatching(/^sealed\./), session: "s1", subject: "sub" }]);
     await expect(start("")).rejects.toThrow("say LINK_KEY");
     expect(await kept()).toEqual(before);
-    // the same secret starts it again; another, with ROOT_TOKEN said, is the owner's to choose, as on SQLite
-    await (await start("a secret")).stop();
+    await expect(start("another secret")).rejects.toThrow("LINK_KEY isn't the secret 1");
     expect(await kept()).toEqual(before);
-    const { s, stop } = await start("another secret");
-    expect(String(await s.whoAsync("root-mended"))).toBe("1");
+    // the same secret starts it again
+    const { s, stop } = await start("a secret");
+    expect([String(await s.whoAsync("root-mended")), await kept()]).toEqual(["1", before]);
     await stop();
   },
 );

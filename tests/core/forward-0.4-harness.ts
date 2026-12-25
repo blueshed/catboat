@@ -5,14 +5,12 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import type { Who } from "catboat";
-import { app, checkStart, database } from "catboat/app";
+import { app, database } from "catboat/app";
 import { assemblies } from "catboat/assemblies";
-import { files, fileTables, folder, paths } from "catboat/files";
-import { mcp } from "catboat/mcp";
+import { folder } from "catboat/files";
 import { has } from "catboat/migrations";
 import { seals } from "catboat/seal";
 import type { SignIn } from "catboat/sign-in";
-import { trail } from "catboat/trail";
 
 import { quote } from "../../src/sql.ts";
 import { until } from "../until.ts";
@@ -147,7 +145,8 @@ export async function createForwardHarness(prefix: string) {
   delete process.env.AUTH;
   afterAll(() => void (AUTH != null && (process.env.AUTH = AUTH)));
 
-  function restore(name: string, secret?: string) {
+  /** The store from before, in a file of its own: its people come in by their links, unless Sam's account is left in it. */
+  function restore(name: string, secret?: string, accounts = false) {
     const file = `${dir}/${name}.sqlite`;
     const db = new Database(file);
     if (secret) {
@@ -169,6 +168,7 @@ export async function createForwardHarness(prefix: string) {
         "replace_member_link",
       ]);
     } else db.run(DUMP);
+    if (!accounts) db.run(`delete from member_account`);
     db.close();
     return file;
   }
@@ -183,20 +183,16 @@ export async function createForwardHarness(prefix: string) {
     }: { secret?: string; audited?: boolean; kept?: boolean; signIn?: SignIn } = {},
   ) {
     const db = database(file);
-    // in the order Blank does
-    checkStart(db, { root: "foo", secret, signIn });
-    const a = assemblies(db, `create view approvers (member) as select 1;`);
-    if (kept) fileTables(db);
-    const t = audited ? trail(db, a.sql) : null;
-    const { s, remake } = app(db, t ? t.sql : a.sql, { root: "foo", secret, signIn });
-    const tries = a.serve(s, remake);
-    t?.serve(s);
-    const routes = { ...s.routes, ...tries, "/mcp/:token": mcp(s, a.words, paths(s)) };
-    const server = Bun.serve({
-      port: 0,
-      routes: kept ? { ...routes, ...files(s, folder(`${dir}/files`)) } : routes,
-      websocket: s.websocket,
+    const { s } = app(db, `create view approvers (member) as select 1;`, {
+      root: "foo",
+      secret,
+      signIn,
+      assemblies: true,
+      trail: audited,
+      files: kept ? folder(`${dir}/files`) : undefined,
+      mcp: assemblies.words,
     });
+    const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
     const at = `http://localhost:${server.port}`;
     return { db, s, at, stop: () => (server.stop(true), db.close()) };
   }

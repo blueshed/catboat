@@ -47,8 +47,8 @@ test("a start that is refused leaves the store as it was: without its own LINK_K
   const file = `${dir}/before.sqlite`;
   using db = new Database(file);
   db.run(await Bun.file(new URL("../core/before/store-0.3.16-sealed.sql", import.meta.url)).text());
-  // as one from 0.4 whose people sign in with accounts says it
-  const accounts = `create table catboat_auth (mode primary key, at integer not null) without rowid;
+  // as one from 0.4.3 whose people sign in with accounts is marked
+  const marked = `create table catboat_auth (mode primary key, at integer not null) without rowid;
     insert into catboat_auth values ('accounts', 1)`;
   const whole = () =>
     db
@@ -62,11 +62,15 @@ test("a start that is refused leaves the store as it was: without its own LINK_K
     return said.join();
   };
   const LINK_KEY = "test-0316-secret";
+  const USES = "This store uses accounts (AUTH): refusing to start in link mode";
+  // one from before has no mark: someone has an account
+  expect(await refused({ LINK_KEY })).toContain(USES);
+  db.run(`delete from member_account`);
   expect(await refused({ LINK_KEY: "another" })).toContain("LINK_KEY isn't the secret");
   expect(await refused({})).toContain("This store's links are sealed: say LINK_KEY");
   expect(await refused({ LINK_KEY, NODE_ENV: "production" })).toContain("ROOT_TOKEN isn't set");
-  db.run(accounts);
-  expect(await refused({ LINK_KEY })).toContain("This store uses accounts (AUTH): refusing to start in link mode");
+  db.run(marked);
+  expect(await refused({ LINK_KEY })).toContain(USES);
   // and with nothing to refuse, it is brought forward
   db.run(`drop table catboat_auth`);
   expect((await started({ BLANK: file, LINK_KEY })).said[0]).toEndWith("/in/foo");

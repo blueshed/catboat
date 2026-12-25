@@ -112,7 +112,7 @@ const PROVIDER_FAILED = "the browser sign-in provider failed";
 
 const envFlag = (name: string) => !["0", "false"].includes(process.env[name]?.trim().toLowerCase() ?? "");
 
-const USES_ACCOUNTS = "This store uses accounts (AUTH): refusing to start in link mode";
+export const USES_ACCOUNTS = "This store uses accounts (AUTH): refusing to start in link mode";
 /** Stop where a store's people sign in with accounts and the server would let them in by link. */
 export function refuseLinkModeOnAccountStore(db: Database, hasProvider: boolean) {
   if (!hasProvider && usesAccounts(db)) throw new Error(USES_ACCOUNTS);
@@ -669,9 +669,9 @@ export function catboat(
     if (by) touch(by);
     return told;
   }
-  const write = (me: Who, msg: Write, by?: Socket) => {
+  const write = (me: Who, msg: Write, by?: Socket, link?: string) => {
     if (!local) throw new Error("use writeAsync() on this store: it keeps a write later");
-    return now(writing(me, msg, by));
+    return now(writing(me, msg, by, link));
   };
 
   // What a page sends
@@ -822,7 +822,7 @@ export function catboat(
     close,
     write,
     writeAsync: async (me: Who, msg: Write, by?: Socket, link?: string) =>
-      local ? write(me, msg, by) : soon(writing(me, msg, by, link)),
+      local ? write(me, msg, by, link) : soon(writing(me, msg, by, link)),
     page: http.page,
     /** The app's other routes, to spread into `Bun.serve({ routes: { ...s.page("/", page), ...s.routes } })`. */
     routes: http.routes,

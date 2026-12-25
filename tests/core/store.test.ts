@@ -510,7 +510,7 @@ test("snapshotDocStore.auth persists all AuthStore operations durably and enforc
     expect(store.auth.findSession("h1b", 0, 0)).toEqual({ member: 1, sid: "s1b" });
     // Plaintext tokens are refused inside staging copies when `secret` is configured (`enforceEncrypted`).
     await expect(
-      store.mutate((db) => db.run("insert into catboat_link (token, member) values ('plaintext-bad', 1)")),
+      store.mutate((db) => db.run("insert into catboat_link (token, member, label) values ('plaintext-bad', 1, 'x')")),
     ).rejects.toThrow("a link is kept encrypted");
     await store.auth.deleteSession("h1b");
     expect(store.auth.findSession("h1b", 0, 0)).toBeNull();

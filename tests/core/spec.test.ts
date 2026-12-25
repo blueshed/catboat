@@ -19,6 +19,8 @@ test("the picture shows each open todo in its phase, and none that is fixed", as
     "todo 3",
     "todo 4",
   ]);
+  const many = draw(spec, [1, 2, 3, 4, 5].map((n) => todo(n, "trial")).join("\n"));
+  expect(many).toContain(">5 todos<"); // as their numbers wouldn't fit
 });
 
 test("the picture's phases are the spec's own, each loop's in order, and every todo names one the spec says", async () => {

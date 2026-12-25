@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 
 import { app, database } from "../../src/app.ts";
 import type { Catboat, Who } from "../../src/catboat.ts";
+import type { SignIn } from "../../src/sign-in.ts";
 import { loadPg, onPostgres, pgTest, POSTGRES_URL } from "../pg.ts";
 import { until } from "../until.ts";
 import { makeAssemblyStore } from "./assemblies-harness.ts";
@@ -274,5 +275,41 @@ test("an app given neither its root nor its secret takes them from ROOT_TOKEN an
     });
     const [token] = JSON.parse(await new Response(started.stdout).text()) as string[];
     expect([how, token]).toEqual([how, expect.stringMatching(/^sealed\./)]);
+  }
+});
+
+const NO_WAY_IN: SignIn = { routes: () => ({}) };
+
+test("a sign-in with no way in is refused before the store is one of accounts, on SQLite", () => {
+  const db = database(":memory:");
+  const start = (signIn?: SignIn) => app(db, "", { root: ROOT, signIn }).s;
+  start();
+  expect(() => start(NO_WAY_IN)).toThrow("begins at /sign-in");
+  expect(start().who(ROOT)).toBe(1);
+  db.close();
+});
+
+pgTest("a sign-in with no way in is refused before the store is one of accounts, on PostgreSQL", async () => {
+  const { postgresApp } = await loadPg();
+  const schema = fresh();
+  const start = (signIn?: SignIn) => postgresApp(sql, "", { schema, root: ROOT, signIn });
+  await (await start()).stop();
+  await expect(start(NO_WAY_IN)).rejects.toThrow("begins at /sign-in");
+  const { s, stop } = await start();
+  expect(await s.whoAsync(ROOT)).toBe(1);
+  await stop();
+  // and once it is one, a start with no sign-in is refused before anything in it is changed
+  const signIn: SignIn = { routes: () => ({ "/sign-in": () => new Response() }) };
+  await (await start(signIn)).stop();
+  const has = async (table: string) =>
+    ((await sql`select to_regclass(${`"${schema}".${table}`}) is not null as there`) as { there: boolean }[])[0]!.there;
+  for (const without of [undefined, NO_WAY_IN]) {
+    const later = postgresApp(
+      sql,
+      { later: "create table later (i int)" },
+      { schema, root: "another", signIn: without },
+    );
+    await expect(later).rejects.toThrow(without ? "begins at /sign-in" : "refusing to start in link mode");
+    expect([await has("member"), await has("later")]).toEqual([true, false]);
   }
 });

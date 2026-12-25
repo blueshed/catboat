@@ -1,7 +1,11 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 
-import { catboat, OPEN } from "catboat";
+import { type Catboat, catboat, OPEN } from "catboat";
+import { app, database } from "catboat/app";
+import { members } from "catboat/members";
 import { has, migrations } from "catboat/migrations";
 import { seals } from "catboat/seal";
 
@@ -477,6 +481,29 @@ test("a document closed is told no more", async () => {
   expect(await sam.say({ open: "lists" })).toEqual({ ...among, fields: hers("Food") });
 });
 
+test("a write by a link that no longer opens isn't made, on a store in this process too", async () => {
+  const db = database(":memory:");
+  db.run(`create table note (id integer primary key, text)`);
+  const { s } = app(
+    db,
+    `create view doc_notes (who, doc, kind, key, fields) as
+       select who, 'notes', 'a-note', note.id, json_object('text', text) from asks, note;
+     create trigger note_add instead of insert on doc_notes begin insert into note (text) values (new.fields ->> 'text'); end;`,
+    { root: "foo" },
+  );
+  s.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
+  const link = db
+    .query<{ id: number; token: string }, []>(`select id, token from catboat_link where label = 'claude'`)
+    .get()!;
+  const note = (text: string) =>
+    s.writeAsync(`agent/${link.id}`, { doc: "notes", kind: "a-note", fields: { text } }, undefined, link.token);
+  await note("kept");
+  s.write(1, { doc: "members", kind: "a-link", key: link.id, fields: null });
+  await expect(note("not")).rejects.toThrow("revoked before write");
+  expect(db.query(`select text from note`).all()).toEqual([{ text: "kept" }]);
+  await s.drain();
+});
+
 test("a link replaced while a message to the door is on its way opens nothing when it comes", async () => {
   const { s, at, page } = start();
   const peter = await page("foo");
@@ -799,7 +826,7 @@ test("with a key said, a link is kept sealed: the store holds none as it is, and
   const fixed = seals(new Database(":memory:"), "a fixed key");
   expect([fixed.seal("a fixed link"), fixed.unseal(then)]).toEqual([then, "a fixed link"]);
   // however a link is made, it isn't kept as it is
-  expect(() => db.run(`insert into catboat_link (token, member) values ('as it is', 1)`)).toThrow(
+  expect(() => db.run(`insert into catboat_link (token, member, label) values ('as it is', 1, 'plain')`)).toThrow(
     "a link is kept encrypted",
   );
   expect(() => db.run(`update catboat_link set token = 'as it is' where member = 2`)).toThrow(
@@ -874,7 +901,7 @@ test("another key than a store's links were sealed with is said at the start; a 
   await first.server.stop(true);
   first.db.close();
   expect(() => lists(file, 0, "foo", "another key")).toThrow(
-    "LINK_KEY isn't the secret 1 of this store's links were sealed with",
+    "LINK_KEY isn't the secret 2 of this store's links were sealed with",
   );
   // the key lost, the links it sealed are taken out, and each member has a new one
   const store = new Database(file);
@@ -970,8 +997,21 @@ test("a store is brought forward a step at a time: each run once, kept with its 
   ]);
 });
 
+test("an app's SQL given as a function reads catboat's views in the store, a new one too", () => {
+  const db = database(":memory:");
+  const asked: number[] = [];
+  app(
+    db,
+    (on) => {
+      asked.push(on.query(`select * from asks`).all().length);
+      return "";
+    },
+    { root: "foo", secret: "" },
+  );
+  expect(asked.length).toBeGreaterThan(0);
+});
+
 test("a secret is said once for a store: asked again it is the same, and said two ways it stops", async () => {
-  const { members } = await import("catboat/members");
   const { plain } = await import("catboat/seal");
   const sql = "";
   // said to the members, the join has it without being told
@@ -1002,7 +1042,6 @@ test("a secret is said once for a store: asked again it is the same, and said tw
 });
 
 test("an app's words for its door are its `instructions` document, as the asker reads it, then what is said to all", async () => {
-  const { members } = await import("catboat/members");
   const { mcp } = await import("catboat/mcp");
   // instructions are written for their reader: here, by their name; a member named Nobody is told nothing of their own
   const sql = `drop view if exists doc_instructions; create view doc_instructions (who, doc, kind, key, fields) as
@@ -1046,7 +1085,6 @@ test("an app's words for its door are its `instructions` document, as the asker 
 });
 
 test("review 042: read_instructions lists server references by heading and returns each whole by name", async () => {
-  const { members } = await import("catboat/members");
   const { mcp } = await import("catboat/mcp");
   const sql = `drop view if exists doc_instructions; create view doc_instructions (who, doc, kind, key, fields) as
     select a.who, 'instructions', 'a-word', 'notes', json_object('text', 'Notes, kept by each.') from asks a;`;
@@ -1116,7 +1154,6 @@ test("review 042: read_instructions lists server references by heading and retur
 });
 
 test("todo 305: add_thing on code redirects to assemblies only when assemblies is open to writes", async () => {
-  const { members } = await import("catboat/members");
   const { mcp } = await import("catboat/mcp");
   const db = new Database(":memory:");
   members(db, "", { root: "foo" });
@@ -1208,7 +1245,7 @@ test("with no key said a link is kept as it is; a key said later seals each wher
   const kept = lists(file, 0, "foo", "a key");
   expect(kept.db.query(`select count(*) n from catboat_link where token not like 'sealed.%'`).get()).toEqual({ n: 0 });
   expect(await door(kept.server.port!, token)).toBe(202);
-  expect(() => kept.db.run(`insert into catboat_link (token, member) values ('as it is', 1)`)).toThrow(
+  expect(() => kept.db.run(`insert into catboat_link (token, member, label) values ('as it is', 1, 'plain')`)).toThrow(
     "a link is kept encrypted",
   );
   await kept.server.stop(true);
@@ -1384,7 +1421,6 @@ test("every `bun run` a README tells a visitor to try is a script", async () => 
 test("a write goes through its own document's view: a pantry's item, ticked, is not a list's", () => {
   const db = new Database(":memory:");
   const { fileTables } = require("catboat/files");
-  const { members } = require("catboat/members");
   const sql = require("node:fs").readFileSync(
     new URL("../../examples/lists/lists.migration.sql", import.meta.url),
     "utf8",
@@ -1421,7 +1457,6 @@ test("three lists open are asked of their own view together, and a name no view 
 });
 
 test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) and guest-table encryption", async () => {
-  const { members } = await import("catboat/members");
   const { mcp } = await import("catboat/mcp");
 
   // an app's own 1-column `present (who)` table keeps its rows untouched
@@ -1476,6 +1511,31 @@ test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) a
   db.run(`insert into guest (token) values (encrypt('guest-tok'))`);
   expect(() => db.run(`update guest set token = 'plain-guest' where id = 1`)).toThrow("a link is kept encrypted");
   expect(() => db.run(`insert into catboat_session (token, member, made) values ('a-hash', 1, 0)`)).not.toThrow();
+
+  // a token that `link` reads and doesn't give opens nothing, and is kept as it is
+  const phones = new Database(":memory:");
+  phones.run(`create table phone (token text unique, member integer)`);
+  members(
+    phones,
+    `create view link (token, who, agent) as select token, who, agent from member_links
+       where not exists (select 1 from phone where token = 'none')`,
+    { root: "foo", secret: "a key" },
+  );
+  phones.run(`insert into phone values ('a-push-token', 1)`);
+  expect(phones.query(`select token from phone`).get()).toEqual({ token: "a-push-token" });
+
+  // but one that a change to its row has `link` give is kept encrypted, or that change is refused
+  const guests = new Database(":memory:");
+  guests.run(`create table guest (id integer primary key, token unique, active)`);
+  members(
+    guests,
+    `create view link (token, who, agent) as select token, who, agent from member_links
+       union all select token, 'guest/' || id, 0 from guest where active`,
+    { root: "foo", secret: "a key" },
+  );
+  guests.run(`insert into guest values (1, 'as it is', 0), (2, encrypt('hidden'), 0)`);
+  expect(() => guests.run(`update guest set active = 1 where id = 1`)).toThrow("a link is kept encrypted");
+  guests.run(`update guest set active = 1 where id = 2`);
 
   // guest link (agent = 0) opens a page, never /mcp/:link
   const s = catboat(db, "a key");
@@ -1580,8 +1640,6 @@ test("an assembly's `.sql` holds views and triggers alone, since it is run at ev
 
 test("an app is its migrations: each is run once, what it made stays, and a change is another", async () => {
   const { app, database } = await import("catboat/app");
-  const { mkdtempSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
   const file = `${mkdtempSync(`${tmpdir()}/catboat-`)}/notes.sqlite`;
   const notes = `create table note (id integer primary key, text);
     create view doc_notes (who, doc, kind, key, fields) as
@@ -1627,6 +1685,114 @@ test("an app is its migrations: each is run once, what it made stays, and a chan
   four.db.close();
 });
 
+test("an app put back to the version before a migration, and forward again, finds what the migration made", () => {
+  const file = `${mkdtempSync(`${tmpdir()}/catboat-`)}/back.sqlite`;
+  const view = (fields: string) => `create view doc_notes (who, doc, kind, key, fields) as
+    select a.who, 'notes', 'a-note', n.id, json_object(${fields}) from asks a, note n;`;
+  const first = `create table if not exists note (id integer primary key, text); ${view("'text', n.text")}`;
+  const due = `alter table note add column due; drop view doc_notes; ${view("'text', n.text, 'due', n.due")}
+    create table pen (id integer primary key, ink);
+    create view doc_pens (who, doc, kind, key, fields) as
+      select a.who, 'pens', 'a-pen', p.id, json_object('ink', p.ink) from asks a, pen p;
+    create trigger add_pen instead of insert on doc_pens begin insert into pen (ink) values (new.fields ->> 'ink'); end;
+    -- a doc that catboat makes where the app doesn't, and a rule of the app's on it
+    create view doc_members (who, doc, kind, key, fields) as select * from members;
+    create trigger no_guests instead of insert on doc_members when new.fields ->> 'name' = 'guest'
+      begin select raise(abort, 'no guests'); end;`;
+  const start = (sql: string | Record<string, string>, look: (s: Catboat, db: Database) => void) => {
+    const db = database(file);
+    look(app(db, sql, { root: "foo", secret: "" }).s, db);
+    db.close();
+  };
+  const newest = (inks: string[]) => (s: Catboat) => {
+    expect(s.read(1, "notes").map((n) => n.fields)).toEqual([{ text: "milk", due: null }]);
+    s.write(1, { doc: "pens", kind: "a-pen", fields: { ink: "blue" } });
+    expect(s.read(1, "pens").map((n) => (n.fields as { ink: string }).ink)).toEqual(inks);
+    expect(() => s.write(1, { doc: "members", kind: "a-member", fields: { name: "guest" } })).toThrow("no guests");
+  };
+  start({ first }, (_s, db) => db.run(`insert into note (text) values ('milk')`));
+  start({ first, due }, newest(["blue"]));
+  start({ first }, (s) => expect(s.read(1, "notes")).toHaveLength(1));
+  start({ first, due }, newest(["blue", "blue"]));
+});
+
+test("a start drops what the last one made, and never touches what a migration did", () => {
+  const db = new Database(":memory:");
+  const notes = `create table note (id integer primary key, text); create view shouted as select upper(text) text from note;
+    create trigger kept after insert on note begin select 1; end;`;
+  const start = (sql: string | Record<string, string>) => app(db, sql, { root: "foo", secret: "", trail: true });
+  start({ notes });
+  // SQLite keeps a view's place in its schema for as long as it stands
+  const place = () =>
+    db.query(`select rowid, name from sqlite_master where name in ('shouted', 'kept') order by name`).values();
+  const was = place();
+  start({ notes });
+  expect(place()).toEqual(was);
+  // SQL run at every start may read what a migration made, and may not take it away or say it another way
+  const say = "drop view shouted; create view shouted as select lower(text) text from note";
+  const every = (sql: string) => members(db, sql, { root: "foo", secret: "", migrations: { notes } });
+  every("create view loud as select text || '!' text from shouted");
+  expect(() => every(say)).toThrow("shouted was made by a migration, so it is changed by another (*.migration.sql)");
+  expect(() => every("drop trigger kept")).toThrow("kept was made by a migration");
+  expect(place()).toEqual(was);
+  db.close();
+});
+
+test("a start that fails, whatever it is that fails, leaves the store as it was", () => {
+  const db = new Database(":memory:");
+  const start = (once: Record<string, string>, sql = "") =>
+    members(db, sql, { root: "foo", secret: "", migrations: once });
+  const notes = "create table note (id integer primary key, text)";
+  start({ notes }, "create view loud as select upper(text) text from note");
+  const before = db.serialize();
+  // its migration can run, and what is made at every start then can't
+  const loud = "create view loud as select text from note";
+  expect(() => start({ notes, loud }, "create view loud as select upper(text) text from note")).toThrow(
+    "already exists",
+  );
+  expect(db.serialize()).toEqual(before);
+  db.close();
+});
+
+test("what an app's migrations made is left at each start as the last step left it, whatever that step was", () => {
+  const file = `${mkdtempSync(`${tmpdir()}/catboat-`)}/steps.sqlite`;
+  const once: Record<string, string> = {
+    notes: `create table note (id integer primary key, text); insert into note (text) values ('milk');
+      create view shouted as select upper(text) text from note;
+      create view recursive as select 42 as n;
+      create trigger recursion after insert on note begin select 1; end;`,
+    // a name is a name, though it is empty
+    "": "create view unnamed as select 1 as n",
+    // what catboat says where the app doesn't
+    members: `create view doc_members (who, doc, kind, key, fields) as
+      select who, doc, kind, key, json_set(fields, '$.of', 'the app') from members;`,
+  };
+  const start = (look: (db: Database, s: Catboat) => void) => {
+    const db = database(file);
+    look(db, app(db, once, { root: "foo", secret: "" }).s);
+    db.close();
+  };
+  const looks = (db: Database, s: Catboat) => {
+    expect(["shouted", "recursive", "unnamed"].map((view) => db.query(`select * from ${view}`).values())).toEqual([
+      [["MILK"]],
+      [[42]],
+      [[1]],
+    ]);
+    expect(db.query(`select 1 from sqlite_master where name = 'recursion'`).values()).toEqual([[1]]);
+    expect(s.read(1, "members")[0]!.fields).toMatchObject({ of: "the app" });
+  };
+  start(looks);
+  // one run after `app()` changes what its views read, and SQLite those: they stay as they are now
+  start((db) => migrations(db)("a note is on paper", "alter table note rename to paper"));
+  start(looks);
+  // and one it takes away is gone
+  start((db) => migrations(db)("no more shouting", "drop view shouted"));
+  start((db) => expect(db.query(`select 1 from sqlite_master where name = 'shouted'`).all()).toEqual([]));
+  // and one it makes stays
+  start((db) => migrations(db)("whispering", "create view whispered as select lower(text) text from paper"));
+  start((db) => expect(db.query("select * from whispered").values()).toEqual([["milk"]]));
+});
+
 test("a later migration is run on a new store as on one that had those before it, and both end the same", async () => {
   const { app } = await import("catboat/app");
   const notes = `create table note (id integer primary key, text, by, token); create table pen (id integer primary key, ink);
@@ -1655,8 +1821,7 @@ test("a later migration is run on a new store as on one that had those before it
       union all select token, 'guest/' || id, 0 from note where token is not null`,
     "create view auditors (member) as select id from member; alter table pen rename to brush",
     `create view doc_members (who, doc, kind, key, fields) as select * from members where who = 1;
-      create view doc_trail (who, doc, kind, key, fields, sort) as select * from trail where who = 1;
-      alter table note rename column by to writer`,
+      create view doc_trail (who, doc, kind, key, fields, sort) as select * from trail where who = 1`,
   ]) {
     const [fresh, old] = [new Database(":memory:"), new Database(":memory:")];
     start(old);
@@ -1686,7 +1851,6 @@ test("a store whose app's SQL was run at every start takes it as a migration", a
 });
 
 test("an app's SQL given by a function is asked for again at each remake, and one that fails leaves what was there", async () => {
-  const { members } = await import("catboat/members");
   // callback returning valid SQL first, then replaced/removed across remakes, then disallowed on remake() & parts()
   const dbCb = new Database(":memory:");
   dbCb.run(`create table log (v)`);
@@ -1728,8 +1892,6 @@ test("an app's SQL given by a function is asked for again at each remake, and on
 test("Stage 9 MCP spec alignment: tool annotations, outputSchema/structuredContent, 404 on bad token, and bounded image blocks in read_doc", async () => {
   const { app } = await import("catboat/app");
   const { folder } = await import("catboat/files");
-  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
   const dir = mkdtempSync(`${tmpdir()}/catboat-mcp-277-`);
   const on = new Database(":memory:");
   on.run(`create table pic (id integer primary key, file text, hidden integer default 0)`);

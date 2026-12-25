@@ -4,6 +4,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 
 import { catboat, type Who } from "catboat";
+import { app, database } from "catboat/app";
 import { assemblies } from "catboat/assemblies";
 import { members } from "catboat/members";
 
@@ -238,6 +239,47 @@ test("taken back, each name stands where it stood, in Try as once approved; a na
   await approveAs({ code: { "a.css": "a{}" } });
   expect(order()).toEqual(["q.css", "r.css", "a.css", "p.js"]);
   on.close();
+});
+
+test("an assembly changes a migration's doc by a migration of its own, and not by SQL run at every start", async () => {
+  const db = database(":memory:");
+  const view = (text: string) => `create view doc_items (who, doc, kind, key, fields) as
+    select a.who, 'items', 'an-item', i.id, json_object('text', ${text}) from asks a, item i;`;
+  const items = `create table item (id integer primary key, text); insert into item (text) values ('milk'); ${view("i.text")}`;
+  const start = () => app(db, { items }, { root: "foo", secret: "", assemblies: true }).s;
+  let s = start();
+  const tried = async (code: Record<string, string>) => {
+    s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code } });
+    await settled(db);
+    const { key, fields } = s.read(1, "assemblies").at(-1)!;
+    return { key: key as number, ...(fields as { draft: number; version: number; tested: string }) };
+  };
+  const approved = async (code: Record<string, string>) => {
+    const { key, draft, version } = await tried(code);
+    s.write(1, edit(key, approve(draft, version)));
+    const now = s.read(1, "items").map((t) => (t.fields as { text: string }).text);
+    s = start();
+    return [now, s.read(1, "items").map((t) => (t.fields as { text: string }).text)];
+  };
+  // the trial says what to do instead
+  expect((await tried({ "a.sql": `drop view doc_items; ${view("upper(i.text)")}` })).tested).toBe(
+    "It fails on a copy of the store: its SQL: doc_items was made by a migration, so it is changed by another (*.migration.sql)",
+  );
+  // nor does a migration make what is made at every start, or a rule on it: a start drops those
+  const loud = "create view loud as select upper(text) text from item;";
+  await approved({ "loud.sql": loud });
+  const own =
+    "loud is a view that is made at every start, so it goes in a file that is run then (*.sql), not in a migration";
+  const rule = "create trigger hush instead of insert on loud begin select 1; end;";
+  expect((await tried({ "loud.sql": "", "a.migration.sql": `drop view loud; ${loud}` })).tested).toEndWith(own);
+  expect((await tried({ "a.migration.sql": rule })).tested).toContain("hush was made by a migration");
+  // a table renamed is renamed in the migration's doc, whatever the assemblies' SQL says beside it
+  expect(await approved({ "loud.sql": "", "a.migration.sql": "alter table item rename to thing" })).toEqual([
+    ["milk"],
+    ["milk"],
+  ]);
+  const migration = `drop view doc_items; ${view("i.text || '!'").replace("item i", "thing i")}`;
+  expect(await approved({ "b.migration.sql": migration })).toEqual([["milk!"], ["milk!"]]);
 });
 
 test("an assembly may give its names' order, as a folder carried does; else they come in by name", async () => {

@@ -10,12 +10,13 @@
 import { Database } from "bun:sqlite";
 import { resolve } from "node:path";
 
+import { assemblies as makeAssemblies } from "./assemblies.ts";
 import { type Catboat, catboat, refuseLinkModeOnAccountStore } from "./catboat.ts";
 import { besides, compute as makeCompute, type ComputeOptions } from "./compute.ts";
 import { files as makeFiles, type FilesOptions, fileTables, paths, type Store } from "./files.ts";
-import { type Briefing, briefing, mcp as makeMcp, type Preview } from "./mcp.ts";
-import { checkKeys, members, type Migrations, type Options, type SQL } from "./members.ts";
-import { sessionLimits, type SessionOptions, sessions, type SignIn } from "./sign-in.ts";
+import { type Briefing, briefing, mcp as makeMcp } from "./mcp.ts";
+import { type Agent, agentDoor, checkKeys, members, type Migrations, type Options, type SQL } from "./members.ts";
+import { sessionLimits, type SessionOptions, signedInBy, type SignIn } from "./sign-in.ts";
 import { type ObjectStore, openSnapshotStore, type SnapshotOptions } from "./snapshot.ts";
 import { markAccountsIn, snapshotDocStore, sqliteDocStore } from "./sqlite.ts";
 import { trail as makeTrail, type TrailOptions } from "./trail.ts";
@@ -77,14 +78,17 @@ export type AppOptions = Partial<Options> & {
   /** File storage: a `Store` (`folder(...)` or `Bun.s3`), or `{ store, max, guest, unheld, after }`. Routes are merged
    * into `s.routes`, and `file_path` is added to `/mcp/:token` when `mcp` is enabled. */
   files?: Store | ({ store: Store } & FilesOptions);
-  /** MCP endpoint instructions (`true` for default instructions, a string, or `{ instructions, named }`; or a function
-   * that gives them, told whether the app has compute, as `assemblies.told`). Adds `/mcp/:token` to `s.routes`. */
+  /** MCP endpoint instructions (a string, or `{ instructions, named }`; a function that gives them, told whether the app has
+   * compute; or `true` for the default, with assemblies how one is written). Adds `/mcp/:token` to `s.routes`. */
   mcp?: false | Briefing;
   /** Each member's cells, values and formulas over other cells, as the `cells` and `credentials` docs, and their
    * sources run by the server (`catboat/compute`): `true`, or the clock and the net they run on. */
   compute?: boolean | ComputeOptions;
-  /** Optional lookup exposing a member's active Preview copy to their agent over MCP (`trial`). */
-  preview?: Preview;
+  /** Whether the app grows while it runs, an assembly at a time (`catboat/assemblies`). Its pages read what is live of them
+   * by `s.routes`. */
+  assemblies?: boolean;
+  /** An agent of the first member's: `app()` answers its door, `/mcp/<token>`, by the `token` said, or by one made once. */
+  agent?: Agent;
   /** Allow guest `?link=` pages, sockets, and files (defaults to `GUEST_LINKS`). */
   guestLinks?: boolean;
   /** Allow serving files held by `who = 'anyone'` docs without auth (defaults to `PUBLIC_FILES`). */
@@ -93,26 +97,29 @@ export type AppOptions = Partial<Options> & {
   session?: SessionOptions;
 };
 
-/** The app's SQL with what goes round it, in the order it must be: compute, the trail, undo, and the members last. */
-function surround(
-  db: Database,
-  sql: SQL | Migrations,
-  { root = ROOT, secret, owner, trail, undo, compute: asked }: AppOptions,
-) {
+/** The app's SQL with what goes round it, in the order it must be: the assemblies, compute, the trail, undo, and the members
+ * last; and then the mark of a store whose people sign in with accounts, and the first member's agent. */
+function surround(db: Database, sql: SQL | Migrations, options: AppOptions) {
+  const { root = ROOT, secret, owner, trail, undo, compute: asked, assemblies, agent, signIn, session } = options;
   const [every, migrations] = typeof sql === "object" ? ["", sql] : [sql, {}];
-  const { sql: own, compute } = besides(db, every, migrations, asked);
+  const grown = assemblies ? makeAssemblies(db, every) : undefined;
+  const { sql: own, compute } = besides(db, grown?.sql ?? every, migrations, asked);
   const audited = trail ? makeTrail(db, own, trail === true ? {} : trail) : undefined;
   const undone = undo ? makeUndo(db, audited?.sql ?? own, undo === true ? {} : undo) : undefined;
   const remake = members(db, undone?.sql ?? audited?.sql ?? own, { root, secret, owner, migrations });
-  return { audited, undone, compute, remake };
+  if (signIn) {
+    const { maxAgeMs, idleMs } = sessionLimits(session);
+    markAccountsIn(db, Date.now(), maxAgeMs, idleMs);
+  }
+  return { grown, audited, undone, compute, remake, door: agent && agentDoor(db, agent) };
 }
 
 /** What an app asks for besides, put on its server: `s.routes` has `/file/:name` and `/mcp/:token` with `files` and
- * `mcp`, and `trail` and `undo` are told of every write. */
+ * `mcp`, and an assembly's modules; and `trail`, `undo` and the assemblies are told of every write. */
 function wire(
   s: Catboat,
-  { audited, undone, compute }: Omit<ReturnType<typeof surround>, "remake">,
-  { files, mcp, preview }: AppOptions,
+  { grown, audited, undone, compute, remake }: ReturnType<typeof surround>,
+  { files, mcp }: AppOptions,
 ) {
   audited?.serve(s);
   if (compute) makeCompute(s, compute);
@@ -124,38 +131,42 @@ function wire(
     Object.assign(s.routes, makeFiles(s, store, opts));
   }
   if (mcp) {
+    const told = briefing(mcp === true && grown ? makeAssemblies.told : mcp, !!compute);
     Object.assign(s.routes, {
-      "/mcp/:token": makeMcp(s, briefing(mcp, !!compute), fileStore ? paths(s) : undefined, fileStore, preview),
+      "/mcp/:token": makeMcp(s, told, fileStore ? paths(s) : undefined, fileStore, grown?.preview),
     });
   }
+  if (grown) Object.assign(s.routes, grown.serve(s, remake));
 }
 
 /** Refuse a start that can't be, before anything in the store is changed: with no `root`; with a `secret` that isn't the
- * store's; or with no `signIn` where its people have accounts. `app()` asks this first. A server that changes the store
- * before it calls `app()`, as `assemblies()` does, asks it before that. */
-export function checkStart(db: Database, { root = ROOT, secret = SECRET, signIn = chosen() }: AppOptions = {}) {
+ * store's; or with no `signIn` where its people have accounts. */
+function checkStart(db: Database, { root = ROOT, secret, signIn }: AppOptions) {
   refuseLinkModeOnAccountStore(db, !!signIn);
   checkKeys(db, { root, secret });
 }
 
 /** An app on its store: its migrations run, each once, the members round them, and catboat on both, sealing links with one
  * secret. `s` reads and writes, with the routes and the websocket for `Bun.serve`. `remake` makes its docs and rules
- * again, on the store or a copy (`catboat/assemblies` takes it). `signIn` is how someone signs in with a browser in place
+ * again, on the store or a copy. `signIn` is how someone signs in with a browser in place
  * of a link, as AUTH says unless it is given: its sessions are kept in the store (`catboat/sign-in`). */
 export function app(db: Database, sql: SQL | Migrations, options: AppOptions = {}) {
   const { secret = SECRET, signIn = chosen(), session, guestLinks, publicFiles } = options;
-  checkStart(db, { ...options, signIn });
-  const parts = surround(db, sql, { ...options, secret });
+  const its = { ...options, secret, signIn };
+  checkStart(db, its);
   const store = sqliteDocStore(db, { secret });
-  const s = catboat(store, secret, signIn && sessions(store, signIn, session), undefined, { guestLinks, publicFiles });
+  const provider = signIn && signedInBy(store, signIn, session);
+  const parts = surround(db, sql, its);
+  const s = catboat(store, secret, provider, undefined, { guestLinks, publicFiles });
   wire(s, parts, options);
   return { s, ...answers(parts) };
 }
 
 /** What an app's start answers besides its server. */
-const answers = ({ remake, compute, audited, undone }: ReturnType<typeof surround>) => ({
+const answers = ({ remake, compute, audited, undone, door }: ReturnType<typeof surround>) => ({
   remake,
   compute: !!compute,
+  ...(door && { door }),
   ...(audited && { trail: audited }),
   ...(undone && { undo: undone }),
 });
@@ -195,21 +206,19 @@ export async function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
     },
   });
   const store = snapshotDocStore(snap, { secret });
+  const its = { ...options, secret, signIn };
   let parts!: ReturnType<typeof surround>;
   try {
+    const provider = signIn && signedInBy(store, signIn, session);
     await store.mutate((db) => {
-      checkStart(db, { ...options, signIn });
+      checkStart(db, its);
       prepare?.(db);
       if (files) fileTables(db);
-      parts = surround(db, sql, { ...options, secret });
+      parts = surround(db, sql, its);
       if (db.query(`select 1 from sqlite_master where type = 'table' and name = 'catboat_present'`).get())
         db.run(`delete from catboat_present`);
-      if (signIn) {
-        const { maxAgeMs, idleMs } = sessionLimits(session);
-        markAccountsIn(db, Date.now(), maxAgeMs, idleMs);
-      }
     });
-    const s = catboat(store, secret, signIn && sessions(store, signIn, session), undefined, {
+    const s = catboat(store, secret, provider, undefined, {
       guestLinks,
       publicFiles,
       unavailable: () => !ready || draining,

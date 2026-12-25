@@ -17,7 +17,7 @@ import { Database } from "bun:sqlite";
 import { absolute, computeTables, resolve, settle } from "./compute.ts";
 import { MAX_VALUE, placed } from "./credentials.ts";
 import { check, type Json, refs } from "./shinko/formula.ts";
-import { CELL, isObject, MAX_SOURCES, sourceOf } from "./sources.ts";
+import { CELL, isObject, MAX_SOURCES, PATH, sourceOf } from "./sources.ts";
 
 /** A cell an assembly needs: its value or formula, its type, who it is shared with, whether a member may do without it;
  * and, for a source, an example of what it brings, for a Preview, which runs none, to show. */
@@ -56,8 +56,7 @@ export function needed(text: string): Needs {
       }),
     );
   const theirs = each(credentials, credentialNeed);
-  const fed = new Set<string>();
-  return { cells: each(cells, (name, need) => cellNeed(name, need, theirs, fed)), credentials: theirs };
+  return { cells: each(cells, (name, need) => cellNeed(name, need, theirs)), credentials: theirs };
 }
 
 const isFlag = (v: Json) => v === undefined || typeof v === "boolean";
@@ -75,13 +74,9 @@ function credentialNeed(name: string, need: Json) {
   return need as CredentialNeed;
 }
 
-/** A cell a file says is needed, or, thrown, why it can't be: `credentials`, those the file needs, and `fed`, the cells its
- * sources so far feed. */
-function cellNeed(name: string, need: Json, credentials: Needs["credentials"], fed: Set<string>) {
-  if (!CELL.test(name))
-    throw new Error(
-      "a name is a path of words, as price or cart/total: no ~, *, { or }, no space, and no part empty or a dot",
-    );
+/** A cell a file says is needed, or, thrown, why it can't be: `credentials` are those the file needs. */
+function cellNeed(name: string, need: Json, credentials: Needs["credentials"]) {
+  if (!CELL.test(name)) throw new Error(`a name is ${PATH}`);
   if (name.startsWith("credentials/"))
     throw new Error("a cell isn't named under credentials/: a credential is said under credentials");
   const { json, formula, type, shared, optional, example, ...more } = isObject(need) ? need : { need };
@@ -112,9 +107,6 @@ function cellNeed(name: string, need: Json, credentials: Needs["credentials"], f
     if (formula !== undefined) throw new Error("a source is a value, as { kind, …, into }");
     const source = sourceOf(json);
     if (typeof source === "string") throw new Error(source);
-    if (fed.has(source.into)) throw new Error(`${source.into} is fed by another source`);
-    fed.add(source.into);
-    if (fed.size > MAX_SOURCES) throw new Error(`at most ${MAX_SOURCES} sources run`);
     if ((source.kind === "fetch" || source.kind === "post") && source.credential !== undefined) {
       const does = `it ${source.kind === "post" ? "posts" : "fetches"} with ${source.credential}`;
       const credential = credentials[source.credential];
@@ -148,8 +140,26 @@ export function clash(needs: Needs, others: Needs): string | undefined {
   );
 }
 
-/** Hold each needs file of an assembly's (`drafts`) to what a member's own write is held to, and to what the others that stay
- * live beside it (`live`) need by the same names; thrown, why not, by its file. */
+/** Why the sources that `needs` says can't all run for a member who sets up all of `every` file's: one of its own feeds a cell
+ * that another feeds, or, with those a member may not do without, there are more than run. */
+function tooMany(needs: Needs, every: (Needs | undefined)[]): string | undefined {
+  const sources = every.flatMap((it) =>
+    Object.entries(it?.cells ?? {}).filter(([name]) => name.startsWith("sources/")),
+  );
+  const fed = new Map<string, string>();
+  for (const [name, { json }] of sources) {
+    const { into } = json as { into: string };
+    const by = fed.get(into);
+    if (by && by !== name && needs.cells[name]) return `${name}: ${into} is fed by another source, ${by}`;
+    fed.set(into, name);
+  }
+  const must = new Set(sources.flatMap(([name, { optional }]) => (optional ? [] : name)));
+  if (must.size > MAX_SOURCES && Object.keys(needs.cells).some((name) => must.has(name)))
+    return `at most ${MAX_SOURCES} sources run for a member, and with this they need ${must.size}`;
+}
+
+/** Hold each needs file of an assembly's (`drafts`) to what a member's own write is held to, to what the others that stay live
+ * beside it (`live`) need by the same names, and to what a member's sources may be with theirs; thrown, why not, by its file. */
 export function heldNeeds(drafts: { name: string; code: string }[], live: { name: string; code: string }[]) {
   const beside = live.map(({ name, code }) => {
     try {
@@ -168,6 +178,8 @@ export function heldNeeds(drafts: { name: string; code: string }[], live: { name
             `${both}: ${other.name} needs it to be something else, and a member's cells are named once for every app: name yours otherwise`,
           );
       }
+      const why = tooMany(needs, [...beside.map((it) => it.needs), needs]);
+      if (why) throw new Error(why);
       beside.push({ name, needs });
     } catch (e) {
       throw new Error(`${name}: ${(e as Error).message}`, { cause: e });
@@ -281,12 +293,15 @@ export function workedOut(code: Map<string, string>) {
 }
 
 /** What a Preview sets up for the member looking at it, as they would in Needs, so the page is seen working: each cell and
- * source its assembly's `files` need, unmet and not optional, by its key in their `needs` doc (`things`). */
-export const toSetUp = (things: { key?: unknown; fields?: unknown }[], files: string[]) =>
-  things.flatMap(({ key, fields }) => {
-    const { what, file, met, optional } = fields as Record<string, unknown>;
-    return what === "credential" || met || optional || !files.includes(file as string) ? [] : [key as string];
+ * source its assembly's needs files (`code`) say, whichever other says it too, unmet and not optional, by its key in the
+ * member's `needs` doc (`things`). */
+export function toSetUp(things: { key?: unknown; fields?: unknown }[], code: string[]) {
+  const its = new Set<unknown>(code.flatMap((text) => Object.keys(needed(text).cells)));
+  return things.flatMap(({ key, fields }) => {
+    const { met, optional } = fields as Record<string, unknown>;
+    return met || optional || !its.has(key) ? [] : [key as string];
   });
+}
 
 /** On a copy of the store, whose sources aren't run: the example of what each live need's source brings put in the cell
  * it feeds, for each member who keeps that source as it is said, where that cell holds nothing yet; its `trouble` says it

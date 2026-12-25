@@ -287,8 +287,8 @@ At version 0 it is blank. At each version after, it is blank and every assembly 
 file by its name, the last approved of that name, and the database's tables as SQLite stores them. It is read as the doc `code`,
 by whoever would write the next assembly.
 
-- **SQL.** Tables, indexes and first rows are made and changed only by migrations, each run once. Views and triggers are dropped
-  and made again at each start, their files run by name.
+- **SQL.** Tables, indexes and first rows are made and changed only by migrations, each run once. The views and triggers of the
+  other `.sql` files are dropped and made again at each start, the files run by name.
 - **Styles, then web components**, stand in the order their names came in, and by name within a version unless the assembly gave
   their order. One replaced keeps its place. One removed and written again comes last. One reverted is where it stood.
 - **A page loads its web components** as browser modules, by the plan (`scripts` and `version`), from an address for each version:

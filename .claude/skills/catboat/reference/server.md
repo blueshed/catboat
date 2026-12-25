@@ -49,7 +49,7 @@ Bun.serve({
 | `undo`, `trail`, `compute` | `true`, or their options: `docs/guide.md` |
 | `signIn`, `session` | signing in with an account, and how long it lasts: `docs/guide.md` |
 | `guestLinks`, `publicFiles` | `false` turns off `?link=…` pages, or files said to `anyone` |
-| `preview` | what lets an agent join a Preview (`assemblies(…).preview`) |
+| `assemblies`, `agent` | an app that grows as it runs, and a link for an agent: [An app with assemblies](blank.md#an-app-with-assemblies) |
 
 ## Migrations
 
@@ -61,9 +61,12 @@ const { s } = app(db, { lists: migration, "an item has a day": day });
 ```
 
 - Never change one that has run: it isn't run again. A change is another, after it. Keep them all in the list.
+- What one makes is left alone at every start. catboat makes its own views after them all: `link`, `docs`, `trail` and
+  `doc_members` aren't there while one runs. A trigger on `doc_members` goes on one that the app makes itself, and a view that
+  reads one of them is dropped before a table is renamed, and made again after.
 - To change a view, drop it and make it again, and its triggers, which go when it is dropped.
 - First rows that belong to a member go in one run by `migrations(db)` after `app`, as above. Rows that someone has deleted
-  aren't put back. Make no view or trigger there: it would be gone at the next start.
+  aren't put back.
 - SQLite checks every view as a table or column is renamed, and as a column is dropped. A rename is made in the views that
   read it too. Before a column they read is dropped, or the table is made again, drop those views, and make them after.
 - Test one on a copy of an old database before it goes live.
@@ -115,9 +118,9 @@ import { dev } from "catboat/app";
 import { folder } from "catboat/files";
 import { postgresApp } from "catboat/postgres";
 
-import appSql from "./app.pg.sql" with { type: "text" };
+import migration from "./notes.migration.sql" with { type: "text" };
 
-const { s, stop } = await postgresApp(new SQL(process.env.POSTGRES_URL!), appSql, {
+const { s, stop } = await postgresApp(new SQL(process.env.POSTGRES_URL!), { notes: migration }, {
   schema: process.env.POSTGRES_SCHEMA || "public",
   files: { store: process.env.S3_BUCKET ? Bun.s3 : folder(process.env.FILES ?? "./files") },
   undo: true,
@@ -131,9 +134,11 @@ const server = Bun.serve({
 process.once("SIGTERM", () => void stop().finally(() => server.stop(true)));
 ```
 
-- **There is no list of migrations here.** `appSql` is run at every start, after the members' tables are made. Its views and
-  triggers are dropped first. So a table says `create table if not exists`, a function `create or replace`, and a change
-  `alter table … add column if not exists`. [PostgreSQL in CatBoat](postgres.md) says how each is written.
+- **Migrations are as on SQLite**: each is run once, by its name, with its tables, functions, views and triggers in it.
+  [PostgreSQL in CatBoat](postgres.md) says how each is written. The first member is there before the first of them, so its first
+  rows may be theirs.
+- **A string in place of the list**, or a function that gives one, is SQL run at every start. Its views and triggers are dropped
+  first, so a table there says `create table if not exists`, and a function `create or replace`.
 - **Options** are `app()`'s, with `schema`, and `files` always as `{ store }`.
 - **Read and write with `await`**: `await s.readAsync(me, doc)`, `await s.writeAsync(me, message)`. `s.read` and `s.write` throw.
 - **The connection** is direct, or by a pooler in session mode. A pooler in transaction mode (PgBouncer's) loses

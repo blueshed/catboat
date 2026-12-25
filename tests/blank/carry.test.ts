@@ -147,8 +147,10 @@ test("a store whose code was made with migrations isn't taken out: each ran once
   const upgraded = `${dir}-upgraded.sqlite`;
   const pre = new Database(upgraded);
   pre.run(await Bun.file(`${import.meta.dir}/../core/before/store-0.3.16.sql`).text());
-  // remove assembly 3's done.step.sql so the store has NO *.migration.sql files at all — only stripped approved tables
-  pre.run(`delete from assembly_code where name = 'done.step.sql';
+  // its people come in by their links; and without assembly 3's done.step.sql it has NO *.migration.sql files at all, only
+  // stripped approved tables
+  pre.run(`delete from member_account;
+    delete from assembly_code where name = 'done.step.sql';
     delete from brought_forward where step = 'assembly 3: done.step.sql';`);
   pre.close();
   const up = blank(upgraded, { port: 0, root: "foo", store: folder(`${dir}-upgraded`) });

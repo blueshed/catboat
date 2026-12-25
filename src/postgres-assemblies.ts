@@ -4,7 +4,6 @@
 import type { SQL, TransactionSQL } from "bun";
 
 import postgresRef from "../.claude/skills/catboat/reference/postgres.md" with { type: "text" };
-import { SECRET } from "./app.ts";
 import pgGuideMd from "./assemblies.pg.md" with { type: "text" };
 import assembliesRulesSql from "./assemblies.pg.rules.sql" with { type: "text" };
 import assembliesViewsSql from "./assemblies.pg.sql" with { type: "text" };
@@ -19,6 +18,7 @@ import type { Instructions, Preview } from "./mcp.ts";
 import { doings, previewingPg, type Serving } from "./postgres-assembly-preview.ts";
 import { fitPg, forwardPg, liveSqlPg, StepError } from "./postgres-assembly-sql.ts";
 import { testAssemblyPg } from "./postgres-assembly-trial.ts";
+import { evalAppSql, type PgAppSql } from "./postgres-extras.ts";
 import type { PostgresRemake } from "./postgres-members.ts";
 import { issuePgPass, verifyPgPass } from "./postgres-pass.ts";
 import { checkIdent, rowsPg } from "./postgres-sql.ts";
@@ -54,7 +54,6 @@ const pgWords = {
 } satisfies Instructions;
 
 export type PostgresAssembliesOptions = {
-  schema?: string;
   /** How long one statement may take, in ms, as a draft is tried and in its Preview; as it is approved, four times that
    * (default: 5_000). */
   timeout?: number;
@@ -62,8 +61,6 @@ export type PostgresAssembliesOptions = {
   previewMinutes?: number;
   /** Dedicated Postgres connection logged in as a role with no rights but its own (required for draft SQL). */
   trialSql?: SQL;
-  /** Secret used when scrubbing trial tokens (default: `LINK_KEY`). */
-  secret?: string;
 };
 
 /** Tries what is written and not yet tried, one at a time, each by the server that takes it first. */
@@ -122,14 +119,14 @@ function testingPg({ sql, trialSql, store, app, timeout, goes }: Serving) {
  * servers as the app has. */
 export function postgresAssemblies(
   sql: SQL,
-  appSql: string,
+  appSql: PgAppSql,
   {
-    schema = "public",
+    schema,
+    secret,
     timeout = 5_000,
     previewMinutes = PREVIEW_MINUTES,
     trialSql,
-    secret = SECRET,
-  }: PostgresAssembliesOptions = {},
+  }: PostgresAssembliesOptions & { schema: string; secret: string },
 ) {
   checkIdent(schema, "schema");
 
@@ -138,7 +135,9 @@ export function postgresAssemblies(
     await tx.unsafe(`alter table catboat_assembly add column if not exists trying_until bigint`);
     await namedAnew(tx);
     const live = await liveSqlPg(tx, schema);
-    return [appSql, live, assembliesViewsSql, assembliesRulesSql].filter((part) => part.trim()).join("\n;\n");
+    return [await evalAppSql(appSql, tx), live, assembliesViewsSql, assembliesRulesSql]
+      .filter((part) => part.trim())
+      .join("\n;\n");
   };
 
   let join: Preview | undefined;

@@ -3,8 +3,7 @@
 import type { Database } from "bun:sqlite";
 
 import { jsValidator } from "./assembly-trial.ts";
-import { dropViews } from "./members.ts";
-import { has, record } from "./migrations.ts";
+import { dropViews, has, record } from "./migrations.ts";
 import { statements, tokens, unmade, unquote } from "./sql.ts";
 
 /** A file an assembly of 0.3.x holds: `live`, in an assembly still `waiting`, or `historical`, replaced since. */

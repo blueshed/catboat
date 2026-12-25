@@ -8,10 +8,10 @@ import { checkNext, computes, findTwice, fit, forward, liveOn, makeCopyLive } fr
 import { BROWSER_SOURCES, PUBLIC_MODULES } from "./browser-modules.ts";
 import { No, type Who } from "./catboat.ts";
 import { rowsIn } from "./in-write.ts";
-import { docs, dropViews, enforceEncrypted } from "./members.ts";
+import { enforceEncrypted, makeAgain } from "./members.ts";
 import { heldNeeds, workedOut } from "./needs.ts";
 import { COMPUTE_MODULES } from "./public-modules.ts";
-import { checkLink, plain, seals } from "./seal.ts";
+import { plain, seals } from "./seal.ts";
 import { columns, quote } from "./sql.ts";
 import { now } from "./step.ts";
 import { health } from "./touched.ts";
@@ -271,16 +271,10 @@ function remake(on: Database, { parts, mark, seal }: Task) {
   try {
     const live = liveOn(on);
     const sql = seal ? live : plain(live);
-    on.transaction(() => {
-      dropViews(on);
-      for (const part of parts) {
-        const text = part.replaceAll(mark, () => sql);
-        if (text.trim()) on.run(text);
-      }
-      docs(on);
-      checkLink(on);
-      enforceEncrypted(on);
-    })();
+    makeAgain(
+      on,
+      parts.map((part) => part.replaceAll(mark, () => sql)),
+    );
   } catch (e) {
     throw new No(`its SQL: ${fit(on, e)}`);
   }
@@ -307,6 +301,7 @@ export async function runTrialInMemory(task: Task): Promise<Outcome> {
     const { fault, untried } = await brings({ live: was, next: live(), compute: computes(on) });
     if (fault) return failed(fault);
     seals(on, seal);
+    enforceEncrypted(on);
     on.run(`pragma foreign_keys = off`);
     on.run(`pragma legacy_alter_table = off`);
     const before = holds(on);

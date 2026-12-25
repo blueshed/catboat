@@ -126,11 +126,14 @@ export function previewing<T extends Trying>(store: PreviewStore<T>) {
     const needs = yield* of(app.read(me, "needs"));
     if (!needs.length) return;
     const files = yield* of(
-      store.rows<{ name: string }>(`select name from catboat_assembly_code where assembly = $1`, Number(at.assembly)),
+      store.rows<{ code: string }>(
+        `select code from catboat_assembly_code where assembly = $1 and name like '%.needs.json' and code <> ''`,
+        Number(at.assembly),
+      ),
     );
     for (const key of toSetUp(
       needs,
-      files.map((f) => f.name),
+      files.map((f) => f.code),
     ))
       try {
         yield* of(app.write(me, { doc: "needs", kind: "a-need", key, fields: { use: "mine" } }));

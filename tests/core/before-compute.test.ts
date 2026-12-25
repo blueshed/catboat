@@ -65,6 +65,33 @@ test("a café as 0.4.5 left it starts with what it held, asked as it was, and no
   }
 });
 
+test("a number 0.4.5 gave a member who has gone is given to nobody after it, by an invitation or a migration", async () => {
+  const file = restored("numbers");
+  const old = new Database(file);
+  old.run(`alter table member add column nick default 'autoincrement';
+    alter table member add column short as (substr(name, 1, 1)); create index member_nick on member (nick);
+    delete from catboat_link where id > 1; delete from member where id = 2`);
+  const links = old.query<{ seq: number }, []>(`select seq from sqlite_sequence where name = 'catboat_link'`).get()!
+    .seq;
+  old.close();
+  const db = database(file);
+  const cara = { cara: "insert into member (name, inviter, nick) values ('Cara', 1, 'C')" };
+  const names = () => db.query(`select id, name, nick, short from member where id > 1 order by id`).values();
+  // each member had a link, and a link's number is never given again: so theirs go on from those
+  app(db, cara, { root: "foo" });
+  expect(names()).toEqual([[links + 1, "Cara", "C", "C"]]);
+  expect(db.query(`select 1 from sqlite_master where name = 'member_nick'`).all()).toHaveLength(1);
+  db.run(`delete from catboat_link where member > 1; delete from member where id > 1`);
+  const { s } = app(db, { ...cara, dan: "insert into member (name, inviter) values ('Dan', 1)" }, { root: "foo" });
+  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Eve" } });
+  expect(names()).toEqual([
+    [links + 2, "Dan", "autoincrement", "D"],
+    [links + 3, "Eve", "autoincrement", "E"],
+  ]);
+  sound(db);
+  db.close();
+});
+
 test("a café first made now holds of catboat's own what 0.4.5's does, so 0.4.5 opens it", async () => {
   const old = new Database(restored("names"), { readonly: true });
   const { db, server } = cafe(":memory:", 0, "foo", "");

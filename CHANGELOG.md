@@ -29,8 +29,8 @@ What changed, and may need something of you:
 - **Breaking:** `catboat/forward` is `catboat/migrations`: `const migrate = migrations(db)`, where it was
   `const step = forward(db)`. A store's record of what has run is kept as it was.
 - **An app is its migrations**: `app(db, { lists: migration })` runs each once, by its name, and leaves the views and triggers
-  it made as they are; a change is another migration. SQL given as a string is run at every start, as before, and may
-  hold tables. Each example is one migration, where it was two files.
+  it made as they are; a change is another migration. `postgresApp()` takes them too. SQL given as a string is run at every
+  start, as before, and may hold tables. Each example is one migration, where it was two files.
 - **An app may name a table or a view as it likes**: a name beginning `catboat_` was refused. `link` is still asked for its
   columns (`token`, `who`, `agent`) before a start or an approval, as nobody would get in without them.
 - **Breaking:** a store (`catboat/store`) no longer has `who`, `list`, `read` and `write` of its own. `catboat(store)` answers
@@ -47,14 +47,18 @@ What changed, and may need something of you:
 - **Breaking:** `google(…)` asks Google's own addresses, and takes no `issuer`, `authorizeUrl`, `tokenUrl` or `jwksUrl`.
 - **A store from before 0.3.16 is started on 0.3.16 first**, as the guide says. A Blank's is refused until it has been, and left
   as it was.
-- **An app with assemblies calls `checkStart(db)`, from `catboat/app`, before `assemblies()`**, so that a start that is refused
-  changes nothing in the store. Without it the start is refused as it was, after `assemblies()` has brought the store forward.
+- **Breaking: an app with assemblies says so to `app()`**: `assemblies: true` in its options, where it called `assemblies()` and
+  `a.serve()` itself and gave `app()` a `preview`, which `app()` no longer takes. Their routes are in `s.routes`.
+- **A store whose people have accounts asks for `AUTH`, whichever version made it.** One from before 0.4.3 opened to their links
+  without it.
+- **A store with one link asks for its own `LINK_KEY` too.** Another was taken where the owner's link was the only one. Where the
+  key is lost, take the link out (`delete from catboat_link`), and the owner has one by `ROOT_TOKEN` again.
 - **An agent whose link is taken back while its write waits is refused** on a snapshot store too, as on PostgreSQL.
 - **Breaking:** a client of `/live` of your own, or a test that spells out what a socket hears or `s.write()` answers, takes
   `some: 1` and the changed fields (below).
 - **Undo reaches what a member's agents did**, and the last 50 steps, or 32 MiB of them, are kept for a member and their
   agents together, where 50 were kept for each.
-- **An app with a doc of its own called `cells`, `credentials` or `needs`** starts without compute, and the log says which to
+- **A Blank with a doc of its own called `cells`, `credentials` or `needs`** starts without compute, and the log says which to
   rename.
 - **`$`, `@`, `:` and `#` outside quotes are refused in an assembly's SQL.**
 - **The `sqlite3` command has to be 3.47 or newer to open a database with compute**, which Blank has unless told
@@ -68,6 +72,109 @@ What changed, and may need something of you:
 
 ### Each change
 
+- **What a migration made is left alone** (reviews 121, 123, 124 and 126; `src/migrations.ts`, `src/postgres-made.ts`). A start
+  dropped every view and trigger and made them again. It drops and makes catboat's own now, and those in assemblies' `.sql`. Their
+  names are one row of `catboat_forward`.
+  - **An app put back to the version before a migration, and forward again, has what the migration made.** The older one dropped
+    the views it didn't know, and as the migration had run, nothing made them again.
+  - **An assembly reads what the app's migrations made.** Its trial dropped them, and failed with `no such table`.
+  - **An assembly's `.sql` can't change what a migration made**: its trial and its approval refuse it, by name. Its own
+    `*.migration.sql` can, and what that makes stays.
+  - **An assembly's migration can't make or change a view that a start makes**: that goes in a `.sql`.
+  - **catboat's `link`, `docs`, `trail` and docs, as `doc_members`, aren't there while a migration runs.** An app that puts a
+    trigger on `doc_members` makes that view itself.
+  - **Whether compute may start is told by what the migrations have left** (123, finding 4), not by every one's text. A doc called
+    `cells` that a later migration renames doesn't keep it off.
+  - At its first start here a store of 0.4.5's has its views and triggers dropped once more, and the app's migrations make the
+    app's. 0.4.5 opens a café that this version has opened, as before, and makes its own views and triggers there. This one
+    leaves those as they are, so to come forward again, start from the copy made before the update.
+- **An app on PostgreSQL is its migrations** (582; reviews 112, 119 and 120; `src/postgres-made.ts`): `postgresApp()` takes them as
+  `app()` does, each run once and recorded, with the functions it makes. It took one text, run at every start.
+- **What a cell may be called is one rule** (573; reviews 112, 119 and 120; `CELL`, `src/sources.ts`). A cell and a formula took a
+  name with a space in it, as `max wind`, and a source and a needs file refused it. They take it now, and what is refused is said
+  in the same words. A test holds one list of names to the rules of both databases and to this one.
+- **The sources that an assembly's needs files say are counted together** (574; review 120; `heldNeeds`, `src/needs.ts`), with those
+  of the files that stay live. Two files of 11 and 10 passed their trial, and a member may run 20. Two that feed one cell are
+  refused across files too.
+- **How a store is opened is one thing, `app()`'s** (589, 604 to 606, 608, 610; reviews 112, 117 and 118; `src/app.ts`).
+  - **`assemblies` and `agent` are options** of `app()`, `snapshotApp()` and `postgresApp()` (589). Blank called `assemblies()`,
+    `app()` and `a.serve()` in an order that mattered, and wrote its writer's link into `catboat_link` itself, once for each
+    database. It says `assemblies: true` and `agent: { name: "Writer", token }` now. `checkStart` isn't exported, and compute has no
+    `yields`: beside assemblies it always does.
+  - **An old Blank kept in a bucket starts with compute off** (608), as one in a file did. An app without assemblies that has a
+    doc which compute has too is refused before anything in its store is changed (610). Both came of that order.
+  - **A store from before 0.4.3 whose people have accounts doesn't open to their links** (604; `usesAccounts`, `src/sqlite.ts`): it
+    has no mark, so that someone has an account says it.
+  - **A wrong `LINK_KEY` is refused where the owner's link is the only one** (605; `checkKeys`, `src/members.ts`), on both
+    databases. Credentials sealed with the right one couldn't be read, and the writer's link was sealed with the wrong one.
+  - **A sign-in that is refused marks nothing** (606; `signedInBy`, `src/sign-in.ts`). One with no `/sign-in` had by then marked
+    the store as one of accounts, and the start before it was refused from then on.
+  - The skill's page about Blank shows `blankPostgres` as it is: from `catboat/blank/postgres`, and given no page.
+- **Who may read, write and approve** (547, 572, 578, 614, 615; reviews 112, 119 and 120).
+  - **A member's number is never given again**, on SQLite as on PostgreSQL (572; `numbered`, `src/members.ts`; review 123, findings
+    10 and 11). Undo could share a cell again with a member since taken away, and whoever was invited next had their number, and
+    the cell. The `member` table is `autoincrement`, so a number is new whoever adds the member, an app's migration too. A store
+    from before has the table made again, once, with its indexes, its columns and what the app hangs on it, and goes on from past
+    every number a link has had. `catboat_compute_left`, which kept one member's source from filling the next one's cell, is gone.
+  - **A credential is written in `credentials` alone** (614; `src/compute.sql`, `src/compute.pg.rules.sql`). One written to
+    `credentials/x` was taken with nothing asked of its host, and the trail kept its value.
+  - **An agent whose link was just taken back finishes no write** on a store in a file (615; `src/catboat.ts`), as on the others.
+  - **Only a token that `link` gives is asked to be encrypted** (547; `enforceEncrypted`, `src/members.ts`). A table that the app's
+    `link` only looks at, of phones and their push tokens, was refused its writes.
+    - **One that a change to its row has `link` give is asked too** (121, finding 7; 123, finding 12), whichever column that is. A
+      guest's link kept as it is, and then made active, opened a page from the store as it stood.
+    - **A trial and Preview refuse a link that isn't encrypted, as an approval does** (123, finding 13), and say why.
+  - **An app may have a table called `member_account`** (123, finding 7; `usesAccounts`, `src/sqlite.ts`). It was taken for catboat's own
+    from before 0.4.0, and the start was refused.
+  - **On PostgreSQL a start with no sign-in, where people have accounts, is refused before anything is changed** (121, finding 6;
+    123, finding 6; `src/postgres-members.ts`), as is one whose sign-in has no `/sign-in`. The owner's link and the migrations had been
+    written by then.
+  - **An agent isn't named among those who approve** (121, finding 8), nor counted as one, where the app's `approvers` has it.
+  - **What an assembly needs is optional where every file that says it says so** (121, finding 9; 123, finding 15; `src/needs.sql`,
+    `src/needs.pg.sql`). It was so where one did.
+  - **An `approvers` with a null in it gives nobody the button** (578; `src/assemblies.sql`). Whoever wasn't among them was told
+    neither yes nor no.
+- **What reviews 124 to 127 found.** Most of it was in how a post was sent, and in how what a migration made was kept, and went with
+  them. Of the rest:
+  - **Preview sets an assembly up by its own needs** (127; `toSetUp`, `src/needs.ts`), where one that another file says too was taken
+    for the other's.
+  - **A member table with a generated column is brought forward** (126, finding 7), as is one with a default that says
+    `autoincrement` (126, finding 2; `numbered`, `src/members.ts`).
+  - **An app's SQL given as a function reads `asks` as it is called** (126, finding 8).
+  - A number given and taken away before links kept their numbers (0.3.16), or put in by hand above any link's, can't be known, and
+    may be given once more (126, finding 1).
+  - What isn't changed is 623 to 626.
+- **The longest PostgreSQL test is four** (`tests/core/postgres-assemblies.test.ts`), as beside others it took longer than the five
+  seconds a test has.
+
+- **A post is sent once** (545, 592 to 603, 622; reviews 117, 118, 121, 122, 124 and 125; `posts`, `src/sources.ts`): as its
+  question changes, or as it is run. Nothing is sent again by itself. One that fails says why, and its member decides. What is said
+  of a post further down is as it was before this.
+  - **Gone:** the minute between posts, asking a busy service again, asking again as a credential is changed, and sending again as
+    the source is changed. One hundred a day for each credential stays.
+  - What is kept of one is its question and why it has no answer (`catboat_post`), recorded before it is sent. So neither a restart
+    nor a source changed, or taken away and added again, sends the same again. One that can't be recorded isn't sent.
+  - An answer is kept where the source says what it said and its credential is what it was. Else it is let go, and the source says
+    so. So what one account was answered doesn't reach a cell after another is given by its name.
+  - A loop of posts stops at ten, and a restart doesn't begin it again.
+  - Two headers of one name are refused (122, 626), and a cell's name with a line break in it is read by one rule (122, 627).
+  - The table was `catboat_source_posts`, which no release has had: a store run from `main` since 0.4.5 asks each post's last
+    question once more.
+- **A write of compute's that is refused is heard of by nothing** (125; `together`, `src/compute.ts`). Its undoing was taken for a
+  write, so what tried it tried again at once, for as long as it was refused.
+- **The list of what isn't done is judged** (reviews 119 and 120, of the 67 todos open at 5eab989). Both would hold 0.5.0 for
+  thirteen: how a post is sent (545, 592 to 595, 603, done above), how a store is opened (604, 605, 606, 608), what a cell may be
+  called (573), migrations on PostgreSQL (582) and how an app is given assemblies (589). One of them would for nine more: 547,
+  552, 572, 574, 578, 579, 597, 598 and 610, of which 597 and 598 are done. 552 stays as it is said there, as 120 would leave it.
+  - Eight are closed as not worth doing, as both say (557, 562, 563, 565, 567, 571, 584, 586), and what they find wrong or
+    overstated in others is corrected. What they found that wasn't on the list is 611 to 621.
+  - 120 was stopped by its own service after its table, so its last sections aren't there.
+- **What is left of review 112 is a todo for each entry** (546 to 591), as is each thing that reviews 117 and 118 found (592 to
+  610), and how a post is sent is one again (545). Both reviews looked at 5eab989, and number what they found from 546 as well:
+  the todos here are the ones in `todo.jsonl`. For how a post is sent, 117 answers yes and 118 no. For Blank's start, both
+  answer yes. Both would hold a release for the bugs.
+  - The spec's picture says how many todos a phase has where it has more than four (`docs/spec.ts`), as their numbers ran out of
+    its box.
 - **The words, captions and poster of a film about photographs are kept** (`catboat-photos`, in `docs/movie/`). The film itself
   isn't in the repository, as none is, and the films' page doesn't show it yet.
 - **What reviews 113 to 116 found is changed**, in what review 112 had changed and beside it.

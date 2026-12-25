@@ -171,11 +171,17 @@ test("Preview sets up what the draft needs, and shows each source's example as o
       fields: { name: `sources/n${n}`, json: `{"kind":"cron","at":"0 9 * * 1","into":"~/n${n}"}`, shared: [] },
     });
   t.write(1, { doc: "cells", kind: "a-cell", fields: { name: "wind/kept", json: '"mine"', shared: [] } });
+  // one that is live needs a cell that the draft does too
+  const limit = { "wind/limit": { json: 18 } };
+  t.write(1, assembly({ "a.needs.json": JSON.stringify({ cells: limit }) }));
+  await settled(on);
+  t.write(1, edit(1, approve(1, 0)));
   t.write(
     1,
     assembly({
       "wind.needs.json": JSON.stringify({
         cells: {
+          ...limit,
           "wind/knots": { formula: "{./now}?.knots" },
           "wind/spare": { json: 1, optional: true },
           "sources/wind": { json: source("~/wind/now"), example: { knots: 12 } },
@@ -196,11 +202,12 @@ test("Preview sets up what the draft needs, and shows each source's example as o
     subscribe() {},
     unsubscribe() {},
   } as unknown as Parameters<typeof t.websocket.message>[0];
-  t.websocket.message(ws, JSON.stringify({ try: 1, open: "cells" }));
+  t.websocket.message(ws, JSON.stringify({ try: 2, open: "cells" }));
   const tried = Object.fromEntries(
     sent.filter((m) => m.doc === "cells" && m.key != null).map((m) => [m.key, m.fields]),
   );
   const shown = (key: string) => [tried[key]?.json, tried[key]?.type, tried[key]?.trouble].map((v) => v ?? null);
+  expect(shown("wind/limit")[0]).toBe("18");
   expect(shown("wind/now")).toEqual([
     '{"knots":12}',
     "application/json",
@@ -222,6 +229,6 @@ test("Preview sets up what the draft needs, and shows each source's example as o
       .map((c: any) => c.key)
       .filter((k: string) => !/^sources\/n\d/.test(k)),
   ).toEqual(["wind/kept"]);
-  t.websocket.message(ws, JSON.stringify({ try: 1, shut: 1 }));
+  t.websocket.message(ws, JSON.stringify({ try: 2, shut: 1 }));
   await t.drain();
 });

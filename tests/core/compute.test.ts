@@ -385,38 +385,57 @@ test("an app with a doc of its own that compute has too is refused before its st
   const sheet = app(database(":memory:"), renamed, { root: "alice", compute: true });
   stops.push(() => sheet.s.drain());
   expect(sheet.s.read(1, "cells")).toEqual([]);
-  // as SQL run against the store, a function: credentials clashes too; needs only where the store holds assemblies
+  // as SQL run against the store, a function: credentials clashes too; needs only beside assemblies
   expect(() => app(db, () => view("Credentials"), { compute: true })).toThrow("called credentials");
-  const needs = () => app(db, view("needs"), { root: "alice", compute: true });
-  const { s } = needs();
+  const { s } = app(db, view("needs"), { root: "alice", compute: true });
   stops.push(() => s.drain());
   expect(s.read(1, "needs")).toEqual([]);
-  db.run(`create table catboat_assembly_live (id integer)`);
-  expect(needs).toThrow("called needs");
   // with compute off, the app is as it was
-  db.run(`drop table catboat_assembly_live`);
   expect(app(db, view("cells"), { root: "alice" }).s.read(1, "cells")).toEqual([]);
 });
 
-test("asked to yield, compute is left off an app with a doc of its own that compute has too, and the log says why", () => {
+test("beside assemblies, compute is left off an app with a doc of its own that compute has too, and the log says why", () => {
   const db = database(":memory:");
   const view = (name: string) =>
     `create view doc_${name} (who, doc, kind, key, fields) as select who, '${name}', 'a-room', 1, json_object() from asks`;
   const warned = spyOn(console, "warn").mockImplementation(() => {});
-  const off = app(db, view("cells"), { root: "alice", compute: { yields: true } });
+  const off = app(db, view("cells"), { root: "alice", compute: true, assemblies: true });
   expect(warned.mock.calls).toEqual([
     [
       "Compute is off: the app has a doc of its own called cells, which compute has too. Rename the app's doc (its view doc_cells), and the next start has compute.",
     ],
   ]);
+  const needs = app(database(":memory:"), view("needs"), { root: "alice", compute: true, assemblies: true });
   warned.mockRestore();
-  expect(off.compute).toBe(false);
+  expect([off.compute, needs.compute]).toEqual([false, false]);
   expect(off.s.read(1, "cells")).toMatchObject([{ kind: "a-room" }]);
   expect(db.query(`select name from sqlite_master where name glob 'catboat_c*'`).all()).toEqual([]);
   // with none, it is on
-  const on = app(db, view("rooms"), { root: "alice", compute: { yields: true } });
+  const on = app(db, view("rooms"), { root: "alice", compute: true, assemblies: true });
   stops.push(() => on.s.drain());
   expect([on.compute, on.s.read(1, "cells")]).toEqual([true, []]);
+});
+
+test("beside assemblies, compute goes by what the app's migrations have left the store with, whichever are said", () => {
+  const db = database(":memory:");
+  const view = (name: string) =>
+    `create view doc_${name} (who, doc, kind, key, fields) as select who, '${name}', 'a-room', 1, json_object() from asks`;
+  const rooms = view("cells");
+  const renamed = `drop view doc_cells; ${view("rooms")}`;
+  const warned = spyOn(console, "warn").mockImplementation(() => {});
+  const started = ([{}, { rooms }, {}, { rooms, renamed }, { rooms }, {}] as Record<string, string>[]).map((once) => {
+    const { s, compute } = app(db, once, { root: "alice", compute: true, assemblies: true });
+    stops.push(() => s.drain());
+    return [compute, s.read(1, "cells").length, s.read(1, "rooms").length];
+  });
+  warned.mockRestore();
+  expect(started.slice(1)).toEqual([
+    [false, 1, 0],
+    [false, 1, 0],
+    [true, 0, 1],
+    [true, 0, 1],
+    [true, 0, 1],
+  ]);
 });
 
 test("a member taken away takes their compute, and what was shared with them", () => {
@@ -710,48 +729,6 @@ test("a bag and a doc source keep up with what changes many times very quickly, 
   expect(why("seen")).toBeNull();
 });
 
-test("an answer that comes as its post is changed is kept, and not asked for again", async () => {
-  const db = database(":memory:");
-  let asked = 0;
-  const answers: ((answer: Response) => void)[] = [];
-  const net: Net = {
-    lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
-    fetch: () => (asked++, new Promise((answer) => answers.push(answer))),
-  };
-  const { timers, tick } = ticking();
-  const { s } = start(db, { net, timers });
-  s.write(1, {
-    doc: "credentials",
-    kind: "a-credential",
-    fields: { name: "k", host: "q.example", header: "X-Key", value: "v", posts: true },
-  });
-  /** The entry, said one way or another: it asks the same of the same address. */
-  const post = (n: number) =>
-    JSON.stringify({
-      ...{ kind: "post", url: "https://q.example/", from: "~/ask", into: "~/answer", credential: "k" },
-      headers: { [n % 2 ? "X-N" : "x-n"]: "1" },
-    });
-  add(s, 1, { name: "sources/p", json: post(0) });
-  // changed once, a turn later each time from as its answer comes: until that is kept, it is kept and not asked again
-  for (let n = 1; ; n++) {
-    if (n === 1) add(s, 1, { name: "ask", json: "1" });
-    else edit(s, 1, "ask", { json: String(n) });
-    tick(120_000);
-    await until(() => answers.length);
-    const was = asked;
-    answers.shift()!(Response.json(n));
-    for (let turn = 1; turn < n; turn++) await (turn < 8 ? new Promise(setImmediate) : Bun.sleep(1));
-    const kept = cells(s, 1).answer === n;
-    edit(s, 1, "sources/p", { json: post(n) });
-    await until(() => cells(s, 1).answer === n);
-    tick(120_000);
-    await Bun.sleep(5);
-    // changed once it is kept, it is asked anew
-    if (kept) break;
-    expect([n, asked]).toEqual([n, was]);
-  }
-});
-
 test("what a source answers once it, or its member, is taken away sets nothing; and what it sets keeps the way it shows", async () => {
   const db = database(":memory:");
   const answers: ((answer: Response) => void)[] = [];
@@ -840,172 +817,14 @@ test("a fetch started again waits on its own last set, and fetches at once where
   expect(set()).toEqual([]);
 });
 
-test("a post is sent only with a credential that may post; its last and its day are kept, so a restart waits out its minute", async () => {
-  const db = database(":memory:");
-  let answered = 0;
-  const net: Net = {
-    lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
-    fetch: () => Promise.resolve(Response.json(`answer ${++answered}`)),
-  };
-  const kept = () => db.query(`select credential, posts from catboat_credential_posts`).all();
-  let s = start(db, { net }).s;
-  add(s, 1, { name: "ask", json: '"wind?"' });
-  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
-  add(s, 1, { name: "sources/p", json: JSON.stringify(post) });
-  const says = async (why: string) => {
-    await until(() => cells(s, 1)["sources/p"] === why);
-    return cells(s, 1)["sources/p"];
-  };
-  // with no credential, or one that may not post, nothing is sent, nor counted; let, it goes at once
-  expect(await says("no credential called a")).toBe("no credential called a");
-  const credential = (key: string | null, fields: object) =>
-    write(s, 1, { doc: "credentials", kind: "a-credential", key, fields });
-  expect(credential(null, { name: "a", host: "a.example", header: "X-Key", value: "test-not-a-real-key" })).toBe("");
-  const held = "a may not post: say it may, in Credentials at your page";
-  expect([await says(held), kept(), answered]).toEqual([held, [], 0]);
-  expect(credential("a", { posts: true })).toBe("");
-  await until(() => cells(s, 1).answer === "answer 1");
-  expect([cells(s, 1).answer, kept()]).toEqual(["answer 1", [{ credential: "a", posts: 1 }]]);
-  // asked again within the minute, what is there says it answers what was asked before
-  edit(s, 1, "ask", { json: '"rain?"' });
-  const answer = () => (s.read(1, "cells") as any[]).find((c) => c.key === "answer").fields;
-  await until(() => answer().trouble);
-  expect(answer()).toMatchObject({ json: '"answer 1"', trouble: "sources/p: asked, and not answered yet" });
-  for (const stop of stops.splice(0)) await stop();
-  s = start(db, { net }).s;
-  edit(s, 1, "ask", { json: '"tide?"' });
-  await Bun.sleep(30);
-  expect(kept()).toEqual([{ credential: "a", posts: 1 }]);
-});
-
-test("a post's wait for a busy service is kept, and is its entry's; a credential it changed to and hasn't posted with has no day", async () => {
-  const db = database(":memory:");
-  let answer: () => Response | Promise<Response> = () =>
-    new Response("", { status: 529, headers: { "Retry-After": "600" } });
-  const net: Net = {
-    lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
-    fetch: async () => await answer(),
-  };
-  const { s } = start(db, { net });
-  for (const name of ["a", "b"])
-    write(s, 1, {
-      doc: "credentials",
-      kind: "a-credential",
-      fields: { name, host: "a.example", header: "X-Key", value: "test-not-a-real-key", posts: true },
-    });
-  const kept = () =>
-    db
-      .query<{ wait: number | null; tries: number; done: number }, []>(
-        `select round((julianday(next) - julianday(last)) * 86400) wait, tries, done from catboat_source_posts`,
-      )
-      .get();
-  add(s, 1, { name: "ask", json: '"wind?"' });
-  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
-  add(s, 1, { name: "sources/p", json: JSON.stringify(post) });
-  await until(() => kept()?.tries);
-  expect(kept()!.wait).toBeWithin(599, 630);
-  // changed, the wait was another's
-  edit(s, 1, "sources/p", { json: JSON.stringify({ ...post, headers: { "x-a": "1" } }) });
-  expect(kept()).toMatchObject({ wait: null, tries: 0 });
-  // changed to another credential while its post is out, the one it was sent with is counted, and the other isn't
-  let answered = (_: Response) => {};
-  let out = 0;
-  answer = () => (out++, new Promise((ok) => (answered = ok)));
-  add(s, 1, { name: "sources/q", json: JSON.stringify({ ...post, into: "~/other" }) });
-  await until(() => out);
-  edit(s, 1, "sources/q", { json: JSON.stringify({ ...post, into: "~/other", credential: "b" }) });
-  // a source added after the change runs once the change has been heard
-  add(s, 1, { name: "sources/z", json: JSON.stringify({ kind: "cron", every: 60_000, into: "~/heard" }) });
-  await until(() => cells(s, 1).heard);
-  answered(Response.json("south"));
-  await until(() => cells(s, 1).other === "south");
-  await until(() => db.query(`select 1 from catboat_source_posts where source = 'q' and done`).get());
-  expect(db.query(`select credential, posts from catboat_credential_posts`).all()).toEqual([
-    { credential: "a", posts: 2 },
-  ]);
-});
-
-test("a post its service refused is asked again once its credential is changed; one that may have been done is not", async () => {
-  const { timers, tick } = ticking();
-  const took: string[] = [];
-  let answer: () => Promise<Response> = () => Promise.resolve(new Response("", { status: 401 }));
-  const net: Net = {
-    lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
-    fetch: (_url, init) => (took.push(init.headers["X-Key"]!), answer()),
-  };
-  const { s } = start(database(":memory:"), { timers, net });
-  const credential = (key: string | null, fields: object) =>
-    write(s, 1, { doc: "credentials", kind: "a-credential", key, fields });
-  credential(null, { name: "a", host: "a.example", header: "X-Key", value: "wrong", posts: true });
-  add(s, 1, { name: "ask", json: '"wind?"' });
-  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
-  add(s, 1, { name: "sources/p", json: JSON.stringify(post) });
-  const says = async (name: string, what: string | undefined) => {
-    await until(() => cells(s, 1)[name] === what);
-    return cells(s, 1)[name];
-  };
-  const refused = "a.example answered 401: it refused the credential";
-  expect(await says("sources/p", refused)).toBe(refused);
-  // asked only how an address answers it, or another credential given, it is let be
-  credential("a", { check: "https://a.example/" });
-  credential(null, { name: "b", host: "a.example", header: "X-Key", value: "other" });
-  await until(() => took.length === 2);
-  tick(60_000);
-  await Bun.sleep(20);
-  expect(took).toEqual(["wrong", "wrong"]); // its post, and the check
-  answer = () => Promise.resolve(Response.json("south"));
-  credential("a", { value: "right" });
-  expect([await says("answer", "south"), took.slice(2)]).toEqual(["south", ["right"]]);
-  // never answered, it may have been charged for: a credential changed doesn't ask it again
-  answer = () => Promise.reject(new DOMException("timed out", "TimeoutError"));
-  tick(60_000);
-  edit(s, 1, "ask", { json: '"rain?"' });
-  const had = "a.example didn't answer in 120 s: it may have had what was posted, and charged for it";
-  expect(await says("sources/p", had)).toBe(had);
-  credential("a", { value: "another" });
-  await Bun.sleep(20);
-  tick(60_000);
-  await Bun.sleep(20);
-  expect(took.slice(2)).toEqual(["right", "right"]);
-});
-
-test("what a post's cell says of its answer goes as it has nothing to ask, and as a changed credential mends a refusal", async () => {
-  const { timers, tick } = ticking();
-  let answer: () => Promise<Response> = () => Promise.resolve(Response.json("south"));
-  const net: Net = { lookup: () => Promise.resolve([{ address: "93.184.215.14" }]), fetch: () => answer() };
-  const { s } = start(database(":memory:"), { timers, net });
-  const credential = (key: string | null, fields: object) =>
-    write(s, 1, { doc: "credentials", kind: "a-credential", key, fields });
-  credential(null, { name: "a", host: "a.example", header: "X-Key", value: "right", posts: true });
-  add(s, 1, { name: "ask", json: '"wind?"' });
-  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
-  add(s, 1, { name: "sources/p", json: JSON.stringify(post) });
-  const fields = () => (s.read(1, "cells") as any[]).find((c) => c.key === "answer")?.fields ?? {};
-  await until(() => fields().json === '"south"');
-  // asked again within its minute, and back as it was before the minute is up: it has nothing to ask
-  edit(s, 1, "ask", { json: '"rain?"' });
-  await until(() => !!fields().trouble);
-  expect(fields().trouble).toBe("sources/p: asked, and not answered yet");
-  edit(s, 1, "ask", { json: '"wind?"' });
-  tick(60_000);
-  await until(() => fields().trouble === null);
-  expect(fields()).toMatchObject({ json: '"south"', trouble: null });
-  // refused, then nothing to ask: a credential changed takes the refusal away from both cells
-  answer = () => Promise.resolve(new Response("", { status: 401 }));
-  edit(s, 1, "ask", { json: '"tide?"' });
-  const refused = "a.example answered 401: it refused the credential";
-  await until(() => cells(s, 1)["sources/p"] === refused);
-  expect(fields().trouble).toBe(`sources/p: ${refused}`);
-  // asked something else, its own cell says why the last failed, and the one it feeds that it waits
-  edit(s, 1, "ask", { json: '"snow?"' });
-  await until(() => fields().trouble !== `sources/p: ${refused}`);
-  expect([cells(s, 1)["sources/p"], fields().trouble]).toEqual([refused, "sources/p: asked, and not answered yet"]);
-  edit(s, 1, "ask", null);
-  credential("a", { value: "mended" });
-  await until(() => fields().trouble === null);
-  expect([cells(s, 1)["sources/p"], fields().trouble]).toEqual(
-    [JSON.stringify(post), null].map((v, i) => (i ? v : post)),
-  );
+test("a credential for another host is said before anything is counted, and its post goes once that is right", async () => {
+  const { s, db, out, begin } = posting();
+  begin(1, "wind?", "b.example");
+  const why = "a goes only to https://b.example";
+  await until(() => cells(s, 1)["sources/p"] === why);
+  expect([out.length, db.query(`select * from catboat_credential_posts`).all()]).toEqual([0, []]);
+  write(s, 1, { doc: "credentials", kind: "a-credential", key: "a", fields: { host: "a.example", value: "right" } });
+  await until(() => out.length === 1);
 });
 
 test("why a post may not be sent goes as its entry is changed to one that may; written again as it was, it says it again", async () => {
@@ -1053,7 +872,7 @@ test("a member's sources post with one credential at most a hundred times a day,
   s = start(db, { net }).s;
   edit(s, 1, "sources/one", null);
   add(s, 1, { name: "sources/two", json: post("~/two") });
-  const spent = "your sources posted with a 100 times today: they post with it again a day after the first of them";
+  const spent = "your sources posted with a 100 times today, the most they may. Run it a day after the first";
   await until(() => cells(s, 1)["sources/two"] === spent);
   expect([cells(s, 1)["sources/two"], answered]).toEqual([spent, 1]);
 });
@@ -1077,11 +896,11 @@ test("a value made a formula keeps no time; a member taken away takes what their
   edit(s, 2, "two", { formula: "1 + 1" });
   expect((s.read(2, "cells") as any[])[0].fields.at).toBeNull();
   db.run(
-    `insert into catboat_source_posts (member, source, last) values (2, 'p', '2026-12-21T00:00:00Z');
+    `insert into catboat_post (member, source, asks) values (2, 'p', 'a hash');
      insert into catboat_credential_posts values (2, 'a', '2026-12-21T00:00:00Z', 5)`,
   );
   write(s, 1, { doc: "members", kind: "a-member", key: 2, fields: null });
-  for (const table of ["catboat_source_posts", "catboat_credential_posts"])
+  for (const table of ["catboat_post", "catboat_credential_posts"])
     expect(db.query(`select * from ${table}`).all()).toEqual([]);
 });
 
@@ -1121,6 +940,7 @@ test("a source taken away and added again while its post is out, a member's only
   expect([cells(s, 1).answer, out.length]).toEqual(["south", 1]);
 });
 
+const POST = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
 /** Alice's and any member's posts to a.example, each answered when told; and a credential for it, given. */
 function posting() {
   const { timers, tick } = ticking();
@@ -1130,53 +950,78 @@ function posting() {
     fetch: (_url, init) => new Promise((answer) => void out.push({ body: String(init.body), answer })),
   };
   const { s, db } = start(database(":memory:"), { timers, net });
-  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer", credential: "a" };
-  const begin = (who: number, ask: string) => {
+  const begin = (who: number, ask: string, host = "a.example") => {
     write(s, who, {
       doc: "credentials",
       kind: "a-credential",
-      fields: { name: "a", host: "a.example", header: "X-Key", value: "right", posts: true },
+      fields: { name: "a", host, header: "X-Key", value: "right", posts: true },
     });
     add(s, who, { name: "ask", json: JSON.stringify(ask) });
-    add(s, who, { name: "sources/p", json: JSON.stringify(post) });
+    add(s, who, { name: "sources/p", json: JSON.stringify(POST) });
   };
-  return { s, db, tick, out, begin };
+  /** The server stopped, and started again on the same store. */
+  const again = async () => {
+    for (const stop of stops.splice(0)) await stop();
+    return start(db, { timers, net }).s;
+  };
+  return { s, db, tick, out, begin, again };
 }
 
-test("a member invited with the id of one just taken away has none of what their post was answered, nor of their day", async () => {
-  // through the docs, one write after another; and in one commit, by the app's own SQL
-  for (const swap of [
-    ({ s }: ReturnType<typeof posting>) => {
-      s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
-      s.write(1, { doc: "members", kind: "a-member", fields: { name: "Cara" } });
-    },
-    ({ db }: ReturnType<typeof posting>) =>
-      db.run(`begin; delete from catboat_link where member = 2; delete from member where id = 2;
-        insert into member (id, name, inviter) values (2, 'Cara', 1); commit`),
-  ]) {
-    const t = posting();
-    t.begin(2, "Brenda's question");
-    await until(() => t.out.length === 1);
-    swap(t);
-    expect(t.db.query(`select id, name from member where id = 2`).get()).toEqual({ id: 2, name: "Cara" });
-    t.begin(2, "Cara's question");
-    t.out[0]!.answer(Response.json("Brenda's answer"));
-    await until(() => t.out.length === 2);
-    expect([t.out.map(({ body }) => body), cells(t.s, 2).answer]).toEqual([
-      ['"Brenda\'s question"', '"Cara\'s question"'],
-      undefined,
-    ]);
-    t.out[1]!.answer(Response.json("Cara's answer"));
-    await until(() => cells(t.s, 2).answer !== undefined);
-    expect([
-      cells(t.s, 2).answer,
-      t.db.query(`select posts from catboat_credential_posts where member = 2`).all(),
-    ]).toEqual(["Cara's answer", [{ posts: 1 }]]);
-  }
+test("a member invited as another is taken away has none of what the other's post is answered, nor of their day", async () => {
+  const t = posting();
+  t.begin(2, "Brenda's question");
+  await until(() => t.out.length === 1);
+  t.s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
+  t.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Cara" } });
+  expect(t.db.query(`select id from member where name = 'Cara'`).get()).toEqual({ id: 3 });
+  t.begin(3, "Cara's question");
+  t.out[0]!.answer(Response.json("Brenda's answer"));
+  await until(() => t.out.length === 2);
+  expect(t.out.map(({ body }) => body)).toEqual(['"Brenda\'s question"', '"Cara\'s question"']);
+  t.out[1]!.answer(Response.json("Cara's answer"));
+  await until(() => cells(t.s, 3).answer !== undefined);
+  expect([cells(t.s, 3).answer, t.db.query(`select member, posts from catboat_credential_posts`).all()]).toEqual([
+    "Cara's answer",
+    [{ member: 3, posts: 1 }],
+  ]);
+});
+
+test("a post the store can't record isn't sent, and says why, and isn't tried again and again", async () => {
+  const { s, out, begin } = posting();
+  s.db.run(
+    `create temp trigger full before insert on catboat_credential_posts begin select raise(abort, 'the disk is full'); end`,
+  );
+  let commits = 0;
+  s.store.watch(() => void commits++);
+  begin(1, "wind?");
+  await until(() => cells(s, 1)["sources/p"] === "the disk is full");
+  await Bun.sleep(50);
+  const were = commits;
+  await Bun.sleep(100);
+  expect([out.length, commits]).toEqual([0, were]);
+});
+
+test("a service that wouldn't take a post is said once, in one commit; its credential mended, it is its member's to run", async () => {
+  const { s, db, out, begin } = posting();
+  begin(1, "wind?");
+  await until(() => out.length === 1);
+  db.run(`create temp table said (why);
+    create temp trigger saying after update of error on main.catboat_cell when new.path = 'sources/p'
+      begin insert into said values (new.error); end`);
+  out[0]!.answer(new Response("", { status: 401 }));
+  await until(() => cells(s, 1)["sources/p"] !== undefined && db.query(`select 1 from said`).get() != null);
+  await Bun.sleep(20);
+  const refused = "a.example answered 401: it refused the credential";
+  expect(db.query(`select why from said`).all()).toEqual([{ why: refused }]);
+  write(s, 1, { doc: "credentials", kind: "a-credential", key: "a", fields: { value: "mended" } });
+  await Bun.sleep(20);
+  expect([out.length, cells(s, 1)["sources/p"]]).toEqual([1, refused]);
+  edit(s, 1, "sources/p", { run: true });
+  await until(() => out.length === 2);
 });
 
 test("a post run again while it is out, its from changed since, says its answer is to what was asked before", async () => {
-  const { s, out, begin, tick } = posting();
+  const { s, out, begin } = posting();
   begin(1, "wind?");
   await until(() => out.length === 1);
   edit(s, 1, "ask", { json: '"rain?"' });
@@ -1186,12 +1031,25 @@ test("a post run again while it is out, its from changed since, says its answer 
   const answer = () => (s.read(1, "cells") as any[]).find((c) => c.key === "answer")?.fields;
   await until(() => answer()?.json === '"south"' && answer().trouble);
   expect(answer()).toMatchObject({ json: '"south"', trouble: "sources/p: asked, and not answered yet" });
-  await untilMoved(
-    () => tick(60_000),
-    () => out.length === 2,
-  );
+  await until(() => out.length === 2);
   out[1]!.answer(Response.json("dry"));
   await until(() => cells(s, 1).answer === "dry" && answer().trouble === null);
+});
+
+test("a source taken away as it was about to say why it can't run leaves none of that on the cell it fed", async () => {
+  const { s } = start();
+  add(s, 1, { name: "ask", json: "1" });
+  add(s, 1, { name: "answer", json: "1" });
+  const trouble = () => (s.read(1, "cells") as any[]).find((c) => c.key === "answer").fields.trouble as string | null;
+  for (let soon = 0; soon < 8; soon++) {
+    add(s, 1, { name: "sources/p", json: JSON.stringify(POST) });
+    for (let n = 0; n < soon; n++) await Promise.resolve();
+    edit(s, 1, "sources/p", null);
+    await Bun.sleep(5);
+    expect([soon, trouble()]).toEqual([soon, null]);
+  }
+  add(s, 1, { name: "sources/p", json: JSON.stringify(POST) });
+  await until(() => trouble() === "sources/p: no credential called a");
 });
 
 test("sources past the most a member runs that feed one cell say so once, not in turn for ever", async () => {
