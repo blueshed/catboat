@@ -18,6 +18,7 @@ import {
   type DocViewPart,
   isAppRefusal,
   isPassing,
+  logged,
   type Outcome,
   registerHooks,
   RevokedError,
@@ -816,7 +817,7 @@ export async function openPostgresDocStore(
             if (parsed.op && ownOps.delete(parsed.op)) return;
             tables = parsed.tables ?? ["*"];
           } catch (e) {
-            console.error("ignoring malformed LISTEN payload:", e);
+            logged("ignoring malformed LISTEN payload:", e);
             tables = ["*"];
           }
         } else {
@@ -844,7 +845,7 @@ export async function openPostgresDocStore(
   let presenceTail: Promise<unknown> = Promise.resolve();
   const inTurn = (work: () => Promise<unknown>) =>
     (presenceTail = presenceTail.then(work).catch((e: unknown) => {
-      if (!closed) console.error("presence update failed:", e);
+      if (!closed) logged("presence update failed:", e);
     }));
   const syncHeartbeat = () => {
     if (presentWhos.size && !heartbeat) {

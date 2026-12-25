@@ -17,7 +17,7 @@ import { inSqlite, type InWrite } from "./in-write.ts";
 import { has, migrations } from "./migrations.ts";
 import { here, whileUp } from "./page-routes.ts";
 import { now, of, type Soon, type Step } from "./step.ts";
-import { isLocalDocStore, type SqliteDocStore } from "./store.ts";
+import { isLocalDocStore, logged, type SqliteDocStore } from "./store.ts";
 
 /** A file as it is kept: what a store gives for a name, and what Bun's own files and S3's are. */
 type Kept = {
@@ -344,7 +344,7 @@ export function fileRoutes(
     for (const name of await records.due(before)) {
       if (underWay.has(name)) continue;
       await during(name, async () => {
-        await sweepOne(name, before).catch((e) => console.error(`sweeping ${name} failed, to be tried again:`, e));
+        await sweepOne(name, before).catch((e) => logged(`sweeping ${name} failed, to be tried again:`, e));
         return false;
       });
     }

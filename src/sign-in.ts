@@ -9,7 +9,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { BunRequest } from "bun";
 
 import { type Provider, secure } from "./catboat.ts";
-import type { DocStore } from "./store.ts";
+import { type DocStore, logged } from "./store.ts";
 
 /** Who someone is by another's service: who says so (`https://accounts.google.com`) and its own name for them
  * (Google's `sub`), never an email address. */
@@ -48,7 +48,7 @@ export function sessions({ auth }: DocStore, signIn: SignIn, opts: SessionOption
   const { maxAgeMs, idleMs } = sessionLimits(opts);
   /** How far behind a session's last use may be: a page that writes often doesn't write its session as often. */
   const touchGrainMs = idleMs ? Math.min(MINUTE, idleMs / 2) : MINUTE;
-  void auth.markAccounts(Date.now(), maxAgeMs, idleMs).catch((e) => console.error("failed to mark account mode:", e));
+  void auth.markAccounts(Date.now(), maxAgeMs, idleMs).catch((e) => logged("failed to mark account mode:", e));
   /** A session made, and last used, no later than these has ended. */
   const ended = (now: number) => [now - maxAgeMs, idleMs ? now - idleMs : -1] as const;
   const active = (session: string, tx?: unknown) => auth.findSession(hash(session), ...ended(Date.now()), tx);

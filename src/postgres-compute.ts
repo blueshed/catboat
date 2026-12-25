@@ -43,7 +43,7 @@ import { seals } from "./seal.ts";
 import type { Json } from "./shinko/formula.ts";
 import { FencedError } from "./snapshot.ts";
 import { sourceOf, TIMERS } from "./sources.ts";
-import { hooksOf, viewOf } from "./store.ts";
+import { hooksOf, logged, viewOf } from "./store.ts";
 
 /** What a server has a copy of: what compute keeps, and who the members are. Each table is said with the columns that say
  * whose a row is, and its name. */
@@ -341,7 +341,7 @@ function liveCopy(store: PostgresDocStore, secret: string) {
   const hearing = new Set<(tables: string[]) => void>();
   const inTurn = (work: () => Promise<void>) => {
     const done = tail.then(work);
-    tail = done.catch((e: unknown) => console.error("reading what compute keeps failed, to be tried again:", e));
+    tail = done.catch((e: unknown) => logged("reading what compute keeps failed, to be tried again:", e));
     return done;
   };
   /** Bring the copy up to what is committed; and where the app's own SQL changed a cell, as no write did, work it out. */
@@ -357,7 +357,7 @@ function liveCopy(store: PostgresDocStore, secret: string) {
     if (marked)
       marking = store
         .mutate((tx) => settled(tx, true))
-        .catch((e: unknown) => console.error("working out what the app's SQL changed failed:", e));
+        .catch((e: unknown) => logged("working out what the app's SQL changed failed:", e));
   };
   const heard = (tables: string[]) =>
     void inTurn(async () => {
@@ -531,7 +531,7 @@ async function leads(s: Catboat, store: PostgresDocStore, copy: LiveCopy, option
   let taking: Promise<void> | undefined;
   const take = () =>
     (taking ??= turn()
-      .catch((e: unknown) => console.error("asking to run the members' sources failed, to be tried again:", e))
+      .catch((e: unknown) => logged("asking to run the members' sources failed, to be tried again:", e))
       .finally(() => (taking = undefined)));
   let unsay: (() => void) | undefined;
   const say = () =>

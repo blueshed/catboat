@@ -5,7 +5,7 @@ import { type Catboat, No, type Socket, type Told, type Who, type Write } from "
 import type { Rows } from "./in-write.ts";
 import { toSetUp } from "./needs.ts";
 import { of, type Soon, type Step } from "./step.ts";
-import { isLocalDocStore } from "./store.ts";
+import { isLocalDocStore, logged } from "./store.ts";
 
 /** How long a Preview is kept open, in minutes. */
 export const PREVIEW_MINUTES = 24 * 60;
@@ -178,7 +178,7 @@ export function previewing<T extends Trying>(store: PreviewStore<T>) {
       return yield* previewOf(ws, assembly, me);
     } catch (e) {
       if (e instanceof No) throw e;
-      console.error("opening a preview failed:", e);
+      logged("opening a preview failed:", e);
       throw new No("the preview couldn't be opened: try again", { cause: e });
     }
   }

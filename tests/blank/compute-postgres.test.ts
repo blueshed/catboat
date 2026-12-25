@@ -121,3 +121,34 @@ pgTest("the harbour and the headcount, on PostgreSQL, are set up in Needs and wo
     await stop();
   }
 });
+
+pgTest(
+  "a folder's `postgres/` files take the place of its own there, a stylesheet and what it imports too",
+  async () => {
+    const { blankPostgres } = await loadPg();
+    const { trialSql } = await trialRole();
+    const { s, server, writer, stop } = await blankPostgres(sql, {
+      port: 0,
+      root: "foo",
+      schema: fresh(),
+      trialSql,
+      store: folder(dir),
+    });
+    try {
+      const at = `${dir}-styled`;
+      for (const [name, css] of [
+        ["look.css", "b { color: red; }\n"],
+        ["postgres/look.css", `@import "./more.css";\nb { color: blue; }\n`],
+        ["postgres/more.css", "i { color: blue; }\n"],
+      ] as const)
+        await Bun.write(`${at}/${name}`, css);
+      await write(`http://localhost:${server.port}${writer}`, at);
+      expect((await s.readAsync(1, "assemblies"))[0]!.fields!.code).toEqual({
+        "look.css": "b { color: blue; }\n",
+        "more.css": "i { color: blue; }\n",
+      });
+    } finally {
+      await stop();
+    }
+  },
+);

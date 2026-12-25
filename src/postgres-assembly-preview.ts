@@ -8,8 +8,8 @@ import { isStill, keepSeen, mayJoin, previewing, previewRefuses, type Trying } f
 import { type Catboat, catboat, No, type Socket, type Told, type Who } from "./catboat.ts";
 import type { Rows } from "./in-write.ts";
 import type { Preview } from "./mcp.ts";
-import { fitPg } from "./postgres-assembly-sql.ts";
-import { type App, copyForTrial, runInTrial, tryLive } from "./postgres-assembly-trial.ts";
+import { type App, fitPg } from "./postgres-assembly-sql.ts";
+import { copyForTrial, runInTrial, tryLive } from "./postgres-assembly-trial.ts";
 import { attachComputePg } from "./postgres-compute.ts";
 import { attachUndoPg, previewCopies } from "./postgres-extras.ts";
 import { whoStill } from "./postgres-pass.ts";
@@ -17,6 +17,7 @@ import { qi, rowsPg } from "./postgres-sql.ts";
 import { openPostgresDocStore, type PostgresDocStore, reading } from "./postgres-store.ts";
 import { dropTrialSchema, makeTrialSchemaName } from "./postgres-trial.ts";
 import { soon } from "./step.ts";
+import { logged } from "./store.ts";
 import { undoOptionsOf } from "./undo.ts";
 
 /** Work begun that nobody waits for, but a server told to stop: what fails of it is said. */
@@ -30,7 +31,7 @@ export function doings() {
   }
   return {
     also,
-    begin: (what: string, work: Promise<unknown>) => void also(work).catch((e) => console.error(`${what} failed:`, e)),
+    begin: (what: string, work: Promise<unknown>) => void also(work).catch((e) => logged(`${what} failed:`, e)),
     async end() {
       while (all.size) await Promise.all(all);
     },

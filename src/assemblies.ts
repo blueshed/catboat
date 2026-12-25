@@ -38,7 +38,7 @@ import { approves, CODE_AT, heard, moduleRoutes } from "./assembly-serve.ts";
 import { approving, computes, findTwice, fit, forward, liveOn, makeLiveOn } from "./assembly-sql.ts";
 import { runTrial, runTrialStdin, type Task } from "./assembly-trial.ts";
 import { type Catboat, catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
-import { attachCompute, settle } from "./compute.ts";
+import { attachCompute } from "./compute.ts";
 import { heldPass, pass } from "./files.ts";
 import { type Rows, rowsIn } from "./in-write.ts";
 import type { Instructions, Preview } from "./mcp.ts";
@@ -47,7 +47,7 @@ import { has, migrations } from "./migrations.ts";
 import needs from "./needs.md" with { type: "text" };
 import { examples } from "./needs.ts";
 import { now } from "./step.ts";
-import type { SqliteDocStore } from "./store.ts";
+import { logged, type SqliteDocStore } from "./store.ts";
 import { attachUndo, undoOptionsOf } from "./undo.ts";
 
 // An app compiled to one file (`bun build --compile`) tries an assembly by running itself again, marked so: that process
@@ -115,18 +115,11 @@ function inOne(on: Database, work: () => void) {
   }
 }
 
-/** Run an assembly's migrations, and make the views and triggers again. */
-function make(remake: Remake, on: Database, assembly: Who) {
-  forward(on, assembly, () => again(remake, on));
-  // what its migrations changed of the cells is worked out in the same transaction, as a write's is
-  if (has(on, "catboat_cell_dirty")) settle(on);
-}
-
 /** An assembly made live on a copy of the store, as approving it would. */
 const apply = (remake: Remake, on: Database, assembly: Who) =>
   inOne(on, () => {
     makeLiveOn(on, assembly);
-    make(remake, on, assembly);
+    forward(on, assembly, () => again(remake, on));
   });
 
 /** Say who approves, to one who doesn't. The rule itself can't: an older `sqlite3` (3.46, say) doesn't open a store that
@@ -184,7 +177,7 @@ function previewsOf(s: Catboat, remake: Remake) {
     lasts: (at) => at.expiresAt > Date.now(),
     drop: (at) => at.on.close(),
     seen(at, me) {
-      keep(s, (on) => keepSeen(rowsIn(on), at, me)).catch((e) => console.error("recording preview seen failed:", e));
+      keep(s, (on) => keepSeen(rowsIn(on), at, me)).catch((e) => logged("recording preview seen failed:", e));
     },
     goes: () => !s.unavailable(),
   });
@@ -311,7 +304,7 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
         }
       } catch (e) {
         // nobody hears a timer's error: it is said, and the server goes on
-        console.error("trying an assembly, or telling what it did, failed:", e);
+        logged("trying an assembly, or telling what it did, failed:", e);
       } finally {
         busy = false;
       }
@@ -345,7 +338,7 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
         if (w.doc !== "assemblies" || w.kind !== "an-assembly" || !approves(w)) return run();
         const its = w.key!;
         const write = () => sayingWho(on, run);
-        inOne(on, () => void now(approving(rowsIn(on), its, write, () => make(remake, on, its))));
+        inOne(on, () => void now(approving(rowsIn(on), its, write, () => forward(on, its, () => again(remake, on)))));
       });
       let version = latest(s.db);
       s.store.watch((tables) => {

@@ -139,7 +139,15 @@ test("poll pattern UI creates a poll, adds choices, and casts a vote with live b
   part(tacos, "toggle").click();
   await until(() => part(tacos, "toggle").getAttribute("aria-pressed") === "true", "vote recorded");
   expect(part(tacos, "bar").style.inlineSize).toBe("100%");
-  expect(part(document.querySelector("#here > the-poll"), "votes").textContent).toBe("1 vote, yours among them");
+  const votes = () => part(document.querySelector("#here > the-poll"), "votes").textContent;
+  expect(votes()).toBe("1 vote, yours among them");
+  const ramen = document.querySelectorAll("#here > a-choice")[1]!;
+  part(ramen, "toggle").click();
+  await until(() => part(ramen, "toggle").getAttribute("aria-pressed") === "true", "vote moved");
+  expect([part(tacos, "toggle").getAttribute("aria-pressed"), votes()]).toEqual(["false", "1 vote, yours among them"]);
+  part(ramen, "toggle").click();
+  await until(() => part(ramen, "toggle").getAttribute("aria-pressed") === "false", "vote taken back");
+  expect(votes()).toBe("0 votes");
 });
 
 test("board pattern UI updates personal score and renders leaderboard places", async () => {

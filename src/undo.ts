@@ -146,8 +146,8 @@ function eachWay(named: Named, before: string | null, after: string | null) {
 
 /** What the store set beside a write (when a thing was changed, a count) is no one else's change: how a step that holds the
  * whole thing holds it now, its add or its remove, to tell whether it is as it was left. Nothing, if nothing was set. */
-function setBeside(before: string | null, after: string | null, named: Named) {
-  const [was, is, said] = [parseFields(before), parseFields(after), { ...named(before), ...named(after) }];
+function setBeside(doc: string, before: string | null, after: string | null, named: Named) {
+  const [was, is, said] = [saidOf(doc, before), saidOf(doc, after), { ...named(before), ...named(after) }];
   const set = Object.keys({ ...was, ...is }).filter((k) => !Object.hasOwn(said, k) && !deepEqual(was[k], is[k]));
   if (!set.length) return undefined;
   return (held: string | null) => {
@@ -234,7 +234,7 @@ function* settle(
   after: string | null,
   named: Named,
 ): Step<void> {
-  const asNow = setBeside(before, after, named);
+  const asNow = setBeside(thing.doc, before, after, named);
   if (!asNow) return;
   const held = yield* of(
     t.rows<UndoStep>(

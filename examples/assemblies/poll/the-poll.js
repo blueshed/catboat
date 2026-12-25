@@ -11,7 +11,7 @@ define(
       const n = this.number("votes") ?? 0;
       this.$("words").textContent = this.field("question");
       this.$("votes").textContent =
-        `${n} ${n === 1 ? "vote" : "votes"}${this.yes("voted") ? ", yours among them" : ""}`;
+        `${n} ${n === 1 ? "vote" : "votes"}${this.field("choice") ? ", yours among them" : ""}`;
     }
   },
 );

@@ -443,3 +443,70 @@ onBoth("a thing whose store counts its changes is undone and redone all the way,
   await w.rename(w.sam, "green tea", "tea", "a-tally");
   expect([await w.undo(1), await w.names()]).toEqual(["that can't be undone any more", "tea"]);
 });
+
+onBoth(
+  "a cell made with a value, then given one formula after another, is undone to nothing and done again",
+  async (w) => {
+    const seats = async () => {
+      const { json, formula } = (await w.s.readAsync(1, "cells")).find((t) => t.key === "seats")?.fields ?? {};
+      return [json, formula];
+    };
+    const write = (fields: object, key?: string) => w.s.writeAsync(1, { doc: "cells", kind: "a-cell", key, fields });
+    await write({ name: "seats", json: "2" });
+    await write({ formula: "3 + 1" }, "seats");
+    await write({ formula: "4 + 1" }, "seats");
+    const none = [undefined, undefined];
+    for (const was of [["4", "3 + 1"], ["2", null], none]) expect([await w.undo(1), await seats()]).toEqual(["", was]);
+    for (const is of [
+      ["2", null],
+      ["4", "3 + 1"],
+      ["5", "4 + 1"],
+    ])
+      expect([await w.redo(1), await seats()]).toEqual(["", is]);
+  },
+  true,
+  true,
+);
+
+onBoth(
+  "whatever a member and their agent write, undone it is all as it began, and done again as it ended",
+  async (w) => {
+    // the same writes each time
+    let seed = 7;
+    const one = <T>(of: T[]) => of[(seed = (seed * 48271) % 2147483647) % of.length]!;
+    /** What was entered: not when, nor what a formula gives, which are the store's to set. */
+    const entered = async () => ({
+      cells: (await w.s.readAsync(1, "cells"))
+        .filter((t) => t.kind === "a-cell")
+        .map(({ key, fields }) => [key, fields!.formula ?? fields!.json, fields!.shared])
+        .sort(),
+      notes: (await w.s.readAsync(1, "notes")).map((t) => `${t.kind} ${String(t.fields!.name)}`).sort(),
+    });
+    const write = async (who: Who) => {
+      const doc = one(["cells", "cells", "notes"]);
+      const things = (await w.s.readAsync(1, doc)).filter((t) => t.kind !== "the-cells");
+      const { key, kind } = one([...things, { key: undefined, kind: one(["a-note", "a-tally"]) }]);
+      const name = one(["p", "q", "r"]);
+      const cell = one<object>([
+        { json: one(["1", "2", "3"]) },
+        { formula: one(["1 + 1", "3 + 1", `{~/${name}} + 1`]) },
+        { shared: one<unknown>(["*", []]) },
+      ]);
+      const fields =
+        key != null && one([true, false, false]) ? null : doc === "notes" ? { name } : key ? cell : { name, ...cell };
+      // a name that is there already, or an edit that changes nothing, is refused
+      await w.s.writeAsync(who, { doc, kind: doc === "cells" ? "a-cell" : kind, key, fields }).catch(() => {});
+    };
+    const all = [await entered()];
+    // as many as are kept
+    while (all.length <= 50) {
+      await write(one([1, 1, 1, w.tide]));
+      const is = await entered();
+      if (!Bun.deepEquals(is, all.at(-1))) all.push(is);
+    }
+    for (const was of all.slice(0, -1).toReversed()) expect([await w.undo(1), await entered()]).toEqual(["", was]);
+    for (const is of all.slice(1)) expect([await w.redo(1), await entered()]).toEqual(["", is]);
+  },
+  true,
+  true,
+);

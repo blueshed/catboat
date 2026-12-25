@@ -177,7 +177,7 @@ test("the wind rising, fetched again: what was heard is kept, and drawn before n
   await until(() => /^M\S+ \S+ L/.test($("#chart .before").getAttribute("d") ?? ""), "the line heard");
 });
 
-test("the wind not heard again: the answer and why stay, said to be old, with no green flag, until it is", async () => {
+test("the wind not heard again: the page doesn't say we sail, and says what the last answer was, until it is", async () => {
   const again = () => {
     for (const run of [...due]) {
       due.delete(run);
@@ -190,17 +190,19 @@ test("the wind not heard again: the answer and why stay, said to be old, with no
   limit("30");
   s.write(2, { doc: "cells", kind: "a-cell", key: "harbour/max_wind", fields: { json: "30" } });
   await until(() => flag() === "flag go", "we sail");
-  const [answer, reason] = [says(), why()];
+  const reason = why();
+  const old = ["We can't say", `The last answer was to sail: ${reason}`, "flag none", ""];
   down = true;
   again();
   await until(() => !$("#late").hidden, "not heard");
   expect($("#late").textContent).toBe("Not up to date: sources/harbour-weather: api.open-meteo.com answered 500");
   expect($("#heard").textContent).toStartWith("From Open-Meteo, heard at ");
-  expect([says(), why(), flag(), $("#verdict").dataset.go]).toEqual([answer, reason, "flag none", ""]);
+  const shown = () => [says(), why(), flag(), $("#verdict").dataset.go];
+  expect(shown()).toEqual(old);
   down = false;
   again();
   await until(() => $("#late").hidden, "heard again");
-  expect([flag(), $("#verdict").dataset.go]).toEqual(["flag go", "true"]);
+  expect(shown()).toEqual(["We sail", reason, "flag go", "true"]);
   // nor for a formula of mine that can't be worked out, which keeps the answer it had
   const verdict = (formula: string) =>
     s.write(1, { doc: "cells", kind: "a-cell", key: "harbour/verdict", fields: { formula } });
@@ -209,7 +211,7 @@ test("the wind not heard again: the answer and why stay, said to be old, with no
     .get()!;
   verdict("({./wind}).bogus()");
   await until(() => !$("#late").hidden, "an error, said");
-  expect([says(), flag()]).toEqual([answer, "flag none"]);
+  expect(shown()).toEqual(old);
   // and what a formula says is all that is said: the page adds nothing of its own
   verdict("{ go: false, why: 'Wait for daylight.' }");
   await until(() => why() === "Wait for daylight.", "my own rule");

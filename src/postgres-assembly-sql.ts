@@ -3,6 +3,8 @@
 import type { SQL, TransactionSQL } from "bun";
 
 import { checkGuards, liveSql, runSteps, twice } from "./assembly-sql.ts";
+import { settlePg } from "./postgres-compute.ts";
+import type { PostgresRemake } from "./postgres-members.ts";
 import { ownPg, PG_SQL, qi, rowsPg } from "./postgres-sql.ts";
 import { remade } from "./sql.ts";
 import { soon } from "./step.ts";
@@ -69,9 +71,13 @@ export class StepError extends Error {
   }
 }
 
-/** Run an assembly's migrations, make the docs and rules again (`remake`), and see that what must hold does. All its SQL is
- * read first (`ownPg`), beside the schemas this database has. */
-export async function forwardPg(tx: TransactionSQL, assembly: number, remake: () => Promise<unknown>) {
+/** The app an assembly is made on: what makes its docs and rules, how its links are sealed, and whether it has compute. */
+export type App = { remake: PostgresRemake; secret: string; compute: boolean };
+
+/** Run an assembly's migrations, make the docs and rules again, and see that what must hold does; what they changed of the
+ * cells is worked out with them, as a write's is. It is done where `tx` is: the app's own schema, or a `copy` of it. All its
+ * SQL is read first (`ownPg`), beside the schemas this database has. */
+export async function forwardPg(tx: TransactionSQL, assembly: number, { remake, secret, compute }: App, copy?: string) {
   const files = (await tx`
     select name, code from catboat_assembly_code where assembly = ${assembly} and name like '%.sql' and code <> ''
   `) as { name: string; code: string }[];
@@ -87,8 +93,9 @@ export async function forwardPg(tx: TransactionSQL, assembly: number, remake: ()
       throw new StepError(name, e);
     });
   await soon(runSteps(rowsPg(tx), assembly, run));
-  await remake();
-  await soon(checkGuards(rowsPg(tx), "1"));
+  await remake(tx, copy);
+  await soon(checkGuards(rowsPg(tx), "1", assembly));
+  if (compute) await settlePg(tx, secret);
 }
 
 /** Words for a thing a doc says twice, differently, as anyone sees it; or nothing: as `findTwice` says it in a trial on SQLite. */

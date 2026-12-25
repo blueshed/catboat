@@ -380,7 +380,7 @@ pgTest("a pass is gone with its page, and one that can't be taken away is said",
     await sql.unsafe(`alter table "${schema}".catboat_pass rename to pass_gone`);
     q.ws.close();
     await until(() => error.mock.calls.length, "it is said");
-    expect(error).toHaveBeenCalledWith("taking away what a page left failed:", expect.any(Error));
+    expect(error).toHaveBeenCalledWith("taking away what a page left failed:", expect.any(String));
   } finally {
     error.mockRestore();
     await b.stop();

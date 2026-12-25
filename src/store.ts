@@ -219,6 +219,10 @@ export const isPassing = (e: unknown) => {
   return typeof errno === "string" ? /^(?:08|40|53|55|57|58)/.test(errno) : !!code?.startsWith("ERR_POSTGRES");
 };
 
+/** Say in the server's log what failed, why and where: never the error whole, as PostgreSQL's holds the row it refused, and
+ * a row may hold a link or a pass. */
+export const logged = (what: string, e: unknown) => console.error(what, (e as Error).stack);
+
 /** Why the store refused a write, in words fit to be read: the app's own (a trigger's `raise`, a named check), never
  * the store's, which name its tables. */
 export function refusal(e: unknown) {

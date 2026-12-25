@@ -8,7 +8,7 @@ select a.who, 'polls', 'a-poll', p.id, json_object('question', p.question,
 create view doc_poll (who, doc, kind, key, fields) as
 select a.who, 'poll/' || p.id, 'the-poll', p.id, json_object('question', p.question,
     'votes', (select count(*) from vote where poll = p.id),
-    'voted', exists (select 1 from vote where poll = p.id and member = a.member))
+    'choice', (select choice from vote where poll = p.id and member = a.member))
   from asks a join poll p
 union all
 select a.who, 'poll/' || c.poll, 'a-choice', c.id, json_object('text', c.text,
@@ -29,11 +29,11 @@ create trigger choice_added instead of insert on doc_poll when new.kind = 'a-cho
   select raise(abort, 'there is no such poll') where not exists (select 1 from poll where 'poll/' || id = new.doc);
   insert into choice (poll, text) select id, trim(new.fields ->> 'text') from poll where 'poll/' || id = new.doc;
 end;
--- my vote: a choice chosen is mine, and the one before isn't; chosen again, I have none
-create trigger choice_chosen instead of update on doc_poll when new.kind = 'a-choice' begin
-  insert into vote (poll, member, choice) select c.poll, a.member, c.id from choice c, asks a
-    where c.id = old.key and a.who = new.who and new.fields ->> 'mine'
-    on conflict (poll, member) do update set choice = excluded.choice where choice is not excluded.choice;
-  delete from vote where choice = old.key and not (new.fields ->> 'mine')
+-- my vote is the poll's, which holds one choice of its own, or none: undone, a vote that was moved goes back where it was
+create trigger vote_cast instead of update on doc_poll when new.kind = 'the-poll' begin
+  delete from vote where new.fields ->> 'choice' is null and poll = old.key
     and member = (select member from asks where who = new.who);
+  insert into vote (poll, member, choice) select c.poll, a.member, c.id from choice c, asks a
+    where c.id = new.fields ->> 'choice' and c.poll = old.key and a.who = new.who
+    on conflict (poll, member) do update set choice = excluded.choice where choice is not excluded.choice;
 end;

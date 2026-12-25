@@ -99,9 +99,9 @@ test("lists is written through the door in one call, and is on nobody's page unt
     "columns.css",
     "lists.css",
     "a-list.js",
-    "the-list.js",
-    "an-item.js",
     "a-share.js",
+    "an-item.js",
+    "the-list.js",
     "home-page.js",
   ]);
   // blank's avatar owns member & agent-link invitations, so neither form survives into Lists' home-page.js

@@ -1,7 +1,7 @@
 // A member, drawn: one row, for any app whose members are catboat's (`catboat/members`), in `catboat/the-members`
 // or in the app's own place for its members' doc. What an app's rows say of their own, it says on that doc, as the page's
 // attributes: `data-asks`, the question before one is removed (`{name}` is theirs), and `data-roles`, the fields shown by
-// name beside theirs where they say 1 (the café's `front kitchen`).
+// name beside theirs where they say 1 (`front kitchen`).
 import { AGENT, asks, define, drop, icon, PERSON, template, Thing } from "./thing.ts";
 
 const ASKS = "Remove {name}? Their link will open nothing, and those they invited pass to whoever invited them.";

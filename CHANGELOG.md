@@ -24,6 +24,8 @@ What is new:
 
 What changed, and may need something of you:
 
+- **Breaking: Lists, Northwind, Calendar and Japan start afresh.** A database 0.4.5 made for one of them stops the start with
+  `table … already exists`, and is left as it was: give the app a new file. The café's opens.
 - **Breaking:** `catboat/forward` is `catboat/migrations`: `const migrate = migrations(db)`, where it was
   `const step = forward(db)`. A store's record of what has run is kept as it was.
 - **An app is its migrations**: `app(db, { lists: migration })` runs each once, by its name, and leaves the views and triggers
@@ -63,8 +65,27 @@ What changed, and may need something of you:
 
 ### Each change
 
-- **What reviews 108 and 109 found is mended (514–517, 519–529).** The answer of both is no for undo, and for how an assembly is
-  tried, previewed and approved, so a release waits until both have been reviewed again (488).
+- **What reviews 110 and 111 found is changed (530–542).** For undo, for how an assembly is tried, previewed and approved, and
+  for the example assemblies, 110 answers yes and 111 no. A release waits until all three have been reviewed again (488, 513).
+  - **A cell given one formula after another is undone to nothing, and done again.** The last step was refused, as if someone
+    else had changed the cell (531; `src/undo.ts`).
+  - **A trial on SQLite works out the cells before it looks at what the docs say**, as an approval does and PostgreSQL did. An
+    assembly that made a doc say one thing twice, once the cells were worked out, passed and went live (532).
+  - **A migration that reads what the app's last change did reads its own**, in a trial, in Preview and as it is approved. In
+    Preview it read the change before (533).
+  - **The server's log says why something failed and where, and no row of the database.** PostgreSQL's error holds the row it
+    refused: of a Preview, the member's link and the Preview's pass (530; `logged`, `src/store.ts`).
+  - **Poll: a vote that was moved goes back where it was by Undo**, where it left no vote. My vote is the poll's `choice`, where
+    it was a choice's `mine` (536).
+  - **Harbour says "We can't say" where the last answer was to sail and the wind or the formula fails**, and what that answer
+    was. It still said "We sail" beside the warning (538).
+  - **Lists goes into Blank with every component in its folder**, where four were named by hand (537).
+  - **`blank:in` brings a stylesheet's import quoted either way**, leaves in one it can't bring, and on PostgreSQL uses the
+    folder's `postgres/` stylesheet (539, 540).
+  - Lists, Northwind, Calendar and Japan are said to start afresh, where they were said to open (534, 535). A Northwind made by a
+    commit since 0.4.5 keeps the rules it was made with: start that afresh too.
+- **What reviews 108 and 109 found is changed (514–517, 519–529).** For undo 108 answers yes and 109 no; for how an assembly is
+  tried, previewed and approved, both no. Undo and the migrations still had the faults above (531, 533).
   - **Undoing a formula puts back the value there was**, and Redo the formula. Where a formula had first given just what the
     cell held, Undo left what it gave by then, as a value nobody had entered. What a member entered of a cell is said once
     (`saidOf`, `src/undo.ts`).
@@ -381,8 +402,8 @@ What changed, and may need something of you:
   - **Blank's start is said once, in catboat (6; `examples/blank/start.ts`, `docs/create.md`, `blank.md`).** The template's
     was a copy that had fallen behind, and with `DATABASE_URL` set it began an empty SQLite file. `create.md` says the trial's
     role, Railway's reference variable, and that the move is run from a checkout of catboat.
-  - **The update is said to be one way (7)**, here, in the guide, and in the release's steps. Lists, the café, Northwind, Japan
-    and Calendar, which have no compute, were opened by 0.4.5, by this and by 0.4.5 again.
+  - **The update is said to be one way (7)**, here, in the guide, and in the release's steps. The café, which has no compute, was
+    opened by 0.4.5, by this and by 0.4.5 again.
   - **Unreleased begins with what someone on 0.4.5 needs (8)**, and says nothing of what went before it was released.
   - **The README and the guide say PostgreSQL and Undo (9)**, name the harbour and the headcount, and say who reviews.
   - **A credential given before there was a `LINK_KEY` is sealed by the first start that has one (10; `src/members.ts`,

@@ -5,7 +5,9 @@ import type { Database } from "bun:sqlite";
 
 import { every, type Fields } from "./attrs.ts";
 import { No, type Who } from "./catboat.ts";
+import { settle } from "./compute.ts";
 import { type Rows, rowsIn } from "./in-write.ts";
+import { has } from "./migrations.ts";
 import { plain, seals } from "./seal.ts";
 import { remade, statements, tokens } from "./sql.ts";
 import { viewIn } from "./sqlite.ts";
@@ -91,12 +93,15 @@ export function* liveSql(rows: Rows, read: (code: string, name: string) => strin
 
 /** Make an assembly the app's next version: each of its names goes in place of what is live by it, or is taken away where
  * it has no code, and where that stood is kept, for a revert to put it back. An approval does this, and so does each copy
- * an assembly is tried on, before its migrations are run: they read the same version on all of them. */
+ * an assembly is tried on, before its migrations are run: they read the same on all of them, but for who approves it, which
+ * a copy can't know. When it was approved is said already as an approval comes to this; on a copy it is now. */
 export function* makeLive(rows: Rows, assembly: Who): Step<void> {
   yield* of(
     rows(
-      `update catboat_assembly set version = (select coalesce(max(version), 0) + 1 from catboat_assembly) where id = $1`,
+      `update catboat_assembly set version = (select coalesce(max(version), 0) + 1 from catboat_assembly),
+         approved = coalesce(approved, $2) where id = $1`,
       assembly,
+      new Date().toISOString().replace(/\.\d+/, ""),
     ),
   );
   yield* of(
@@ -143,8 +148,9 @@ export function* runSteps(rows: Rows, assembly: Who, run: (file: File) => Soon<u
 }
 
 /** What must hold once an assembly is made live, tried or approved: the first member (`first`, as `docs` has them) still
- * sees who's in, the code, and each assembly waiting, so it can be put right. */
-export function* checkGuards(rows: Rows, first: Who): Step<void> {
+ * sees who's in, the code, and each assembly waiting, so it can be put right. This one is looked for as if it waited still,
+ * as there may be no other. */
+export function* checkGuards(rows: Rows, first: Who, assembly: Who): Step<void> {
   const seen = function* (doc: string): Step<number> {
     const [n] = yield* of(
       rows<{ n: number }>(`select cast(count(*) as integer) as n from docs where who = $1 and doc = $2`, first, doc),
@@ -152,8 +158,12 @@ export function* checkGuards(rows: Rows, first: Who): Step<void> {
     return n!.n;
   };
   for (const doc of ["members", "code"]) if (!(yield* seen(doc))) throw new No(`it takes ${doc} from the page`);
+  const [its] = yield* of(rows<{ approved: string }>(`select approved from catboat_assembly where id = $1`, assembly));
+  const date = `update catboat_assembly set approved = $2 where id = $1`;
+  yield* of(rows(date, assembly, null));
   const waiting = yield* of(rows(`select id from catboat_assembly where approved is null`));
   if ((yield* seen("assemblies")) !== waiting.length) throw new No("it takes assemblies from the page");
+  yield* of(rows(date, assembly, its!.approved));
 }
 
 /** What approving an assembly does, in order: the write that approves it (`run`), which its trigger may refuse; it is made
@@ -180,7 +190,7 @@ export const liveOn = (on: Database) => now(liveSql(rowsIn(on), (code, name) => 
 export const makeLiveOn = (on: Database, assembly: Who) => now(makeLive(rowsIn(on), assembly));
 
 /** Run an assembly's migrations, make the docs and rules again (`remake`), and see that what must hold does: that every row
- * points at one that is there, too. */
+ * points at one that is there, too. What they changed of the cells is worked out with them, as a write's is. */
 export function forward(on: Database, assembly: Who, remake: () => void) {
   now(
     runSteps(rowsIn(on), assembly, ({ name, code }) => {
@@ -194,7 +204,8 @@ export function forward(on: Database, assembly: Who, remake: () => void) {
   );
   remake();
   if (on.query(`pragma foreign_key_check`).get()) throw new No("it leaves a row pointing at one that isn't there");
-  now(checkGuards(rowsIn(on), 1));
+  now(checkGuards(rowsIn(on), 1, assembly));
+  if (has(on, "catboat_cell_dirty")) settle(on);
 }
 
 /** Words for a thing a doc says twice, differently (`twice`), as anyone sees it; or nothing. In a trial (`redact`), its

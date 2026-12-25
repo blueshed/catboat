@@ -20,7 +20,7 @@ import { check, FormulaError, type HostFunction, type Json, refs, run } from "./
 import { FencedError, isStoreGone } from "./snapshot.ts";
 import { type By, type Cells, sources, TIMERS, type Timers } from "./sources.ts";
 import { type Dialect, leaves } from "./sql.ts";
-import type { SqliteDocStore } from "./store.ts";
+import { logged, type SqliteDocStore } from "./store.ts";
 import { type Touched, touched } from "./touched.ts";
 
 const holdsAssemblies = (db: Database) => has(db, "catboat_assembly_live");
@@ -728,7 +728,7 @@ export function runSources(ground: Ground, { timers = TIMERS, net = NET }: Compu
       // a cell changed by the app's own SQL (`store.mutate`) is marked, and no write has worked it out
       if (db().query(`select 1 from catboat_cell_dirty limit 1`).get())
         mutate((on) => settle(on, true)).catch((e: unknown) => {
-          if (!isStoreGone(e)) console.error(e);
+          if (!isStoreGone(e)) logged("working out what the app's SQL changed failed:", e);
         });
       for (const see of [...seeing]) see();
     } catch (e) {
@@ -741,7 +741,7 @@ export function runSources(ground: Ground, { timers = TIMERS, net = NET }: Compu
         for (const hear of [...hearing]) hear();
       } catch (e) {
         if (isStoreGone(e)) return stop();
-        console.error("looking at the members' sources failed, to be tried again after the next write:", e);
+        logged("looking at the members' sources failed, to be tried again after the next write:", e);
       }
     });
   });

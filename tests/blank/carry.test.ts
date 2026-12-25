@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 import { folder } from "catboat/files";
 
-import { kept, out, places, read, write as carried } from "../../examples/assemblies/carry.ts";
+import { kept, out, places, read, stylesheets, write as carried } from "../../examples/assemblies/carry.ts";
 import { write } from "../../examples/assemblies/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
 import { until } from "../until.ts";
@@ -167,4 +167,18 @@ test("a store whose code was made with migrations isn't taken out: each ran once
     "its code was made with migrations (lists.migration.sql, aisles.migration.sql), each run once on the tables as they stood: it can't be carried as files",
   );
   expect(existsSync(into)).toBe(false);
+});
+
+test("a stylesheet brings those it imports from beside it, however they are quoted; an import that can't be brought stays", async () => {
+  const at = `${dir}-styled`;
+  const bold = "@import url(https://fonts.example/bold.css);\nb { font-weight: 800; }\n";
+  await Bun.write(join(at, "a", "one.css"), `@import 'catboat/page.css';\n@import '../two.css';\n${bold}`);
+  await Bun.write(join(at, "two.css"), `@import "./three.css";\ni { color: red; }\n`);
+  await Bun.write(join(at, "three.css"), "u { color: blue; }\n");
+  const sheets = await stylesheets(join(at, "a", "one.css"));
+  expect(Object.entries(sheets)).toEqual([
+    ["three.css", "u { color: blue; }\n"],
+    ["two.css", "i { color: red; }\n"],
+    ["one.css", bold],
+  ]);
 });

@@ -781,7 +781,7 @@ test("a trial that can't be kept says so, and the server goes on", async () => {
   const mutate = spyOn(s.store as SqliteDocStore, "mutate").mockRejectedValueOnce(full);
   s.write(1, assembly({ "z.css": "p {}" }));
   await until(() => error.mock.calls.length > 0, "what failed, said");
-  expect(error).toHaveBeenCalledWith("trying an assembly, or telling what it did, failed:", full);
+  expect(error).toHaveBeenCalledWith("trying an assembly, or telling what it did, failed:", full.stack);
   mutate.mockRestore();
   error.mockRestore();
   // the next change tries it again

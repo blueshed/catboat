@@ -75,11 +75,17 @@ export async function out(file: string, folder: string) {
   return Object.keys(code);
 }
 
+/** Where each file of a folder is that an assembly may hold, by its name. */
+async function named(folder: string): Promise<Record<string, string>> {
+  const names = (await readdir(folder)).filter((name) => CODE.test(name)).sort();
+  return Object.fromEntries(names.map((name) => [name, join(folder, name)]));
+}
+
 /** A folder's code, by name: each file an assembly may hold. */
 export async function read(folder: string): Promise<Record<string, string>> {
-  const names = (await readdir(folder)).filter((name) => CODE.test(name)).sort();
+  const files = Object.entries(await named(folder));
   return Object.fromEntries(
-    await Promise.all(names.map(async (n): Promise<[string, string]> => [n, await Bun.file(join(folder, n)).text()])),
+    await Promise.all(files.map(async ([n, path]): Promise<[string, string]> => [n, await Bun.file(path).text()])),
   );
 }
 
@@ -89,15 +95,19 @@ export async function places(folder: string): Promise<string[] | undefined> {
   return (await file.exists()) ? ((await file.json()) as string[]) : undefined;
 }
 
-/** A stylesheet as an assembly holds it, and before it those it imports from beside it (`@import "../../columns.css";`),
- * each by its own name, but for one the app has (`now`, what is live). What it imports from catboat, Blank's page has. */
+/** An import a stylesheet makes of one beside it (`@import "../../columns.css";`), or of catboat's. */
+const IMPORT = /^@import (["'])(\.{1,2}|catboat)(\/.+)\1;\n?/gm;
+
+/** A stylesheet as an assembly holds it, and before it those it imports from beside it, each by its own name, but for one
+ * the app has (`now`, what is live). What it imports from catboat, Blank's page has. */
 export async function stylesheets(path: string, now: Record<string, string> = {}): Promise<Record<string, string>> {
   const css = await Bun.file(path).text();
   const sheets: Record<string, string> = {};
-  for (const [, from] of css.matchAll(/^@import "(\.[^"]+)";$/gm))
-    for (const [name, shared] of Object.entries(await stylesheets(join(dirname(path), from!), now)))
-      if (!(name in now)) sheets[name] = shared;
-  return { ...sheets, [basename(path)]: css.replace(/^@import .*\n/gm, "") };
+  for (const [, , at, rest] of css.matchAll(IMPORT))
+    if (at !== "catboat")
+      for (const [name, shared] of Object.entries(await stylesheets(join(dirname(path), at! + rest!), now)))
+        if (!(name in now)) sheets[name] = shared;
+  return { ...sheets, [basename(path)]: css.replace(IMPORT, "") };
 }
 
 /** A folder's words for an agent, by the name each is told as (`harbour.md`'s is `harbour`). */
@@ -116,22 +126,21 @@ export async function write(door: string, folder: string, says?: string) {
   const now = await live(door);
   // only a door to an app on PostgreSQL has instructions for it
   const postgres = !(await call(door, "read_instructions", { name: "postgres" })).isError;
-  const files = await read(folder);
-  if (postgres && existsSync(join(folder, "postgres"))) Object.assign(files, await read(join(folder, "postgres")));
-
-  const sheets: Record<string, string> = {};
-  for (const name of Object.keys(files).filter((name) => name.endsWith(".css")))
-    Object.assign(sheets, await stylesheets(join(folder, name), now));
+  const files = await named(folder);
+  if (postgres && existsSync(join(folder, "postgres"))) Object.assign(files, await named(join(folder, "postgres")));
+  const code: Record<string, string> = {};
+  for (const [name, path] of Object.entries(files))
+    Object.assign(code, name.endsWith(".css") ? await stylesheets(path, now) : { [name]: await Bun.file(path).text() });
 
   const told = await words(folder);
   const instructions = told.reduce(
     (sql, [name, text]) => mergeInstructions(sql, name, text, postgres ? "jsonb_build_object" : "json_object"),
-    files["instructions.sql"] ?? now["instructions.sql"] ?? "",
+    code["instructions.sql"] ?? now["instructions.sql"] ?? "",
   );
   return propose(door, {
     says: says ?? /^.+?[.!?](?=\s|$)/s.exec(told[0]?.[1] ?? "")?.[0] ?? `${folder}, from files`,
-    code: { ...files, ...sheets, ...(told.length ? { "instructions.sql": instructions } : {}) },
+    code: { ...code, ...(told.length ? { "instructions.sql": instructions } : {}) },
     // what a stylesheet imports stands before it
-    places: [...Object.keys(sheets).filter((name) => !(name in files)), ...((await places(folder)) ?? [])],
+    places: [...Object.keys(code).filter((name) => !(name in files)), ...((await places(folder)) ?? [])],
   });
 }

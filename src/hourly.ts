@@ -1,4 +1,5 @@
 import type { Catboat } from "./catboat.ts";
+import { logged } from "./store.ts";
 
 const HOUR = 60 * 60_000;
 
@@ -10,7 +11,7 @@ export function hourly(s: Catboat, what: string, work: () => Promise<unknown>) {
     if (s.unavailable()) return;
     underWay = work().catch((e) => {
       // a store another server has taken over is that server's to see to
-      if (!s.unavailable()) console.error(`${what} failed, to be tried again:`, e);
+      if (!s.unavailable()) logged(`${what} failed, to be tried again:`, e);
     });
   };
   go();

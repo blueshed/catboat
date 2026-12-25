@@ -111,8 +111,8 @@ define(
         const limits = read("limits") ?? {};
         const cautious = read("cautious");
         const wind = read("wind");
-        // a cell that can't be worked out, or reads one that isn't up to date, says why and keeps the answer it had. That
-        // is shown, and said to be old, and no green flag flies for it. With no wind yet, its source says why
+        // a cell that can't be worked out, or reads one that isn't up to date, says why and keeps the answer it had. Where
+        // that was to sail, the page no longer says so. With no wind yet, its source says why
         const answer = cell("harbour/verdict");
         const late = answer?.error ?? answer?.trouble ?? cell("sources/harbour-weather")?.error;
         const go = typeof verdict?.go === "boolean" ? verdict.go : null;
@@ -120,14 +120,17 @@ define(
         $("scene").show({ wind, gusts: read("gusts"), from: read("from"), day: read("day"), go: flag, crew });
         $("verdict").dataset.go = flag === null ? "" : String(flag);
         $("says").textContent =
-          go === true
+          flag === true
             ? "We sail"
-            : go === false
+            : flag === false
               ? "Stay ashore"
-              : unset && !answer
-                ? "Not set up yet"
-                : "Listening for the wind…";
-        $("why").textContent = verdict?.why ?? "";
+              : go
+                ? "We can't say"
+                : unset && !answer
+                  ? "Not set up yet"
+                  : "Listening for the wind…";
+        const why = verdict?.why ?? "";
+        $("why").textContent = late && go ? `The last answer was to sail: ${why}` : why;
         $("late").hidden = !late;
         $("late").textContent = late ? `Not up to date: ${late}` : "";
         // the weather I read from another member's was heard when theirs was: a formula keeps no time, their cell does

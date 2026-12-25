@@ -95,9 +95,10 @@ test("poll: a vote each, moved by choosing another, none by choosing it again; o
   // a poll named that isn't there is said so, in words
   expect(as(1, "poll/999", "a-choice", { text: "Pizza" })).toBe("there is no such poll");
   expect(as(1, "poll/1foo", "a-choice", { text: "Pizza" })).toBe("there is no such poll");
-  expect(as(1, "poll/1", "a-choice", { mine: 1 }, 1)).toBe("");
-  expect(as(sam, "poll/1", "a-choice", { mine: 1 }, 1)).toBe("");
-  expect(as(sam, "poll/1", "a-choice", { mine: 1 }, 2)).toBe("");
+  const vote = (who: number, choice: number | null) => as(who, "poll/1", "the-poll", { choice }, 1);
+  expect(vote(1, 1)).toBe("");
+  expect(vote(sam, 1)).toBe("");
+  expect(vote(sam, 2)).toBe("");
   const votes = () => read(1, "poll/1", "a-choice").map((c) => [c.fields!.text, c.fields!.votes, c.fields!.mine]);
   expect(votes()).toEqual([
     ["Curry", 1, 1],
@@ -105,12 +106,18 @@ test("poll: a vote each, moved by choosing another, none by choosing it again; o
   ]);
   // each choice says the votes in all, so its bar is drawn again when another choice is voted for
   expect(read(1, "poll/1", "a-choice").map((c) => c.fields!.of)).toEqual([2, 2]);
-  expect(read(sam, "poll/1", "the-poll")[0]!.fields).toMatchObject({ votes: 2, voted: 1 });
-  expect(as(1, "poll/1", "a-choice", { mine: 0 }, 1)).toBe("");
+  expect(read(sam, "poll/1", "the-poll")[0]!.fields).toMatchObject({ votes: 2, choice: 2 });
+  expect(vote(1, null)).toBe("");
   expect(votes()).toEqual([
     ["Curry", 0, 0],
     ["Noodles", 1, 0],
   ]);
+  // each step taken back is the vote as it was before it: none, the one moved from, and none again; and so on again
+  const step = (step: string) => {
+    expect(as(sam, "undo", "the-undo", { step })).toBe("");
+    return read(sam, "poll/1", "the-poll")[0]!.fields!.choice;
+  };
+  expect(["undo", "undo", "redo", "redo"].map(step)).toEqual([1, null, 1, 2]);
   expect(as(sam, "polls", "a-poll", null, 1)).toBe("only who asked a poll takes it away");
   expect(as(1, "polls", "a-poll", null, 1)).toBe("");
   expect(s.read(sam, "polls")).toEqual([]);

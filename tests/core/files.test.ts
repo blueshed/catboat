@@ -433,7 +433,7 @@ test("a file that can't be swept is said, and tried again in an hour: the others
   };
   files(catboat(db), store as never, { after: 0 });
   await until(() => !db.query(`select 1 from catboat_file where name = ?`).get(other));
-  expect(error).toHaveBeenCalledWith(`sweeping ${name} failed, to be tried again:`, expect.any(Error));
+  expect(error).toHaveBeenCalledWith(`sweeping ${name} failed, to be tried again:`, expect.any(String));
   expect(db.query(`select 1 from catboat_file where name = ?`).get(name)).not.toBeNull();
   db.run(`delete from catboat_file where name = ?`, [name]);
 
@@ -445,7 +445,7 @@ test("a file that can't be swept is said, and tried again in an hour: the others
   broken.run(`alter table catboat_file rename column unheld to lost`);
   files(lost, store as never, { after: 0 });
   await until(() => error.mock.calls.length > 1);
-  expect(error).toHaveBeenLastCalledWith("sweeping the files failed, to be tried again:", expect.any(Error));
+  expect(error).toHaveBeenLastCalledWith("sweeping the files failed, to be tried again:", expect.any(String));
   error.mockRestore();
 });
 

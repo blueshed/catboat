@@ -173,7 +173,7 @@ pgTest("a sweep that can't begin is said, and the server goes on", async () => {
   const app = await postgresApp(none, NOTES, { schema: fresh(), root: ROOT, files: { store: shelf().store } });
   try {
     await until(() => error.mock.calls.length, "it is said");
-    expect(error).toHaveBeenCalledWith("sweeping the files failed, to be tried again:", expect.any(Error));
+    expect(error).toHaveBeenCalledWith("sweeping the files failed, to be tried again:", expect.any(String));
     expect(await said(app.s.writeAsync(1, note("tea")))).toBe("");
   } finally {
     error.mockRestore();

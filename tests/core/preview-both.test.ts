@@ -30,14 +30,15 @@ async function growing(s: Catboat, routes: object, preview: Preview, json: "json
   const drafts = () => s.readAsync(1, "assemblies");
   const write = (fields: object, key?: string | number) =>
     s.writeAsync(1, { doc: "assemblies", kind: "an-assembly", key, fields });
-  /** Write an assembly, or one again, and wait for its trial: its key, and what the trial said. */
-  const draft = async (code: Record<string, string>, key?: number) => {
-    await write({ says: "a draft", code }, key);
+  /** Write an assembly, or one again, and wait for its trial: its key, and what the trial said. What it says it does is the
+   * names of its files. */
+  const draft = async (code: Record<string, string>, key?: number, fails = 0) => {
+    await write({ says: Object.keys(code).join(", "), code }, key);
     const it = await until(async () => {
       const last = (await drafts()).at(-1);
       return last?.fields?.tested != null && last;
     }, "the draft is tried");
-    expect(it.fields!.fails).toBe(0);
+    expect(it.fields!.fails).toBe(fails);
     return { key: Number(it.key), tested: String(it.fields!.tested).split("\n")[0]! };
   };
   return {
@@ -67,8 +68,8 @@ async function growing(s: Catboat, routes: object, preview: Preview, json: "json
       return `agent/${(await s.readAsync(1, "members")).find((t) => t.fields?.name === "Tide")!.key}`;
     },
     /** A doc of one thing, its fields as SQL has them. */
-    says: (doc: string, fields: string) => `create view doc_${doc} (who, doc, kind, key, fields) as
-      select a.who, '${doc}', 'a-thing', 1, ${json}(${fields}) from asks a;`,
+    says: (doc: string, fields: string, more = "") => `create view doc_${doc} (who, doc, kind, key, fields) as
+      select a.who, '${doc}', 'a-thing', 1, ${json}(${fields}) from asks a ${more};`,
     stop: async () => {
       ws.close();
       await server.stop(true);
@@ -77,12 +78,12 @@ async function growing(s: Catboat, routes: object, preview: Preview, json: "json
 }
 type Growing = Awaited<ReturnType<typeof growing>>;
 
-const onSqlite = async (walk: (g: Growing) => Promise<void>) => {
-  const { a, s, routes } = makeAssemblyStore();
+const onSqlite = async (walk: (g: Growing) => Promise<void>, compute = false) => {
+  const { a, s, routes } = makeAssemblyStore("", compute);
   const g = await growing(s, { ...routes, ...files(s, kept()) }, a.preview, "json_object");
   await walk(g).finally(g.stop);
 };
-const inPostgres = async (walk: (g: Growing, schema: string, role: string) => Promise<void>) => {
+const inPostgres = async (walk: (g: Growing, schema: string, role: string) => Promise<void>, compute = false) => {
   const { postgresApp, postgresAssemblies } = await loadPg();
   const schema = fresh();
   const { role, trialSql } = await trialRole();
@@ -92,8 +93,9 @@ const inPostgres = async (walk: (g: Growing, schema: string, role: string) => Pr
     root: ROOT,
     secret: "",
     files: { store: kept() },
+    compute,
   });
-  const g = await growing(s, a.serve(s, store, remake), a.preview, "jsonb_build_object");
+  const g = await growing(s, a.serve(s, store, remake, compute), a.preview, "jsonb_build_object");
   try {
     await walk(g, schema, role);
   } finally {
@@ -101,22 +103,23 @@ const inPostgres = async (walk: (g: Growing, schema: string, role: string) => Pr
     await stop();
   }
 };
-function onBoth(name: string, walk: (g: Growing) => Promise<void>) {
-  test(`${name}, on SQLite`, () => onSqlite(walk));
-  pgTest(`${name}, on PostgreSQL`, () => inPostgres(walk));
+function onBoth(name: string, walk: (g: Growing) => Promise<void>, compute = false) {
+  test(`${name}, on SQLite`, () => onSqlite(walk, compute));
+  pgTest(`${name}, on PostgreSQL`, () => inPostgres(walk, compute));
 }
 
 onBoth(
-  "a migration makes in Preview what it makes as it is approved: the app's version is the one it brings",
+  "a migration makes in Preview what it makes as it is approved: the app's version, and what it is said to do, are its own",
   async (g) => {
     const first = await g.draft({ "a.css": "p { color: red }" });
     await g.approve(first.key, 0);
     const { key } = await g.draft({
-      "saw.migration.sql": `create table saw (version integer, names integer);
-      insert into saw select max(version), (select count(*) from catboat_assembly_live) from catboat_assembly;`,
-      "saw.sql": g.says("saw", `'version', (select version from saw), 'names', (select names from saw)`),
+      "saw.migration.sql": `create table saw (version integer, names integer, says text);
+      insert into saw select max(version), (select count(*) from catboat_assembly_live),
+        (select distinct fields ->> 'says' from doc_code where kind = 'a-change') from catboat_assembly;`,
+      "saw.sql": g.says("saw", ["version", "names", "says"].map((of) => `'${of}', (select ${of} from saw)`).join()),
     });
-    const saw = { version: 2, names: 2 };
+    const saw = { version: 2, names: 2, says: "saw.migration.sql, saw.sql" };
     expect((await g.open(key, "saw")).things![0]!.fields).toEqual(saw);
     await g.approve(key, 1);
     expect((await g.s.readAsync(1, "saw"))[0]!.fields).toEqual(saw);
@@ -129,6 +132,31 @@ onBoth("a trial says of a table's rows what it counts, not that none is lost", a
   const swaps = await g.draft({ "swap.migration.sql": `delete from one; insert into one values (2);` });
   expect(swaps.tested).toBe("It runs on a copy of the store, and a start after it. No table has fewer rows.");
 });
+
+onBoth(
+  "a trial works out what a migration changes of the cells before it looks at what the docs say, as an approval does",
+  async (g) => {
+    for (const fields of [
+      { name: "x", json: "1" },
+      { name: "y", formula: "{~/x} + 1" },
+    ])
+      await g.s.writeAsync(1, { doc: "cells", kind: "a-cell", fields });
+    // one thing, said twice over once `y` is 3
+    const twice = g.says(
+      "twice",
+      "'n', t.n",
+      `cross join (select 1 as n union all select 2) t
+        where t.n = 1 or exists (select 1 from catboat_cell where path = 'y' and value = '3')`,
+    );
+    const { tested } = await g.draft(
+      { "x.migration.sql": `update catboat_cell set value = '2' where path = 'x';`, "twice.sql": twice },
+      undefined,
+      1,
+    );
+    expect(tested).toBe("It fails on a copy of the store: a-thing is said twice in a doc of doc_twice, differently");
+  },
+  true,
+);
 
 onBoth("nothing opens by a Preview once its draft is written again, or another is approved", async (g) => {
   const agent = await g.agent();
@@ -168,7 +196,12 @@ pgTest("a Preview the database won't keep is refused in catboat's words, and its
     const logged = spyOn(console, "error").mockImplementation(() => {});
     try {
       expect((await g.open(key, "members")).no).toBe("the preview couldn't be opened: try again");
-      expect(String(logged.mock.calls[0])).toContain("opening a preview failed:");
+      // as the console prints it
+      const said = Bun.inspect(logged.mock.calls);
+      expect(said).toContain("opening a preview failed:");
+      // why, and not the row the database refused, which holds the member's link
+      expect(said).toContain("violates check constraint");
+      expect(said).not.toContain(ROOT);
     } finally {
       logged.mockRestore();
     }

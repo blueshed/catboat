@@ -19,13 +19,13 @@ import type { Instructions, Preview } from "./mcp.ts";
 import { doings, previewingPg, type Serving } from "./postgres-assembly-preview.ts";
 import { fitPg, forwardPg, liveSqlPg, StepError } from "./postgres-assembly-sql.ts";
 import { testAssemblyPg } from "./postgres-assembly-trial.ts";
-import { settlePg } from "./postgres-compute.ts";
 import type { PostgresRemake } from "./postgres-members.ts";
 import { issuePgPass, verifyPgPass } from "./postgres-pass.ts";
 import { checkIdent, rowsPg } from "./postgres-sql.ts";
 import { type PostgresDocStore, reading } from "./postgres-store.ts";
 import { sweepTrialSchemas } from "./postgres-trial.ts";
 import { soon } from "./step.ts";
+import { logged } from "./store.ts";
 
 /** A store made before an assembly said what it needs holds its code to names that can't say it: it is held to those that
  * can. */
@@ -111,7 +111,7 @@ function testingPg({ sql, trialSql, store, app, timeout, goes }: Serving) {
       try {
         while (goes() && (await next()));
       } catch (e) {
-        console.error("trying an assembly, or telling what it did, failed:", e);
+        logged("trying an assembly, or telling what it did, failed:", e);
       }
     }
     busy = false;
@@ -167,14 +167,12 @@ export function postgresAssemblies(
           // what its trial ran on a copy, so given a time to end too: pages wait behind it to write
           await tx.unsafe(`set local statement_timeout = ${4 * timeout}`);
           await tx
-            .savepoint((sp) => forwardPg(sp, key, () => remake(sp)))
+            .savepoint((sp) => forwardPg(sp, key, app))
             .catch(async (e: unknown) => {
               if (e instanceof No) throw e;
               const words = await fitPg(tx, store.schema, e);
               throw new No(e instanceof StepError ? words : `its SQL: ${words}`, { cause: e });
             });
-          // what its migrations changed of the cells is worked out in the same transaction, as a write's is
-          if (compute) await settlePg(tx, secret);
         };
         await tx.unsafe(`set local lock_timeout = '10s'`);
         if (!(await soon(approving(rowsPg(tx), key, run, make)))) return;

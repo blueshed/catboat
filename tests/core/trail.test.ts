@@ -323,7 +323,7 @@ test("a sweep that finds the store locked says so, and is tried again in an hour
     await until(() => logged.mock.calls.length, "it is said");
     expect(logged.mock.calls[0]).toEqual([
       "sweeping the trail failed, to be tried again:",
-      expect.objectContaining({ message: "database is locked" }),
+      expect.stringContaining("database is locked"),
     ]);
     expect(rows()).toBe(2);
     other.run("rollback");

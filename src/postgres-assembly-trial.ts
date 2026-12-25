@@ -5,17 +5,11 @@ import type { SQL, TransactionSQL } from "bun";
 import { makeLive } from "./assembly-sql.ts";
 import { changedViews, failed, type Holds, type Outcome, ran, runTrial, type Scripts } from "./assembly-trial.ts";
 import { No, type Who } from "./catboat.ts";
-import { findTwicePg, fitPg, forwardPg } from "./postgres-assembly-sql.ts";
-import { settlePg } from "./postgres-compute.ts";
-import type { PostgresRemake } from "./postgres-members.ts";
+import { type App, findTwicePg, fitPg, forwardPg } from "./postgres-assembly-sql.ts";
 import { qi, rowsPg } from "./postgres-sql.ts";
 import { openPostgresDocStore, reading, settings } from "./postgres-store.ts";
 import { cloneTrialSchema, dropTrialSchema, makeTrialSchemaName } from "./postgres-trial.ts";
 import { soon } from "./step.ts";
-
-/** The app as a trial or a Preview has it: what makes its docs and rules, how its links are sealed, and whether it has
- * compute. */
-export type App = { remake: PostgresRemake; secret: string; compute: boolean };
 
 /** What a trial's schema holds that its words are about. */
 async function holdsPg(tx: TransactionSQL, schema: string): Promise<Holds> {
@@ -87,11 +81,10 @@ async function verifyTrialSql(sql: SQL, trialSql: SQL, fromSchema: string): Prom
 }
 
 /** Make an assembly live in a trial's schema, as approving it would. */
-export async function tryLive(tx: TransactionSQL, schema: string, { remake, secret, compute }: App, assembly: Who) {
+export async function tryLive(tx: TransactionSQL, schema: string, app: App, assembly: Who) {
   const id = Number(assembly);
   await soon(makeLive(rowsPg(tx), id));
-  await forwardPg(tx, id, () => remake(tx, schema));
-  if (compute) await settlePg(tx, secret);
+  await forwardPg(tx, id, app, schema);
 }
 
 /** Run a transaction in a trial's schema, each statement given `timeoutMs`, on one reserved connection, and release any

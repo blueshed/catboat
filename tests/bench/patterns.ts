@@ -202,7 +202,7 @@ const poll: Pattern = {
   writes: [
     {
       name: "change my vote",
-      by: (_, __, i) => [1, { doc: "poll/1", kind: "a-choice", key: (i % 2) + 1, fields: { mine: 1 } }],
+      by: (_, __, i) => [1, { doc: "poll/1", kind: "the-poll", key: 1, fields: { choice: (i % 2) + 1 } }],
     },
   ],
 };

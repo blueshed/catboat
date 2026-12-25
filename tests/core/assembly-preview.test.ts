@@ -46,7 +46,7 @@ test("a Preview the store fails at is refused in catboat's words, and what faile
   const logged = spyOn(console, "error").mockImplementation(() => {});
   try {
     await soon(trial(ws as never, { try: 1, open: "lists" }, 1));
-    expect(logged.mock.calls).toEqual([["opening a preview failed:", failed]]);
+    expect(logged.mock.calls).toEqual([["opening a preview failed:", failed.stack]]);
   } finally {
     logged.mockRestore();
   }
