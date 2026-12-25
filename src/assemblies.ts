@@ -35,7 +35,7 @@ import {
   type Trying,
 } from "./assembly-preview.ts";
 import { approves, CODE_AT, heard, moduleRoutes } from "./assembly-serve.ts";
-import { approving, computes, findTwice, fit, forward, liveOn, makeLiveOn } from "./assembly-sql.ts";
+import { approving, computes, findTwice, fit, forward, liveOn, makeCopyLive } from "./assembly-sql.ts";
 import { runTrial, runTrialStdin, type Task } from "./assembly-trial.ts";
 import { type Catboat, catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
 import { attachCompute } from "./compute.ts";
@@ -118,7 +118,7 @@ function inOne(on: Database, work: () => void) {
 /** An assembly made live on a copy of the store, as approving it would. */
 const apply = (remake: Remake, on: Database, assembly: Who) =>
   inOne(on, () => {
-    makeLiveOn(on, assembly);
+    now(makeCopyLive(rowsIn(on), assembly));
     forward(on, assembly, () => again(remake, on));
   });
 

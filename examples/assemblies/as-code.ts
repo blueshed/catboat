@@ -24,12 +24,15 @@ function ifNew(text: string) {
   return first?.value === "create" && kind ? `${text.slice(0, kind.to)} if not exists${text.slice(kind.to)}` : text;
 }
 
+/** The name an assembly gives a script of the app's (`components/a-list.ts`): `a-list.js`, as it has no folders. */
+export const moduleName = (path: string) => path.slice(path.lastIndexOf("/") + 1).replace(/\.ts$/, ".js");
+
 /** A script as an assembly holds it: its types gone, and what it imports of the app's own (`./components/a-list.ts`, or
  * `../../week-and-month.ts`, which another example shares) by the name it has there (`./a-list.js`). */
 export const module = (ts: string) =>
   new Bun.Transpiler({ loader: "ts" })
     .transformSync(ts)
-    .replace(/(["'])\.{1,2}\/(?:(?:\.\.|components)\/)*([a-z-]+)\.ts\1/g, `"./$2.js"`)
+    .replace(/(["'])(\.{1,2}\/[^"'\n]+\.ts)\1/g, (_, _quote, path: string) => `"./${moduleName(path)}"`)
     .trim();
 
 /** What a page holds that its web component draws: its `nav` and its `main`, whole. Blank's page has its own head and

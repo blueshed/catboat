@@ -2,7 +2,7 @@
 // approving it would, and what that did is said in the same words as on SQLite (`src/assembly-trial.ts`).
 import type { SQL, TransactionSQL } from "bun";
 
-import { makeLive } from "./assembly-sql.ts";
+import { checkNext, makeCopyLive } from "./assembly-sql.ts";
 import { changedViews, failed, type Holds, type Outcome, ran, runTrial, type Scripts } from "./assembly-trial.ts";
 import { No, type Who } from "./catboat.ts";
 import { type App, findTwicePg, fitPg, forwardPg } from "./postgres-assembly-sql.ts";
@@ -83,7 +83,7 @@ async function verifyTrialSql(sql: SQL, trialSql: SQL, fromSchema: string): Prom
 /** Make an assembly live in a trial's schema, as approving it would. */
 export async function tryLive(tx: TransactionSQL, schema: string, app: App, assembly: Who) {
   const id = Number(assembly);
-  await soon(makeLive(rowsPg(tx), id));
+  await soon(makeCopyLive(rowsPg(tx), id));
   await forwardPg(tx, id, app, schema);
 }
 
@@ -196,6 +196,7 @@ export async function testAssemblyPg(
         await store.close();
       }
     }
+    await inTrial((tx) => soon(checkNext(rowsPg(tx), "1", Number(assembly))));
     return ran(before, after, read.words, asked);
   } catch (e) {
     return failed(await fitPg(trialSql ?? sql, trialSchema, e));

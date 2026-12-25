@@ -1,5 +1,6 @@
 // A Preview answers the same on SQLite and on PostgreSQL: a migration reads in it what it reads as it is approved, and
-// nothing opens by it once what it tried is no longer so. Without `POSTGRES_URL` it runs on SQLite alone.
+// nothing opens by it once what it tried is no longer so. So do a trial, and an approval, which an app's own rules hear
+// once. Without `POSTGRES_URL` it runs on SQLite alone.
 import { expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -70,6 +71,13 @@ async function growing(s: Catboat, routes: object, preview: Preview, json: "json
     /** A doc of one thing, its fields as SQL has them. */
     says: (doc: string, fields: string, more = "") => `create view doc_${doc} (who, doc, kind, key, fields) as
       select a.who, '${doc}', 'a-thing', 1, ${json}(${fields}) from asks a ${more};`,
+    /** A rule of the app's own that runs `then` as an assembly's approval is written, whatever it was before. */
+    onApproval: (then: string) =>
+      json === "json_object"
+        ? `create trigger on_approval after update of approved on catboat_assembly begin ${then}; end;`
+        : `create or replace function on_approval() returns trigger language plpgsql as $$ begin ${then}; return new; end $$;
+          create trigger on_approval after update of approved on catboat_assembly
+            for each row execute function on_approval();`,
     stop: async () => {
       ws.close();
       await server.stop(true);
@@ -125,6 +133,33 @@ onBoth(
     expect((await g.s.readAsync(1, "saw"))[0]!.fields).toEqual(saw);
   },
 );
+
+onBoth("an app's own rule hears each approval once, and a trial of the next hears no more", async (g) => {
+  const log = await g.draft({
+    // a second word of one approval is refused, in a trial or as it is approved
+    "log.migration.sql": `create table approval (assembly integer primary key);`,
+    "log.sql": `${g.onApproval("insert into approval values (new.id)")}
+      ${g.says("log", "'approvals', (select count(*) from approval)")}`,
+  });
+  await g.approve(log.key, 0);
+  const approvals = async () => (await g.s.readAsync(1, "log"))[0]!.fields!.approvals;
+  // the rule is made by the first approval, so it hears those after
+  expect(await approvals()).toBe(0);
+  for (const [i, color] of ["red", "blue"].entries()) {
+    const { key } = await g.draft({ "a.css": `p { color: ${color} }` });
+    await g.approve(key, i + 1);
+    expect(await approvals()).toBe(i + 1);
+  }
+});
+
+onBoth("an assembly that would hide the next one waiting fails its trial, where no other waits", async (g) => {
+  const { tested } = await g.draft(
+    { "hide.sql": `drop view if exists doc_assemblies; ${g.says("assemblies", "'n', 1", "where 1 = 0")}` },
+    undefined,
+    1,
+  );
+  expect(tested).toBe("It fails on a copy of the store: it takes assemblies from the page");
+});
 
 onBoth("a trial says of a table's rows what it counts, not that none is lost", async (g) => {
   const first = await g.draft({ "one.migration.sql": `create table one (n integer); insert into one values (1);` });

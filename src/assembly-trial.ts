@@ -4,14 +4,16 @@ import { deserialize, serialize } from "bun:jsc";
 import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 
-import { computes, findTwice, fit, forward, liveOn, makeLiveOn } from "./assembly-sql.ts";
+import { checkNext, computes, findTwice, fit, forward, liveOn, makeCopyLive } from "./assembly-sql.ts";
 import { BROWSER_SOURCES, PUBLIC_MODULES } from "./browser-modules.ts";
 import { No, type Who } from "./catboat.ts";
+import { rowsIn } from "./in-write.ts";
 import { docs, dropViews, enforceEncrypted } from "./members.ts";
 import { heldNeeds, workedOut } from "./needs.ts";
 import { COMPUTE_MODULES } from "./public-modules.ts";
 import { checkLink, plain, seals } from "./seal.ts";
 import { columns } from "./sql.ts";
+import { now } from "./step.ts";
 import { health } from "./touched.ts";
 
 /** A copy of the store, and the draft to try there: `parts` make its docs and rules again, with `mark` where the SQL
@@ -301,7 +303,7 @@ export async function runTrialInMemory(task: Task): Promise<Outcome> {
     );
   try {
     const was = live();
-    makeLiveOn(on, assembly);
+    now(makeCopyLive(rowsIn(on), assembly));
     const { fault, untried } = await brings({ live: was, next: live(), compute: computes(on) });
     if (fault) return failed(fault);
     seals(on, seal);
@@ -315,7 +317,9 @@ export async function runTrialInMemory(task: Task): Promise<Outcome> {
     if (thing) return failed(thing);
     const after = holds(on);
     const changed = changedViews(before, after);
-    return ran(before, after, untried, changed.size ? health(on, changed) : "");
+    const asked = changed.size ? health(on, changed) : "";
+    now(checkNext(rowsIn(on), 1, assembly));
+    return ran(before, after, untried, asked);
   } catch (e) {
     return failed(e instanceof No ? e.message : fit(on, e));
   }

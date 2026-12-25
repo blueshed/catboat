@@ -92,16 +92,12 @@ export function* liveSql(rows: Rows, read: (code: string, name: string) => strin
 }
 
 /** Make an assembly the app's next version: each of its names goes in place of what is live by it, or is taken away where
- * it has no code, and where that stood is kept, for a revert to put it back. An approval does this, and so does each copy
- * an assembly is tried on, before its migrations are run: they read the same on all of them, but for who approves it, which
- * a copy can't know. When it was approved is said already as an approval comes to this; on a copy it is now. */
-export function* makeLive(rows: Rows, assembly: Who): Step<void> {
+ * it has no code, and where that stood is kept, for a revert to put it back. */
+function* makeLive(rows: Rows, assembly: Who): Step<void> {
   yield* of(
     rows(
-      `update catboat_assembly set version = (select coalesce(max(version), 0) + 1 from catboat_assembly),
-         approved = coalesce(approved, $2) where id = $1`,
+      `update catboat_assembly set version = (select coalesce(max(version), 0) + 1 from catboat_assembly) where id = $1`,
       assembly,
-      new Date().toISOString().replace(/\.\d+/, ""),
     ),
   );
   yield* of(
@@ -129,6 +125,15 @@ export function* makeLive(rows: Rows, assembly: Who): Step<void> {
   );
 }
 
+/** Make an assembly live on a copy of the store, for a trial or a Preview, before its migrations are run: they read there
+ * what they will as it is approved, but for who approves it, which a copy can't know. An approval's own write says when;
+ * here it is now. */
+export function* makeCopyLive(rows: Rows, assembly: Who): Step<void> {
+  const at = new Date().toISOString().replace(/\.\d+/, "");
+  yield* of(rows(`update catboat_assembly set approved = $2 where id = $1`, assembly, at));
+  yield* makeLive(rows, assembly);
+}
+
 /** An assembly's migrations (`*.migration.sql`): run once in the order of their names, each recorded in
  * `catboat_forward`. They are run without `docs`, which reads each doc one may drop to change its table, and is made
  * again after. */
@@ -148,9 +153,8 @@ export function* runSteps(rows: Rows, assembly: Who, run: (file: File) => Soon<u
 }
 
 /** What must hold once an assembly is made live, tried or approved: the first member (`first`, as `docs` has them) still
- * sees who's in, the code, and each assembly waiting, so it can be put right. This one is looked for as if it waited still,
- * as there may be no other. */
-export function* checkGuards(rows: Rows, first: Who, assembly: Who): Step<void> {
+ * sees who's in, the code, and each assembly waiting, so it can be put right. */
+export function* checkGuards(rows: Rows, first: Who): Step<void> {
   const seen = function* (doc: string): Step<number> {
     const [n] = yield* of(
       rows<{ n: number }>(`select cast(count(*) as integer) as n from docs where who = $1 and doc = $2`, first, doc),
@@ -158,12 +162,29 @@ export function* checkGuards(rows: Rows, first: Who, assembly: Who): Step<void> 
     return n!.n;
   };
   for (const doc of ["members", "code"]) if (!(yield* seen(doc))) throw new No(`it takes ${doc} from the page`);
-  const [its] = yield* of(rows<{ approved: string }>(`select approved from catboat_assembly where id = $1`, assembly));
-  const date = `update catboat_assembly set approved = $2 where id = $1`;
-  yield* of(rows(date, assembly, null));
   const waiting = yield* of(rows(`select id from catboat_assembly where approved is null`));
   if ((yield* seen("assemblies")) !== waiting.length) throw new No("it takes assemblies from the page");
-  yield* of(rows(date, assembly, its!.approved));
+}
+
+/** What a trial looks at last, on a copy that is then thrown away: that the first member would see the next assembly
+ * written, as there may be none waiting to see. It is this one, written again: its approval isn't taken back to ask, as an
+ * app's own rules hear that. */
+export function* checkNext(rows: Rows, first: Who, assembly: Who): Step<void> {
+  yield* of(
+    rows(
+      `insert into catboat_assembly (says, by, via, against, places)
+       select says, by, via, against, places from catboat_assembly where id = $1`,
+      assembly,
+    ),
+  );
+  yield* of(
+    rows(
+      `insert into catboat_assembly_code (assembly, name, code)
+       select (select max(id) from catboat_assembly), name, code from catboat_assembly_code where assembly = $1`,
+      assembly,
+    ),
+  );
+  yield* checkGuards(rows, first);
 }
 
 /** What approving an assembly does, in order: the write that approves it (`run`), which its trigger may refuse; it is made
@@ -186,9 +207,6 @@ export function* approving(rows: Rows, assembly: Who, run: () => Soon<void>, mak
 /** What is live of the assemblies' SQL, on SQLite. */
 export const liveOn = (on: Database) => now(liveSql(rowsIn(on), (code, name) => remade(own(code), name)));
 
-/** Make an assembly's names live, on SQLite. */
-export const makeLiveOn = (on: Database, assembly: Who) => now(makeLive(rowsIn(on), assembly));
-
 /** Run an assembly's migrations, make the docs and rules again (`remake`), and see that what must hold does: that every row
  * points at one that is there, too. What they changed of the cells is worked out with them, as a write's is. */
 export function forward(on: Database, assembly: Who, remake: () => void) {
@@ -204,7 +222,7 @@ export function forward(on: Database, assembly: Who, remake: () => void) {
   );
   remake();
   if (on.query(`pragma foreign_key_check`).get()) throw new No("it leaves a row pointing at one that isn't there");
-  now(checkGuards(rowsIn(on), 1, assembly));
+  now(checkGuards(rowsIn(on), 1));
   if (has(on, "catboat_cell_dirty")) settle(on);
 }
 

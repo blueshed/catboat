@@ -1,7 +1,7 @@
 // Lists, as one assembly: the app in code (`examples/lists/`), as an app that is grown holds it. It is where Tasks goes
 // (`tasks/`), and shows that an app in code can go into Blank. An app that starts there needs none of this: its assembly
 // is the files themselves, as `board/` is.
-import { drawn, module, page, parted } from "./as-code.ts";
+import { drawn, module, moduleName, page, parted } from "./as-code.ts";
 import { stylesheets } from "./carry.ts";
 import { live, propose } from "./door.ts";
 import { mergeInstructions } from "./instructions.ts";
@@ -21,7 +21,7 @@ export async function lists(now: Record<string, string> = {}) {
     ...sheets,
   };
   for (const file of [...new Bun.Glob("*.ts").scanSync(at("components"))].sort())
-    code[file.replace(/\.ts$/, ".js")] = module(await text(`components/${file}`));
+    code[moduleName(file)] = module(await text(`components/${file}`));
   // Blank's page has a header of its own, so Lists' title goes at the head of its column. An assembly that adds to this page
   // imports `listsPage`, so its trial fails where the app's page is another's
   code["home-page.js"] = `${page(

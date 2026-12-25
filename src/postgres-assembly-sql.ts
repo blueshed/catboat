@@ -94,7 +94,7 @@ export async function forwardPg(tx: TransactionSQL, assembly: number, { remake, 
     });
   await soon(runSteps(rowsPg(tx), assembly, run));
   await remake(tx, copy);
-  await soon(checkGuards(rowsPg(tx), "1", assembly));
+  await soon(checkGuards(rowsPg(tx), "1"));
   if (compute) await settlePg(tx, secret);
 }
 

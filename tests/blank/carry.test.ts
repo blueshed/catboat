@@ -9,7 +9,9 @@ import { join } from "node:path";
 
 import { folder } from "catboat/files";
 
+import { module, moduleName } from "../../examples/assemblies/as-code.ts";
 import { kept, out, places, read, stylesheets, write as carried } from "../../examples/assemblies/carry.ts";
+import { propose } from "../../examples/assemblies/door.ts";
 import { write } from "../../examples/assemblies/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
 import { until } from "../until.ts";
@@ -24,6 +26,7 @@ const from = started("carry-from");
 const into = started("carry-into");
 const legacy = started("carry-legacy");
 const steppedPage = started("carry-stepped");
+const named = started("carry-named");
 /** The assembly not yet approved, once it is tried. */
 async function waiting(db: typeof one.db) {
   return until(async () => {
@@ -181,4 +184,16 @@ test("a stylesheet brings those it imports from beside it, however they are quot
     ["two.css", "i { color: red; }\n"],
     ["one.css", bold],
   ]);
+});
+
+test("an app in code's scripts find each other in Blank, whatever a file is called: a digit in its name, or a dot", async () => {
+  const scripts = {
+    "components/label2.ts": `export const label = (n: number) => \`No. \${n}\`;`,
+    "components/week.day.ts": `import { label } from "./label2.ts";\nexport const day = label(1);`,
+    "page.ts": `import { day } from "./components/week.day.ts";\nexport const said: string = day;`,
+  };
+  const code = Object.fromEntries(Object.entries(scripts).map(([path, ts]) => [moduleName(path), module(ts)]));
+  expect(Object.keys(code)).toEqual(["label2.js", "week.day.js", "page.js"]);
+  // its trial fails where a script imports one that isn't there
+  expect(await named.tried(await propose(named.door, { says: "Labels.", code }))).toMatchObject({ fails: 0 });
 });

@@ -65,21 +65,25 @@ What changed, and may need something of you:
 
 ### Each change
 
-- **What reviews 110 and 111 found is changed (530–542).** For undo, for how an assembly is tried, previewed and approved, and
-  for the example assemblies, 110 answers yes and 111 no. A release waits until all three have been reviewed again (488, 513).
+- **What reviews 110 and 111 found is changed (530–544).** For undo, for how an assembly is tried, previewed and approved, and
+  for the example assemblies, 110 answered yes and 111 no. Both have read all three again as they are now, and answer yes
+  (488, 513).
   - **A cell given one formula after another is undone to nothing, and done again.** The last step was refused, as if someone
     else had changed the cell (531; `src/undo.ts`).
   - **A trial on SQLite works out the cells before it looks at what the docs say**, as an approval does and PostgreSQL did. An
     assembly that made a doc say one thing twice, once the cells were worked out, passed and went live (532).
   - **A migration that reads what the app's last change did reads its own**, in a trial, in Preview and as it is approved. In
     Preview it read the change before (533).
+  - **An app's own rule that hears an approval hears it once.** Since 533 was changed it heard each one twice, and where the
+    rule kept one row for each assembly, every trial failed (543; `makeCopyLive` and `checkNext`, `src/assembly-sql.ts`).
   - **The server's log says why something failed and where, and no row of the database.** PostgreSQL's error holds the row it
     refused: of a Preview, the member's link and the Preview's pass (530; `logged`, `src/store.ts`).
   - **Poll: a vote that was moved goes back where it was by Undo**, where it left no vote. My vote is the poll's `choice`, where
     it was a choice's `mine` (536).
   - **Harbour says "We can't say" where the last answer was to sail and the wind or the formula fails**, and what that answer
     was. It still said "We sail" beside the warning (538).
-  - **Lists goes into Blank with every component in its folder**, where four were named by hand (537).
+  - **Lists goes into Blank with every component in its folder**, where four were named by hand (537). One whose file has a
+    digit or a dot in its name is found by what imports it (544).
   - **`blank:in` brings a stylesheet's import quoted either way**, leaves in one it can't bring, and on PostgreSQL uses the
     folder's `postgres/` stylesheet (539, 540).
   - Lists, Northwind, Calendar and Japan are said to start afresh, where they were said to open (534, 535). A Northwind made by a
@@ -231,8 +235,7 @@ What changed, and may need something of you:
   - **Undo, the trail and the rules of assemblies are written once for both databases (D9, 488).** Each had them twice, and a
     rule was changed in two places. Undo is in `src/undo.ts`, the trail in `src/trail.ts`, how an assembly goes live in
     `src/assembly-sql.ts`, and a page's Preview in `src/assembly-preview.ts`. Each database still copies a store and tries
-    an assembly in its own way. Compute was written once already. 488 stays open until it is
-    reviewed again.
+    an assembly in its own way. Compute was written once already.
   - **An assembly's files run in the same order on both databases (491)**: by the letters of their names. PostgreSQL went by
     its own order, which may put `box1` before `box-2`.
   - **Two files that held several jobs are split (D10, 489).** `src/page-routes.ts` has an app's pages, the link in and the

@@ -2,7 +2,7 @@
 // Blank. An app is grown by an assembly written for it: this is no way to make one.
 import { Glob } from "bun";
 
-import { module, parted } from "../../examples/assemblies/as-code.ts";
+import { module, moduleName, parted } from "../../examples/assemblies/as-code.ts";
 import { stylesheets } from "../../examples/assemblies/carry.ts";
 import { mergeInstructions } from "../../examples/assemblies/instructions.ts";
 import { statements, without } from "../../src/sql.ts";
@@ -34,7 +34,7 @@ export function packed(name: string) {
       Object.fromEntries(
         await Promise.all(
           [...new Glob("*.ts").scanSync(at("components"))].map(async (file) => [
-            file.replace(/\.ts$/, ".js"),
+            moduleName(file),
             await js(`components/${file}`),
           ]),
         ),
