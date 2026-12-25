@@ -7,6 +7,7 @@
 // A source reaches only a public address: never the server's own, or its network's; and the address it found public, not
 // one its name answers when asked again.
 import type { Database } from "bun:sqlite";
+import { BlockList, isIP } from "node:net";
 
 import { readBounded } from "./files.ts";
 import type { Json } from "./shinko/formula.ts";
@@ -274,69 +275,46 @@ export function credentials(db: () => Database, net: Net = NET) {
 const none = (name: string) => `no credential called ${name}`;
 
 const isHost = (host: string) => URL.canParse(`https://${host}`) && new URL(`https://${host}`).hostname === host;
-const isIP = (host: string) => /^[\d.]+$/.test(host) || host.includes(":");
 
-/** Whether an address is out on the internet: not this machine, its network, a link's own or one for many. An IPv6
- * address that carries an IPv4 one (mapped, compatible, translated, NAT64, 6to4), in hex or dotted, is judged by it. */
-export function isPublic(address: string): boolean {
-  if (!address.includes(":")) return isPublic4(address.split(".").map(Number));
-  const g = groups(address);
-  if (!g) return false;
-  const four = (i: number) => [g[i]! >> 8, g[i]! & 0xff, g[i + 1]! >> 8, g[i + 1]! & 0xff];
-  const zeros = (n: number) => g.slice(0, n).every((x) => x === 0);
-  // ::a.b.c.d, ::ffff:a.b.c.d and ::ffff:0:a.b.c.d (with :: and ::1 among them), 64:ff9b::a.b.c.d
-  if (zeros(5) && (g[5] === 0 || g[5] === 0xffff)) return isPublic4(four(6));
-  if (zeros(4) && g[4] === 0xffff && g[5] === 0) return isPublic4(four(6));
-  if (g[0] === 0x64 && g[1] === 0xff9b) return g.slice(2, 6).every((x) => x === 0) && isPublic4(four(6));
-  if (g[0] === 0x2002) return isPublic4(four(1));
-  // unique local fc00::/7, link-local fe80::/10, site-local fec0::/10, multicast ff00::/8, Teredo 2001::/32,
-  // documentation 2001:db8::/32, discard 100::/64
-  return !(
-    (g[0]! & 0xfe00) === 0xfc00 ||
-    (g[0]! & 0xffc0) === 0xfe80 ||
-    (g[0]! & 0xffc0) === 0xfec0 ||
-    (g[0]! & 0xff00) === 0xff00 ||
-    (g[0] === 0x2001 && (g[1] === 0 || g[1] === 0xdb8)) ||
-    (g[0] === 0x100 && g[1] === 0 && g[2] === 0 && g[3] === 0)
-  );
+/** What isn't out on the internet: this machine, its network, a link's own, those for many, and those kept for a
+ * network's own use or for examples in writing. */
+const INSIDE = new BlockList();
+for (const [address, bits] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["168.63.129.16", 32], // the machine an Azure server runs on, to that server
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+  ["224.0.0.0", 3],
+] as const) {
+  INSIDE.addSubnet(address, bits, "ipv4");
+  INSIDE.addSubnet(`64:ff9b::${address}`, 96 + bits, "ipv6"); // the same, reached by NAT64
 }
+for (const [address, bits] of [
+  ["::", 96], // this machine, and an IPv4 address as it was once carried
+  ["::ffff:0:0:0", 96], // one translated
+  ["64:ff9b:1::", 48], // NAT64 within a network
+  ["100::", 64], // discarded
+  ["2001::", 32], // Teredo
+  ["2001:db8::", 32], // examples in writing
+  ["2002::", 16], // 6to4, which is retired
+  ["fc00::", 7], // a network's own
+  ["fe80::", 10], // a link's own
+  ["fec0::", 10], // a site's own
+  ["ff00::", 8], // for many
+] as const)
+  INSIDE.addSubnet(address, bits, "ipv6");
 
-/** An IPv6 address's eight groups, a dotted IPv4 tail as two; undefined if it isn't one. */
-function groups(address: string): number[] | undefined {
-  let text = address.toLowerCase();
-  const dotted = /^(.*:)(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text);
-  if (dotted) {
-    const [a, b, c, d] = dotted.slice(2).map(Number) as [number, number, number, number];
-    if ([a, b, c, d].some((n) => n > 255)) return undefined;
-    text = `${dotted[1]}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
-  }
-  const halves = text.split("::");
-  if (halves.length > 2) return undefined;
-  const part = (s: string) => (s ? s.split(":") : []);
-  const [head, tail] = [part(halves[0]!), part(halves[1] ?? "")];
-  const missing = 8 - head.length - tail.length;
-  if (halves.length === 1 ? missing !== 0 : missing < 1) return undefined;
-  const all = [...head, ...Array<string>(halves.length === 1 ? 0 : missing).fill("0"), ...tail];
-  if (!all.every((h) => /^[0-9a-f]{1,4}$/.test(h))) return undefined;
-  return all.map((h) => parseInt(h, 16));
-}
-
-/** Whether an IPv4 address, as its four numbers, is out on the internet. 192.0.0.0/24 and 198.18.0.0/15 are for a
- * network's own use, 192.0.2.0/24, 198.51.100.0/24 and 203.0.113.0/24 for examples in writing, and 168.63.129.16 is the
- * machine an Azure server runs on, to that server. */
-function isPublic4([a, b, c, d]: number[]): boolean {
-  return !(
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    a! >= 224 ||
-    (a === 100 && b! >= 64 && b! < 128) ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b! >= 16 && b! < 32) ||
-    (a === 192 && b === 168) ||
-    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
-    (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
-    (a === 203 && b === 0 && c === 113) ||
-    (a === 168 && b === 63 && c === 129 && d === 16)
-  );
+/** Whether an address is out on the internet. An IPv4 one mapped in an IPv6 one (`::ffff:…`) is judged as itself. */
+export function isPublic(address: string) {
+  const kind = isIP(address);
+  return kind !== 0 && !INSIDE.check(address, kind === 6 ? "ipv6" : "ipv4");
 }

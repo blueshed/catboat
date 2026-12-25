@@ -10,7 +10,7 @@
 - [The MCP endpoint's instructions](#the-mcp-endpoints-instructions)
 
 Shown working in `examples/northwind/northwind.migration.sql` (`staff`, `us`, `link`, `doc_instructions`). catboat's own SQL for
-it is `src/members.sql` and `src/members.rules.sql`.
+it is `src/members.sql` and `src/members.rules.sql`, and `asks` in `src/members.ts`.
 
 ## The members
 

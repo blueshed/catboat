@@ -12,7 +12,7 @@ import { members } from "catboat/members";
 
 import sql from "../../examples/lists/lists.migration.sql" with { type: "text" };
 import { hash, name, rev } from "../../src/delta.ts";
-import { health } from "../../src/touched.ts";
+import { health, touched } from "../../src/touched.ts";
 
 function start() {
   const db = new Database(":memory:");
@@ -80,6 +80,106 @@ test("a write asks again only the docs whose view reads a table it changed", () 
   // nothing written, nothing asked
   expect(asked(db, () => s.changed())).toEqual([]);
   expect(behind(db, s)).toEqual([]);
+});
+
+test("a part reads each table its SQL names, however it is named and through each view, and says if it reads the clock", () => {
+  const db = new Database(":memory:");
+  db.run(`create table item (id integer primary key, text, at);
+    create table "a list" (id);
+    create table other (item);
+    create virtual table words using fts5 (text);
+    create view inner_ as select id from ITEM;
+    create view outer_ as select i.id from inner_ i, "a list"`);
+  const read = (select: string) => {
+    db.run(`drop view if exists doc_x`);
+    db.run(`create view doc_x (who, doc, kind, key, fields) as select 1, 'x', 'a-thing', 1, '{}' ${select}`);
+    return touched(db, false)
+      .parts("doc_x")
+      .flatMap(({ reads, clock }) => [reads && [...reads].sort(), clock]);
+  };
+  expect(read(`from item`)).toEqual([["item"], false]);
+  expect(read(`from Main."ITEM"`)).toEqual([["item"], false]);
+  expect(read(`from 'item'`)).toEqual([["item"], false]);
+  expect(read(`from [a list], \`other\``)).toEqual([["a list", "other"], false]);
+  // through a view of a view; a comment names nothing
+  expect(read(`from outer_ -- other`)).toEqual([["a list", "item"], false]);
+  // where a table may stand, and nowhere else: a column or a string of a table's name is no table
+  expect(read(`from other o join (item) i on o.item = i.id, "a list"`)).toEqual([["a list", "item", "other"], false]);
+  expect(read(`from item where 1 in main.other`)).toEqual([["item", "other"], false]);
+  expect(read(`where 1 in (select item from other where item = 'a list')`)).toEqual([["other"], false]);
+  db.run(`create table "in" (id)`);
+  expect(read(`from item where 1 in other`)).toEqual([["item", "other"], false]);
+  expect(read(`from "in"`)).toEqual([["in"], false]);
+  // a virtual table of the store's is noted by no trigger; one that SQLite makes of what it is given is no table
+  expect(read(`from words`)).toEqual([null, false]);
+  expect(read(`from json_each('[1]')`)).toEqual([[], false]);
+  // the store's list of what it holds: a change to it is a change of its shape, which asks every part
+  expect(read(`from sqlite_master`)).toEqual([[], false]);
+  expect(read(`where current_date > 0`)).toEqual([[], true]);
+  expect(read(`from item where 'current_date' > "current_date"`)).toEqual([["item"], false]);
+});
+
+test("a part is said to read the clock where SQLite says it does", () => {
+  const db = new Database(":memory:");
+  db.run(`create table item (at, fmt); insert into item values ('2020-01-01', '%Y')`);
+  // SQLite refuses an index of what reads the clock
+  const reads = (time: string) => {
+    try {
+      db.run(`create index by_time on item (${time}); drop index by_time`);
+      return false;
+    } catch (e) {
+      expect((e as Error).message).toContain("non-deterministic");
+      return true;
+    }
+  };
+  const said = (time: string) => {
+    db.run(`drop view if exists doc_x; create view doc_x (who, doc, kind, key, fields) as
+      select 1, 'x', 'a-thing', 1, json_object('time', ${time}) from item`);
+    return touched(db, false).parts("doc_x")[0]!.clock;
+  };
+  const times = {
+    at: false,
+    "'2020-01-01'": false,
+    "'NOW'": true,
+    "'subsec'": true,
+    "('subsecond')": true,
+    "coalesce(null, 'now')": true,
+    "max(at, '2020')": false,
+  };
+  for (const date of ["date", "TIME", `"datetime"`, "[julianday]", "`Unixepoch`"]) {
+    expect([reads(`${date}()`), said(`${date}() > 0`)]).toEqual([true, true]);
+    for (const [time, clock] of Object.entries(times))
+      for (const one of [`${date}(${time})`, `${date}(${time}, '+1 day', 'subsec')`, `timediff(at, ${time})`])
+        expect([one, reads(one), said(`${one} || at`)]).toEqual([one, clock, clock]);
+  }
+  for (const format of ["'%Y'", "'(,' || fmt", "coalesce(null, fmt)"]) {
+    expect([reads(`"strftime"(${format})`), said(`"strftime"(${format}) > date(at)`)]).toEqual([true, true]);
+    for (const [time, clock] of Object.entries(times)) {
+      const one = `strftime(${format}, ${time})`;
+      expect([one, reads(one), said(`${one} || at`)]).toEqual([one, clock, clock]);
+    }
+  }
+  for (const called of [`"current_timestamp"()`, "[current_date]()", "`current_time`()"])
+    expect([reads(called), said(called)]).toEqual([true, true]);
+});
+
+test("two tables whose names SQLite tells apart are told apart: by case, but from A to Z, and by any space but its own", () => {
+  const db = new Database(":memory:");
+  const reads = (named: string) => {
+    db.run(`drop view if exists doc_x;
+      create view doc_x (who, doc, kind, key, fields) as select 1, 'x', 'an-elk', id, '{}' from ${named}`);
+    return [...touched(db, false).parts("doc_x")[0]!.reads!];
+  };
+  db.run(`create table "Älg" (id); create table "älg" (id)`);
+  expect([reads(`"ÄLG"`), reads("älG")]).toEqual([["Älg"], ["älg"]]);
+  // each space there is: SQLite's own part one word from another, and any other is a letter
+  const spaces = Array.from({ length: 0x10000 }, (_, code) => String.fromCharCode(code)).filter((c) => /\s/.test(c));
+  for (const space of spaces) {
+    const own = !/[ \t\n\v\f\r\ufeff]/.test(space);
+    if (own) db.run(`create table "${space}älg" (id)`);
+    expect(reads(`${space}älg`)).toEqual([own ? `${space}älg` : "älg"]);
+  }
+  expect(spaces.length).toBe(25);
 });
 
 test("when the store's shape changes, every doc is asked again, as it may read otherwise", () => {

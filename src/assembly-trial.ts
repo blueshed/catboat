@@ -12,7 +12,7 @@ import { docs, dropViews, enforceEncrypted } from "./members.ts";
 import { heldNeeds, workedOut } from "./needs.ts";
 import { COMPUTE_MODULES } from "./public-modules.ts";
 import { checkLink, plain, seals } from "./seal.ts";
-import { columns } from "./sql.ts";
+import { columns, quote } from "./sql.ts";
 import { now } from "./step.ts";
 import { health } from "./touched.ts";
 
@@ -251,7 +251,7 @@ const holds = (on: Database): Holds => {
     rows: new Map(
       named("table", "*").map(({ name }) => [
         name,
-        on.query<{ n: number }, []>(`select count(*) n from "${name}"`).get()!.n,
+        on.query<{ n: number }, []>(`select count(*) n from ${quote(name)}`).get()!.n,
       ]),
     ),
     views,

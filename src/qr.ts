@@ -56,17 +56,6 @@ function bch(v: number, bits: number, poly: number) {
   return (v << bits) | r;
 }
 
-const MASKS: readonly ((r: number, c: number) => boolean)[] = [
-  (r, c) => (r + c) % 2 === 0,
-  (r) => r % 2 === 0,
-  (_, c) => c % 3 === 0,
-  (r, c) => (r + c) % 3 === 0,
-  (r, c) => (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0,
-  (r, c) => ((r * c) % 2) + ((r * c) % 3) === 0,
-  (r, c) => (((r * c) % 2) + ((r * c) % 3)) % 2 === 0,
-  (r, c) => (((r + c) % 2) + ((r * c) % 3)) % 2 === 0,
-];
-
 /** Every byte the code carries, in the order it is laid: its blocks' data, a byte of each in turn, then their error
  * correction, so. */
 function codewords(bytes: Uint8Array, version: number): number[] {
@@ -160,13 +149,14 @@ function lay({ size, modules, fixed }: Grid, words: number[]) {
   }
 }
 
-/** The code with one of the masks over what it says, and the mask named in it, twice. */
-function masked({ size, modules, fixed }: Grid, mask: number) {
+/** The code with a mask over what it says, every other module turned over, so none of it is one wide shade; and the mask
+ * named in it, twice. The standard has eight, and a score to choose by. A camera reads any, so it is always the first. */
+function masked({ size, modules, fixed }: Grid) {
   const out = modules.slice();
   for (let r = 0; r < size; r++)
-    for (let c = 0; c < size; c++) if (!fixed[r * size + c] && MASKS[mask]!(r, c)) out[r * size + c]! ^= 1;
-  // level L (01) and the mask
-  const bits = bch((0b01 << 3) | mask, 10, 0x537) ^ 0x5412;
+    for (let c = 0; c < size; c++) if (!fixed[r * size + c] && (r + c) % 2 === 0) out[r * size + c]! ^= 1;
+  // level L (01) and the mask (000)
+  const bits = bch(0b01000, 10, 0x537) ^ 0x5412;
   const put = (r: number, c: number, bit: number) => (out[r * size + c] = (bits >> bit) & 1);
   for (let i = 0; i <= 5; i++) {
     put(8, i, 14 - i);
@@ -180,37 +170,6 @@ function masked({ size, modules, fixed }: Grid, mask: number) {
   return out;
 }
 
-/** How hard a masked code is to read: its runs of one shade, its 2x2 blocks, and how far from half of it is dark. (The
- * standard counts runs like a finder's too; a camera reads a code by any of its masks.) */
-function penalty(g: Uint8Array, n: number) {
-  let score = 0;
-  let dark = 0;
-  for (let r = 0; r < n; r++) {
-    let runR = 1;
-    let runC = 1;
-    for (let c = 0; c < n; c++) {
-      const v = g[r * n + c]!;
-      dark += v;
-      if (c > 0) {
-        if (v === g[r * n + c - 1]) {
-          runR++;
-          if (runR === 5) score += 3;
-          else if (runR > 5) score += 1;
-        } else runR = 1;
-        if (g[c * n + r] === g[(c - 1) * n + r]) {
-          runC++;
-          if (runC === 5) score += 3;
-          else if (runC > 5) score += 1;
-        } else runC = 1;
-      }
-      if (r > 0 && c > 0 && v === g[r * n + c - 1] && v === g[(r - 1) * n + c] && v === g[(r - 1) * n + c - 1])
-        score += 3;
-    }
-  }
-  score += Math.floor(Math.abs((dark * 100) / (n * n) - 50) / 5) * 10;
-  return score;
-}
-
 /** Encode `text` into a square boolean matrix (side 21..57). */
 export function matrix(text: string): { size: number; modules: Uint8Array } {
   const bytes = new TextEncoder().encode(text);
@@ -219,11 +178,7 @@ export function matrix(text: string): { size: number; modules: Uint8Array } {
   if (at < 0) throw new Error("too long for a QR code");
   const grid = patterns(at + 1);
   lay(grid, codewords(bytes, at + 1));
-  const { size } = grid;
-  const [best] = MASKS.map((_, mask) => masked(grid, mask))
-    .map((modules) => ({ modules, score: penalty(modules, size) }))
-    .sort((a, b) => a.score - b.score);
-  return { size, modules: best!.modules };
+  return { size: grid.size, modules: masked(grid) };
 }
 
 const esc = (s: string) => s.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");

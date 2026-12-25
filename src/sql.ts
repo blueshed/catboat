@@ -9,6 +9,12 @@ export function unquote(token: string) {
   return token;
 }
 
+/** A name in quotes, as SQL says one of any letters. */
+export const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
+
+/** A name as SQLite tells it from another: its letters A to Z in lower case, and any other (`Ä`) as it is. */
+export const folded = (name: string) => name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+
 /** SQL with its comments taken out, and its quoted words kept as they are: so a `'--'` in a string hides nothing after
  * it. One whose quote or comment is never closed is given as it is. */
 export function uncommented(sql: string) {
@@ -64,6 +70,9 @@ export type Token = { kind: "word" | "name" | "string" | "number" | "mark"; valu
 /** A word as SQLite reads one (it may hold a dollar sign, not begin with it), or a number. */
 const WORD = /([A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*)|\d+(?:\.\d+)?/y;
 
+/** A space, to SQLite: any other that Unicode has (`U+00A0`) is a letter of a name. */
+const SPACE = /[ \t\n\v\f\r\ufeff]/;
+
 /** What SQL is made of, its spaces and comments apart. */
 export function* tokens(sql: string, skip = past): Generator<Token> {
   for (let i = 0, to: number; i < sql.length; i = to) {
@@ -76,12 +85,12 @@ export function* tokens(sql: string, skip = past): Generator<Token> {
       continue;
     }
     to = i + 1;
-    if (/\s/.test(c)) continue;
+    if (SPACE.test(c)) continue;
     WORD.lastIndex = i;
     const [text, word] = WORD.exec(sql) ?? [c];
     to = i + text.length;
     yield word
-      ? { kind: "word", value: word.toLowerCase(), from: i, to }
+      ? { kind: "word", value: folded(word), from: i, to }
       : { kind: /\d/.test(c) ? "number" : "mark", value: text, from: i, to };
   }
 }
@@ -165,7 +174,7 @@ export function statements(sql: string, { skip, bodies } = SQLITE): Statement[] 
 function named(head: string[]): { kind: string; name: string; schema?: string } {
   const [kind = "", ...rest] = head.slice(head[1] === "or" ? 3 : 1);
   const said = rest[0] === "if" ? rest.slice(rest.indexOf("exists") + 1) : rest;
-  const [first = "", dot, second = ""] = said.map((word) => unquote(word).toLowerCase());
+  const [first = "", dot, second = ""] = said.map((word) => folded(unquote(word)));
   return dot === "." ? { kind, schema: first, name: second } : { kind, name: first };
 }
 

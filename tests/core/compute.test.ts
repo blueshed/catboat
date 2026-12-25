@@ -996,12 +996,37 @@ test("what a post's cell says of its answer goes as it has nothing to ask, and a
   const refused = "a.example answered 401: it refused the credential";
   await until(() => cells(s, 1)["sources/p"] === refused);
   expect(fields().trouble).toBe(`sources/p: ${refused}`);
+  // asked something else, its own cell says why the last failed, and the one it feeds that it waits
+  edit(s, 1, "ask", { json: '"snow?"' });
+  await until(() => fields().trouble !== `sources/p: ${refused}`);
+  expect([cells(s, 1)["sources/p"], fields().trouble]).toEqual([refused, "sources/p: asked, and not answered yet"]);
   edit(s, 1, "ask", null);
   credential("a", { value: "mended" });
   await until(() => fields().trouble === null);
   expect([cells(s, 1)["sources/p"], fields().trouble]).toEqual(
     [JSON.stringify(post), null].map((v, i) => (i ? v : post)),
   );
+});
+
+test("why a post may not be sent goes as its entry is changed to one that may; written again as it was, it says it again", async () => {
+  const { s, out, begin } = posting();
+  begin(1, "wind?");
+  write(s, 1, { doc: "credentials", kind: "a-credential", key: "a", fields: { posts: false } });
+  write(s, 1, {
+    doc: "credentials",
+    kind: "a-credential",
+    fields: { name: "b", host: "a.example", header: "X-Key", value: "right", posts: true },
+  });
+  const held = "a may not post: say it may, in Credentials at your page";
+  await until(() => cells(s, 1)["sources/p"] === held);
+  const post = { kind: "post", url: "https://a.example/", from: "~/ask", into: "~/answer" };
+  edit(s, 1, "sources/p", { json: JSON.stringify({ ...post, credential: "a" }) });
+  await Bun.sleep(20);
+  expect(cells(s, 1)["sources/p"]).toBe(held);
+  edit(s, 1, "sources/p", { json: JSON.stringify({ ...post, credential: "b" }) });
+  await until(() => out.length === 1);
+  await Bun.sleep(20);
+  expect(cells(s, 1)["sources/p"]).toEqual({ ...post, credential: "b" });
 });
 
 test("a member's sources post with one credential at most a hundred times a day, however many sources there are", async () => {

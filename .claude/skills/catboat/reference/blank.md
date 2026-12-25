@@ -90,6 +90,7 @@ An assembly kept as files is a folder. `examples/assemblies/due/` is one, a day 
 Blank's server is `examples/blank/server.ts`. What makes an app one that grows:
 
 ```ts
+checkStart(db); // "catboat/app": a start that is refused (no ROOT_TOKEN, another LINK_KEY) changes nothing in the store
 const a = assemblies(db, sql); // "catboat/assemblies"; `sql` says who approves: create view approvers (member) as select 1;
 const { s, remake } = app(db, a.sql, {
   files: store,
@@ -100,6 +101,8 @@ const { s, remake } = app(db, a.sql, {
 const tries = a.serve(s, remake); // before Bun.serve: it adds to the websocket's handlers
 Bun.serve({ port, routes: { ...pages, ...s.routes, ...tries }, websocket: s.websocket });
 ```
+
+`checkStart` takes `app`'s options. Give it the `root`, `secret` and `signIn` that `app` is given, where it is given any.
 
 `compute: { yields: true }` is for a Blank whose app already has a doc named `cells`, `credentials` or `needs`: it starts without
 compute, and logs why. An agent is then told so, and an assembly that needs compute is refused.

@@ -764,45 +764,6 @@ test("a visit behind a proxy that ends TLS keeps its cookie to https", async () 
   expect(res.headers.get("set-cookie")).toMatch(/; Secure/);
 });
 
-test("a store from before agents had a who of their own, or links were sealed, is brought forward", async () => {
-  const file = `${require("node:os").tmpdir()}/catboat-old-${process.pid}.sqlite`;
-  const old = new (require("bun:sqlite").Database)(file);
-  old.run(`create table member (id integer primary key, name unique, inviter integer)`);
-  old.run(`create table link (id integer primary key, token unique, who integer, label)`);
-  old.run(`insert into member (id, name) values (1, 'Root'), (2, 'Sam')`);
-  old.run(
-    `insert into link (token, who, label) values ('old-root', 1, null), ('sams', 2, null), ('agents', 2, 'claude')`,
-  );
-  old.close();
-  const { db, server } = lists(file, 0, "foo", "a key");
-  stops.push(() => (server.stop(true), db.close(), require("node:fs").rmSync(file, { force: true })));
-  // its links open what they did, and none is kept as it is
-  expect(db.query(`select decrypt(token) token, who, agent from link order by 1`).all()).toEqual([
-    { token: "agents", who: "agent/3", agent: 1 },
-    { token: "foo", who: 1, agent: 0 },
-    { token: "sams", who: 2, agent: 0 },
-  ]);
-  expect(db.query(`select count(*) n from catboat_link where token not like 'sealed.%'`).get()).toEqual({ n: 0 });
-  expect((await fetch(`${server.url}in/sams`, { redirect: "manual" })).status).toBe(302);
-  expect(db.query(`select agent, said from member where id = 2`).get()).toEqual({ agent: 0, said: "{}" });
-  // and it says how far it has come
-  expect(db.query(`select name from catboat_forward order by rowid`).all()).toEqual([
-    { name: "catboat's undo table" },
-    { name: "catboat's undo: whose a step was" },
-    { name: "links are kept in member_link" },
-    { name: "catboat's own member tables are catboat_*" },
-    { name: "catboat's member tables" },
-    { name: "a member may be an agent, and keeps what their invitation said" },
-    { name: "a link may have an end" },
-    { name: "sessions track last use and public id, and store records auth mode" },
-    { name: "a store's sign-in says how long a session lasts" },
-    { name: "lists" },
-    { name: "a kept file says since when nothing holds it" },
-    { name: "catboat's own file tables are catboat_file and catboat_sweeping" },
-    { name: "catboat's file tables" },
-  ]);
-});
-
 test("with a key said, a link is kept sealed: the store holds none as it is, and without the key none is opened", async () => {
   const { db, page } = start("a key");
   const root = await page("foo");

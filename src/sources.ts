@@ -3,14 +3,13 @@
 // behaves.
 //
 //   { kind: "cron", every: 60000, into: "~/now" }       the time, every so many milliseconds
-//   { kind: "cron", at: "0 9 * * 1", into: "~/week" }   the time, as a schedule says (`src/cron.ts`)
+//   { kind: "cron", at: "0 9 * * 1", into: "~/week" }   the time, as a schedule says, in UTC
 //   { kind: "bag", from: "~/now", into: "~/seen", keep: 10 }   the last values another cell had
 //   { kind: "fetch", url, every: 60000, into: "~/aapl", credential: "finnhub" }   what an address answers
 //   { kind: "doc", doc: "list/1", into: "~/list" }      a doc's things, as the member's agent reads them
 //   { kind: "post", url, from: "~/ask", into: "~/answer", credential: "anthropic", headers: { … } }
 //                                                       what a service answers a cell's value, each time it changes
 import { Again, SERVER_SAYS } from "./credentials.ts";
-import { next, schedule } from "./cron.ts";
 import type { Json } from "./shinko/formula.ts";
 
 /** The most sources a member runs, of those they say, in the order they are kept. */
@@ -73,6 +72,9 @@ const secretIn = (url: string) => {
     : undefined;
 };
 
+/** The next minute a schedule says after `from`; null, it never comes. One that is no schedule is refused. */
+const next = (at: string, from: Date) => Bun.cron.parse(at, from, { tz: "UTC" });
+
 /** The source an entry says, or why it can't run. One an assembly needs is held to it too (`src/needs.ts`). */
 export function sourceOf(entry: Json): Source | string {
   if (!isObject(entry)) return "a source is { kind: cron, bag, fetch, doc or post, … }";
@@ -89,12 +91,12 @@ export function sourceOf(entry: Json): Source | string {
     if (every !== undefined && (typeof every !== "number" || every < SECOND || every > DAY))
       return "every is milliseconds, 1000 (a second) to 86400000 (a day)";
     if (at !== undefined) {
-      if (typeof at !== "string") return 'at is a schedule, as cron says it: "0 9 * * 1"';
-      // one that never comes is said now: five years from any day hold every date a schedule can name
+      const why = 'at is a schedule, as cron says it: "0 9 * * 1"';
+      if (typeof at !== "string") return why;
       try {
-        next(schedule(at), new Date(0));
+        if (!next(at, new Date(0))) return "the schedule never comes";
       } catch (e) {
-        return (e as Error).message;
+        return `${why}. ${(e as Error).message}`;
       }
     }
     if (kind === "cron") return entry as Cron;
@@ -157,7 +159,7 @@ export type By = { id: string; said: string; depth: number };
 /** A post source's last post, as the store keeps it, so neither a restart nor an edit begins its minute again: when it was,
  * in ms; what it sent that isn't to be sent again (`sent`, a hash), and whether that is `done`: answered, or said to fail;
  * and, its service too busy, when it is asked `next`, and how many `tries` it has had. */
-export type Posts = { last: number; sent?: string; done?: boolean; next?: number; tries?: number };
+export type LastPost = { last: number; sent?: string; done?: boolean; next?: number; tries?: number };
 /** A credential's day: when it began, in ms, and how many posts were sent with it since, by any source of its member's. */
 export type Day = { day: number; posts: number };
 
@@ -175,17 +177,14 @@ export type Cells = {
   /** How deep the deepest set of a source's was that has changed what `path` reads, or, with none, any cell, since source
    * `id` last asked; 0 where none has: what else changes it begins anew. */
   depth(id: string, path?: string): number;
-  /** Say why source `id` can't run, on its own cell, and on the one it feeds, `into`, that it isn't kept up; or, with no
-   * why, take both away. */
-  say(id: string, why: string | undefined, into?: string): Promise<unknown>;
-  /** Say on `into` that post source `id` has no answer yet to what it asks; or, `asked` false, that it has nothing to ask
-   * after all, so `into` says again only what its source's own cell does. */
-  late(id: string, into: string, asked?: boolean): Promise<unknown>;
-  posts(id: string): Posts | undefined;
+  /** Say why source `id` can't run, on its own cell, and on the one it feeds, `into`, that it isn't kept up; or, `late`, on
+   * `into` that it was asked, and hasn't answered yet. With neither, take both away. */
+  say(id: string, why: string | undefined, into?: string, late?: boolean): Promise<unknown>;
+  posts(id: string): LastPost | undefined;
   /** The day so far of a credential the member's sources post with. */
   day(credential: string): Day | undefined;
   /** Keep when post source `id` posted, and the day so far of the credential it posts with. */
-  posted(id: string, posts: Posts, credential: string, day: Day): Promise<unknown>;
+  posted(id: string, posts: LastPost, credential: string, day: Day): Promise<unknown>;
   /** Hear of commits, those that come together once. */
   heard(hear: () => void): () => void;
   /** See each commit as it is made. */
@@ -216,8 +215,8 @@ type Run = {
   live: () => boolean;
   /** What is stopped with it. */
   stops: (() => unknown)[];
-  /** Say why it can't go on, or, with no why, that it does. */
-  says: (why?: string) => void;
+  /** Say why it can't go on, or, with no why, that it does; and, `late`, that it waits for an answer. */
+  says: (why?: string, late?: boolean) => void;
   fails: (e: Error) => void;
   /** Stop it, as one fed by what it sets. */
   feeds: () => void;
@@ -226,11 +225,12 @@ type Run = {
   set: (value: Json, depth?: number) => Promise<boolean>;
 };
 
-/** What became of a post that was out as its source was changed or started again: what it asked, and `where` (its address
- * and headers), once answered; and the answer, where the source that asked couldn't keep it, for the one after it to. */
-type Flown = { asks: string; where: string; answer?: { value: Json; depth: number } } | undefined;
+/** What a post asked, once it is answered: that isn't asked again. `failed`, why the answer couldn't be kept, if it couldn't. */
+type Answered = { asks: string; failed?: string };
 
-const hashed = (body: string) => new Bun.CryptoHasher("sha256").update(body).digest("base64");
+/** What a post asks, and of whom, hashed: its body, its address, and its headers, whatever order or case they are said in. */
+const asking = ({ url, headers }: Post, body: string) =>
+  new Bun.CryptoHasher("sha256").update(JSON.stringify([url, ...new Headers(headers), body])).digest("base64");
 /** What the store can't keep is the store's to say, not each source's. */
 const unkept = () => undefined;
 
@@ -241,8 +241,8 @@ export function sources(cells: Cells, timers: Timers, { web, mayNot, doc, resume
   const running = new Map<string, { said: string; stop: () => void }>();
   /** How often each entry had been asked to run at once, when last looked at: one asked since is run. */
   const ran = new Map<string, number>();
-  /** Each post out, or whose answer is still to be kept, by its entry's id: one started again waits for it. */
-  const flights = new Map<string, Promise<Flown>>();
+  /** Each post that is out, by its entry's id: one started again as its last is waits for that, and sends nothing beside it. */
+  const out = new Map<string, Promise<Answered | undefined>>();
   /** Each credential's day, once posted with: counted here as each post is sent, and kept by the store after. */
   const days = new Map<string, Day>();
   let first = resumed;
@@ -255,7 +255,15 @@ export function sources(cells: Cells, timers: Timers, { web, mayNot, doc, resume
     days.set(credential, day);
     return day;
   };
-  const say = (id: string, why?: string, into?: string) => void cells.say(id, why, into).catch(unkept);
+  const say = (id: string, why?: string, into?: string, late?: boolean) =>
+    void cells.say(id, why, into, late).catch(unkept);
+  /** Set what source `id` feeds, while its entry says what it `said`, `depth` sets of sources after what began it. */
+  const set = (id: string, said: string, into: string, value: Json, depth: number) =>
+    cells.set(into, value, typeof value === "string" ? "text/plain" : "application/json", {
+      id,
+      said,
+      depth: depth + 1,
+    });
 
   /** Run the source an entry says; gives what stops it. */
   function start(id: string, said: string, source: Source, resumed: boolean, asked: boolean) {
@@ -272,7 +280,7 @@ export function sources(cells: Cells, timers: Timers, { web, mayNot, doc, resume
       asked,
       live: () => live,
       stops: [],
-      says: (why) => void (live && say(id, why, into)),
+      says: (why, late) => void (live && say(id, why, into, late)),
       fails: (e) => run.says(e.message),
       feeds() {
         run.says(`it feeds itself, round about, ${DEEPEST} times: it stops until it is changed`);
@@ -284,16 +292,18 @@ export function sources(cells: Cells, timers: Timers, { web, mayNot, doc, resume
           run.feeds();
           return true;
         }
-        const type = typeof value === "string" ? "text/plain" : "application/json";
-        const is = await cells.set(into, value, type, { id, said, depth: depth + 1 });
+        const is = await set(id, said, into, value, depth);
         if (is) run.says();
         return is;
       },
     };
     if (source.kind === "cron") repeat(run, source, () => run.set(timers.now().toISOString()));
     else if (source.kind === "fetch") fetches(run, source);
-    else if (source.kind === "post") posts(run, source);
-    else if (source.kind === "doc") reads(run, source);
+    else if (source.kind === "post") {
+      const last = out.get(id);
+      if (last) void last.then((answered) => live && posts(run, source, answered));
+      else posts(run, source);
+    } else if (source.kind === "doc") reads(run, source);
     else keeps(run, source);
     return halt;
   }
@@ -301,16 +311,15 @@ export function sources(cells: Cells, timers: Timers, { web, mayNot, doc, resume
   /** Do `work` every so often, at once or after `first` ms, or at each minute a schedule says, each time once the last is
    * done. */
   function repeat(run: Run, { every, at }: Cron | Fetch, work: () => Promise<unknown>, first = 0) {
-    const when = at === undefined ? undefined : schedule(at);
     let cancel = () => undefined as unknown;
     run.stops.push(() => cancel());
-    const wait = (ms = when ? next(when, timers.now()).getTime() - clock() : every!) =>
+    const wait = (ms = at === undefined ? every! : next(at, timers.now())!.getTime() - clock()) =>
       (cancel = timers.after(ms, once));
     const once = () =>
       void work()
         .catch(run.fails)
         .then(() => run.live() && wait());
-    if (when && !run.asked) wait();
+    if (at !== undefined && !run.asked) wait();
     else if (first > 0) wait(first);
     else once();
   }
@@ -329,174 +338,130 @@ export function sources(cells: Cells, timers: Timers, { web, mayNot, doc, resume
     );
   }
 
-  /** A post: `from`'s value sent, each time it changes, as soon as the bounds let it. Started while the last post of its
-   * entry's is out, it sends nothing beside it: it waits for that answer, and keeps it, where the one that asked couldn't. */
-  function posts(run: Run, source: Post) {
-    const out = flights.get(run.id);
-    if (out) void out.then((flown) => run.live() && post(run, source, flown));
-    else post(run, source);
-  }
-
-  function post(run: Run, { url, from, into, credential, headers }: Post, flown?: Flown) {
+  /** A post: `from`'s value sent, each time it changes, as soon as the bounds let it. What was `answered` as it waited to start
+   * it doesn't ask again. */
+  function posts(run: Run, source: Post, answered?: Answered) {
     const { id } = run;
-    // by the headers' names and words, whatever order or case they are said in
-    const where = JSON.stringify([url, ...new Headers(headers)]);
-    const kept = cells.posts(id) ?? { last: -Infinity };
-    let { last } = kept;
-    /** The post that was out, where it asked what this one would. */
-    const answered = flown?.where === where ? flown : undefined;
-    // going on as it was, it sends what it last sent again only once `from` changes, and waits as long for a busy service
-    let sent = run.resumed ? kept.sent : answered?.asks;
-    const busy: Partial<Posts> = run.resumed ? kept : {};
-    /** When it may post next: a minute after its last, or later where the service is too busy, and how often it has been. */
-    let soonest = busy.next ?? last + POST_GAP;
-    let tries = busy.tries ?? 0;
-    const keep = (done: boolean) =>
-      cells.posted(
-        id,
-        { last, ...(sent !== undefined && { sent }), done, ...(tries && { next: soonest, tries }) },
-        credential,
-        { ...dayOf(credential) },
-      );
-    /** Why its last post failed, if it did. */
-    let failed: string | undefined;
-    const fails = (e: Error) => run.says((failed = e.message));
-    if (run.resumed && sent !== undefined && !kept.done)
-      fails(
-        new Error(
-          "the server stopped before its answer came: it may have been charged for, and is asked again once from changes",
-        ),
-      );
-    if (flown) void keep(true).catch(unkept);
+    const { url, from, credential, headers } = source;
+    const { last, ...kept } = cells.posts(id) ?? { last: -Infinity };
+    /** Its last post, as the store keeps it. Changed, or asked to run, it goes on from when that was, and no more of it. */
+    let state: LastPost = { last, ...(run.resumed ? kept : answered && { sent: answered.asks, done: true }) };
+    /** Why that failed, if it did. */
+    let failed = answered?.failed;
+    if (state.sent !== undefined && !state.done)
+      failed =
+        "the server stopped before its answer came: it may have been charged for, and is asked again once from changes";
+    const keep = () => cells.posted(id, state, credential, dayOf(credential));
 
-    let seen = JSON.stringify(cells.get(from));
-    /** How deep the set was that last changed `from`, if one did: one fed by what it is answered stops before it posts. */
-    let deep = 0;
-    /** Whether a post is out, or an answer being kept. */
-    let posting = false;
-    /** Whether `into` says it was asked and has no answer yet, and nothing has answered that since. */
-    let late = false;
-    /** Whether it says why it may not post what `from` holds now. */
-    let held = false;
-    const holds = (why: string) => {
-      [held, late] = [true, false];
-      run.says(why);
+    /** Whether it has nothing to say yet: a server started again leaves what its cells said till then. */
+    let quiet = run.resumed && failed === undefined;
+    const says = (why?: string, late?: boolean) => {
+      quiet = false;
+      run.says(why, late);
     };
-    /** Nothing to ask after all: neither cell says that it waits, or why it may not. */
-    const idle = () => {
-      if (held) run.says(failed);
-      else if (late) void cells.late(id, into, false).catch(unkept);
-      held = late = false;
-    };
+
     let waiting: (() => unknown) | undefined;
-    run.stops.push(() => waiting?.());
     const wait = (ms: number) => void (waiting = timers.after(ms, due));
 
-    /** Post what `from` holds, where it has changed since it was last sent; or wait, and say why. */
+    /** Send what `from` holds, where that isn't what was sent last; or say why it can't be, and wait until it may. */
     function due() {
       // one stopped as a commit is being told may hear it still
-      if (!run.live() || posting) return;
+      if (!run.live() || out.has(id)) return;
       waiting?.();
-      const now = clock();
       const value = cells.get(from);
-      if (value === undefined) return idle();
       const body = JSON.stringify(value);
-      const asks = hashed(body);
-      if (asks === sent) return idle();
+      const asks = value === undefined ? undefined : asking(source, body);
+      if (asks === undefined || asks === state.sent) return quiet ? undefined : says(failed);
       if (deep >= DEEPEST) return run.feeds();
       // looked at again at the next commit
       const why = mayNot(credential);
-      if (why) return holds(why);
+      if (why) return says(why);
       const day = dayOf(credential);
       if (day.posts >= POSTS_A_DAY) {
-        holds(
+        says(
           `your sources posted with ${credential} ${POSTS_A_DAY} times today: they post with it again a day after the first of them`,
         );
-        return wait(day.day + DAY - now);
+        return wait(day.day + DAY - clock());
       }
-      if (held) run.says();
-      held = false;
       // what `into` holds answers what was asked before
-      if (!late) void cells.late(id, into).catch(unkept);
-      late = true;
-      if (now < soonest) return wait(soonest - now);
-      // what it is answered, or why it isn't, is said in place of that
-      late = false;
-      sent = asks;
-      last = now;
-      soonest = now + POST_GAP;
-      day.posts++;
-      posting = true;
-      const flight = send(body, asks, day);
-      flights.set(id, flight);
-      void flight.then((flown) => {
-        if (flights.get(id) === flight && !flown?.answer) flights.delete(id);
-        posting = false;
+      says(failed, true);
+      const left = (state.next ?? state.last + POST_GAP) - clock();
+      if (left > 0) return wait(left);
+      const sent = send(body, asks, day);
+      out.set(id, sent);
+      void sent.then(() => {
+        out.delete(id);
         due();
       });
     }
 
-    /** One post sent, and what it is answered kept. */
-    async function send(body: string, asks: string, day: Day): Promise<Flown> {
+    /** Send one, and keep what it is answered, or say why it wasn't. */
+    async function send(body: string, asks: string, day: Day) {
+      const { tries = 0 } = state;
       const depth = deep;
-      let flown: Flown;
+      state = { last: clock(), sent: asks, tries };
+      day.posts++;
       // kept before it is sent: one the store can't keep isn't sent, nor counted, and is let be until `from` changes
       try {
-        await keep(false);
+        await keep();
       } catch (e) {
         day.posts--;
-        fails(e as Error);
-        return;
+        says((failed = (e as Error).message));
+        return undefined;
       }
+      let answered: Answered | undefined;
       try {
         const value = await web(url, credential, { body, ...(headers && { headers }) });
-        // where that can't be kept here, the source as it is now keeps it
-        flown = { asks, where, answer: { value, depth } };
-        try {
-          if (await run.set(value, depth)) flown = { asks, where };
-        } catch (e) {
-          if (run.live()) flown = { asks, where };
-          throw e;
-        }
-        [tries, failed] = [0, undefined];
+        answered = await answer(id, body, asks, value, depth);
+        failed = answered?.failed;
+        state = { last: state.last, sent: asks, done: true };
       } catch (e) {
+        failed = (e as Error).message;
+        state = { ...state, done: true };
         if (e instanceof Again) {
           // none of it was done: it is asked again, later each time, and no sooner than the service says
-          sent = undefined;
-          soonest = clock() + Math.min(Math.max(e.after, Math.min(POST_GAP * 2 ** tries++, HOUR)), DAY);
-          fails(new Error(`${e.message}: it is asked again at ${new Date(soonest).toISOString()}`));
-        } else fails(e as Error);
+          const next = clock() + Math.min(Math.max(e.after, Math.min(POST_GAP * 2 ** tries, HOUR)), DAY);
+          state = { last: state.last, done: true, next, tries: tries + 1 };
+          failed += `: it is asked again at ${new Date(next).toISOString()}`;
+        }
       }
-      if (run.live()) await keep(true).catch(unkept);
-      return flown;
+      says(failed);
+      if (answered || run.live()) await keep().catch(unkept);
+      return answered;
     }
 
+    let seen = JSON.stringify(cells.get(from));
+    /** How deep the set was that last changed `from`, if one did: one fed by what it is answered stops before it posts. */
+    let deep = 0;
     const hear = () => {
       const depth = cells.depth(id, from);
       const now = JSON.stringify(cells.get(from));
       if (now !== seen) [seen, deep] = [now, depth];
       due();
     };
-    // what was answered is kept first, and then what `from` holds now is looked at. Changed again as it is kept, it is left
-    // for the one after this
-    if (answered?.answer) {
-      const { value, depth } = answered.answer;
-      posting = true;
-      void run
-        .set(value, depth)
-        .then(
-          (is) => void (is && flights.delete(id)),
-          (e: Error) => (flights.delete(id), fails(e)),
-        )
-        .then(() => {
-          posting = false;
-          due();
-        });
-    } else {
-      flights.delete(id);
-      due();
+    run.stops.push(cells.heard(hear), () => waiting?.());
+    due();
+  }
+
+  /** Keep what a post was answered, for its entry as it is now: one changed as it was out takes the answer for its own, where
+   * it asks the same. One that asks something else, or is gone, was answered nothing. */
+  async function answer(
+    id: string,
+    body: string,
+    asks: string,
+    value: Json,
+    depth: number,
+  ): Promise<Answered | undefined> {
+    try {
+      for (;;) {
+        const now = entries().find((e) => e.id === id);
+        if (now?.source?.kind !== "post" || asking(now.source, body) !== asks) return undefined;
+        // it isn't set where its entry is changed as it is: that is looked at in turn
+        if (await set(id, now.said, now.source.into, value, depth)) return { asks };
+      }
+    } catch (e) {
+      return { asks, failed: (e as Error).message };
     }
-    run.stops.push(cells.heard(hear));
   }
 
   /** A doc: its things, again each time a commit changes how they read. */
@@ -561,12 +526,11 @@ export function sources(cells: Cells, timers: Timers, { web, mayNot, doc, resume
     run.stops.push(cells.tap(see), cells.heard(write));
   }
 
-  /** Each entry as it is now, and which may run, worked out afresh: the first `MAX_SOURCES` in the order they are kept,
-   * each `into` fed by the first that names it. One gone, changed, asked to run or no longer let in is stopped; one new,
-   * changed, asked to run or let in now is started; the rest are left running. */
-  function look() {
+  /** Each entry as it is now, and the source it runs, or why it can't: the first `MAX_SOURCES` may, in the order they are
+   * kept, each `into` fed by the first that names it. */
+  function entries() {
     const fed = new Set<string>();
-    const now = cells.entries().map(([id, entry, asked], i) => {
+    return cells.entries().map(([id, entry, asked], i) => {
       const one = { id, said: JSON.stringify(entry), asked, into: undefined, source: undefined };
       const source = sourceOf(entry);
       if (typeof source === "string") return { ...one, why: source };
@@ -579,6 +543,12 @@ export function sources(cells: Cells, timers: Timers, { web, mayNot, doc, resume
         ? { ...one, why: `at most ${MAX_SOURCES} sources run`, into }
         : { ...one, source, why: undefined };
     });
+  }
+
+  /** Run each entry that may as it is now: one gone, changed, asked to run or no longer let in is stopped; one new, changed,
+   * asked to run or let in now is started; the rest are left running. */
+  function look() {
+    const now = entries();
     const may = new Map(now.map((e) => [e.id, e]));
     for (const [id, { said, stop }] of running) {
       const is = may.get(id);
@@ -607,8 +577,9 @@ export function sources(cells: Cells, timers: Timers, { web, mayNot, doc, resume
     first = false;
   }
 
-  look();
+  // it hears first, so a source changed in a commit is stopped before it hears of the rest of it
   const unheard = cells.heard(look);
+  look();
   return () => {
     unheard();
     for (const { stop } of running.values()) stop();

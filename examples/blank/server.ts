@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 
 import type { BunRequest, Server } from "bun";
 import type { Catboat } from "catboat";
-import { app, type AppOptions, database, dev, snapshotApp } from "catboat/app";
+import { app, type AppOptions, checkStart, chosen, database, dev, snapshotApp } from "catboat/app";
 import { assemblies } from "catboat/assemblies";
 import { folder, type Store } from "catboat/files";
 import type { SignIn } from "catboat/sign-in";
@@ -53,7 +53,7 @@ export function settled({
   trail = process.env.TRAIL === "1",
   undo = true,
   max,
-  signIn,
+  signIn = chosen(),
   compute = { yields: true },
 }: BlankOptions) {
   const kept = trail ? { keep: { rows: 1000, days: 90 } } : (false as const);
@@ -124,7 +124,8 @@ export function serveBlank(
 export function blank(file = process.env.BLANK ?? `${defaultDir()}/blank.sqlite`, options: BlankOptions = {}) {
   const { port, writer: token, given } = settled(options);
   const db = database(file);
-  // first, as it refuses a store it can't bring forward before anything in it is changed
+  // first, as assemblies() brings a store from before forward: a start that is refused changes nothing in it
+  checkStart(db, given);
   const a = assemblies(db, sql);
   const { s, remake, compute } = app(db, a.sql, { ...given, preview: a.preview });
   const tries = a.serve(s, remake);

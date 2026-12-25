@@ -482,15 +482,22 @@ function setCell(db: Database, member: number, into: string, value: Json, type: 
   return settle(db);
 }
 
-/** Say on a source's own cell (`sources/<id>`) why it can't run, and on the cell it feeds that it isn't kept up; or, with
- * no why, take both away. */
-function sayCell(db: Database, member: number, source: string, why: string | undefined, into?: string) {
+/** Say on a source's own cell (`sources/<id>`) why it can't run, and on the cell it feeds why that isn't kept up (`behind`);
+ * or, with no why, take each away. */
+function sayCell(
+  db: Database,
+  member: number,
+  source: string,
+  why: string | undefined,
+  into?: string,
+  behind?: string,
+) {
   db.run(`update catboat_cell set error = ?3 where member = ?1 and path = ?2 and error is not ?3`, [
     member,
     source,
     why ?? null,
   ]);
-  if (into !== undefined) trouble(db, member, source, into, why);
+  if (into !== undefined) trouble(db, member, source, into, behind);
   settle(db);
 }
 
@@ -802,20 +809,11 @@ export function runSources(ground: Ground, { timers = TIMERS, net = NET }: Compu
              on conflict (member, source) do update set last = ?3, sent = ?4, done = ?5, next = ?6, tries = ?7`,
             [member, id, iso(last), sent ?? null, done ? 1 : 0, next === undefined ? null : iso(next), tries],
           );
-          // one that hasn't been posted with has no day
-          if (posts)
-            on.run(
-              `insert into catboat_credential_posts (member, credential, day, posts) values (?1, ?2, ?3, ?4)
-               on conflict (member, credential) do update set day = ?3, posts = ?4`,
-              [member, credential, iso(day), posts],
-            );
-        }),
-      late: (id, into, asked = true) =>
-        batched((on) => {
-          const source = `sources/${id}`;
-          const why = asked ? "asked, and not answered yet" : rowOf(on, member, source)?.error;
-          trouble(on, member, source, into, why ?? undefined);
-          settle(on);
+          on.run(
+            `insert into catboat_credential_posts (member, credential, day, posts) values (?1, ?2, ?3, ?4)
+             on conflict (member, credential) do update set day = ?3, posts = ?4`,
+            [member, credential, iso(day), posts],
+          );
         }),
       depth: (id, path) => {
         const since = asked.get(id) ?? 0;
@@ -832,14 +830,15 @@ export function runSources(ground: Ground, { timers = TIMERS, net = NET }: Compu
         return !!changed;
       },
       // what is said already isn't written again, as a write is an upload on a snapshot store
-      say: async (id, why, into) => {
+      say: async (id, why, into, late) => {
         const source = `sources/${id}`;
+        const behind = late ? "asked, and not answered yet" : why;
         const said = rowOf(db(), member, source)?.error === (why ?? null);
         const fed = into === undefined ? null : rowOf(db(), member, fedBy(into));
         const told =
           fed?.formula !== null ||
-          (why === undefined ? !fed.trouble?.startsWith(`${source}: `) : fed.trouble === `${source}: ${why}`);
-        if (!said || !told) await batched((on) => sayCell(on, member, source, why, into));
+          (behind === undefined ? !fed.trouble?.startsWith(`${source}: `) : fed.trouble === `${source}: ${behind}`);
+        if (!said || !told) await batched((on) => sayCell(on, member, source, why, into, behind));
       },
       heard: (hear) => (hearing.add(hear), () => void hearing.delete(hear)),
       tap: (see) => (seeing.add(see), () => void seeing.delete(see)),

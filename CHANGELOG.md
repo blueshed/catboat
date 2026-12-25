@@ -45,7 +45,10 @@ What changed, and may need something of you:
 - **Breaking:** `catboat()` answers `whoOfAsync`, `holdsAsync` and `calledAsync` alone, on any store, and not `whoOf`, `holds`
   and `called`.
 - **Breaking:** `google(…)` asks Google's own addresses, and takes no `issuer`, `authorizeUrl`, `tokenUrl` or `jwksUrl`.
-- **A store from before 0.1.0 is started on 0.3.16 first**, as the guide says of every store before 0.4.
+- **A store from before 0.3.16 is started on 0.3.16 first**, as the guide says. A Blank's is refused until it has been, and left
+  as it was.
+- **An app with assemblies calls `checkStart(db)`, from `catboat/app`, before `assemblies()`**, so that a start that is refused
+  changes nothing in the store. Without it the start is refused as it was, after `assemblies()` has brought the store forward.
 - **An agent whose link is taken back while its write waits is refused** on a snapshot store too, as on PostgreSQL.
 - **Breaking:** a client of `/live` of your own, or a test that spells out what a socket hears or `s.write()` answers, takes
   `some: 1` and the changed fields (below).
@@ -65,6 +68,58 @@ What changed, and may need something of you:
 
 ### Each change
 
+- **The words, captions and poster of a film about photographs are kept** (`catboat-photos`, in `docs/movie/`). The film itself
+  isn't in the repository, as none is, and the films' page doesn't show it yet.
+- **What reviews 113 to 116 found is changed**, in what review 112 had changed and beside it.
+  - **A start that is refused leaves the store as it was** (114.4; 115.3; 116, finding 1; `checkStart`, `src/app.ts`), whether for
+    its `LINK_KEY`, for want of a `ROOT_TOKEN`, or for want of a sign-in where its people have accounts. Blank had by then renamed
+    the tables of a store from before and dropped its views, and an app with compute, a trail or undo had made their tables.
+    All three are asked before anything is changed.
+  - **A doc is asked again each minute whatever way its view reads the clock** (113, findings 1, 2 and 4; 114.2; 115.2; 116,
+    finding 2; `clocked`, `src/touched.ts`): a function named in quotes (`"date"()`, `"current_date"()`), a time that is
+    `subsec`, and `strftime` given any format and no time. The test holds it to what SQLite itself refuses in an index as reading
+    the clock. A `now` that SQL puts together as it runs (`'no' || 'w'`) isn't seen, as it never was.
+  - **Two tables are told apart as SQLite tells them** (114.1; 115.1; `folded` and `SPACE`, `src/sql.ts`). Only A to Z are the same
+    in either case, and a space that isn't SQLite's (`U+00A0`) is a letter of a name. A view that read `"Ä"` where the store has
+    `"ä"` too, or a name that begins with such a space, didn't hear of its own table's writes.
+  - **A name is put in quotes by one function** (`quote`, `src/sql.ts`), so a table with a quote in its name can keep links too. A
+    step's file from 0.3 is renamed at its end alone (`src/assemblies-upgrade.ts`).
+  - **Two aren't changed.** A store without `until` or `unheld` (113, finding 3) is one that no release has made. A schedule that
+    Bun doesn't read (114.3) is refused in words, and no release has had schedules.
+  - **How a post is sent is written again** (113 and 116, the straight answer; 112, entry 40; 545; `posts`, `src/sources.ts`). Its
+    last post is one value, as the store keeps it, and each step is a function: whether to send (`due`), sending (`send`) and
+    keeping the answer (`answer`). It sends when it did, with three differences:
+    - an answer that comes after its source was taken away is dropped, as the guide says, where a source added later by the same
+      name was given it;
+    - a post whose source is changed in the same commit as what it asks isn't sent to the address it had;
+    - what a post's cells say of it is put right at the next commit, where a source written again as it was lost why it had
+      stopped.
+  - 114 and 115 answer yes. 113 and 116 answer no for how a post was sent, which waits to be reviewed as it is now, and 116 for
+    Blank's start (finding 1).
+- **What review 112 tried is changed (its entries 3, 4, 8, 13, 15, 24, 33 and 34).** It withdraws 17 and 19, and its others are
+  still to do.
+  - **Which docs a write reaches is read from their views' own SQL** (13; `reads`, `src/touched.ts`): each table a view names,
+    and each that a view it names does. It was read from SQLite's plan, by names that SQLite may change; pages would then have
+    stopped hearing of writes, and nothing would have failed. A name counts only where a table may stand, after a `from` or an
+    `in`, and not as a column. The 65 parts of the docs in Blank and the five examples read the same tables either way.
+  - **A doc that says `strftime('%Y')`, with no time given, is asked again each minute**, as one that says `date()` is. And one
+    that uses `json_each`, where the store has a virtual table, is no longer asked again after every write.
+  - **Seven steps for a store from before 0.3.16 are gone** (3; `src/members.ts`, `src/files.ts`, `src/assemblies.ts`). The step
+    from 0.3.16 is a function of its own (`renamed`, `src/members.ts`).
+  - **`asks` is written in `src/members.ts`**, with compute's line or without it (4). The line was found in `members.sql` by the
+    comment at its end, and cut out.
+  - **A member's fields are written once in the `members` view** (8), where they were twice, for one with an account and one
+    without.
+  - **A view is cut at each `union all` by the reader in `src/sql.ts`** (15), where `cut` had one of its own.
+  - **A QR code has the standard's first mask** (24; `src/qr.ts`), where all eight were drawn and scored to choose one. macOS's
+    own reader read all of 200 links, in either, straight on, small, turned and tilted. Tilted far it read 18 where it had read
+    24, out of focus 33 where 6, and dim, noisy and tilted 156 where 165. No phone has been tried.
+  - **Bun reads a source's schedule** (33; `src/sources.ts`), in UTC as before, and `src/cron.ts` is gone. `MON`, `JAN` and
+    `@daily` may be said too. A step longer than its field (`*/1000`), or fields with a line's end between them, are refused. One
+    that is wrong is told what a schedule looks like, and what Bun says of it.
+  - **The addresses a source may not reach are a list** (34; `src/credentials.ts`), where they were arithmetic. An IPv4 address
+    carried in an IPv6 one in a way since retired (`2002:808:808::1`, `::8.8.8.8`, `::ffff:0:8.8.8.8`) is refused whatever it is,
+    and so is what is no address.
 - **What reviews 110 and 111 found is changed (530–544).** For undo, for how an assembly is tried, previewed and approved, and
   for the example assemblies, 110 answered yes and 111 no. Both have read all three again as they are now, and answer yes
   (488, 513).

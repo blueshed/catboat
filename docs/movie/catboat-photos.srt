@@ -1,0 +1,39 @@
+1
+00:00:01,650 --> 00:00:07,612
+Imagine a private home for your photographs — built just for the people you choose.
+
+2
+00:00:08,162 --> 00:00:12,412
+No adverts, no algorithms, and no passwords.
+
+3
+00:00:13,162 --> 00:00:21,667
+Send someone a private link — your family, or a client — and they step straight onto the same live page.
+
+4
+00:00:22,617 --> 00:00:29,572
+Later, Sam asks, “Could we shortlist favourites for the calendar — and see your camera notes?”
+
+5
+00:00:30,272 --> 00:00:37,733
+You don’t switch apps, or hire anyone to build it. You just ask your helper in plain words.
+
+6
+00:00:38,283 --> 00:00:43,074
+It tries the change safely on a copy, while everyone carries on.
+
+7
+00:00:44,024 --> 00:00:52,736
+You try the new lightbox in Preview — checking the lens notes — while Sam favourites another cat photo on the live page.
+
+8
+00:00:53,386 --> 00:00:56,292
+Nothing changes until you click Approve.
+
+9
+00:00:57,162 --> 00:01:07,155
+One click, and it’s live for everyone. Both favourites still saved. Your photos, your page, yours to keep.
+
+10
+00:01:09,755 --> 00:01:14,152
+CatBoat. A quiet place to share — shaped as you go.

@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import type { Who } from "catboat";
-import { app, database } from "catboat/app";
+import { app, checkStart, database } from "catboat/app";
 import { assemblies } from "catboat/assemblies";
 import { files, fileTables, folder, paths } from "catboat/files";
 import { mcp } from "catboat/mcp";
@@ -14,6 +14,7 @@ import { seals } from "catboat/seal";
 import type { SignIn } from "catboat/sign-in";
 import { trail } from "catboat/trail";
 
+import { quote } from "../../src/sql.ts";
 import { until } from "../until.ts";
 
 export const DUMP = await Bun.file(new URL("before/store-0.3.16.sql", import.meta.url)).text();
@@ -106,6 +107,19 @@ export const raw = (file: string) => {
   }
 };
 
+/** All a store has: its tables, views and triggers, and every row. */
+export const whole = (file: string) => {
+  const db = new Database(file, { readonly: true });
+  try {
+    const made = db
+      .query<{ type: string; name: string }, []>(`select type, name, sql from sqlite_master order by type, name`)
+      .all();
+    return made.map((it) => [it, it.type === "table" && db.query(`select * from ${quote(it.name)}`).all()]);
+  } finally {
+    db.close();
+  }
+};
+
 /** An assembly written is tried in a worker after its write is answered: wait for it. */
 export async function settled(db: Database) {
   await Bun.sleep(5);
@@ -169,8 +183,9 @@ export async function createForwardHarness(prefix: string) {
     }: { secret?: string; audited?: boolean; kept?: boolean; signIn?: SignIn } = {},
   ) {
     const db = database(file);
-    const a = assemblies(db, `create view approvers (member) as select 1;`);
     // in the order Blank does
+    checkStart(db, { root: "foo", secret, signIn });
+    const a = assemblies(db, `create view approvers (member) as select 1;`);
     if (kept) fileTables(db);
     const t = audited ? trail(db, a.sql) : null;
     const { s, remake } = app(db, t ? t.sql : a.sql, { root: "foo", secret, signIn });

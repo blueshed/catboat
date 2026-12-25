@@ -46,6 +46,7 @@ import { dropViews } from "./members.ts";
 import { has, migrations } from "./migrations.ts";
 import needs from "./needs.md" with { type: "text" };
 import { examples } from "./needs.ts";
+import { quote } from "./sql.ts";
 import { now } from "./step.ts";
 import { logged, type SqliteDocStore } from "./store.ts";
 import { attachUndo, undoOptionsOf } from "./undo.ts";
@@ -77,7 +78,7 @@ function copy(db: Database, remake: Remake) {
     `select t.name from sqlite_master t join pragma_table_info(t.name) c on c.name = 'token' where t.type = 'table'`,
   );
   for (const { name } of kept.all())
-    it.run(`update "${name}" set token = encrypt('copy.' || lower(hex(randomblob(16)))) where token is not null`);
+    it.run(`update ${quote(name)} set token = encrypt('copy.' || lower(hex(randomblob(16)))) where token is not null`);
   for (const cleared of [
     "catboat_trail",
     "trail_entry",
@@ -192,38 +193,14 @@ function previewsOf(s: Catboat, remake: Remake) {
 }
 
 /** The app's SQL, and the assemblies' around it: their views before, what is live of their SQL after it (in the order
- * of their names), and their rules last. A store from before is brought forward first. `timeout` is the most a trial
- * may take, in milliseconds. */
+ * of their names), and their rules last. A store from before is brought forward first, so `checkStart` (`catboat/app`) is
+ * asked before this. `timeout` is the most a trial may take, in milliseconds. */
 export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { timeout?: number } = {}) {
   preflightRetainedUpgrade(db);
   const step = migrations(db);
   // a step's name is kept in every store that ran it, so it stays as it was said
-  // and only on a store whose assemblies had these tables: an app may have an `assembly` table of its own
-  step("an assembly's number is never given again, and it says the turn it was written against", () => {
-    if (!has(db, "assembly_live") || has(db, "assembly", "against")) return;
-    dropViews(db);
-    db.run(`create table assembly_now (id integer primary key autoincrement, says, by integer references member, via,
-        at default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), version integer not null default 1, tried, fails integer,
-        approved, approver integer references member, turn integer, against integer);
-      insert into assembly_now (id, says, by, via, at, version, tried, fails, approved, approver, turn)
-        select id, says, by, via, at, version, tried, fails, approved, approver, turn from assembly;
-      drop table assembly;
-      alter table assembly_now rename to assembly`);
-    db.run(`update assembly set against = coalesce((select max(p.turn) from assembly p where p.approved < assembly.at), 0)
-      where approved is null and at is not null`);
-  });
-  step("what is everyone's keeps the turn its name came in", () => {
-    if (has(db, "assembly_live") && !has(db, "assembly_live", "since"))
-      db.run(`alter table assembly_live add column since integer not null default 0`);
-  });
-  step("a take-back puts each name where it stood, and an assembly may give its names' order", () => {
-    if (!has(db, "assembly_live")) return;
-    if (!has(db, "assembly_code", "since")) db.run(`alter table assembly_code add column since integer`);
-    if (!has(db, "assembly", "places")) db.run(`alter table assembly add column places`);
-    db.run(`update assembly_code set since = 0
-      where code = '' and since is null and assembly in (select id from assembly where turn is not null)`);
-  });
   step("catboat's own assembly tables are catboat_*", () => {
+    // only on a store whose assemblies had these tables: an app may have an `assembly` table of its own
     if (!has(db, "assembly_live")) return;
     dropViews(db);
     db.run(`drop index if exists assembly_by; drop index if exists assembly_live_assembly;

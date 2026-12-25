@@ -1,42 +1,61 @@
-// Which docs a write could have changed, known from the queries alone: the tables each part of a doc's view reads, as
-// SQLite plans it (`explain`), and the tables a write changed, noted by a trigger on each (temp: this connection's
+// Which docs a write could have changed, known from the queries alone: the tables each part of a doc's view reads, by
+// the names its SQL says, and the tables a write changed, noted by a trigger on each (temp: this connection's
 // own, never kept in the store). A view's parts are its top-level `union all`'s, where it is cut there safely, else
 // the view whole; a part that reads none of the tables written is not asked again. When the store's shape changes,
 // any doc may read otherwise, and every part is asked; so too when another connection has written to it, which no
 // trigger here notes (`data_version`).
 import type { Database } from "bun:sqlite";
 
-import { past } from "./sql.ts";
+import { folded, past, quote, type Token, tokens } from "./sql.ts";
 
-const named = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const COLUMNS = "who, doc, kind, key, fields";
 
+/** The functions that read the clock where they are given no time, or a time that is `now` or `subsec`. */
+const DATES = /^(current_(date|time|timestamp)|date|time|datetime|julianday|unixepoch|strftime|timediff)$/i;
+
+/** Whether a query (its `words`) reads the clock: by `current_time`, `current_date` or `current_timestamp`, or by one of
+ * `DATES`. `now` is looked for anywhere in the query, as a time may come from a part of it. One put together as it runs
+ * (`'no' || 'w'`) isn't seen. */
+function clocked(words: Token[]) {
+  const now = words.some(({ value }) => /^now$/i.test(value));
+  return words.some(({ kind, value }, i) => {
+    const next = words[i + 1];
+    if (next?.kind !== "mark" || next.value !== "(")
+      return kind === "word" && /^current_(date|time|timestamp)$/.test(value);
+    if (!DATES.test(value)) return false;
+    const [first = [], second = []] = given(words.slice(i + 2));
+    // `strftime` is given a format, then a time; `timediff`, two times; any other, a time
+    const times = /^strftime$/i.test(value) ? [second] : /^timediff$/i.test(value) ? [first, second] : [first];
+    return now || times.some((time) => !time.length || time.some((said) => /^subsec(ond)?$/i.test(said.value)));
+  });
+}
+
+/** What a function is given, from the words after its bracket opens: each thing's own words, to where the bracket closes. */
+function given(words: Token[]) {
+  const things: Token[][] = [[]];
+  let depth = 0;
+  for (const word of words) {
+    const mark = word.kind === "mark" ? word.value : "";
+    if (mark === ")" && !depth) break;
+    if (mark === "," && !depth) things.push([]);
+    else things.at(-1)!.push(word);
+    depth += mark === "(" ? 1 : mark === ")" ? -1 : 0;
+  }
+  return things;
+}
+
 /** A view's query after its `as`, cut at each top-level `union all`: one piece, and why, where that isn't safe (a
- * `with` before it, a plain `union`, `intersect` or `except`, or an `order by` or `limit` after its last part). Read
- * past quoted words and comments, as `skip` finds them; nothing else of the SQL is read. */
+ * `with` before it, a plain `union`, `intersect` or `except`, or an `order by` or `limit` after its last part). `skip`
+ * finds its quoted words and comments. */
 export function cut(sql: string, skip = past): { parts: string[]; why?: string } {
   const words: { word: string; at: number }[] = [];
   let depth = 0;
   let body = -1;
-  for (let i = 0; i < sql.length;) {
-    const c = sql[i]!;
-    const end = skip(sql, i);
-    if (end > i) i = end;
-    else if (c === "(") {
-      depth++;
-      i++;
-    } else if (c === ")") {
-      depth--;
-      i++;
-    } else if (/[A-Za-z_]/.test(c)) {
-      const word = /^[A-Za-z_][A-Za-z0-9_]*/.exec(sql.slice(i))![0];
-      if (depth === 0) {
-        if (body < 0) {
-          if (word.toLowerCase() === "as") body = i + word.length;
-        } else words.push({ word: word.toLowerCase(), at: i });
-      }
-      i += word.length;
-    } else i++;
+  for (const { kind, value, from, to } of tokens(sql, skip)) {
+    if (kind === "mark") depth += value === "(" ? 1 : value === ")" ? -1 : 0;
+    if (kind !== "word" || depth) continue;
+    if (body >= 0) words.push({ word: value, at: from });
+    else if (value === "as") body = to;
   }
   const text = sql.slice(body);
   const cuts: [number, number][] = [];
@@ -77,7 +96,7 @@ function partQueries(db: Database, view: string): { queries: string[]; sort: boo
   const queries =
     said.length > 1
       ? said.map((p) => `select * from (with catboat_part (${columns}) as (${p}) select * from catboat_part)`)
-      : [`select ${columns} from main.${named(view)}`];
+      : [`select ${columns} from main.${quote(view)}`];
   return { queries, sort };
 }
 
@@ -107,10 +126,7 @@ export type Touched = ReturnType<typeof touched>;
 export function touched(db: Database, watch = true) {
   if (watch) db.run(`create temp table if not exists catboat_touched (name, op)`);
   let shape = -1;
-  /** The table each page of the store starts (the first is its list of what it holds), and those noted. */
-  let roots = new Map<number, string>();
-  /** The pages that start a table, not an index. */
-  let pages = new Set<number>();
+  /** The tables noted. */
   let noted = new Set<string>();
   /** Whether the store holds a virtual table: one read by its own code, not as a table. */
   let virtual = false;
@@ -132,7 +148,7 @@ export function touched(db: Database, watch = true) {
       const old = db.query<{ name: string }, []>(
         `select name from temp.sqlite_master where name glob 'catboat_touched *'`,
       );
-      for (const { name } of old.all()) db.run(`drop trigger temp.${named(name)}`);
+      for (const { name } of old.all()) db.run(`drop trigger temp.${quote(name)}`);
     }
     // the store's own tables: not a virtual table's (shadow), which take no trigger, nor SQLite's own
     const all = db
@@ -146,46 +162,52 @@ export function touched(db: Database, watch = true) {
         for (const op of ["insert", "update", "delete"])
           // noted once per op: asked first in `when`, the trigger runs no more for its table's other rows (ten times
           // quicker than asked in its body; `or ignore` would be overruled by an upsert's own conflict clause)
-          db.run(`create temp trigger ${named(`catboat_touched ${t} ${op}`)} after ${op} on main.${named(t)}
+          db.run(`create temp trigger ${quote(`catboat_touched ${t} ${op}`)} after ${op} on main.${quote(t)}
             when ${count}not exists (select 1 from catboat_touched where name = ${said(t)} and op = ${said(op)})
             begin insert into catboat_touched values (${said(t)}, ${said(op)}); end`);
     }
-    // a change to the store's list of what it holds is a change of its shape
-    noted = new Set(["sqlite_master", ...tables]);
-    const rooted = db
-      .query<{ rootpage: number; tbl_name: string; type: string }, []>(
-        `select rootpage, tbl_name, type from main.sqlite_master where rootpage > 0`,
-      )
-      .all();
-    roots = new Map([[1, "sqlite_master"], ...rooted.map((t) => [t.rootpage, t.tbl_name] as const)]);
-    pages = new Set(rooted.filter((t) => t.type === "table").map((t) => t.rootpage));
+    noted = new Set(tables);
     // and each view's parts are worked out again, by what is noted now
     at = -1;
     if (watch) db.run(`delete from catboat_touched`);
     shape = version();
   }
 
-  /** The tables one query reads (a view of the store reads only the store's own); null, it may read what no
-   * trigger notes. And whether it may read the clock, through every view it reads: `current_time`, `current_date`
-   * or `current_timestamp`; a date function asked of nothing; or one asked of something where the query says `'now'`
-   * (`explain` doesn't say what each is asked of). A date function of a column alone reads no clock. */
+  /** The tables one query reads: each its SQL names where a table may stand, and each that a view named there reads. Null,
+   * one of them is a table no trigger notes. And whether it, or a view it reads, reads the clock. */
   function reads(sql: string) {
-    // asked once and let go: a plan kept, its statement holds the store's tables (a table then can't be dropped)
-    const asked = db.prepare<{ opcode: string; p2: number; p3: number; p4: string | null }, []>(`explain ${sql}`);
-    const all = asked.all();
-    asked.finalize();
-    const plan = all.filter((o) => o.opcode === "OpenRead" || o.opcode === "ReopenIdx" || o.opcode === "VOpen");
-    const opened = plan.filter((o) => o.opcode !== "VOpen" && o.p3 === 0).map((o) => roots.get(o.p2)!);
-    const blind = (virtual && plan.some((o) => o.opcode === "VOpen")) || opened.some((t) => !noted.has(t));
-    // a date function's arguments are in the registers from p2: asked of nothing, it has none (p2 is 0)
-    const now = all.some((o) => o.opcode === "String8" && o.p4?.toLowerCase() === "now");
-    const clock = all.some(
-      (o) =>
-        o.opcode === "Function" &&
-        (/^current_(time|date|timestamp)\(/.test(o.p4!) ||
-          (/^(date|time|datetime|julianday|unixepoch|strftime|timediff)\(/.test(o.p4!) && (now || o.p2 === 0))),
+    const store = new Map(
+      db
+        .query<{ name: string; type: string; sql: string }, []>(
+          `select name, type, sql from main.sqlite_master where type in ('table', 'view')`,
+        )
+        .all()
+        .map((it) => [folded(it.name), it]),
     );
-    return { reads: blind ? null : new Set(opened), clock };
+    const found = new Set<string>();
+    const words: Token[] = [];
+    const walk = (text: string) => {
+      // whether a table may stand here: from a `from` or an `in` to the word that ends it, in each bracket open
+      let may = [false];
+      for (const token of tokens(text)) {
+        words.push(token);
+        const { kind, value } = token;
+        const said = kind === "word" || kind === "mark" ? value : "";
+        if (said === "(") may.push(may.at(-1)!);
+        else if (said === ")") may.pop();
+        else if (/^(from|in)$/.test(said)) may = may.with(-1, true);
+        else if (/^(select|where|group|having|order|limit)$/.test(said)) may = may.with(-1, false);
+        else if (may.at(-1)) {
+          const it = store.get(folded(value));
+          // each is looked up once
+          store.delete(folded(value));
+          if (it?.type === "table") found.add(it.name);
+          else if (it) walk(it.sql);
+        }
+      }
+    };
+    walk(sql);
+    return { reads: [...found].every((name) => noted.has(name)) ? found : null, clock: clocked(words) };
   }
 
   /** A view's parts, each a query of its own and the tables it reads; [] if there's no such view. */
@@ -209,13 +231,23 @@ export function touched(db: Database, watch = true) {
   /** The store's tables one query reads through, row by row, as SQLite would run it: a table's cursor rewound to its
    * start, not sought. */
   function scans(sql: string) {
+    /** The table each page of the store starts. */
+    const roots = new Map(
+      db
+        .query<{ rootpage: number; name: string }, []>(
+          `select rootpage, name from main.sqlite_master where type = 'table' and rootpage > 0`,
+        )
+        .all()
+        .map((t) => [t.rootpage, t.name]),
+    );
+    // asked once and let go: a plan kept, its statement holds the store's tables (a table then can't be dropped)
     const asked = db.prepare<{ opcode: string; p1: number; p2: number; p3: number }, []>(`explain ${sql}`);
     const all = asked.all();
     asked.finalize();
     const open = new Map(
-      all.filter((o) => o.opcode === "OpenRead" && o.p3 === 0 && pages.has(o.p2)).map((o) => [o.p1, o.p2]),
+      all.filter((o) => o.opcode === "OpenRead" && o.p3 === 0 && roots.has(o.p2)).map((o) => [o.p1, roots.get(o.p2)!]),
     );
-    const rewound = all.filter((o) => o.opcode === "Rewind" && open.has(o.p1)).map((o) => roots.get(open.get(o.p1)!)!);
+    const rewound = all.filter((o) => o.opcode === "Rewind" && open.has(o.p1)).map((o) => open.get(o.p1)!);
     return [...new Set(rewound)].sort();
   }
 
@@ -240,7 +272,7 @@ export function touched(db: Database, watch = true) {
     if (
       [...ops].some(
         ([name, done]) =>
-          !done.has("insert") || !done.has("delete") || db.query(`select 1 from main.${named(name)} limit 1`).get(),
+          !done.has("insert") || !done.has("delete") || db.query(`select 1 from main.${quote(name)} limit 1`).get(),
       )
     )
       return [...ops.keys()];
@@ -299,7 +331,7 @@ export function health(db: Database, only?: ReadonlySet<string>): string {
     const scans = parts.map((p) => since.scans(`select * from (${p.sql}) where who = ? and doc = ?`));
     for (const p of parts)
       if (!p.reads) blind++;
-      else for (const t of p.reads) if (t !== "sqlite_master") (asks.get(t) ?? asks.set(t, []).get(t)!).push(p);
+      else for (const t of p.reads) (asks.get(t) ?? asks.set(t, []).get(t)!).push(p);
     const of = [
       parts.length > 1 ? `${parts.length} parts` : why ? `one part (${why})` : "one part",
       parts[0]?.sort ? "" : "no sort",
@@ -335,7 +367,7 @@ function cost(db: Database, table: string, parts: Part[]) {
       }),
     );
   const said = (n: number) => `${n < 10 ? n.toFixed(2) : n.toFixed(0)} ms`;
-  const t = named(table);
+  const t = quote(table);
   const column = db.query<{ name: string }, [string]>(`select name from pragma_table_info(?) limit 1`).get(table)!.name;
   // a row of it, found by its rowid, or by its key where it has none (`without rowid`)
   const rowless = !!db.query(`select 1 from pragma_table_list where schema = 'main' and name = ? and wr`).get(table);
@@ -343,7 +375,7 @@ function cost(db: Database, table: string, parts: Part[]) {
     ? db
         .query<{ name: string }, [string]>(`select name from pragma_table_info(?) where pk order by pk`)
         .all(table)
-        .map((c) => named(c.name))
+        .map((c) => quote(c.name))
         .join(", ")
     : "rowid";
   let write = "holds no row";
@@ -353,7 +385,7 @@ function cost(db: Database, table: string, parts: Part[]) {
       db.run(`savepoint catboat_health`);
       try {
         db.run(
-          `update main.${t} set ${named(column)} = ${named(column)} where (${key}) = (select ${key} from main.${t} limit 1)`,
+          `update main.${t} set ${quote(column)} = ${quote(column)} where (${key}) = (select ${key} from main.${t} limit 1)`,
         );
       } finally {
         db.run(`rollback to catboat_health`);

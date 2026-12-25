@@ -1,5 +1,6 @@
 -- The trust network's views and table trigger, remade at every start by `members(db, sql)` before the app's own SQL
--- (its tables are created once from members.tables.sql; members.rules.sql runs after the app's SQL).
+-- (its tables are created once from members.tables.sql; members.rules.sql runs after the app's SQL). `asks` is said in
+-- members.ts, as an app with compute has one more who.
 -- `asks`, `member_links`, `link` and `members` are shared views; internal views and triggers are prefixed `catboat_`.
 
 -- A member removed takes their account and their sessions: whoever is given their id next isn't signed in by them.
@@ -22,17 +23,6 @@ select id, name from member where agent
 union all
 select 'agent/' || id, label from catboat_link where label is not null;
 
--- Who asks, and for which member: a member for themself, an agent for the member whose link it has. An
--- agent sees and does what its member may, but for links: it is told none, and deals in none. A member's doc
--- sources read as `compute/<id>`, an agent of theirs: what a cell holds an agent may read, and is never a link. That
--- line is only where the store holds compute's cells (`members.ts` leaves it out elsewhere).
-create view asks (who, member, agent) as
-select id, id, agent from member
-union all
-select 'agent/' || id, member, 1 from catboat_link where label is not null
-union all select 'compute/' || id, id, 1 from member where not agent -- compute's
-;
-
 -- Each member's colour (one of six, by the order they joined): said once, read by members, assemblies and trail.
 create view catboat_member_colour (member, colour) as
 select id, (id - 1) % 6 + 1 from member;
@@ -43,26 +33,20 @@ select id, (id - 1) % 6 + 1 from member;
 -- account in AUTH mode, where `account` is shown instead and `a-session` rows list the member's own sessions).
 create view members (who, doc, kind, key, fields) as
 select a.who, 'members', 'a-member', m.id,
-  iif(
-    exists (select 1 from catboat_auth where mode = 'accounts') and not a.agent and me.id in (m.id, m.inviter) and acc.member is not null,
-    json_patch(
-      json_object('name', m.name, 'by', i.name, 'me', m.id = me.id,
-        'agent', iif(m.agent, 1, null), 'colour', c.colour,
-        'present', iif(p.who is not null, 1, null),
-        'yours', not a.agent and m.id <> me.id and i.id is not null and (i.id = me.id or me.inviter is null),
-        'path', null),
-      json_object('account', acc.issuer || ':' || acc.subject)
-    ),
+  -- `account` is left out where there is none, or none for this one to read
+  json_patch(
     json_object('name', m.name, 'by', i.name, 'me', m.id = me.id,
       'agent', iif(m.agent, 1, null), 'colour', c.colour,
       'present', iif(p.who is not null, 1, null),
       'yours', not a.agent and m.id <> me.id and i.id is not null and (i.id = me.id or me.inviter is null),
-      'path', iif(not a.agent and me.id in (m.id, m.inviter), iif(m.agent, '/mcp/', '/in/') || decrypt(l.token), null))
-  )
+      'path', iif(not a.agent and me.id in (m.id, m.inviter) and acc.member is null,
+        iif(m.agent, '/mcp/', '/in/') || decrypt(l.token), null)),
+    json_object('account', iif(not a.agent and me.id in (m.id, m.inviter), acc.issuer || ':' || acc.subject, null)))
   from asks a join member me on me.id = a.member join member m join catboat_member_colour c on c.member = m.id
   left join member i on i.id = m.inviter
   left join catboat_link l on l.member = m.id and l.label is null
-  left join catboat_account acc on acc.member = m.id
+  -- a store that no longer signs in by accounts may still hold one
+  left join catboat_account acc on acc.member = m.id and exists (select 1 from catboat_auth where mode = 'accounts')
   left join catboat_present p on p.who = m.id
 union all
 -- a link a member made for an agent is seen by that member alone; `ended` once it is past its end

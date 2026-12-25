@@ -26,23 +26,31 @@ import {
   SECRET,
   settled,
   sound,
+  whole,
 } from "./forward-0.4-harness.ts";
 
 const { dir, restore, start, callers, walk, fetched } = await createForwardHarness("catboat-forward-0.4-");
 type Started = ReturnType<typeof start>;
 
-/** Steps of 0.3.16's for a store from before the first release: they stay in the record of one that ran them, and are
- * run on no other. */
-const UNRELEASED = [
+/** Steps of 0.3.16's for a store older than itself: they stay in the record of one that ran them, and are run on no
+ * other. */
+const OLDER = [
   "lists' SQL is a change of its own",
   "views are kept as changes",
   "assemblies, not views and drafts",
   "code is named as the library names it",
   "things say key and fields",
   "an assembly says it failed apart from its words",
+  "links are kept in member_link",
+  "a member may be an agent, and keeps what their invitation said",
+  "a link may have an end",
+  "a kept file says since when nothing holds it",
+  "an assembly's number is never given again, and it says the turn it was written against",
+  "what is everyone's keeps the turn its name came in",
+  "a take-back puts each name where it stood, and an assembly may give its names' order",
 ];
 /** The library's steps, of those a store's record says. */
-const libraryOwn = (steps: string[]) => steps.filter((s) => !s.startsWith("assembly ") && !UNRELEASED.includes(s));
+const libraryOwn = (steps: string[]) => steps.filter((s) => !s.startsWith("assembly ") && !OLDER.includes(s));
 
 test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held, and starts again the same", async () => {
   const file = restore("old");
@@ -1029,16 +1037,26 @@ test("an authentic v0.3.16 sealed Blank store refuses the wrong secret keeping c
   expect(preAfter.query(`select id, token from member_link order by id`).all()).toEqual(preLinks);
   preAfter.close();
 
-  // 2. Untouched authentic sealed dump refuses wrong secret without modifying any link ciphertext
+  // 2. Untouched, it is refused with the wrong secret or none before anything in it is changed: as an app with assemblies
+  // starts it, and as one with a trail, undo and compute does
   const file = restoreSealed("blank-0316-sealed");
-  const before = new Database(file, { readonly: true });
-  const beforeLinks = before.query(`select id, token from member_link order by id`).all();
-  before.close();
-  expect(() => start(file, { secret: "wrong-secret" })).toThrow("LINK_KEY isn't the secret");
-  const afterRefusal = new Database(file, { readonly: true });
-  expect(has(afterRefusal, "catboat_link")).toBe(false);
-  expect(afterRefusal.query(`select id, token from member_link order by id`).all()).toEqual(beforeLinks);
-  afterRefusal.close();
+  const besides = (secret: string) => {
+    const db = database(file);
+    try {
+      app(db, "", { root: "foo", secret, trail: true, undo: true, compute: true });
+    } finally {
+      db.close();
+    }
+  };
+  const leftAsItWas = () => {
+    const was = whole(file);
+    for (const starts of [(secret: string) => void start(file, { secret }), besides]) {
+      expect(() => starts("wrong-secret")).toThrow("LINK_KEY isn't the secret");
+      expect(() => starts("")).toThrow("This store's links are sealed");
+    }
+    expect(whole(file)).toEqual(was);
+  };
+  leftAsItWas();
 
   // 3. Upgrade with the real secret: every token stays sealed, every decrypted link opens as before, notes survive
   const first = start(file, { secret: SEALED_0316_SECRET });
@@ -1060,7 +1078,7 @@ test("an authentic v0.3.16 sealed Blank store refuses the wrong secret keeping c
   const then = raw(file);
 
   // 4. Restart with wrong secret refused; restart with right secret is idempotent
-  expect(() => start(file, { secret: "wrong-secret" })).toThrow("LINK_KEY isn't the secret");
+  leftAsItWas();
   const second = start(file, { secret: SEALED_0316_SECRET });
   try {
     sound(second.db);

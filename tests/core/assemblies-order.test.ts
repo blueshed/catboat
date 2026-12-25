@@ -1,4 +1,4 @@
-// `catboat/assemblies`: approval ordering, a 0.3.15 store's order, guest isolation,
+// `catboat/assemblies`: approval ordering, an older store's order, guest isolation,
 // and timeout-killed trial workers.
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
@@ -114,14 +114,10 @@ test("styles and scripts stand in the order their names came in: in Try, to a gu
   on.run(`pragma foreign_keys = on`);
   const app = `create view link (token, who, agent) as select * from member_links union all select 'a guest', 'guest/1', 0
       union all select 'guest 2', 'guest/2', 0 union all select 'guest 3', 'guest/3', 0;`;
-  const start = () => {
-    const w = assemblies(on, app);
-    const made = members(on, w.sql, { root: "foo" });
-    const t = catboat(on);
-    w.serve(t, made);
-    return t;
-  };
-  let t = start();
+  const w = assemblies(on, app);
+  const made = members(on, w.sql, { root: "foo" });
+  const t = catboat(on);
+  w.serve(t, made);
   const approveCode = async (code: Record<string, string>) => {
     t.write(1, assembly(code));
     await settled(on);
@@ -152,21 +148,8 @@ test("styles and scripts stand in the order their names came in: in Try, to a gu
   expect(order(sent.filter((m) => m.doc === "code"))).toEqual(["z.css", "a.css", "m.css", "z.js", "a.js"]);
   t.write(1, edit(t.read(1, "assemblies").at(-1)!.key as number, null));
   await settled(on);
-  // a store from before keeps each name everyone's at 0: by name, as a fresh page drew them, until the next approval
-  for (const { type, name } of on
-    .query<{ type: string; name: string }, []>(`select type, name from sqlite_master where type in ('view', 'trigger')`)
-    .all())
-    on.run(`drop ${type} if exists "${name}"`);
-  on.run(`alter table catboat_assembly rename to assembly;
-    alter table catboat_assembly_code rename to assembly_code;
-    alter table catboat_assembly_live rename to assembly_live;
-    alter table catboat_assembly_seen rename to assembly_seen;
-    alter table assembly_live drop column since;
-    delete from catboat_forward where name in (
-      'what is everyone''s keeps the turn its name came in',
-      'catboat''s own assembly tables are catboat_*'
-    )`);
-  t = start();
+  // a store from before 0.3.16 keeps each name everyone's at 0: by name, as a fresh page drew them, until the next approval
+  on.run(`update catboat_assembly_live set since = 0`);
   expect(order(t.read(1, "code"))).toEqual(["a.css", "z.css", "a.js", "z.js"]);
   // four pages open are asked together, and each is told the new style after the styles, and the new script after
   // the scripts (a guest's last of all), as a fresh page has them
@@ -291,31 +274,13 @@ test("an assembly may give its names' order, as a folder carried does; else they
   on.close();
 });
 
-test("a store 0.3.15 made is brought forward where SQLite checks a rename: a name taken away then is put back where every name stood, by name", async () => {
+test("a store 0.3.15 made is refused, and left as it was: 0.3.16 brings it forward first", async () => {
   const on = new Database(":memory:");
-  // as a Mac's SQLite has it: the steps turn it off, as Linux, where it runs live, has it
-  on.run(`pragma foreign_keys = on; pragma legacy_alter_table = on`);
-  const before0315 = await Bun.file(new URL("before/assemblies-0.3.15.sql", import.meta.url)).text();
-  members(on, "", { root: "foo" });
-  on.run(before0315);
-  // a.css and z.css, then m.css, then a.css taken away
-  on.run(`insert into assembly (id, says, by, approved, approver, turn, tried) values
-      (1, 'a and z', 1, 'then', 1, 1, 'It runs.'), (2, 'm', 1, 'then', 1, 2, 'It runs.'),
-      (3, 'a away', 1, 'then', 1, 3, 'It runs.');
-    insert into assembly_code (assembly, name, code) values
-      (1, 'a.css', 'a{}'), (1, 'z.css', 'z{}'), (2, 'm.css', 'm{}'), (3, 'a.css', '');
-    insert into assembly_live (name, assembly) values ('z.css', 1), ('m.css', 2);`);
-  const { order, approve: approveAs } = started(on);
-  expect(on.query(`select name, since from catboat_assembly_code where code = '' and since is not null`).all()).toEqual(
-    [{ name: "a.css", since: 0 }],
-  );
-  // what is everyone's stands by name, as a fresh page drew it then
-  expect(order()).toEqual(["m.css", "z.css"]);
-  // taken back, a.css is where every name stood: by name, first
-  await approveAs({ revert: 1 });
-  expect(order()).toEqual(["a.css", "m.css", "z.css"]);
-  await approveAs({ code: { "b.css": "b{}" } });
-  expect(order()).toEqual(["a.css", "m.css", "z.css", "b.css"]);
+  on.run(await Bun.file(new URL("before/assemblies-0.3.15.sql", import.meta.url)).text());
+  const shape = () => on.query(`select type, name, sql from sqlite_master order by type, name`).all();
+  const was = shape();
+  expect(() => assemblies(on, "")).toThrow("This store is from before 0.3.16: start it on 0.3.16 first");
+  expect(shape()).toEqual(was);
   on.close();
 });
 

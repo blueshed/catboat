@@ -24,11 +24,13 @@ const keptIn = (db: Database, assembly: "assembly" | "catboat_assembly") =>
 
 const called = ({ assembly, state, name }: Kept) => `assembly ${assembly} (${state}) ${name}`;
 
-/** Refuse a store that 0.4's tables can't hold, before anything of it is changed: a file kept as `.html` or `.md`, or
- * two that would have one name. Code only written the old way is no reason: `upgradeRetained` carries it, or sets it
- * aside. */
+/** Refuse a store that 0.4's tables can't hold, before anything of it is changed: one 0.3.16 hasn't brought forward; or a
+ * file kept as `.html` or `.md`, or two that would have one name. Code only written the old way is no reason:
+ * `upgradeRetained` carries it, or sets it aside. */
 export function preflightRetainedUpgrade(db: Database) {
   if (!has(db, "assembly_live")) return;
+  if (!has(db, "assembly", "places"))
+    throw new Error("This store is from before 0.3.16: start it on 0.3.16 first, then on this version");
   const kept = keptIn(db, "assembly");
   const issues = kept
     .filter((k) => /\.(html|md)$/.test(k.name))
@@ -136,11 +138,11 @@ export function upgradeRetained(db: Database) {
 
   // named as 0.4 names them, but where one replaced since holds both names
   db.run(`
-    update or ignore catboat_assembly_code set name = replace(name, '.step.sql', '.migration.sql')
+    update or ignore catboat_assembly_code set name = substr(name, 1, length(name) - 9) || '.migration.sql'
       where name glob '*.step.sql';
     update or ignore catboat_assembly_code set name = 'instructions.sql' where name = 'skill.sql';
     update catboat_assembly_live set name = 'instructions.sql' where name = 'skill.sql';
-    update catboat_forward set name = replace(name, '.step.sql', '.migration.sql') where name glob 'assembly *: *.step.sql';
+    update catboat_forward set name = substr(name, 1, length(name) - 9) || '.migration.sql' where name glob 'assembly *: *.step.sql';
     update catboat_assembly set places =
       replace(replace(places, '.step.sql"', '.migration.sql"'), '"skill.sql"', '"instructions.sql"');
   `);

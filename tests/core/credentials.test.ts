@@ -408,6 +408,10 @@ test("a public address is out on the internet: not this machine, its network, a 
     "64:ff9b::169.254.169.254",
     "64:ff9b:1::8.8.8.8",
     "2002:a9fe:a9fe::1",
+    // carried a way since retired, it is refused whatever it is
+    "2002:808:808::1",
+    "::8.8.8.8",
+    "::ffff:0:8.8.8.8",
     "2001:0:4136:e378::1",
     "2001:db8::1",
     "fec0::1",
@@ -433,7 +437,6 @@ test("a public address is out on the internet: not this machine, its network, a 
     "::ffff:8.8.8.8",
     "::ffff:808:808",
     "64:ff9b::808:808",
-    "2002:808:808::1",
     "1:2:3:4:5:6:7:8",
     "100:0:0:1::1",
   ])

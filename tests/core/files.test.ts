@@ -408,18 +408,6 @@ test("kept again while nothing holds it, a file is unheld from then; one the sto
   expect(db.query(`select 1 from catboat_file where name = ?`).get(`file:${sha(lost)}.png`)).toBeNull();
 });
 
-test("a store from before a kept file said since when nothing holds it is brought forward", () => {
-  const old = new Database(":memory:");
-  old.run(`create table kept_file (name text primary key, who not null, size integer not null, at integer not null)`);
-  old.run(`insert into kept_file values ('a.png', 1, 1, 0)`);
-  members(old, "", { root: "foo" });
-  files(catboat(old), folder(dir), { after: 1e15 });
-  expect(old.query(`select * from catboat_file`).all()).toEqual([
-    { name: "file:a.png", who: 1, size: 1, at: 0, unheld: expect.any(Number) },
-  ]);
-  old.close();
-});
-
 test("a file that can't be swept is said, and tried again in an hour: the others are swept", async () => {
   const error = spyOn(console, "error").mockImplementation(() => {});
   const [name, other] = ["1", "2"].map((n) => `file:${n.repeat(64)}.png`) as [string, string];

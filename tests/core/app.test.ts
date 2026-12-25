@@ -103,6 +103,22 @@ test("an app's SQL may read the files' tables, where it keeps files", () => {
   db.close();
 });
 
+test("an app's own links are encrypted whatever their table is called", () => {
+  const db = database(":memory:");
+  db.run(
+    `create table "the ""guests""" (id integer primary key, token); insert into "the ""guests""" values (1, 'sam')`,
+  );
+  const { s } = app(
+    db,
+    `create view link (token, who, agent) as select token, who, agent from member_links
+       union all select token, 'guest/' || id, 0 from "the ""guests""";`,
+    { root: "first", secret: "a key" },
+  );
+  expect(db.query(`select token like 'sealed.%' sealed from "the ""guests"""`).get()).toEqual({ sealed: 1 });
+  expect(s.who("sam")).toBe("guest/1");
+  db.close();
+});
+
 test("unified app() wires owner, trail, files (inheriting guest from s.page), and mcp", async () => {
   const db = database(":memory:");
   db.run(`create table note (id integer primary key, text, file, token)`);

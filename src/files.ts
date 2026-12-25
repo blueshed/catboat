@@ -104,10 +104,6 @@ function disposition(how: "inline" | "attachment", called: string | null, key: s
  * `files()` calls it. */
 export function fileTables(db: Database) {
   const step = migrations(db);
-  step("a kept file says since when nothing holds it", () => {
-    if (has(db, "kept_file") && !has(db, "kept_file", "unheld") && !has(db, "catboat_file"))
-      db.run(`alter table kept_file add column unheld integer`);
-  });
   step("catboat's own file tables are catboat_file and catboat_sweeping", () => {
     if (has(db, "kept_file") && !has(db, "catboat_file")) {
       db.run(`drop index if exists kept_file_who;

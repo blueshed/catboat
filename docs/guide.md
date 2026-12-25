@@ -301,7 +301,7 @@ needs of them is [src/needs.md](../src/needs.md). Turning it on and showing it o
 
 - A server started again doesn't fetch early or post twice: when each last ran, and what it last posted, are kept.
 - What is set is checked against the source as it is then, so an answer that comes after its source was changed or removed is
-  dropped.
+  dropped. A post's is kept where the post, as it is then, asks the same of the same address.
 - A post may cost money. It is sent at most once a minute, and 100 times a day for each credential, however many sources use
   it. A restart, or a changed source, doesn't start the count again. One sent and not answered isn't sent again until its
   `from` changes.

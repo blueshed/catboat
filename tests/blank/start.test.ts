@@ -1,5 +1,6 @@
 // Blank started as an app made from the template starts it (`catboat/blank/start`): its own folder, and a `main.ts` of
 // two lines. Its store and files are there, unless its settings say where.
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,6 +41,35 @@ test("with no settings, its store is beside its own main.ts, and it says the fir
   expect(said).toEqual([expect.stringMatching(/\/in\/foo$/), expect.stringMatching(/\/mcp\/[0-9a-f]{32}$/)]);
   expect(found).toEqual([302, true]);
   expect(existsSync(`${dir}/blank.sqlite`)).toBe(true);
+});
+
+test("a start that is refused leaves the store as it was: without its own LINK_KEY, a ROOT_TOKEN, or its sign-in", async () => {
+  const file = `${dir}/before.sqlite`;
+  using db = new Database(file);
+  db.run(await Bun.file(new URL("../core/before/store-0.3.16-sealed.sql", import.meta.url)).text());
+  // as one from 0.4 whose people sign in with accounts says it
+  const accounts = `create table catboat_auth (mode primary key, at integer not null) without rowid;
+    insert into catboat_auth values ('accounts', 1)`;
+  const whole = () =>
+    db
+      .query<{ type: string; name: string }, []>(`select type, name, sql from sqlite_master order by type, name`)
+      .all()
+      .map((it) => [it, it.type === "table" && db.query(`select * from "${it.name}"`).all()]);
+  const refused = async (settings: Record<string, string>) => {
+    const was = whole();
+    const { said } = await started({ BLANK: file, ...settings });
+    expect(whole()).toEqual(was);
+    return said.join();
+  };
+  const LINK_KEY = "test-0316-secret";
+  expect(await refused({ LINK_KEY: "another" })).toContain("LINK_KEY isn't the secret");
+  expect(await refused({})).toContain("This store's links are sealed: say LINK_KEY");
+  expect(await refused({ LINK_KEY, NODE_ENV: "production" })).toContain("ROOT_TOKEN isn't set");
+  db.run(accounts);
+  expect(await refused({ LINK_KEY })).toContain("This store uses accounts (AUTH): refusing to start in link mode");
+  // and with nothing to refuse, it is brought forward
+  db.run(`drop table catboat_auth`);
+  expect((await started({ BLANK: file, LINK_KEY })).said[0]).toEndWith("/in/foo");
 });
 
 test("served, it says its address alone; a store named is where it is", async () => {

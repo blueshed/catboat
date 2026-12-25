@@ -14,7 +14,7 @@ import { type Catboat, catboat, refuseLinkModeOnAccountStore } from "./catboat.t
 import { besides, compute as makeCompute, type ComputeOptions } from "./compute.ts";
 import { files as makeFiles, type FilesOptions, fileTables, paths, type Store } from "./files.ts";
 import { type Briefing, briefing, mcp as makeMcp, type Preview } from "./mcp.ts";
-import { members, type Migrations, type Options, type SQL } from "./members.ts";
+import { checkKeys, members, type Migrations, type Options, type SQL } from "./members.ts";
 import { sessionLimits, type SessionOptions, sessions, type SignIn } from "./sign-in.ts";
 import { type ObjectStore, openSnapshotStore, type SnapshotOptions } from "./snapshot.ts";
 import { markAccountsIn, snapshotDocStore, sqliteDocStore } from "./sqlite.ts";
@@ -130,13 +130,21 @@ function wire(
   }
 }
 
+/** Refuse a start that can't be, before anything in the store is changed: with no `root`; with a `secret` that isn't the
+ * store's; or with no `signIn` where its people have accounts. `app()` asks this first. A server that changes the store
+ * before it calls `app()`, as `assemblies()` does, asks it before that. */
+export function checkStart(db: Database, { root = ROOT, secret = SECRET, signIn = chosen() }: AppOptions = {}) {
+  refuseLinkModeOnAccountStore(db, !!signIn);
+  checkKeys(db, { root, secret });
+}
+
 /** An app on its store: its migrations run, each once, the members round them, and catboat on both, sealing links with one
  * secret. `s` reads and writes, with the routes and the websocket for `Bun.serve`. `remake` makes its docs and rules
  * again, on the store or a copy (`catboat/assemblies` takes it). `signIn` is how someone signs in with a browser in place
  * of a link, as AUTH says unless it is given: its sessions are kept in the store (`catboat/sign-in`). */
 export function app(db: Database, sql: SQL | Migrations, options: AppOptions = {}) {
   const { secret = SECRET, signIn = chosen(), session, guestLinks, publicFiles } = options;
-  refuseLinkModeOnAccountStore(db, !!signIn);
+  checkStart(db, { ...options, signIn });
   const parts = surround(db, sql, { ...options, secret });
   const store = sqliteDocStore(db, { secret });
   const s = catboat(store, secret, signIn && sessions(store, signIn, session), undefined, { guestLinks, publicFiles });
@@ -190,7 +198,7 @@ export async function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
   let parts!: ReturnType<typeof surround>;
   try {
     await store.mutate((db) => {
-      refuseLinkModeOnAccountStore(db, !!signIn);
+      checkStart(db, { ...options, signIn });
       prepare?.(db);
       if (files) fileTables(db);
       parts = surround(db, sql, { ...options, secret });
