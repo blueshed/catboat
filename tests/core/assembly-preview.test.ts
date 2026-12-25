@@ -1,8 +1,9 @@
 // A page's Preview as both databases hold it, over a store that says what each asks of it. What each makes is tested in
 // `assemblies-page.test.ts` and `postgres-assemblies.test.ts`.
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 
 import { previewing, type Trying } from "../../src/assembly-preview.ts";
+import type { Rows } from "../../src/in-write.ts";
 import { soon } from "../../src/step.ts";
 
 test("a page that goes as its Preview is made is told so, and its copy is taken away", async () => {
@@ -11,8 +12,7 @@ test("a page that goes as its Preview is made is told so, and its copy is taken 
   const made: string[] = [];
   const dropped: string[] = [];
   const { trial, trying } = previewing({
-    waiting: () => ({ draft: 1, tested: "It runs on a copy of the store", fails: 0 }),
-    files: () => [],
+    rows: (() => [{ draft: 1, tested: "It runs on a copy of the store", fails: 0, version: 0 }]) as Rows,
     async make({ id }) {
       made.push(id);
       ws.readyState = WebSocket.CLOSED;
@@ -29,4 +29,26 @@ test("a page that goes as its Preview is made is told so, and its copy is taken 
     { try: 1, doc: "lists", no: "the page has gone" },
     { try: 1, doc: "lists", opened: 1 },
   ]);
+});
+
+test("a Preview the store fails at is refused in catboat's words, and what failed is in the server's log", async () => {
+  const told: unknown[] = [];
+  const ws = { readyState: WebSocket.OPEN, send: (said: string) => void told.push(JSON.parse(said)) };
+  const failed = new Error('relation "catboat_preview" is read-only');
+  const { trial } = previewing({
+    rows: (() => [{ draft: 1, tested: "It runs on a copy of the store", fails: 0, version: 0 }]) as Rows,
+    make: () => Promise.reject(failed),
+    lasts: () => true,
+    drop: () => {},
+    seen: () => {},
+    goes: () => true,
+  });
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await soon(trial(ws as never, { try: 1, open: "lists" }, 1));
+    expect(logged.mock.calls).toEqual([["opening a preview failed:", failed]]);
+  } finally {
+    logged.mockRestore();
+  }
+  expect(told[0]).toEqual({ try: 1, doc: "lists", no: "the preview couldn't be opened: try again" });
 });

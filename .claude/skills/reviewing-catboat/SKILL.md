@@ -48,7 +48,7 @@ Where nothing is built yet (a spec, a plan), 3 and 4 are left out.
 
 Rank findings by the threat model: a trusted group of friends and family, light security, and untrusted callers on
 any route that needs no link. A finding is mended or made a todo by whoever acts on it, and the CHANGELOG says
-which; the reviewer doesn't mend. A "no" to the straight answer is settled only as it says.
+which; the reviewer doesn't mend.
 
 To answer another reviewer, write your own numbered review and name theirs: what you agree with, what you
 measured, what you would do. Change nobody else's words. `todo.jsonl` is the one list of what isn't done.
@@ -59,7 +59,7 @@ Would we publish this as an example of how to write software? It is asked of the
 before the change included, and answered yes or no. It is about the code, not the idea. Say what is worth copying.
 
 - **If it is no**, show the simpler design. The author writes it, and it is reviewed again. A todo records the work, and
-  its `note` says the answer is no. It doesn't settle it: a release waits (`releasing-catboat`).
+  its `note` says the answer is no. What that holds up is the `releasing-catboat` skill's (Before).
 - **Where the ordinary change has to touch a file that shouldn't know of it**, the work goes back.
 - **Where two copies of a rule disagree, the finding is the second copy**, not the difference. Tests that hold them to the
   same answers don't settle it: the two copies become one, or a comment beside the code says why two are clearer. Tests
@@ -85,8 +85,8 @@ before the change included, and answered yes or no. It is about the code, not th
   browser (shadow DOM, `::part()`, `:state()`, forms and focus) already give?
 - Is it built by hand in a script where SQL or CSS says it in a line?
 - What would it look like with half the code?
-- For an example or a public API: the lines a newcomer should copy, written first, from a blank file. What is there that
-  they don't need?
+- For an example or a public API, beside the lines a newcomer should copy (`CLAUDE.md`, Code here is copied): what is
+  there that they don't need?
 - A pattern in two examples moves into `src/` only when both uses are real.
 
 ## `diff`: is it correct, and true to catboat?
@@ -100,7 +100,7 @@ before the change included, and answered yes or no. It is about the code, not th
   words a person wrote.
 - Every role on every target, itself included, tested as the `catboat` skill's `reference/tests-and-walk.md`
   says; `bun run verify` at 100%; `bun run lighthouse` when HTML or CSS changed.
-- `src/` never names an example, and `examples/lists` holds only what `CLAUDE.md` says it may.
+- `src/` and `examples/lists` hold only what `CLAUDE.md` says they may (Code here is copied).
 
 ## `size`: did it get smaller?
 

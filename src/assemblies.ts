@@ -25,14 +25,22 @@ import assembly from "./assemblies.md" with { type: "text" };
 import rules from "./assemblies.rules.sql" with { type: "text" };
 import views from "./assemblies.sql" with { type: "text" };
 import tables from "./assemblies.tables.sql" with { type: "text" };
-import { PREVIEW_MINUTES, previewing, previewRefuses, SEEN, type Trying, WAITING } from "./assembly-preview.ts";
-import { approves, CODE_AT, moduleRoutes } from "./assembly-serve.ts";
+import {
+  isStill,
+  keepSeen,
+  mayJoin,
+  PREVIEW_MINUTES,
+  previewing,
+  previewRefuses,
+  type Trying,
+} from "./assembly-preview.ts";
+import { approves, CODE_AT, heard, moduleRoutes } from "./assembly-serve.ts";
 import { approving, computes, findTwice, fit, forward, liveOn, makeLiveOn } from "./assembly-sql.ts";
 import { runTrial, runTrialStdin, type Task } from "./assembly-trial.ts";
 import { type Catboat, catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
 import { attachCompute, settle } from "./compute.ts";
 import { heldPass, pass } from "./files.ts";
-import { rowsIn } from "./in-write.ts";
+import { type Rows, rowsIn } from "./in-write.ts";
 import type { Instructions, Preview } from "./mcp.ts";
 import { dropViews } from "./members.ts";
 import { has, migrations } from "./migrations.ts";
@@ -149,20 +157,14 @@ const keep = (s: Catboat, write: (on: Database) => unknown) =>
 
 /** The Previews open: each page's copy of the store, with the assembly it tries made. */
 function previewsOf(s: Catboat, remake: Remake) {
-  const waiting = (assembly: Who) =>
-    s.db.query<{ draft: number; tested: string | null; fails: number | null }, [Who]>(WAITING).get(assembly);
+  const rows: Rows = (sql, ...given) => rowsIn(s.db)(sql, ...given);
 
   const { trying, ...its } = previewing<Trying & { on: Database }>({
-    waiting,
-    files: (assembly) =>
-      s.db
-        .query<{ name: string }, [Who]>(`select name from catboat_assembly_code where assembly = ?`)
-        .all(assembly)
-        .map((f) => f.name),
-    make({ id, ws, me, assembly, draft, relay, held }) {
+    rows,
+    make({ id, ws, me, relay, held, ...tried }) {
       const on = copy(s.db, remake);
       try {
-        apply(remake, on, assembly);
+        apply(remake, on, tried.assembly);
         const t = catboat(on, undefined, undefined, (told) => {
           if (s.current(ws) === me) relay(told);
         });
@@ -171,51 +173,27 @@ function previewsOf(s: Catboat, remake: Remake) {
         // write worked out
         if (computes(on)) attachCompute(t, examples);
         if (has(on, "catboat_undo")) attachUndo(t, undoOptionsOf(s));
-        const { pass: opens, until } = pass(s, me, held, PREVIEW_MINUTES, t, "try");
-        return {
-          id,
-          assembly,
-          draft,
-          version: latest(s.db),
-          on,
-          t,
-          pass: opens,
-          expiresAt: until,
-        };
+        const holds = () => held() && s.current(ws) === me && now(isStill(rows, tried));
+        const { pass: opens, until } = pass(s, me, holds, PREVIEW_MINUTES, t, "try");
+        return { ...tried, id, on, t, pass: opens, expiresAt: until };
       } catch (e) {
         on.close();
         throw e;
       }
     },
-    lasts: (at) => !!heldPass(s, at.pass, "try"),
+    lasts: (at) => at.expiresAt > Date.now(),
     drop: (at) => at.on.close(),
-    seen({ assembly, draft, version }, me) {
-      keep(s, (on) => rowsIn(on)(SEEN, assembly, me, draft, version)).catch((e) =>
-        console.error("recording preview seen failed:", e),
-      );
+    seen(at, me) {
+      keep(s, (on) => keepSeen(rowsIn(on), at, me)).catch((e) => console.error("recording preview seen failed:", e));
     },
     goes: () => !s.unavailable(),
   });
 
-  /** The copy an agent joins by its trial's id: only one still let in for the person who holds this very Preview. It is
-   * never given the pass its frame reads by. */
+  /** The copy an agent joins by its trial's id, while the pass its page reads by opens it. The agent is never given that. */
   const lookup: Preview = (agent, id) => {
-    for (const [ws, active] of trying) {
-      if (active.id !== id) continue;
-      // asked of the store, never of the copy
-      const owner = s.db
-        .query<{ member: Who }, [Who]>(`select member from asks where who = ? and agent`)
-        .get(agent)?.member;
-      if (
-        owner == null ||
-        String(owner) !== String(ws.data.who) ||
-        String(s.current(ws)) !== String(owner) ||
-        waiting(active.assembly)?.draft !== active.draft ||
-        !heldPass(s, active.pass, "try")
-      )
-        return;
-      return { t: active.t, refuses: previewRefuses };
-    }
+    const at = [...trying.values()].find((active) => active.id === id);
+    const held = at && heldPass(s, at.pass, "try");
+    if (held && now(mayJoin(rows, agent, held.who))) return { t: at.t, refuses: previewRefuses };
   };
   return { ...its, lookup };
 }
@@ -378,28 +356,18 @@ export function assemblies(db: Database, sql: string, { timeout = 5_000 }: { tim
       // and what was written before this start
       test();
 
-      // who tries one: a person who is a member, never a guest by an app's own link (a customer's)
-      const isPerson = (me: Who) =>
-        !!s.db.query<unknown, [Who]>(`select 1 from member where id = ? and not agent`).get(me);
       const livePasses = new Map<Socket, string>();
+      const passOf = (ws: Socket, me: Who) => {
+        let p = livePasses.get(ws);
+        if (!p || !heldPass(s, p, "code")) {
+          p = pass(s, me, () => livePasses.has(ws), 24 * 60, undefined, "code").pass;
+          livePasses.set(ws, p);
+        }
+        return p;
+      };
       s.hear({
         message(ws, m, me) {
-          if (m.try != null) {
-            if (isPerson(me)) now(trial(ws, m, me));
-            else ws.send(JSON.stringify({ try: m.try, no: "an assembly is tried by a member" }));
-            return true;
-          }
-          // a page is given a pass for its code as it opens it: a guest's has no cookie, and a module's imports keep the
-          // address they are read from
-          if (m.open === "code") {
-            let p = livePasses.get(ws);
-            if (!p || !heldPass(s, p, "code")) {
-              p = pass(s, me, () => livePasses.has(ws), 24 * 60, undefined, "code").pass;
-              livePasses.set(ws, p);
-            }
-            ws.send(JSON.stringify({ codePass: p }));
-          }
-          return false;
+          return now(heard(ws, m, me, { trial: (...said) => now(trial(...said)), passOf }));
         },
         close(ws) {
           livePasses.delete(ws);

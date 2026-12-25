@@ -86,7 +86,7 @@ export function ran(before: Holds, after: Holds, untried: string, asked: string)
   const words = [
     [
       "It runs on a copy of the store, and a start after it.",
-      lost.length ? `Rows are lost: ${lost.join(", ")}.` : "No row is lost.",
+      lost.length ? `Rows are lost: ${lost.join(", ")}.` : "No table has fewer rows.",
       fresh.length ? `New tables: ${fresh.join(", ")}.` : "",
       grew.length ? `Rows added: ${grew.join(", ")}.` : "",
       named.length ? `instructions no longer says: ${named.join(", ")}.` : "",

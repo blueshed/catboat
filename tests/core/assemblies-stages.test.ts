@@ -341,7 +341,7 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
   const pr = members(plainDb, pw.sql, { root: "foo" });
   plainDb.run(`insert into catboat_assembly (says, by, against) values ('plain', 1, 0)`);
   expect(await runTrialInMemory({ bytes: plainDb.serialize(), assembly: 1, parts: pr.parts(plainDb), mark })).toEqual({
-    words: ran("No row is lost."),
+    words: ran("No table has fewer rows."),
     fails: 0,
   });
   plainDb.close();
@@ -363,7 +363,7 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
       "grow.migration.sql": `insert into secret_key values ('second-key');`,
     }),
   ).toEqual({
-    words: expect.stringContaining("No row is lost. Rows added: secret_key 1 → 2."),
+    words: expect.stringContaining("No table has fewer rows. Rows added: secret_key 1 → 2."),
     fails: 0,
   });
   expect(

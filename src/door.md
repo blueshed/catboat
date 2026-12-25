@@ -58,4 +58,4 @@ A refusal changes nothing and says why. Don't send the same write again.
 - `<kind> <key> isn't taken away through <doc>`: it is in another doc too, and is removed there.
 - `nothing changed: it is already so, or those fields are read, not written`.
 - `it changed since you read it`: a patch's `test` failed. Read again, and make the patch from what is there now.
-- `that can't be undone any more`, or redone: someone has changed it since, or a rule refuses it.
+- `that can't be undone any more`, or redone: someone has changed it since, or it is gone.

@@ -158,8 +158,11 @@ create trigger member_employee before insert on member when new.inviter is not n
       where s.member = new.inviter and b.employee <> s.employee and e.first || ' ' || e.last = new.name
     );
 end;
+-- What a member sees goes by that name, so they keep it: changing it would make them someone else. The first member, who
+-- nobody invited, may take an employee's.
 create trigger member_named before update of name on member
-when not exists (select 1 from employee where first || ' ' || last = new.name) begin
+when new.name <> old.name and exists (select 1 from staff where member = old.id)
+  or not exists (select 1 from employee where first || ' ' || last = new.name) begin
   select raise(abort, 'a member keeps their employee''s name');
 end;
 

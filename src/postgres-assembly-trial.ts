@@ -2,56 +2,20 @@
 // approving it would, and what that did is said in the same words as on SQLite (`src/assembly-trial.ts`).
 import type { SQL, TransactionSQL } from "bun";
 
-import assembliesRulesSql from "./assemblies.pg.rules.sql" with { type: "text" };
-import assembliesViewsSql from "./assemblies.pg.sql" with { type: "text" };
 import { makeLive } from "./assembly-sql.ts";
 import { changedViews, failed, type Holds, type Outcome, ran, runTrial, type Scripts } from "./assembly-trial.ts";
 import { No, type Who } from "./catboat.ts";
-import membersRulesSql from "./members.pg.rules.sql" with { type: "text" };
-import membersViewsSql from "./members.pg.sql" with { type: "text" };
-import { findTwicePg, fitPg, forwardPg, liveSqlPg } from "./postgres-assembly-sql.ts";
-import { computeSqlPg, settlePg } from "./postgres-compute.ts";
-import { dropPgViews, rebuildPgDocsView } from "./postgres-members.ts";
+import { findTwicePg, fitPg, forwardPg } from "./postgres-assembly-sql.ts";
+import { settlePg } from "./postgres-compute.ts";
+import type { PostgresRemake } from "./postgres-members.ts";
 import { qi, rowsPg } from "./postgres-sql.ts";
-import { linkOpensPg, openPostgresDocStore, reading, settings } from "./postgres-store.ts";
+import { openPostgresDocStore, reading, settings } from "./postgres-store.ts";
 import { cloneTrialSchema, dropTrialSchema, makeTrialSchemaName } from "./postgres-trial.ts";
-import { NO_LINK } from "./seal.ts";
 import { soon } from "./step.ts";
-import trailRulesSql from "./trail.pg.rules.sql" with { type: "text" };
-import undoRulesSql from "./undo.pg.rules.sql" with { type: "text" };
 
-/** The app as a trial or a Preview has it: its own SQL, how its links are sealed, and whether it has compute. */
-export type App = { appSql: string; secret: string; compute: boolean };
-
-async function remakeInSchema(
-  tx: TransactionSQL,
-  schema: string,
-  { appSql, compute }: Pick<App, "appSql" | "compute">,
-  liveSchema?: string,
-) {
-  await tx.unsafe(`set local search_path to ${qi(schema)}`);
-  await dropPgViews(tx, schema);
-  await tx.unsafe(membersViewsSql);
-  if (appSql.trim()) await tx.unsafe(appSql);
-  const live = await liveSqlPg(tx, liveSchema);
-  if (live.trim()) await tx.unsafe(live);
-  await tx.unsafe(assembliesViewsSql);
-  await tx.unsafe(assembliesRulesSql);
-  if (compute) await tx.unsafe(await computeSqlPg(tx));
-  await tx.unsafe(membersRulesSql);
-  if (!(await linkOpensPg(tx, schema))) throw new Error(NO_LINK);
-  const extras = new Set(
-    (
-      (await tx`
-        select c.relname as name from pg_class c join pg_namespace n on n.oid = c.relnamespace
-        where n.nspname = ${schema} and c.relname in ('catboat_trail', 'catboat_undo') and c.relkind = 'r'
-      `) as { name: string }[]
-    ).map((r) => r.name),
-  );
-  if (extras.has("catboat_trail")) await tx.unsafe(trailRulesSql);
-  if (extras.has("catboat_undo")) await tx.unsafe(undoRulesSql);
-  await rebuildPgDocsView(tx, schema);
-}
+/** The app as a trial or a Preview has it: what makes its docs and rules, how its links are sealed, and whether it has
+ * compute. */
+export type App = { remake: PostgresRemake; secret: string; compute: boolean };
 
 /** What a trial's schema holds that its words are about. */
 async function holdsPg(tx: TransactionSQL, schema: string): Promise<Holds> {
@@ -123,11 +87,11 @@ async function verifyTrialSql(sql: SQL, trialSql: SQL, fromSchema: string): Prom
 }
 
 /** Make an assembly live in a trial's schema, as approving it would. */
-export async function tryLive(tx: TransactionSQL, schema: string, app: App, assembly: Who, liveSchema: string) {
+export async function tryLive(tx: TransactionSQL, schema: string, { remake, secret, compute }: App, assembly: Who) {
   const id = Number(assembly);
   await soon(makeLive(rowsPg(tx), id));
-  await forwardPg(tx, id, () => remakeInSchema(tx, schema, app, liveSchema));
-  if (app.compute) await settlePg(tx, app.secret);
+  await forwardPg(tx, id, () => remake(tx, schema));
+  if (compute) await settlePg(tx, secret);
 }
 
 /** Run a transaction in a trial's schema, each statement given `timeoutMs`, on one reserved connection, and release any
@@ -217,13 +181,13 @@ export async function testAssemblyPg(
     const inTrial = <T>(fn: (tx: TransactionSQL) => Promise<T>) => runInTrial(execSql, trialSchema, timeoutMs, fn);
     // what is live is made first, as the role that tries the draft, so each view is its own to make again
     const before = await inTrial(async (tx) => {
-      await remakeInSchema(tx, trialSchema, app, fromSchema);
+      await app.remake(tx, trialSchema);
       return holdsPg(tx, trialSchema);
     });
-    await inTrial((tx) => tryLive(tx, trialSchema, app, assembly, fromSchema));
+    await inTrial((tx) => tryLive(tx, trialSchema, app, assembly));
     // and a start after it, which runs its SQL again
     const after = await inTrial(async (tx) => {
-      await remakeInSchema(tx, trialSchema, app, fromSchema);
+      await app.remake(tx, trialSchema);
       const fault = await findTwicePg(tx, execSql, trialSchema);
       if (fault) throw new No(fault);
       return holdsPg(tx, trialSchema);

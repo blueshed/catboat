@@ -73,7 +73,8 @@ export type PostgresMembersOptions = {
   channel?: string;
 };
 
-export type PostgresRemake = ((tx: TransactionSQL) => Promise<void>) & {
+/** Makes the app's docs and rules again, in its own schema, or in a copy of it (`copy`), which tells no page of a change. */
+export type PostgresRemake = ((tx: TransactionSQL, copy?: string) => Promise<void>) & {
   schema: string;
   secret: string;
 };
@@ -120,16 +121,17 @@ export async function postgresMembers(
       await tx`update catboat_compute_credential set value = ${seal(value)} where value = ${value}`;
   };
 
-  const remakeViews = async (tx: TransactionSQL) => {
-    await tx.unsafe(`set local search_path to ${qSchema}`);
-    await dropPgViews(tx, schema);
+  const remakeViews = async (tx: TransactionSQL, copy?: string) => {
+    const on = copy ?? schema;
+    await tx.unsafe(`set local search_path to ${qi(on)}`);
+    await dropPgViews(tx, on);
     await tx.unsafe(membersViewsSql);
     const body = typeof appSql === "function" ? await appSql(tx) : appSql;
     if (body.trim()) await tx.unsafe(body);
     await tx.unsafe(membersRulesSql);
-    if (!(await linkOpensPg(tx, schema))) throw new Error(NO_LINK);
-    await rebuildPgDocsView(tx, schema);
-    await installPgTriggers(tx, schema, channel);
+    if (!(await linkOpensPg(tx, on))) throw new Error(NO_LINK);
+    await rebuildPgDocsView(tx, on);
+    if (!copy) await installPgTriggers(tx, schema, channel);
   };
 
   await sql.begin(async (tx) => {

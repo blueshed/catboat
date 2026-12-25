@@ -26,7 +26,7 @@ test("Japan assembly passes trial, approves live on blank, and serves its three 
   expect(await tried(await write(door))).toMatchObject({
     says,
     tested: expect.stringContaining(
-      "It runs on a copy of the store, and a start after it. No row is lost. New tables: card, deck.\n",
+      "It runs on a copy of the store, and a start after it. No table has fewer rows. New tables: card, deck.\n",
     ),
   });
 
@@ -41,7 +41,7 @@ test("Japan assembly passes trial, approves live on blank, and serves its three 
 
 test("a pattern goes in beside it, and each says its own words to an agent", async () => {
   const written = await tried(await grow("poll"));
-  expect([written.fails, written.tested]).toEqual([0, expect.stringContaining("No row is lost.")]);
+  expect([written.fails, written.tested]).toEqual([0, expect.stringContaining("No table has fewer rows.")]);
   const told = (written.code as Record<string, string>)["instructions.sql"];
   for (const words of ["You are co-planning", "'japan'", "'poll'"]) expect(told).toContain(words);
 });

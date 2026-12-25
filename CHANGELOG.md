@@ -63,6 +63,25 @@ What changed, and may need something of you:
 
 ### Each change
 
+- **What reviews 108 and 109 found is mended (514–517, 519–529).** The answer of both is no for undo, and for how an assembly is
+  tried, previewed and approved, so a release waits until both have been reviewed again (488).
+  - **Undoing a formula puts back the value there was**, and Redo the formula. Where a formula had first given just what the
+    cell held, Undo left what it gave by then, as a value nobody had entered. What a member entered of a cell is said once
+    (`saidOf`, `src/undo.ts`).
+  - **Undo's two limits count what waits to be redone.** With `max: 1`, four edits by an agent, each undone, left four.
+  - **A migration reads the same in a trial, in Preview and as it is approved.** The app's version, and where its files
+    stand, are changed before the migrations run (`makeLive`, `src/assembly-sql.ts`). One that kept the app's version kept the
+    old one in Preview and the new one as it was approved.
+  - **A Preview's pass opens nothing once its draft is written again, or another is approved**: its code, its files, or an
+    agent's way in. It still gave the old draft's code.
+  - **A trial says "No table has fewer rows."**, which is what it counts, where it said that no row is lost.
+  - **A Preview the database fails at says "the preview couldn't be opened: try again"**, and the server's log why. The page
+    was told PostgreSQL's own words.
+  - On PostgreSQL a trial and Preview make an app's views as it does when it starts, where they had a copy of that in another
+    order. What a page says of assemblies on its socket is written once for both databases.
+  - **Northwind: a member keeps the name of the employee they were invited as.** Taking another's gave them all that one sees.
+    Its map has a box for a customer's own page, and Japan's says which file is a deck's cover and what its chips mean.
+  - A step undo drops is dropped before a snapshot store stops, as it was (517).
 - **`examples/assemblies/` is folders someone can read whole, written in by one loader (492–495, 509, 510, 512).** Each folder is
   one change. `examples/assemblies/index.md` says what each is and what to read it for.
   - `blank:in` brings the stylesheet a folder shares (`@import "../../columns.css";`), and leaves the one the app has: adding

@@ -17,7 +17,7 @@ create table if not exists catboat_assembly (
   version integer,
   -- app version this assembly was last written against
   against integer,
-  -- the order it gives its names, where it gives one (a folder carried, `examples/assemblies/carry.ts`): a JSON list
+  -- the order it gives its names, where it gives one, as a folder brought in does: a JSON list
   places
 );
 create table if not exists catboat_assembly_code (

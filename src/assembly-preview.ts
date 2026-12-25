@@ -2,6 +2,7 @@
 // page, which opens docs and writes there. How a copy is made and kept is each database's own (`PreviewStore`).
 import { FAILS } from "./assembly-trial.ts";
 import { type Catboat, No, type Socket, type Told, type Who, type Write } from "./catboat.ts";
+import type { Rows } from "./in-write.ts";
 import { toSetUp } from "./needs.ts";
 import { of, type Soon, type Step } from "./step.ts";
 import { isLocalDocStore } from "./store.ts";
@@ -9,18 +10,43 @@ import { isLocalDocStore } from "./store.ts";
 /** How long a Preview is kept open, in minutes. */
 export const PREVIEW_MINUTES = 24 * 60;
 
-/** An assembly that waits, by its id: its draft, and what its trial said. */
-export const WAITING = `select draft, tested, fails from catboat_assembly where id = $1 and approved is null`;
-type Draft = { draft: number; tested: string | null; fails: number | null };
+/** An assembly that waits, by its id: its draft, what its trial said, and the app's version. */
+const WAITING = `select draft, tested, fails, (select coalesce(max(version), 0) from catboat_assembly) as version
+  from catboat_assembly where id = $1 and approved is null`;
+type Draft = { draft: number; tested: string | null; fails: number | null; version: number };
+
+/** What a Preview is of: an assembly, by its id, a draft of it, and a version of the app. */
+type Tried = { assembly: Who; draft: number; version: number };
+const its = ({ assembly, draft, version }: Tried) => [Number(assembly), draft, version] as const;
+/** The assembly, while it waits as that draft, on that version. */
+const STILL = `from catboat_assembly where id = $1 and draft = $2 and approved is null
+  and (select coalesce(max(version), 0) from catboat_assembly) = $3`;
+
+/** Whether what a Preview tried is still so. Once its assembly is written again, or another is approved, nothing opens by
+ * its pass or its id. */
+export function* isStill(rows: Rows, tried: Tried): Step<boolean> {
+  return (yield* of(rows(`select 1 ${STILL}`, ...its(tried)))).length > 0;
+}
 
 /** Keep that a member has previewed a draft, on which of the app's versions, if both are still so: an approval asks it of
  * one the app has moved past. */
-export const SEEN = `
-  insert into catboat_assembly_seen (assembly, member, draft, version)
-  select id, cast($2 as integer), draft, cast($4 as integer) from catboat_assembly
-  where id = $1 and draft = $3 and approved is null
-    and (select coalesce(max(version), 0) from catboat_assembly) = $4
-  on conflict (assembly, member) do update set draft = excluded.draft, version = excluded.version`;
+export const keepSeen = (rows: Rows, tried: Tried, me: Who) =>
+  rows(
+    `insert into catboat_assembly_seen (assembly, member, draft, version)
+     select id, cast($4 as integer), draft, cast($3 as integer) ${STILL}
+     on conflict (assembly, member) do update set draft = excluded.draft, version = excluded.version`,
+    ...its(tried),
+    Number(me),
+  );
+
+/** Whether an agent may join someone's Preview: theirs alone, while its link is good. It is asked of the store, never of
+ * the copy. */
+export function* mayJoin(rows: Rows, agent: Who, who: Who): Step<boolean> {
+  const [its] = yield* of(
+    rows<{ member: Who }>(`select member from asks where who = $1 and agent <> 0`, String(agent)),
+  );
+  return its != null && String(its.member) === String(who);
+}
 
 /** A Preview that has had its time: its page offers another. */
 class PreviewExpired extends No {
@@ -38,11 +64,8 @@ export const previewRefuses = (tool: string, doc: unknown) =>
 
 /** A page's Preview: the assembly it tries, which draft of it on which version of the app, and the app on its copy; the id
  * an agent joins it by, the pass its frame reads by, and when that ends. */
-export type Trying = {
+export type Trying = Tried & {
   id: string;
-  assembly: Who;
-  draft: number;
-  version: number;
   t: Catboat;
   pass: string;
   expiresAt: number;
@@ -50,19 +73,18 @@ export type Trying = {
 
 /** What is asked of a store to hold Previews: SQLite answers at once, PostgreSQL later. */
 export type PreviewStore<T extends Trying> = {
-  waiting: (assembly: Who) => Soon<Draft | null | undefined>;
-  /** The names of an assembly's files. */
-  files: (assembly: Who) => Soon<string[]>;
+  /** Reads the store, as it is. */
+  rows: Rows;
   /** Make one, of a draft, for a page. What its app tells goes to `relay`, and it is the page's while it is `held`. */
-  make: (asked: {
-    id: string;
-    ws: Socket;
-    me: Who;
-    assembly: Who;
-    draft: number;
-    relay: (change: Told) => void;
-    held: () => boolean;
-  }) => Soon<T>;
+  make: (
+    asked: Tried & {
+      id: string;
+      ws: Socket;
+      me: Who;
+      relay: (change: Told) => void;
+      held: () => boolean;
+    },
+  ) => Soon<T>;
   /** Whether one's pass still opens it. */
   lasts: (at: T, ws: Socket) => Soon<boolean>;
   drop: (at: T) => void;
@@ -103,7 +125,13 @@ export function previewing<T extends Trying>(store: PreviewStore<T>) {
     const app = asked(at);
     const needs = yield* of(app.read(me, "needs"));
     if (!needs.length) return;
-    for (const key of toSetUp(needs, yield* of(store.files(at.assembly))))
+    const files = yield* of(
+      store.rows<{ name: string }>(`select name from catboat_assembly_code where assembly = $1`, Number(at.assembly)),
+    );
+    for (const key of toSetUp(
+      needs,
+      files.map((f) => f.name),
+    ))
       try {
         yield* of(app.write(me, { doc: "needs", kind: "a-need", key, fields: { use: "mine" } }));
       } catch {
@@ -115,9 +143,9 @@ export function previewing<T extends Trying>(store: PreviewStore<T>) {
   function* previewOf(ws: Socket, assembly: Who, me: Who): Step<T> {
     const was = ended.get(ws);
     if (was?.assembly === assembly) throw was.why;
-    const waits = yield* of(store.waiting(assembly));
+    const [waits] = yield* of(store.rows<Draft>(WAITING, Number(assembly)));
     if (!waits) throw new No("that assembly isn't there to try: it is approved, or taken away");
-    const { draft, tested, fails } = waits;
+    const { draft, tested, fails, version } = waits;
     if (tested == null) throw new No("it is being tested on a copy of the store: look again in a moment");
     if (fails) throw new No(tested.replace(FAILS, ""));
     const had = trying.get(ws);
@@ -132,7 +160,7 @@ export function previewing<T extends Trying>(store: PreviewStore<T>) {
     const relay = ({ who, ...thing }: Told) => {
       if (String(who) === String(me) && held()) ws.send(JSON.stringify({ try: assembly, ...thing }));
     };
-    const at = yield* of(store.make({ id, ws, me, assembly, draft, relay, held }));
+    const at = yield* of(store.make({ id, ws, me, assembly, draft, version, relay, held }));
     try {
       yield* setUp(at, me);
       if (!store.goes() || ws.readyState > WebSocket.OPEN) throw new No("the page has gone");
@@ -144,9 +172,24 @@ export function previewing<T extends Trying>(store: PreviewStore<T>) {
     return at;
   }
 
+  /** The Preview a page has, or why it has none. What fails of the store itself is said in the server's log alone. */
+  function* opened(ws: Socket, assembly: Who, me: Who): Step<T> {
+    try {
+      return yield* previewOf(ws, assembly, me);
+    } catch (e) {
+      if (e instanceof No) throw e;
+      console.error("opening a preview failed:", e);
+      throw new No("the preview couldn't be opened: try again", { cause: e });
+    }
+  }
+
   /** What a page trying an assembly says (`try`, its key), done in its copy of the store: a doc it opens or closes, or else
-   * a write, with the mark its answer is to have. */
+   * a write, with the mark its answer is to have. Who tries one is a person who is a member, never a guest by an app's own
+   * link (a customer's). */
   function* trial(ws: Socket, m: Record<string, unknown>, me: Who): Step<void> {
+    const isPerson = `select 1 from member where cast(id as text) = $1 and agent = 0`;
+    if (!(yield* of(store.rows(isPerson, String(me)))).length)
+      return void ws.send(JSON.stringify({ try: m.try, no: "an assembly is tried by a member" }));
     if (m.shut) return letGo(ws);
     const active = trying.get(ws);
     if (m.seen) {
@@ -164,7 +207,7 @@ export function previewing<T extends Trying>(store: PreviewStore<T>) {
       if (previewRefuses(writes ? "write" : "read_doc", doc)) {
         if (writes) throw new No("an assembly is tried without writing who's in, or the assemblies");
       } else {
-        const at = yield* previewOf(ws, m.try as Who, me);
+        const at = yield* opened(ws, m.try as Who, me);
         if (close !== undefined) return at.t.close(me, [close]);
         if (open !== undefined) {
           tell({ pass: at.pass, trial: at.id, expiresAt: at.expiresAt });

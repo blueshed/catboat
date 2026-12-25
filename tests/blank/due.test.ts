@@ -40,7 +40,7 @@ test("a day is tried in private: what is written in the trial is nobody's, and g
   const told = await grow("due");
   expect(await tried(told)).toMatchObject({
     says: "Each job may have a day it is due.",
-    tested: expect.stringContaining("It runs on a copy of the store, and a start after it. No row is lost."),
+    tested: expect.stringContaining("It runs on a copy of the store, and a start after it. No table has fewer rows."),
   });
   const [{ key }] = JSON.parse(told) as [{ key: number }];
   const seen: Record<string, any>[] = [];

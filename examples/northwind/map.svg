@@ -222,11 +222,8 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 <text x="847.1999999999999" y="737" class="chip" style="fill: #fff" text-anchor="middle">manager</text>
 <rect x="883.5999999999999" y="724" width="35.2" height="18" rx="9" fill="#2e7d32" stroke="#2e7d32" stroke-width="1.5"/>
 <text x="901.1999999999999" y="737" class="chip" style="fill: #fff" text-anchor="middle">rep</text>
-<rect x="924.8" y="724" width="67.2" height="18" rx="9" fill="#7b3fc4" stroke="#7b3fc4" stroke-width="1.5"/>
-<text x="958.4" y="737" class="chip" style="fill: #fff" text-anchor="middle">customer</text>
-<text x="782" y="766" class="rule" text-anchor="start">its orders: those you may see;</text>
-<text x="782" y="782" class="rule" text-anchor="start">the customer sees all theirs, and</text>
-<text x="782" y="798" class="rule" text-anchor="start">keeps their details, but not the name</text>
+<text x="782" y="766" class="rule" text-anchor="start">its orders: those you may see</text>
+<text x="782" y="782" class="rule" text-anchor="start">its own link is ours to give</text>
 <rect x="1100" y="640" width="240" height="190" rx="8" class="box"/>
 <path d="M1100 648 a8 8 0 0 1 8 -8 h224 a8 8 0 0 1 8 8 v22 h-240 z" class="head"/>
 <text x="1112" y="660" class="route" text-anchor="start">#/products</text>
@@ -264,13 +261,24 @@ text { font-family: system-ui, -apple-system, sans-serif; fill: #1b1e23; }
 <text x="571.2" y="997" class="chip" style="fill: #2e7d32" text-anchor="middle">rep</text>
 <text x="452" y="1026" class="rule" text-anchor="start">whom it works for, what they see</text>
 <text x="452" y="1042" class="rule" text-anchor="start">and may do; northwind.md after it</text>
-<rect x="770" y="900" width="900" height="190" rx="8" class="routerbox"/>
-<text x="782" y="924" class="h3" text-anchor="start">How a page opens a doc</text>
-<text x="782" y="946" class="kinds" text-anchor="start">catboat/route</text>
-<text x="782" y="974" class="rule" text-anchor="start">Each thing is drawn by the element its kind names, so a doc chooses its components, and there is no table of routes.</text>
-<text x="782" y="996" class="rule" text-anchor="start">A thing's own doc opens beside its list, both live: an order beside the orders, and so a customer, a product and a supplier.</text>
-<text x="782" y="1018" class="rule" text-anchor="start">Where the address names no doc, the staff's page opens orders, and a customer's page opens customer.</text>
-<text x="782" y="1040" class="rule" text-anchor="start">Three docs have no route in the page: employees is over the lists, members in the avatar, and instructions at the door.</text>
+<rect x="770" y="900" width="240" height="190" rx="8" class="box"/>
+<path d="M770 908 a8 8 0 0 1 8 -8 h224 a8 8 0 0 1 8 8 v22 h-240 z" class="head"/>
+<text x="782" y="920" class="route" text-anchor="start">#/customer</text>
+<text x="782" y="950" class="is" text-anchor="start">a customer's own page, by their link</text>
+<text x="782" y="970" class="kinds" text-anchor="start">the-customer · an-order</text>
+<rect x="782" y="984" width="67.2" height="18" rx="9" fill="#7b3fc4" stroke="#7b3fc4" stroke-width="1.5"/>
+<text x="815.6" y="997" class="chip" style="fill: #fff" text-anchor="middle">customer</text>
+<text x="782" y="1026" class="rule" text-anchor="start">all their orders, each to open</text>
+<text x="782" y="1042" class="rule" text-anchor="start">they keep their details,</text>
+<text x="782" y="1058" class="rule" text-anchor="start">but not the name</text>
+<rect x="1100" y="900" width="570" height="190" rx="8" class="routerbox"/>
+<text x="1112" y="924" class="h3" text-anchor="start">How a page opens a doc</text>
+<text x="1112" y="946" class="kinds" text-anchor="start">catboat/route</text>
+<text x="1112" y="974" class="rule" text-anchor="start">Each thing is drawn by the element its kind names, so a doc chooses its components,</text>
+<text x="1112" y="994" class="rule" text-anchor="start">and there is no table of routes. A thing's own doc opens beside its list, both live.</text>
+<text x="1112" y="1014" class="rule" text-anchor="start">Where the address names no doc, the staff's page opens orders, and a customer's customer.</text>
+<text x="1112" y="1034" class="rule" text-anchor="start">Three docs have no route: employees is over the lists, members in the avatar, and</text>
+<text x="1112" y="1054" class="rule" text-anchor="start">instructions at the door.</text>
 <line x1="680" y1="215" x2="759" y2="215" class="link"/>
 <path d="M770 215 L759 220.5 L759 209.5 z" class="linkhead"/>
 <text x="725" y="194" class="linklabel" text-anchor="middle">a row's</text>

@@ -392,12 +392,14 @@ at the MCP endpoint. A `test` in it refuses the edit if the thing has changed. I
 can step back through them. On the page, `<catboat-doc id="undo" doc="undo"></catboat-doc>` and an import of
 `catboat/the-undo` give the two buttons, and Cmd/Ctrl+Z outside a field.
 
-- **An undo is a write**: the opposite of the first, through the same triggers, as that member. What a trigger refuses can't
-  be undone, and the step is then dropped. The trail records it as the write it is.
+- **An undo is a write**: the opposite of the first, through the same triggers, as that member. One the app
+  refuses, in its own words, is kept to be tried again; one that can't be done any more is dropped. The trail records it as
+  the write it is.
 - **What is kept**: each `add`, `edit` and `remove` whose doc has a trigger for its opposite. Not those to `members`,
   `assemblies` or `credentials`, setting up a need, nor the docs named in `skip`.
 - **Whose**: a member steps through their own changes and their agents', the latest first. An agent has its own alone. The last
-  50 are kept (`max`), of a member and their agents together, or fewer where they come to more than 32 MiB.
+  50 are kept (`max`), of a member and their agents together, with those undone that wait to be redone, or fewer where they
+  come to more than 32 MiB.
 - **A change made since by someone else** stands: undoing an edit of a field they have changed, or the adding of a thing they
   have, is refused with `that can't be undone any more`.
 - **Keys**: a removed thing is added again by the app's insert trigger, which is given its fields and no key. Where the

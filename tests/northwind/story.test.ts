@@ -165,6 +165,12 @@ test("who's in: each an employee, invited by whoever is above them, and keeping 
   expect(() => write(suyama, "members", "a-member", suyama, { name: "Mike" })).toThrow(
     "a member keeps their employee's name",
   );
+  // nor another employee's, which would give them all that one sees
+  for (const [who, name] of [
+    [suyama, "Steven Buchanan"],
+    [1, "Steven Buchanan"],
+  ] as const)
+    expect(() => write(who, "members", "a-member", who, { name })).toThrow("a member keeps their employee's name");
   // the first member's name, from before it was the VP's, is put right at the next start
   expect(db.query(`select name from member where id = 1`).get()).toEqual({ name: "Andrew Fuller" });
 });

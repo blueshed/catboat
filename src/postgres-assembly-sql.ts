@@ -51,10 +51,10 @@ export async function fitPg(on: SQL, schema: string, e: unknown): Promise<string
 }
 
 /** What is live of the assemblies' SQL: it may say no schema of the database's, but its own. */
-export const liveSqlPg = (tx: TransactionSQL, schema?: string) =>
+export const liveSqlPg = (tx: TransactionSQL, schema: string) =>
   soon(
     liveSql(rowsPg(tx), (code, name) => {
-      ownPg(code, schema ? [schema] : []);
+      ownPg(code, [schema]);
       return remadePg(code, name);
     }),
   );

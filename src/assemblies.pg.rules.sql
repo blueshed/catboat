@@ -190,22 +190,11 @@ begin
       raise exception 'it has been edited: preview it before approving' using errcode = 'P0001';
     end if;
 
+    -- the server then makes it live, in the same transaction (`makeLive`, `src/assembly-sql.ts`)
     update catboat_assembly
     set approved = to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-        approver = (select member from asks where who = old.who),
-        version = (select coalesce(max(version), 0) + 1 from catboat_assembly)
+        approver = (select member from asks where who = old.who)
     where id = target_id;
-
-    update catboat_assembly_code
-    set since = coalesce((select since from catboat_assembly_live l where l.name = catboat_assembly_code.name), since)
-    where assembly = target_id;
-
-    delete from catboat_assembly_live
-    where name in (select name from catboat_assembly_code where assembly = target_id and code = '');
-
-    insert into catboat_assembly_live (name, assembly, since)
-    select name, assembly, since from catboat_assembly_place where assembly = target_id
-    on conflict (name) do update set assembly = excluded.assembly;
 
     return new;
   end if;

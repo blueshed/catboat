@@ -276,13 +276,8 @@ doc(cx[1]!, cy[2]!, {
     ["vp", "w"],
     ["mgr", "w"],
     ["rep", "w"],
-    ["cust", "w"],
   ],
-  rules: [
-    "its orders: those you may see;",
-    "the customer sees all theirs, and",
-    "keeps their details, but not the name",
-  ],
+  rules: ["its orders: those you may see", "its own link is ours to give"],
 });
 doc(cx[2]!, cy[2]!, {
   route: "#/products",
@@ -319,19 +314,28 @@ doc(cx[0]!, cy[3]!, {
   rules: ["whom it works for, what they see", "and may do; northwind.md after it"],
 });
 
+doc(cx[1]!, cy[3]!, {
+  route: "#/customer",
+  is: "a customer's own page, by their link",
+  kinds: "the-customer · an-order",
+  chips: [["cust", "w"]],
+  rules: ["all their orders, each to open", "they keep their details,", "but not the name"],
+});
+
 // how a page opens them
 {
-  const x = cx[1]!;
+  const x = cx[2]!;
   const y = cy[3]!;
   out.push(`<rect x="${x}" y="${y}" width="${cx[3]! + BW - x}" height="${BH}" rx="8" class="routerbox"/>`);
   text(x + 12, y + 24, "How a page opens a doc", "h3");
   text(x + 12, y + 46, "catboat/route", "kinds");
   [
-    "Each thing is drawn by the element its kind names, so a doc chooses its components, and there is no table of routes.",
-    "A thing's own doc opens beside its list, both live: an order beside the orders, and so a customer, a product and a supplier.",
-    "Where the address names no doc, the staff's page opens orders, and a customer's page opens customer.",
-    "Three docs have no route in the page: employees is over the lists, members in the avatar, and instructions at the door.",
-  ].forEach((s, i) => text(x + 12, y + 74 + i * 22, s, "rule"));
+    "Each thing is drawn by the element its kind names, so a doc chooses its components,",
+    "and there is no table of routes. A thing's own doc opens beside its list, both live.",
+    "Where the address names no doc, the staff's page opens orders, and a customer's customer.",
+    "Three docs have no route: employees is over the lists, members in the avatar, and",
+    "instructions at the door.",
+  ].forEach((s, i) => text(x + 12, y + 74 + i * 20, s, "rule"));
 }
 
 // ---- the links a visitor follows

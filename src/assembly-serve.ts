@@ -1,11 +1,11 @@
 // What a server does with assemblies in the same words on either database (`catboat/assemblies`, `catboat/postgres`): what
-// approves one, and the routes a page reads its modules by.
+// approves one, what a page says of them on its socket, and the routes it reads its modules by.
 import type { BunRequest } from "bun";
 
 import { browserModules } from "./browser-modules.ts";
-import { type Catboat, No, type Write } from "./catboat.ts";
+import { type Catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
 import { whileUp } from "./page-routes.ts";
-import type { Soon } from "./step.ts";
+import { of, type Soon, type Step } from "./step.ts";
 
 /** Whether a write approves an assembly: `approve` alone, given whole. Migrations are run with one that does, so one
  * that would approve by another way is refused. */
@@ -23,6 +23,29 @@ export function approves({ key, fields, patch }: Write) {
 
 /** A web component's name, as its address says it. */
 const JS_NAME = /^[a-z][a-z0-9.-]*\.js$/;
+/** What a page says of assemblies on its socket, on either database: what it does in its Preview (`try`, an assembly's key),
+ * by `trial`; and that it opens the code, for which it is given a pass (`passOf`), as a guest's page has no cookie, and a
+ * module's imports keep the address they are read from. Answers whether that was all it said. */
+export function* heard(
+  ws: Socket,
+  m: Record<string, unknown>,
+  me: Who,
+  {
+    trial,
+    passOf,
+  }: {
+    trial: (ws: Socket, m: Record<string, unknown>, me: Who) => Soon<unknown>;
+    passOf: (ws: Socket, me: Who) => Soon<string>;
+  },
+): Step<boolean> {
+  if (m.try != null) {
+    yield* of(trial(ws, m, me));
+    return true;
+  }
+  if (m.open === "code") ws.send(JSON.stringify({ codePass: yield* of(passOf(ws, me)) }));
+  return false;
+}
+
 /** The app's version, as a web component's address says it: its number, and when it was approved (`src/code.ts`). */
 const VERSION = /^\d+(-\d+)?$/;
 

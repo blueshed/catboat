@@ -64,7 +64,7 @@ text(30, 38, "Japan — travel card decks, day timeline & live map on catboat", 
 text(
   30,
   58,
-  "One <catboat-doc> per deck switches live between Deck, Timeline and Map views; QR opens a pocket link.",
+  "One <catboat-doc> per deck switches live between Deck, Timeline and Map views; QR opens a pocket link. A chip is who reads it (ring) or writes it (filled).",
   "sub",
 );
 
@@ -79,7 +79,8 @@ doc(30, 95, {
   rules: [
     "• everyone in sees and adds decks",
     "• stops, visited, mins & route km computed in SQL",
-    "• cover is the first uploaded file, or first photo",
+    "• cover: the first file by day and time, planned",
+    "   cards before options; else the first photo",
   ],
 });
 
@@ -124,7 +125,7 @@ doc(30, 365, {
   rules: [
     "• planned cards (opt=0) across every deck",
     "• ordered by day, start time, deck",
-    "• drag to move day/time or resize duration (15m snap)",
+    "• drag to move day/time or how long (15m snap)",
     "• clicking any stop opens its deck",
   ],
 });

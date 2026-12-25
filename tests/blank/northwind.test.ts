@@ -40,7 +40,7 @@ test("Northwind is written through the door in one call, its scripts importing f
     says,
     by: "Root",
     tested: expect.stringContaining(
-      "It runs on a copy of the store, and a start after it. No row is lost. New tables: category, customer, " +
+      "It runs on a copy of the store, and a start after it. No table has fewer rows. New tables: category, customer, " +
         "employee, order_line, orders, product, shipper, supplier.\n",
     ),
   });
@@ -66,7 +66,7 @@ test("approved, the page is Northwind's: the orders, and an order opened beside 
 
 test("written again, a fix, its migration finds its tables and rows there and leaves them, its line included", async () => {
   expect((await tried(await write(door))).tested).toStartWith(
-    "It runs on a copy of the store, and a start after it. No row is lost.\n",
+    "It runs on a copy of the store, and a start after it. No table has fewer rows.\n",
   );
   expect(db.query(`select qty from order_line where ord = 11074 and product = 16`).get()).toEqual({ qty: 40 });
 });
@@ -110,7 +110,7 @@ test("an agent at the door is told whom it works for, then how Northwind is work
 
 test("a pattern goes in beside it, and each says its own words to an agent", async () => {
   const written = await tried(await grow("poll"));
-  expect([written.fails, written.tested]).toEqual([0, expect.stringContaining("No row is lost.")]);
+  expect([written.fails, written.tested]).toEqual([0, expect.stringContaining("No table has fewer rows.")]);
   const told = (written.code as Record<string, string>)["instructions.sql"];
   for (const words of ["You work at Northwind", "'northwind'", "'poll'"]) expect(told).toContain(words);
 });

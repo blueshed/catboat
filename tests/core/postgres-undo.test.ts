@@ -155,18 +155,18 @@ async function walker(s: Catboat, run: (text: string) => Promise<unknown>) {
 type Walk = Awaited<ReturnType<typeof walker>>;
 
 /** One walk, on SQLite and, where there is one, on PostgreSQL. */
-function onBoth(name: string, walk: (w: Walk) => Promise<void>, undo: true | UndoOptions = true) {
+function onBoth(name: string, walk: (w: Walk) => Promise<void>, undo: true | UndoOptions = true, compute = false) {
   test(`${name}, on SQLite`, async () => {
     const db = database(":memory:");
     db.run(LITE_TABLES);
-    const { s } = app(db, LITE, { root: "root-undo", undo });
+    const { s } = app(db, LITE, { root: "root-undo", undo, compute });
     await walk(await walker(s, async (text) => db.run(text)));
     db.close();
   });
   pgTest(`${name}, on PostgreSQL`, async () => {
     const { postgresApp } = await loadPg();
     const schema = fresh();
-    const { s, stop } = await postgresApp(sql, PG, { schema, root: "root-undo", undo });
+    const { s, stop } = await postgresApp(sql, PG, { schema, root: "root-undo", undo, compute });
     try {
       // by hand, as `psql` would: the schema named, and nothing set
       await walk(
@@ -285,6 +285,72 @@ onBoth("steps that hold much are fewer: the oldest go, but never the last", asyn
   expect([await w.undo(1), await w.redo(1)]).toEqual(["nothing to undo", ""]);
   expect((await w.names()) === long("c")).toBe(true);
 });
+
+onBoth(
+  "what there is to redo counts among a member's steps: past the most kept, the last to redo goes, then the oldest",
+  async (w) => {
+    const { tide } = w;
+    // an agent's write ends only what could be redone of the same thing, so each undone here is kept, up to the most
+    for (const n of [1, 2, 3, 4]) {
+      await w.add(tide, `Tide's ${n}`);
+      expect(await w.undo(1)).toBe("");
+    }
+    expect(await w.history(1)).toEqual([0, 3, null, "Tide"]);
+    // those left are done again in order, from the first
+    for (const n of [1, 2])
+      expect([await w.redo(1), await w.names()]).toEqual(["", ["", "Tide's 1", "Tide's 1, Tide's 2"][n]!]);
+    await w.add(tide, "jam");
+    expect(await w.history(1)).toEqual([3, 0, "Tide", null]);
+  },
+  { max: 3 },
+);
+
+onBoth(
+  "a cell given a formula, or a value, is undone to what it was and redone to what it was given, whatever it gave",
+  async (w) => {
+    const cell = (who: Who, name: string, fields: object, key?: string) =>
+      w.s.writeAsync(who, {
+        doc: "cells",
+        kind: "a-cell",
+        key,
+        fields: key ? fields : { name, shared: [1], ...fields },
+      });
+    const guests = (json: string) => cell(w.sam, "guests", { json }, "guests");
+    const seats = async () => {
+      const { json, formula } = (await w.s.readAsync(1, "cells")).find((t) => t.key === "seats")!.fields!;
+      return [json, formula];
+    };
+    const formula = `{/${w.sam}/guests} + 1`;
+    await cell(w.sam, "guests", { json: "1" });
+    await cell(1, "seats", { json: "2" });
+
+    // the formula gives just what the cell held, and then what it reads is changed
+    await cell(1, "seats", { formula }, "seats");
+    await guests("10");
+    expect(await seats()).toEqual(["11", formula]);
+    expect([await w.undo(1), await seats()]).toEqual(["", ["2", null]]);
+    expect([await w.redo(1), await seats()]).toEqual(["", ["11", formula]]);
+
+    // and the other way: a value just as the formula gave it
+    await cell(1, "seats", { formula: null, json: "11" }, "seats");
+    await guests("20");
+    expect([await w.undo(1), await seats()]).toEqual(["", ["21", formula]]);
+    await guests("30");
+    expect([await w.redo(1), await seats()]).toEqual(["", ["11", null]]);
+    // one formula for another, undone and redone
+    await cell(1, "seats", { formula: "2 * 3" }, "seats");
+    await cell(1, "seats", { formula }, "seats");
+    expect([await w.undo(1), await seats()]).toEqual(["", ["6", "2 * 3"]]);
+    expect([await w.redo(1), await seats()]).toEqual(["", ["31", formula]]);
+    for (const was of [
+      ["6", "2 * 3"],
+      ["11", null],
+    ])
+      expect([await w.undo(1), await seats()]).toEqual(["", was as string[]]);
+  },
+  true,
+  true,
+);
 
 onBoth("in a doc of each member's own, taking one away leaves another's of the same name theirs to undo", async (w) => {
   for (const who of [1, w.sam]) {

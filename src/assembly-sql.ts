@@ -89,8 +89,24 @@ export function* liveSql(rows: Rows, read: (code: string, name: string) => strin
     .join("\n;\n");
 }
 
-/** Put each of an assembly's names in place of what is live by it, or take it away where it has no code. */
+/** Make an assembly the app's next version: each of its names goes in place of what is live by it, or is taken away where
+ * it has no code, and where that stood is kept, for a revert to put it back. An approval does this, and so does each copy
+ * an assembly is tried on, before its migrations are run: they read the same version on all of them. */
 export function* makeLive(rows: Rows, assembly: Who): Step<void> {
+  yield* of(
+    rows(
+      `update catboat_assembly set version = (select coalesce(max(version), 0) + 1 from catboat_assembly) where id = $1`,
+      assembly,
+    ),
+  );
+  yield* of(
+    rows(
+      `update catboat_assembly_code
+       set since = coalesce((select since from catboat_assembly_live l where l.name = catboat_assembly_code.name), since)
+       where assembly = $1`,
+      assembly,
+    ),
+  );
   yield* of(
     rows(
       `delete from catboat_assembly_live
@@ -140,9 +156,10 @@ export function* checkGuards(rows: Rows, first: Who): Step<void> {
   if ((yield* seen("assemblies")) !== waiting.length) throw new No("it takes assemblies from the page");
 }
 
-/** What approving an assembly does, in order: the write that approves it (`run`); its migrations, and the docs and rules made
- * again (`make`); then what still waits is to be tested again, on what is live now. Each database runs it in one
- * transaction, so that all of it is kept or none. Answers whether this write approved it. */
+/** What approving an assembly does, in order: the write that approves it (`run`), which its trigger may refuse; it is made
+ * live; its migrations are run, and the docs and rules made again (`make`); then what still waits is to be tested again, on
+ * what is live now. Each database runs it in one transaction, so that all of it is kept or none. Answers whether this
+ * write approved it. */
 export function* approving(rows: Rows, assembly: Who, run: () => Soon<void>, make: () => Soon<unknown>): Step<boolean> {
   const waits = function* (): Step<boolean> {
     return (yield* of(rows(`select 1 from catboat_assembly where id = $1 and approved is null`, assembly))).length > 0;
@@ -150,6 +167,7 @@ export function* approving(rows: Rows, assembly: Who, run: () => Soon<void>, mak
   const waited = yield* waits();
   yield* of(run());
   if (!waited || (yield* waits())) return false;
+  yield* makeLive(rows, assembly);
   yield* of(make());
   yield* of(rows(`update catboat_assembly set tested = null, fails = null where approved is null`));
   return true;

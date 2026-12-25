@@ -4,14 +4,13 @@ import { randomBytes } from "node:crypto";
 
 import type { SQL } from "bun";
 
-import assembliesViewsSql from "./assemblies.pg.sql" with { type: "text" };
-import { previewing, previewRefuses, SEEN, type Trying, WAITING } from "./assembly-preview.ts";
+import { isStill, keepSeen, mayJoin, previewing, previewRefuses, type Trying } from "./assembly-preview.ts";
 import { type Catboat, catboat, No, type Socket, type Told, type Who } from "./catboat.ts";
+import type { Rows } from "./in-write.ts";
 import type { Preview } from "./mcp.ts";
-import membersViewsSql from "./members.pg.sql" with { type: "text" };
 import { fitPg } from "./postgres-assembly-sql.ts";
 import { type App, copyForTrial, runInTrial, tryLive } from "./postgres-assembly-trial.ts";
-import { attachComputePg, computeTablesPg } from "./postgres-compute.ts";
+import { attachComputePg } from "./postgres-compute.ts";
 import { attachUndoPg, previewCopies } from "./postgres-extras.ts";
 import { whoStill } from "./postgres-pass.ts";
 import { qi, rowsPg } from "./postgres-sql.ts";
@@ -92,10 +91,8 @@ async function openAssemblyPreviewPg(
   try {
     const execSql = await copyForTrial(sql, fromSchema, trialSchema, assembly, { secret, trialSql });
     await runInTrial(execSql, trialSchema, timeoutMs, async (tx) => {
-      await tx.unsafe(membersViewsSql);
-      await tx.unsafe(assembliesViewsSql);
-      if (compute) await computeTablesPg(tx);
-      await tryLive(tx, trialSchema, app, assembly, fromSchema);
+      await app.remake(tx, trialSchema);
+      await tryLive(tx, trialSchema, app, assembly);
     });
     // it listens: an agent that joins it may write by another server
     const store = await openPostgresDocStore(execSql, { schema: trialSchema, secret, timeoutMs });
@@ -126,16 +123,7 @@ export function previewingPg({ s, sql, trialSql, store, app, timeout, previewMin
   const joined = new Map<string, { t: Promise<Catboat>; until: number }>();
   const takenAway = "taking away what a page left";
 
-  const latest = () =>
-    readPg(async (tx) => {
-      const [row] = (await tx`
-        select coalesce(max(version), 0)::int as v from catboat_assembly where approved is not null
-      `) as { v: number }[];
-      return row!.v;
-    });
-  const rows = <T>(text: string, ...given: unknown[]) => readPg((tx) => rowsPg(tx)<T>(text, ...given));
-  const waiting = async (assembly: Who) =>
-    (await rows<{ draft: number; tested: string | null; fails: number | null }>(WAITING, Number(assembly)))[0];
+  const rows: Rows = (text, ...given) => readPg((tx) => rowsPg(tx)(text, ...given));
 
   /** Take a Preview away: no server serves it from here on, and its copy goes. */
   function drop({ id, preview }: Its) {
@@ -147,13 +135,8 @@ export function previewingPg({ s, sql, trialSql, store, app, timeout, previewMin
   }
 
   const { trying, endAll, letGo, trial } = previewing<Its>({
-    waiting,
-    files: async (assembly) =>
-      (
-        await rows<{ name: string }>(`select name from catboat_assembly_code where assembly = $1`, Number(assembly))
-      ).map((f) => f.name),
-    async make({ id, ws, me, assembly, draft, relay }) {
-      const version = await latest();
+    rows,
+    async make({ id, ws, me, relay, assembly, draft, version }) {
       const preview = await openAssemblyPreviewPg(sql, store.schema, assembly, {
         ...app,
         trialSql,
@@ -204,13 +187,12 @@ export function previewingPg({ s, sql, trialSql, store, app, timeout, previewMin
       return true;
     },
     drop,
-    seen: ({ assembly, draft, version }, me) =>
-      store.mutate((tx) => rowsPg(tx)(SEEN, Number(assembly), Number(me), draft, version)),
+    seen: (at, me) => store.mutate(async (tx) => void (await keepSeen(rowsPg(tx), at, me))),
     goes,
   });
 
   /** An open Preview, by its ID or its pass, on whichever server its page is, while its page's link opens the app as it
-   * did. */
+   * did, and what it tried is still so. */
   const previewBy = async (by: "id" | "pass", value: string) => {
     const [kept] = await readPg(
       async (tx) =>
@@ -220,8 +202,9 @@ export function previewingPg({ s, sql, trialSql, store, app, timeout, previewMin
           [value, Date.now()],
         )) as Kept[],
     );
-    const who = kept && (await whoStill(store, s, kept, false));
-    return who == null ? undefined : { ...kept!, who };
+    if (!kept || !(await soon(isStill(rows, kept)))) return undefined;
+    const who = await whoStill(store, s, kept, false);
+    return who == null ? undefined : { ...kept, who };
   };
 
   const leave = (id: string) => {
@@ -266,19 +249,7 @@ export function previewingPg({ s, sql, trialSql, store, app, timeout, previewMin
   /** The copy an agent joins by its trial's id: only one let in for the person who holds that Preview. */
   const lookup: Preview = async (agent, id) => {
     const kept = await previewBy("id", id);
-    if (!kept) return;
-    // asked of the store, never of the copy
-    const [owner] = await readPg(
-      async (tx) =>
-        (await tx`select member from asks where who = ${String(agent)} and agent <> 0`) as { member: number }[],
-    );
-    if (
-      String(owner?.member) !== String(kept.who) ||
-      (await waiting(kept.assembly))?.draft !== kept.draft ||
-      (await latest()) !== kept.version
-    )
-      return;
-    return { t: await appOn(kept), refuses: previewRefuses };
+    if (kept && (await soon(mayJoin(rows, agent, kept.who)))) return { t: await appOn(kept), refuses: previewRefuses };
   };
 
   return {

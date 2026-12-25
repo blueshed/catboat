@@ -11,7 +11,7 @@ import assembliesViewsSql from "./assemblies.pg.sql" with { type: "text" };
 import assembliesTablesSql from "./assemblies.pg.tables.sql" with { type: "text" };
 import { assemblies, served, told } from "./assemblies.ts";
 import { PREVIEW_MINUTES } from "./assembly-preview.ts";
-import { approves, CODE_AT, moduleRoutes } from "./assembly-serve.ts";
+import { approves, CODE_AT, heard, moduleRoutes } from "./assembly-serve.ts";
 import { approving } from "./assembly-sql.ts";
 import { type Catboat, No, type Socket, type Who } from "./catboat.ts";
 import { hourly } from "./hourly.ts";
@@ -153,7 +153,7 @@ export function postgresAssemblies(
       let stopped = false;
       const goes = () => !stopped && !s.unavailable();
       const doing = doings();
-      const app = { appSql, secret, compute };
+      const app = { remake, secret, compute };
       const serving = { s, sql, trialSql, store, app, timeout, previewMinutes, goes, doing };
       const test = testingPg(serving);
       const previews = previewingPg(serving);
@@ -225,13 +225,6 @@ export function postgresAssemblies(
         await doing.end();
       });
 
-      const isPerson = (me: Who) =>
-        readPg(async (tx) => {
-          const rows =
-            (await tx`select 1 from member where id::text = ${String(me)} and agent = 0 limit 1`) as unknown[];
-          return rows.length > 0;
-        });
-
       const livePasses = new Map<Socket, { pass: string; until: number; link: string }>();
       const endPass = (ws: Socket) => {
         const held = livePasses.get(ws);
@@ -244,26 +237,21 @@ export function postgresAssemblies(
           }),
         );
       };
+      const passOf = async (ws: Socket, me: Who) => {
+        let held = livePasses.get(ws);
+        // a page whose link was replaced since needs one of the new link's
+        if (!held || held.until <= Date.now() || held.link !== ws.data.link) {
+          const { link } = ws.data;
+          endPass(ws);
+          held = { ...(await issuePgPass(store, me, link, "code", 24 * 60)), link };
+          livePasses.set(ws, held);
+          if (ws.readyState !== WebSocket.OPEN) endPass(ws);
+        }
+        return held.pass;
+      };
       s.hear({
-        async message(ws, m, me) {
-          if (m.try != null) {
-            if (await isPerson(me)) await previews.trial(ws, m, me);
-            else ws.send(JSON.stringify({ try: m.try, no: "an assembly is tried by a member" }));
-            return true;
-          }
-          if (m.open === "code") {
-            let held = livePasses.get(ws);
-            // a page whose link was replaced since needs one of the new link's
-            if (!held || held.until <= Date.now() || held.link !== ws.data.link) {
-              const { link } = ws.data;
-              endPass(ws);
-              held = { ...(await issuePgPass(store, me, link, "code", 24 * 60)), link };
-              livePasses.set(ws, held);
-              if (ws.readyState !== WebSocket.OPEN) endPass(ws);
-            }
-            ws.send(JSON.stringify({ codePass: held.pass }));
-          }
-          return false;
+        message(ws, m, me) {
+          return soon(heard(ws, m, me, { trial: previews.trial, passOf }));
         },
         close(ws) {
           endPass(ws);

@@ -29,7 +29,7 @@ beforeAll(async () => {
   for (const name of PATTERNS) {
     const told = await grow(name);
     expect((await tried(told)).tested).toStartWith(
-      "It runs on a copy of the store, and a start after it. No row is lost.",
+      "It runs on a copy of the store, and a start after it. No table has fewer rows.",
     );
     // each written and approved in turn, on the app as it is
     await approved(told);

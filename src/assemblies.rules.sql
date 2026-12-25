@@ -81,16 +81,10 @@ when old.kind = 'an-assembly' and json_type(new.fields, '$.approve') is not null
   select raise(abort, 'it has been edited: preview it before approving')
     where cast(old.fields ->> 'draft' as integer) > 1
       and old.fields ->> 'seen' is not old.fields ->> 'version';
+  -- the server then makes it live, in the same transaction (`makeLive`, `src/assembly-sql.ts`)
   update catboat_assembly set approved = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
-    approver = (select member from asks where who = old.who),
-    version = (select coalesce(max(version), 0) + 1 from catboat_assembly)
+    approver = (select member from asks where who = old.who)
     where id = old.key;
-  update catboat_assembly_code set since = coalesce((select since from catboat_assembly_live l where l.name = catboat_assembly_code.name), since)
-    where assembly = old.key;
-  delete from catboat_assembly_live where name in (select name from catboat_assembly_code where assembly = old.key and code = '');
-  insert into catboat_assembly_live (name, assembly, since)
-    select name, assembly, since from catboat_assembly_place where assembly = old.key
-    on conflict (name) do update set assembly = excluded.assembly;
 end;
 
 create trigger catboat_revert_assembly instead of insert on doc_assemblies

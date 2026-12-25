@@ -88,24 +88,26 @@ function mustBeAsked({ back, id }: Asked, step: UndoStep) {
 
 const parseFields = (raw: string | null) => (JSON.parse(raw ?? "{}") ?? {}) as Record<string, unknown>;
 
-/** What a step of an edit does to the thing as it is, unless a field it would add is there by now. */
-function patchOf(step: UndoStep, back: boolean, now: string | null) {
-  const patch = JSON.parse((back ? step.undo_data : step.redo_data)!) as PatchOp[];
-  const tested = new Set(patch.filter((op) => op.op === "test").map((op) => op.path));
-  const fields = parseFields(now);
-  if (patch.some((op) => op.op === "add" && !tested.has(op.path) && Object.hasOwn(fields, parsePointer(op.path)[0]!)))
-    throw new Over("it changed since");
-  return patch;
-}
-
-/** What of a thing its writer says, to tell whether it is still as they left it: a cell's formula, or its value, its type
- * and who may read it, and not when it was set nor what its formula gives, which change with no one changing it. */
-function saidOf(doc: string, raw: string | null) {
+/** What of a thing its writer says: what is undone and done again, and what tells whether it is still as they left it. Of a
+ * cell, that is its formula, or its value where it has none, its type and who may read it: not when it was set, nor what
+ * its formula gives, which change with no one changing it. */
+function saidOf(doc: string, raw: string | null): Record<string, unknown> {
   const fields = parseFields(raw);
   if (doc !== "cells") return fields;
   const { json, formula, type, shared } = fields;
   return formula == null ? { json, type, shared } : { formula, type, shared };
 }
+
+/** What a step of an edit does to the thing as it is, unless a field it would add is said by now. */
+function patchOf(step: UndoStep, back: boolean, now: string | null) {
+  const patch = JSON.parse((back ? step.undo_data : step.redo_data)!) as PatchOp[];
+  const tested = new Set(patch.filter((op) => op.op === "test").map((op) => op.path));
+  const fields = saidOf(step.doc, now);
+  if (patch.some((op) => op.op === "add" && !tested.has(op.path) && Object.hasOwn(fields, parsePointer(op.path)[0]!)))
+    throw new Over("it changed since");
+  return patch;
+}
+
 /** A thing a step would take away is as it was left, or it isn't taken. */
 function mustBeAsLeft({ doc, undo_data }: UndoStep, now: string | null) {
   if (!deepEqual(saidOf(doc, now), saidOf(doc, undo_data))) throw new Over("it changed since");
@@ -124,25 +126,22 @@ function namedBy(w: Write): Named {
   const said = w.patch
     ? w.patch.flatMap((op) => [op.path, ...("from" in op ? [op.from] : [])].map((path) => parsePointer(path)[0]))
     : Object.keys(w.fields as Record<string, unknown>);
-  // a cell's value and its formula are one: a formula sets the value, so the value it had is kept with it
+  // a cell's value and its formula are one: one takes the place of the other
   if (w.doc === "cells" && said.some((k) => k === "formula" || k === "json")) said.push("formula", "json");
-  return (fields) =>
-    said.includes(undefined)
-      ? parseFields(fields)
-      : Object.fromEntries(Object.entries(parseFields(fields)).filter(([k]) => said.includes(k)));
+  return (raw) => {
+    const fields = saidOf(w.doc, raw);
+    return said.includes(undefined)
+      ? fields
+      : Object.fromEntries(Object.entries(fields).filter(([k]) => said.includes(k)));
+  };
 }
 
-/** What takes a thing from one state to another, refused where it has changed since. The value a cell's formula gave it is
- * no one's change: what the formula reads may have changed it. */
-function between(doc: string, from: Record<string, unknown>, to: Record<string, unknown>) {
-  const ops = guardedPatch(from, to);
-  return doc === "cells" && from.formula != null ? ops.filter((op) => op.op !== "test" || op.path !== "/json") : ops;
-}
-/** What an edit did to the fields it named, as the patch back and the patch forward; nothing, if they are as they were. */
-function eachWay({ doc }: Write, named: Named, before: string | null, after: string | null) {
+/** What an edit did to the fields it named, as the patch back and the patch forward, each refused where they have changed
+ * since; nothing, if they are as they were. */
+function eachWay(named: Named, before: string | null, after: string | null) {
   const [was, is] = [named(before), named(after)];
-  const back = between(doc, is, was);
-  return back.length ? ([JSON.stringify(back), JSON.stringify(between(doc, was, is))] as const) : undefined;
+  const back = guardedPatch(is, was);
+  return back.length ? ([JSON.stringify(back), JSON.stringify(guardedPatch(was, is))] as const) : undefined;
 }
 
 /** What the store set beside a write (when a thing was changed, a count) is no one else's change: how a step that holds the
@@ -396,14 +395,15 @@ export function undoing(store: UndoStore, { max, skip }: ReturnType<typeof undoB
         ...[who, step.doc, step.kind, t.kept(both(step.key)[0]), step.op, step.undo_data, step.redo_data],
       ),
     );
-    // a member and their agents have `max` between them, as the member steps back through them all, and `MOST_HELD`
+    // a member and their agents have `max` between them, as the member steps through them all, and `MOST_HELD`: past
+    // either, what goes is the last there is to redo, then the oldest there is to undo, so what is left is in reach
     yield* of(
       t.rows(
         `delete from catboat_undo where id in (select id from (
            select id, row_number() over last as nth,
              sum(coalesce(octet_length(undo_data), 0) + coalesce(octet_length(redo_data), 0)) over last as held
-           from catboat_undo where who in ${t.names(1)} and undone = 0
-           window last as (order by id desc)) s where nth > $2 or nth > 1 and held > $3)`,
+           from catboat_undo where who in ${t.names(1)}
+           window last as (order by undone, case undone when 0 then -id else id end)) s where nth > $2 or nth > 1 and held > $3)`,
         ...[JSON.stringify(all), max, MOST_HELD],
       ),
     );
@@ -472,7 +472,7 @@ export function undoing(store: UndoStore, { max, skip }: ReturnType<typeof undoB
       const after = yield* of(t.thing(me, thing));
       if (!after) return;
       yield* settle(t, who, thing, before.fields, after.fields, named);
-      const ways = eachWay(w, named, before.fields, after.fields);
+      const ways = eachWay(named, before.fields, after.fields);
       if (ways) yield* keep(t, who, { ...thing, op, undo_data: ways[0], redo_data: ways[1] });
     };
   }

@@ -53,10 +53,9 @@ test("the page is blank: nothing of lists is in it, and a refusal is said", asyn
   expect([all("nav, main").length, all("home-page, a-style, a-component, an-assembly").length]).toEqual([0, 0]);
   // what it has of its own: who's in, as an avatar in the corner, and no assembly waiting
   const corner = $("#shell-members");
-  await until(() => part(corner, "avatar").outerHTML.includes("--hue"), "who's in, in their colour");
-  expect(part(corner, "avatar").outerHTML).toBe(
-    `<span title="Root" part="avatar present" style="--hue: var(--m1);">R</span>`,
-  );
+  const avatar = () => part(corner, "avatar").outerHTML;
+  await until(() => avatar().includes("--hue") && avatar().includes("present"), "who's in, in their colour, and here");
+  expect(avatar()).toBe(`<span title="Root" part="avatar present" style="--hue: var(--m1);">R</span>`);
   expect([$("#assemblies-btn").hidden, $("#trail-btn").hidden]).toEqual([true, true]);
   expect(s.list(1)).toEqual(["code", "members"]);
   void $<CatboatDoc>("#assemblies").write("an-assembly", null, { code: { Lists: "" } });
@@ -137,7 +136,7 @@ test("lists is written through the door in one call, and is on nobody's page unt
   ]);
   removeEventListener("try", hear);
   expect(part($("an-assembly"), "tested").textContent).toStartWith(
-    "It runs on a copy of the store, and a start after it. No row is lost. New tables: item, list, share.",
+    "It runs on a copy of the store, and a start after it. No table has fewer rows. New tables: item, list, share.",
   );
   // its SQL isn't everyone's yet: nothing of lists is kept, or said, until it is approved
   expect(db.query(`select 1 from sqlite_master where name = 'list'`).get()).toBeNull();
@@ -193,7 +192,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
 test("aisles: an aisle holds its items, in one assembly; an item is put in one, and told where it stands", async () => {
   // lists' SQL read from the store, but for the view that says a list's doc, which aisles says in its place
   expect(await tried(await aisles(door))).toStartWith(
-    "It runs on a copy of the store, and a start after it. No row is lost. New tables: aisle.\n",
+    "It runs on a copy of the store, and a start after it. No table has fewer rows. New tables: aisle.\n",
   );
   // approved: an item's element is new (its aisle beside it), and what ran can't be taken back, so the page
   // is loaded again to run it, once, and runs none of it first
@@ -274,7 +273,7 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
 
 test("tasks: a wall of steps; next waits on the one selected, while on what it waits on; a join waits on two", async () => {
   expect(await tried(await grow("tasks"))).toStartWith(
-    "It runs on a copy of the store, and a start after it. No row is lost. New tables: brick, task, waits.\n",
+    "It runs on a copy of the store, and a start after it. No table has fewer rows. New tables: brick, task, waits.\n",
   );
   await approve();
   await until(() => !$("#assemblies > an-assembly"), "tasks, approved");

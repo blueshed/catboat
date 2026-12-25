@@ -36,7 +36,7 @@ test("an assembly written is on nobody's page, says which agent wrote it, and is
       by: "Root",
       via: "claude",
       draft: 1,
-      tested: ran("No row is lost."),
+      tested: ran("No table has fewer rows."),
       fails: 0,
       mine: 0,
       approves: 1,
@@ -140,7 +140,7 @@ test("an assembly's migration: its migrations run once when it is approved, and 
   s.write(AGENT, assembly({ "notes.migration.sql": "create table note (id integer primary key, text)" }, "notes"));
   await settled();
   const notes = last();
-  expect(notes.tested).toEqual(ran("No row is lost. New tables: note."));
+  expect(notes.tested).toEqual(ran("No table has fewer rows. New tables: note."));
   // tried, nothing was made in the store itself
   expect(db.query(`select 1 from sqlite_master where name = 'note'`).get()).toBeNull();
   s.write(1, edit(notes.key, approve(1, notes.version)));
@@ -160,7 +160,7 @@ test("an assembly's migration: its migrations run once when it is approved, and 
     assembly({ "notes.sql": said, "fill.migration.sql": "insert into note (text) values ('one'), ('two')" }),
   );
   await settled();
-  expect(last().tested).toEqual(ranWithViews("No row is lost. Rows added: note 0 → 2."));
+  expect(last().tested).toEqual(ranWithViews("No table has fewer rows. Rows added: note 0 → 2."));
   // scoped health reports doc_notes and omits built-in views
   expect(last().tested).toContain("doc_notes:");
   expect(last().tested).not.toContain("doc_assemblies:");
@@ -243,7 +243,7 @@ test("an assembly is tried after its write is answered, and what it did is told 
     [null, null],
   ]);
   await settled();
-  expect([last().tested, last().fails]).toEqual([ran("No row is lost."), 0]);
+  expect([last().tested, last().fails]).toEqual([ran("No table has fewer rows."), 0]);
   // each written, and each tried
   expect(told).toEqual(Array(4).fill(expect.arrayContaining(["catboat_assembly"])));
   unwatch();
