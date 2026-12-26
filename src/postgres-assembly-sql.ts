@@ -4,7 +4,7 @@ import type { SQL, TransactionSQL } from "bun";
 
 import { checkGuards, madeAtStarts, runSteps, twice } from "./assembly-sql.ts";
 import { No } from "./catboat.ts";
-import { settlePg } from "./postgres-compute.ts";
+import { settlePg } from "./postgres-compute/copy.ts";
 import { guardAssemblyMigrationPg } from "./postgres-made.ts";
 import type { PostgresRemake } from "./postgres-members.ts";
 import { ownPg, qi, rowsPg } from "./postgres-sql.ts";
