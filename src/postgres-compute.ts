@@ -18,21 +18,12 @@ import type { Catboat } from "./catboat.ts";
 import rulesSql from "./compute.pg.rules.sql" with { type: "text" };
 import tablesSql from "./compute.pg.tables.sql" with { type: "text" };
 import copyRules from "./compute.sql" with { type: "text" };
-import {
-  type Asking,
-  type ComputeOptions,
-  computeTables,
-  credentialWritten,
-  type Ground,
-  keepReads,
-  lookup,
-  mayStart,
-  readsOf,
-  resolve,
-  rowOf,
-  runSources,
-  settle,
-} from "./compute.ts";
+import { computeTables, mayStart } from "./compute.ts";
+import { lookup, resolve, rowOf } from "./compute/cells.ts";
+import { type Asking, credentialWritten } from "./compute/credential.ts";
+import { type Ground, readsOf } from "./compute/ground.ts";
+import { type ComputeOptions, runSources } from "./compute/run.ts";
+import { keepReads, settle } from "./compute/settle.ts";
 import { MAX_VALUE } from "./credentials.ts";
 import needsSql from "./needs.pg.sql" with { type: "text" };
 import { examples } from "./needs.ts";

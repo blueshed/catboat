@@ -14,7 +14,9 @@
 // the same name, as a member's cells are named once for every app (`clash`), and works out its formulas (`workedOut`).
 import { Database } from "bun:sqlite";
 
-import { absolute, computeTables, resolve, settle } from "./compute.ts";
+import { computeTables } from "./compute.ts";
+import { resolve } from "./compute/cells.ts";
+import { absolute, settle } from "./compute/settle.ts";
 import { MAX_VALUE, placed } from "./credentials.ts";
 import { check, type Json, refs } from "./shinko/formula.ts";
 import { CELL, isObject, MAX_SOURCES, PATH, sourceOf } from "./sources.ts";

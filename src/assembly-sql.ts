@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
 
 import { every, type Fields } from "./attrs.ts";
 import { No, type Who } from "./catboat.ts";
-import { settle } from "./compute.ts";
+import { settle } from "./compute/settle.ts";
 import { type Rows, rowsIn } from "./in-write.ts";
 import { guardAssemblyMigration, has } from "./migrations.ts";
 import { folded, statements, tokens, unquote } from "./sql.ts";
