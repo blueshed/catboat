@@ -4,21 +4,21 @@
 // a table it changed is told what changed in it.
 import { Database } from "bun:sqlite";
 
-import type { BunRequest, Server, ServerWebSocket } from "bun";
+import type { BunRequest, ServerWebSocket } from "bun";
 
-import { misreads, type Said, type Thing } from "./delta.ts";
-import { docKey, opening, type Whole } from "./open-doc.ts";
-import { here, pageRoutes, whileUp } from "./page-routes.ts";
-import { LEASE_LOST, OUT_OF_DATE } from "./runtime/closing.ts";
+import type { Said, Thing } from "./delta.ts";
+import { pageRoutes } from "./page-routes.ts";
 import { openDocs } from "./runtime/delta.ts";
 import { onStore } from "./runtime/on-store.ts";
-import { gone, pagesOn } from "./runtime/pages.ts";
+import { pagesOn } from "./runtime/pages.ts";
 import { publishing } from "./runtime/publish.ts";
 import { queryOn } from "./runtime/query.ts";
+import { socketsOn } from "./runtime/socket.ts";
+import { subscribing } from "./runtime/subscribe.ts";
 import { telling } from "./runtime/tell.ts";
 import { whoComesIn } from "./runtime/who.ts";
+import { writingTo } from "./runtime/write.ts";
 import { NO_LINK } from "./seal.ts";
-import { FencedError } from "./snapshot.ts";
 import { sqliteDocStore, usesAccounts } from "./sqlite.ts";
 import { now, of, soon, type Step } from "./step.ts";
 import {
@@ -29,16 +29,14 @@ import {
   No,
   type PatchOp,
   type Recorded,
-  refusal,
-  RevokedError,
   Unchanged,
-  validateWrite,
   viewOf,
   type Who,
   type Write,
 } from "./store.ts";
 
 export { here, secure } from "./page-routes.ts";
+export { OPEN } from "./runtime/socket.ts";
 export { ANYONE, type Around, both, No, type PatchOp, type Recorded, Unchanged, viewOf, type Who, type Write };
 
 /** Who a browser's session is, where people sign in with accounts in place of links (`catboat/sign-in`). It is asked at
@@ -88,10 +86,6 @@ export type Hearer = {
   close: (ws: Socket) => void;
 };
 
-/** How many docs one page may have open. */
-export const OPEN = 64;
-const MINUTE = 60_000;
-
 const envFlag = (name: string) => !["0", "false"].includes(process.env[name]?.trim().toLowerCase() ?? "");
 
 export const USES_ACCOUNTS = "This store uses accounts (AUTH): refusing to start in link mode";
@@ -99,18 +93,6 @@ export const USES_ACCOUNTS = "This store uses accounts (AUTH): refusing to start
 export function refuseLinkModeOnAccountStore(db: Database, hasProvider: boolean) {
   if (!hasProvider && usesAccounts(db)) throw new Error(USES_ACCOUNTS);
 }
-
-/** A page's message, or undefined if it isn't one. */
-function messageIn(text: string | Buffer): Record<string, unknown> | undefined {
-  try {
-    const m: unknown = JSON.parse(String(text));
-    if (m && typeof m === "object" && !Array.isArray(m)) return m as Record<string, unknown>;
-  } catch {
-    // not JSON, so not a message
-  }
-}
-
-const WRITE = new Set(["doc", "kind", "key", "fields", "patch", "mark"]);
 
 /** The server's side of an app: `routes`, `page` and `websocket` for `Bun.serve`, and reading and writing docs from code.
  * With a `secret`, links are kept sealed; `members(db, sql, { secret })` has said it already. A `provider` signs people
@@ -146,245 +128,51 @@ export function catboat(
     4401,
     hasSignIn ? "Sign in to come in." : provider ? "Your session ended." : "That link opens nothing.",
   ] as const;
-  const hearers: Hearer[] = [];
   const stoppers: (() => void | Promise<void>)[] = [];
 
-  const { whose, whoHas, visitor, current, touch } = whoComesIn(on, provider, allowGuests);
+  const people = whoComesIn(on, provider, allowGuests);
+  const { whoHas, visitor, current } = people;
   const query = queryOn(on);
   const docs = openDocs(on, query);
-  const pages = pagesOn(on, { whose, current, provider, shut: SHUT });
+  const pages = pagesOn(on, { ...people, provider, shut: SHUT });
   const publisher = publishing(on, docs, relay);
   const teller = telling(on, docs, pages, publisher);
 
-  const { partsOf, whole } = query;
-  const { opened, isBehind, mark } = docs;
-  const { deliver } = publisher;
-  const { written, tell, tellAll, tellTheRest, inTurn } = teller;
-
-  // Opening, reading and writing a doc
-
-  /** A doc filled into a page as it was served, for its socket to open without asking again: good for a minute, if nothing
-   * is written meanwhile. */
-  const filled = new Map<string, { gen: number; at: number; now: Whole }>();
-  const takeFill = (key: string) => {
-    const fill = filled.get(key);
-    filled.delete(key);
-    return fill?.gen === docs.gen() && (!local || local.touched.still()) ? fill.now : undefined;
-  };
-
-  /** Read a doc to fill a page with. */
-  function* fill(me: Who, doc: string): Step<Whole> {
-    const asked = docs.gen();
-    const read = yield* whole(me, doc, docs.seen());
-    const at = performance.now();
-    for (const [key, f] of filled) if (at - f.at > MINUTE) filled.delete(key);
-    filled.set(docKey(me, doc), { gen: asked, at, now: read });
-    return read;
-  }
-
-  type Joined = { top: Thing[]; rev: string };
-  /** Keep a doc as open, from what was read of it. */
-  function keepOpen(me: Who, doc: string, read: Whole, at: number): Joined {
-    const key = docKey(me, doc);
-    const [o, top] = opening(me, doc, read, at, opened.get(key));
-    opened.set(key, o);
-    teller.keepTime();
-    return { top, rev: read.rev };
-  }
-
-  /** Open a doc for someone, on SQLite; undefined, the page that asked (`ws`) has gone. */
-  function* join(me: Who, doc: string, ws?: Socket): Step<Joined | undefined> {
-    const key = docKey(me, doc);
-    // what is kept of the doc is made anew below, so the other pages that have it are told first what they are behind on
-    if (opened.size && local && !local.touched.still()) yield* tell(written());
-    const was = opened.get(key);
-    if (was && isBehind(was)) {
-      if (yield* pages.check()) {
-        yield* mark(written());
-        tellTheRest();
-      }
-      if (opened.get(key) === was) yield* deliver([was]);
-    }
-    if (ws && gone(ws)) return;
-    return keepOpen(me, doc, takeFill(key) ?? (yield* whole(me, doc, docs.seen())), docs.gen());
-  }
-
-  /** The same, on PostgreSQL. `then` is given the doc in the same moment it is kept, before more can be told of it. */
-  async function joinLater(me: Who, doc: string, ws?: Socket, then?: (now: Joined) => void) {
-    const key = docKey(me, doc);
-    const isGone = () => ws && gone(ws);
-    const keep = (read: Whole, at: number) => {
-      const joined = keepOpen(me, doc, read, at);
-      then?.(joined);
-      return joined;
-    };
-    if (isGone()) return;
-    const fill = takeFill(key);
-    const asked = docs.gen();
-    const read = fill ?? (await soon(whole(me, doc, docs.seen())));
-    if (isGone()) return;
-    const was = opened.get(key);
-    if (docs.gen() === asked && !(was && (teller.isBusy() || was.rev !== read.rev))) return keep(read, asked);
-    // something was written as it was read, or another page has the doc open and is being told of it: so it is read again
-    // in turn, and that page told what is new. Out of turn, one of the two would be left as it was
-    return inTurn(async () => {
-      if (isGone()) return;
-      const read = await soon(whole(me, doc));
-      const [part] = await soon(partsOf(viewOf(doc)));
-      if (opened.has(key)) await soon(pages.check());
-      if (isGone()) return;
-      const was = opened.get(key);
-      if (was) {
-        await soon(publisher.deliverRead(was, read, !!part?.sort));
-      }
-      return keep(read, docs.gen());
-    });
-  }
-
-  /** What is in a doc now, read once. */
-  function* read(me: Who, doc: string): Step<Thing[]> {
-    return (yield* whole(me, doc)).top;
-  }
-
-  function close(me: Who, docs: string[]) {
-    for (const doc of docs) {
-      const key = docKey(me, doc);
-      const o = opened.get(key);
-      if (o && --o.n <= 0) opened.delete(key);
-    }
-  }
-
-  /** Whether the page that is writing still may, asked again as its write is kept: it may have waited its turn. */
-  function* mayStill(ws: Socket, me: Who, tx?: unknown, wrote?: boolean): Step<boolean> {
-    if (String(yield* current(ws, tx)) === String(me)) return true;
-    // its own write replaced its link
-    if (wrote && !provider) ws.data.next = (yield* of(store.ownToken(me, tx))) ?? undefined;
-    return false;
-  }
-
-  /** Write to a doc: no key adds, no fields deletes, and else its fields change. Refused, it throws the app's words. It
-   * answers what was told. `by` is the page that wrote; `link`, the link an agent came with. */
-  function* writing(me: Who, msg: Write, by?: Socket, link?: string): Step<Told[]> {
-    validateWrite(msg);
-    const may = by
-      ? (tx?: unknown, wrote?: boolean) => run(mayStill(by, me, tx, wrote))
-      : link == null
-        ? undefined
-        : (tx?: unknown) =>
-            run(
-              (function* () {
-                return String(yield* whoHas(link, true, tx)) === String(me);
-              })(),
-            );
-    let out;
-    try {
-      out = yield* of(store.write(me, msg, teller.watcher, may));
-    } catch (e) {
-      if (e instanceof FencedError || e instanceof RevokedError) throw e;
-      throw new Error(refusal(e), { cause: e });
-    }
-    if ("no" in out) throw new Error(out.no);
-    if (!out.wrote) throw new Unchanged();
-    const told = yield* of(tellAll(out.wrote, { writer: me, by }));
-    if (by) touch(by);
-    return told;
-  }
+  const subscriber = subscribing(on, query, docs, pages, publisher, teller);
+  const writing = writingTo(on, people, teller, provider);
+  const sockets = socketsOn(on, {
+    visitor,
+    current,
+    open: subscriber.open,
+    close: subscriber.close,
+    provider,
+    shut: SHUT,
+    pages,
+    by: publisher.by,
+    changed: teller.changed,
+    write: writing,
+  });
   const write = (me: Who, msg: Write, by?: Socket, link?: string) => {
     if (!local) throw new Error("use writeAsync() on this store: it keeps a write later");
     return now(writing(me, msg, by, link));
   };
-
-  // What a page sends
-
-  const send = (ws: Socket, said: object) => void ws.send(JSON.stringify(said));
-
-  /** A message from a page: `{ open }` or `{ close }` a doc, or a write, `{ doc, kind, key, fields }`. */
-  function* message(ws: Socket, text: string | Buffer): Step<void> {
-    if (gone(ws)) return;
-    const me = yield* current(ws);
-    if (gone(ws)) return;
-    if (me == null) return ws.close(...SHUT);
-    const m = messageIn(text);
-    if (!m) return send(ws, { no: "that isn't a message" });
-    for (const h of hearers) if (yield* of(h.message(ws, m, me))) return;
-    if (gone(ws)) return;
-    if (typeof m.close === "string") closeDoc(ws, me, m.close);
-    else if (typeof m.open === "string") yield* openDoc(ws, me, m.open, m.rev);
-    else yield* writeDoc(ws, me, m);
+  /** What is in a doc now, read once; and the same, its changes told from here on. */
+  function* read(me: Who, doc: string): Step<Thing[]> {
+    return (yield* query.whole(me, doc)).top;
   }
-
-  function closeDoc(ws: Socket, me: Who, doc: string) {
-    const { docs } = ws.data;
-    const i = docs.indexOf(doc);
-    if (i < 0) return;
-    docs.splice(i, 1);
-    if (!docs.includes(doc)) ws.unsubscribe(docKey(me, doc));
-    close(me, [doc]);
+  function* open(me: Who, doc: string): Step<Thing[]> {
+    return (yield* subscriber.open(me, doc))!.top;
   }
-
-  /** Open a doc for a page. It is sent whole, unless the page has it as it is (`rev`), filled in as it was served. */
-  function* openDoc(ws: Socket, me: Who, doc: string, rev: unknown): Step<void> {
-    if (ws.data.docs.length >= OPEN) return send(ws, { doc, no: "too many docs are open on this page" });
-    const hear = (now: Joined) => {
-      ws.data.docs.push(doc);
-      ws.subscribe(docKey(me, doc));
-      if (misreads(rev)) ws.close(...OUT_OF_DATE);
-      else if (rev !== now.rev) send(ws, { doc, rev: now.rev, things: now.top });
-    };
-    try {
-      if (!sqlite) return void (yield* of(joinLater(me, doc, ws, hear)));
-      const joined = yield* join(me, doc, ws);
-      if (joined) hear(joined);
-    } catch (e) {
-      if (e instanceof FencedError || store.passing?.(e)) throw e;
-      console.error(`${viewOf(doc)} couldn't be asked:`, (e as Error).message);
-      send(ws, { doc, no: "that couldn't be read" });
-    }
-  }
-
-  /** A write from a page. It may carry a `mark`, a number of the page's own, and is answered with it: done, or refused. What
-   * changed is told before that. */
-  function* writeDoc(ws: Socket, me: Who, m: Record<string, unknown>): Step<void> {
-    const mark = typeof m.mark === "number" ? m.mark : undefined;
-    try {
-      // a message that isn't quite a write is refused: taken for one, an edit without its key would add a thing
-      if ("fields" in m === "patch" in m || Object.keys(m).some((name) => !WRITE.has(name)))
-        throw new No("a write names doc, kind and fields or patch (and key when editing or deleting)");
-      yield* writing(me, m as Write, ws);
-      if (mark !== undefined) send(ws, { doc: m.doc, done: mark });
-    } catch (e) {
-      if (e instanceof FencedError) throw e;
-      if (e instanceof RevokedError) return ws.close(...SHUT);
-      send(ws, { doc: m.doc, no: (e as Error).message, mark });
-    }
-  }
-
-  /** The last message of each page that waits: the next is heard after it. */
-  const lastHeard = new WeakMap<Socket, Promise<void>>();
-
-  /** Let a page's socket in, from this site's own pages alone. One without a link that opens anything is let in to be told
-   * so, and closed: a browser doesn't say why a socket was refused. */
-  const live = (guest: boolean) =>
-    whileUp(on, async (req: BunRequest, s: Server<Socket["data"]>) => {
-      publisher.by(s);
-      if (!here(req)) return new Response("not from here", { status: 403 });
-      const { me, token, kept, isGuest } = await run(visitor(req, guest));
-      const why = token || provider ? SHUT[1] : "You need your link to come in: ask whoever invited you for it.";
-      const no = me == null ? why : undefined;
-      if (!s.upgrade(req, { data: { link: kept, who: me ?? "", docs: [], no, ...(isGuest && { guest: true }) } }))
-        return new Response(null, { status: 400 });
-    });
-
   const http = pageRoutes({
     provider,
     up: on,
     run,
     visitor,
     whoHas,
-    fill,
+    fill: subscriber.fill,
     shut: SHUT[1],
     endSession: pages.endSession,
-    live,
+    live: sockets.live,
   });
 
   return {
@@ -393,7 +181,7 @@ export function catboat(
     /** Do something with each write, kept with it (`catboat/trail`). */
     recorded: (f: Recorded) => onSqlite("recorded()").recorded(f),
     /** Hear each page's messages before catboat does, and each page go. */
-    hear: (h: Hearer) => void hearers.push(h),
+    hear: sockets.hear,
     /** Tell every page what was written straight to the database, not through a doc. */
     changed: teller.changed,
     /** The same, answered once they are told. */
@@ -401,7 +189,7 @@ export function catboat(
     /** How many open docs are behind what has been written. */
     behind: () => docs.behind().length,
     /** The docs open now, each with how many pages have it and the `rev` they were last told. */
-    heard: () => [...opened.values()].map(({ who, doc, n, rev }) => ({ who, doc, n, rev })),
+    heard: () => [...docs.opened.values()].map(({ who, doc, n, rev }) => ({ who, doc, n, rev })),
     /** Do something as the server stops. */
     onStop: (f: () => void | Promise<void>) => void stoppers.push(f),
     /** Stop: finish what is being told, then do each of those once. */
@@ -441,33 +229,15 @@ export function catboat(
     read: (me: Who, doc: string) => atOnce(read(me, doc)),
     readAsync: (me: Who, doc: string) => later(read(me, doc)),
     /** The same, and its changes are told from here on, until it is closed. */
-    open: (me: Who, doc: string) => atOnce(join(me, doc))!.top,
-    openAsync: async (me: Who, doc: string) => (await (sqlite ? run(join(me, doc)) : joinLater(me, doc)))!.top,
-    close,
+    open: (me: Who, doc: string) => atOnce(open(me, doc)),
+    openAsync: (me: Who, doc: string) => later(open(me, doc)),
+    close: subscriber.close,
     write,
     writeAsync: async (me: Who, msg: Write, by?: Socket, link?: string) =>
       local ? write(me, msg, by, link) : soon(writing(me, msg, by, link)),
     page: http.page,
     /** The app's other routes, to spread into `Bun.serve({ routes: { ...s.page("/", page), ...s.routes } })`. */
     routes: http.routes,
-    websocket: {
-      open(ws: Socket) {
-        if (unavailable()) return ws.close(...LEASE_LOST);
-        if (ws.data.no) return ws.close(SHUT[0], ws.data.no);
-        if (pages.came(ws)) teller.changed();
-      },
-      message(ws: Socket, text: string | Buffer) {
-        if (unavailable()) return ws.close(...LEASE_LOST);
-        if (local) return now(message(ws, text));
-        const before = lastHeard.get(ws) ?? Promise.resolve();
-        const heard = before.then(() => soon(message(ws, text))).catch((e: unknown) => pages.lost(ws, e));
-        lastHeard.set(ws, heard);
-      },
-      close(ws: Socket) {
-        for (const h of hearers) h.close(ws);
-        close(ws.data.who, ws.data.docs);
-        if (pages.left(ws)) teller.changed();
-      },
-    },
+    websocket: sockets.websocket,
   };
 }

@@ -155,3 +155,18 @@ Each example keeps its store beside its own code (`examples/lists/lists.sqlite`)
 Each file's opening lines say what it is. `package.json`'s `exports` say
 what `src/` gives (`catboat`, `catboat/mcp`, `catboat/thing`, `catboat/page.css`…), and an app imports by
 those names, wherever it is.
+
+The runtime loop's steps on the server (`docs/spec.md`) are in `src/runtime/`, and `catboat()` puts them together:
+
+| Step                                | File                                                                                           |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Who comes in                        | `who.ts`                                                                                       |
+| 1, the subscribe                    | `subscribe.ts`                                                                                 |
+| 2 and 3, the query and its JSON     | `query.ts`, and how rows become things in `src/delta.ts` (`tops`)                              |
+| 6 and 8, the write and the triggers | `write.ts`, and each database's own in its store (`src/sqlite.ts`, `src/postgres-store.ts`)    |
+| 7, the websocket                    | `socket.ts`, and the pages that are here in `pages.ts`                                         |
+| 9, the delta                        | `delta.ts`, and how two readings of a doc are compared in `src/open-doc.ts` and `src/delta.ts` |
+| 10, the publish                     | `publish.ts`, and when a write is told in `tell.ts`                                            |
+
+Phases 4, 5, 11 and 12 are the page's: `src/attrs.ts` (shared with the server), `src/catboat-doc.ts` and `src/thing.ts`. A
+step is tried alone with a store that isn't one (`tests/core/runtime/fake.ts`), answering at once and later.

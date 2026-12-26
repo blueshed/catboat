@@ -116,7 +116,7 @@ catboat: function catboat(source: Database | DocStore, secret?: string, provider
     close: (me: Who, docs: string[]) => void;
     write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
     writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
-    page: (path: string, shell: Bun.HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
+    page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
         fresh?: boolean | undefined;
         guest?: boolean | undefined;
         without?: string | undefined;
@@ -127,7 +127,7 @@ catboat: function catboat(source: Database | DocStore, secret?: string, provider
         no?: string;
         guest?: boolean;
         next?: string;
-    }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (Bun.HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
+    }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
     routes: {
         "/_ready": () => Promise<Response>;
         "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
@@ -199,7 +199,7 @@ app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
         closeAll: (code?: number, reason?: string) => void;
         who: (link: string | null | undefined, agent?: boolean) => Who | null;
         whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
-        whoOfAsync: (req: Bun.BunRequest, guest?: boolean) => Promise<Who | null>;
+        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
         current: (ws: Socket) => Who | null;
         guest: () => boolean;
         publicFiles: () => boolean;
@@ -216,23 +216,23 @@ app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
         close: (me: Who, docs: string[]) => void;
         write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
         writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
-        page: (path: string, shell: Bun.HTMLBundle | ((req: Bun.BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
+        page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
             fresh?: boolean | undefined;
             guest?: boolean | undefined;
             without?: string | undefined;
-        }) => Record<string, ((req: Bun.BunRequest<string>, s: Bun.Server<{
+        }) => Record<string, ((req: BunRequest<string>, s: Server<{
             link: string;
             who: Who;
             docs: string[];
             no?: string;
             guest?: boolean;
             next?: string;
-        }>) => Promise<Response>) | ((req: Bun.BunRequest, s: Bun.Server<Socket["data"]>) => Promise<Response | undefined>) | (Bun.HTMLBundle | ((req: Bun.BunRequest) => Response | Promise<Response>))>;
+        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
         routes: {
             "/_ready": () => Promise<Response>;
-            "/in/:link": (req: Bun.BunRequest<"/in/:link">) => Promise<Response>;
-            "/out": (req: Bun.BunRequest<"/out">) => Promise<Response>;
-            "/live": (req: Bun.BunRequest, s: Bun.Server<Socket["data"]>) => Promise<Response | undefined>;
+            "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
+            "/out": (req: BunRequest<"/out">) => Promise<Response>;
+            "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
         };
         websocket: {
             open(ws: Socket): void;
@@ -300,7 +300,7 @@ snapshotApp: function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
         closeAll: (code?: number, reason?: string) => void;
         who: (link: string | null | undefined, agent?: boolean) => Who | null;
         whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
-        whoOfAsync: (req: Bun.BunRequest, guest?: boolean) => Promise<Who | null>;
+        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
         current: (ws: Socket) => Who | null;
         guest: () => boolean;
         publicFiles: () => boolean;
@@ -317,23 +317,23 @@ snapshotApp: function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
         close: (me: Who, docs: string[]) => void;
         write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
         writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
-        page: (path: string, shell: Bun.HTMLBundle | ((req: Bun.BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
+        page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
             fresh?: boolean | undefined;
             guest?: boolean | undefined;
             without?: string | undefined;
-        }) => Record<string, ((req: Bun.BunRequest<string>, s: Bun.Server<{
+        }) => Record<string, ((req: BunRequest<string>, s: Server<{
             link: string;
             who: Who;
             docs: string[];
             no?: string;
             guest?: boolean;
             next?: string;
-        }>) => Promise<Response>) | ((req: Bun.BunRequest, s: Bun.Server<Socket["data"]>) => Promise<Response | undefined>) | (Bun.HTMLBundle | ((req: Bun.BunRequest) => Response | Promise<Response>))>;
+        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
         routes: {
             "/_ready": () => Promise<Response>;
-            "/in/:link": (req: Bun.BunRequest<"/in/:link">) => Promise<Response>;
-            "/out": (req: Bun.BunRequest<"/out">) => Promise<Response>;
-            "/live": (req: Bun.BunRequest, s: Bun.Server<Socket["data"]>) => Promise<Response | undefined>;
+            "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
+            "/out": (req: BunRequest<"/out">) => Promise<Response>;
+            "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
         };
         websocket: {
             open(ws: Socket): void;
@@ -721,7 +721,7 @@ postgresApp: function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, { sch
         closeAll: (code?: number, reason?: string) => void;
         who: (link: string | null | undefined, agent?: boolean) => Who | null;
         whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
-        whoOfAsync: (req: Bun.BunRequest, guest?: boolean) => Promise<Who | null>;
+        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
         current: (ws: Socket) => Who | null;
         guest: () => boolean;
         publicFiles: () => boolean;
@@ -738,23 +738,23 @@ postgresApp: function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, { sch
         close: (me: Who, docs: string[]) => void;
         write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
         writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
-        page: (path: string, shell: Bun.HTMLBundle | ((req: Bun.BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
+        page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
             fresh?: boolean | undefined;
             guest?: boolean | undefined;
             without?: string | undefined;
-        }) => Record<string, ((req: Bun.BunRequest<string>, s: Bun.Server<{
+        }) => Record<string, ((req: BunRequest<string>, s: Server<{
             link: string;
             who: Who;
             docs: string[];
             no?: string;
             guest?: boolean;
             next?: string;
-        }>) => Promise<Response>) | ((req: Bun.BunRequest, s: Bun.Server<Socket["data"]>) => Promise<Response | undefined>) | (Bun.HTMLBundle | ((req: Bun.BunRequest) => Response | Promise<Response>))>;
+        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
         routes: {
             "/_ready": () => Promise<Response>;
-            "/in/:link": (req: Bun.BunRequest<"/in/:link">) => Promise<Response>;
-            "/out": (req: Bun.BunRequest<"/out">) => Promise<Response>;
-            "/live": (req: Bun.BunRequest, s: Bun.Server<Socket["data"]>) => Promise<Response | undefined>;
+            "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
+            "/out": (req: BunRequest<"/out">) => Promise<Response>;
+            "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
         };
         websocket: {
             open(ws: Socket): void;
@@ -791,17 +791,17 @@ postgresAssemblies: function postgresAssemblies(sql: SQL, appSql: PgAppSql, { sc
         };
     };
     serve(s: Catboat, store: PostgresDocStore, remake: PostgresRemake, compute?: boolean): {
-        "/_catboat/:name": (req: Bun.BunRequest<"/_catboat/:name">) => Promise<Response>;
-        "/code/v/:version/:name": (req: Bun.BunRequest<"/code/v/:version/:name">) => Promise<Response>;
-        "/code/p/:pass/v/:version/:name": (req: Bun.BunRequest<"/code/p/:pass/v/:version/:name">) => Promise<Response>;
-        "/code/try/:pass/:name": (req: Bun.BunRequest<"/code/try/:pass/:name">) => Promise<Response>;
+        "/_catboat/:name": (req: BunRequest<"/_catboat/:name">) => Promise<Response>;
+        "/code/v/:version/:name": (req: BunRequest<"/code/v/:version/:name">) => Promise<Response>;
+        "/code/p/:pass/v/:version/:name": (req: BunRequest<"/code/p/:pass/v/:version/:name">) => Promise<Response>;
+        "/code/try/:pass/:name": (req: BunRequest<"/code/try/:pass/:name">) => Promise<Response>;
     };
 };
 
 postgresFileTables: function postgresFileTables(tx: TransactionSQL): Promise<void>;
 
 postgresFiles: function postgresFiles(s: Catboat, store: PostgresDocStore, blobStore: Store, options?: FilesOptions): {
-    "/file/:name": (req: Bun.BunRequest<"/file/:name">) => Promise<Response>;
+    "/file/:name": (req: BunRequest<"/file/:name">) => Promise<Response>;
 };
 
 postgresMembers: function postgresMembers(sql: SQL, appSql: PgAppSql, { schema, root, secret, owner, channel, migrations, beforeMigrate, accounts, }: PostgresMembersOptions): Promise<PostgresRemake>;
@@ -1210,10 +1210,10 @@ assemblies: function assemblies(db: Database, sql: SQL, { timeout }?: {
         };
     };
     serve(s: Catboat, remake: Remake): {
-        "/_catboat/:name": (req: Bun.BunRequest<"/_catboat/:name">) => Promise<Response>;
-        "/code/v/:version/:name": (req: Bun.BunRequest<"/code/v/:version/:name">) => Promise<Response>;
-        "/code/p/:pass/v/:version/:name": (req: Bun.BunRequest<"/code/p/:pass/v/:version/:name">) => Promise<Response>;
-        "/code/try/:pass/:name": (req: Bun.BunRequest<"/code/try/:pass/:name">) => Promise<Response>;
+        "/_catboat/:name": (req: BunRequest<"/_catboat/:name">) => Promise<Response>;
+        "/code/v/:version/:name": (req: BunRequest<"/code/v/:version/:name">) => Promise<Response>;
+        "/code/p/:pass/v/:version/:name": (req: BunRequest<"/code/p/:pass/v/:version/:name">) => Promise<Response>;
+        "/code/try/:pass/:name": (req: BunRequest<"/code/try/:pass/:name">) => Promise<Response>;
     };
 };
 
@@ -1478,7 +1478,7 @@ blank: function blank(file?: string, options?: BlankOptions): {
         close: (me: Who, docs: string[]) => void;
         write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
         writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
-        page: (path: string, shell: Bun.HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
+        page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
             fresh?: boolean | undefined;
             guest?: boolean | undefined;
             without?: string | undefined;
@@ -1489,7 +1489,7 @@ blank: function blank(file?: string, options?: BlankOptions): {
             no?: string;
             guest?: boolean;
             next?: string;
-        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (Bun.HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
+        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
         routes: {
             "/_ready": () => Promise<Response>;
             "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
@@ -1552,7 +1552,7 @@ blankSnapshot: function blankSnapshot(objects: ObjectStore, options?: BlankSnaps
         close: (me: Who, docs: string[]) => void;
         write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
         writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
-        page: (path: string, shell: Bun.HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
+        page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
             fresh?: boolean | undefined;
             guest?: boolean | undefined;
             without?: string | undefined;
@@ -1563,7 +1563,7 @@ blankSnapshot: function blankSnapshot(objects: ObjectStore, options?: BlankSnaps
             no?: string;
             guest?: boolean;
             next?: string;
-        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (Bun.HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
+        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
         routes: {
             "/_ready": () => Promise<Response>;
             "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
@@ -1652,7 +1652,7 @@ blankPostgres: function blankPostgres(sql: SQL, options?: BlankPostgresOptions):
         closeAll: (code?: number, reason?: string) => void;
         who: (link: string | null | undefined, agent?: boolean) => Who | null;
         whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
-        whoOfAsync: (req: Bun.BunRequest, guest?: boolean) => Promise<Who | null>;
+        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
         current: (ws: Socket) => Who | null;
         guest: () => boolean;
         publicFiles: () => boolean;
@@ -1669,23 +1669,23 @@ blankPostgres: function blankPostgres(sql: SQL, options?: BlankPostgresOptions):
         close: (me: Who, docs: string[]) => void;
         write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
         writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
-        page: (path: string, shell: Bun.HTMLBundle | ((req: Bun.BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
+        page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
             fresh?: boolean | undefined;
             guest?: boolean | undefined;
             without?: string | undefined;
-        }) => Record<string, ((req: Bun.BunRequest<string>, s: Bun.Server<{
+        }) => Record<string, ((req: BunRequest<string>, s: Server<{
             link: string;
             who: Who;
             docs: string[];
             no?: string;
             guest?: boolean;
             next?: string;
-        }>) => Promise<Response>) | ((req: Bun.BunRequest, s: Bun.Server<Socket["data"]>) => Promise<Response | undefined>) | (Bun.HTMLBundle | ((req: Bun.BunRequest) => Response | Promise<Response>))>;
+        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
         routes: {
             "/_ready": () => Promise<Response>;
-            "/in/:link": (req: Bun.BunRequest<"/in/:link">) => Promise<Response>;
-            "/out": (req: Bun.BunRequest<"/out">) => Promise<Response>;
-            "/live": (req: Bun.BunRequest, s: Bun.Server<Socket["data"]>) => Promise<Response | undefined>;
+            "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
+            "/out": (req: BunRequest<"/out">) => Promise<Response>;
+            "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
         };
         websocket: {
             open(ws: Socket): void;
@@ -1698,14 +1698,14 @@ blankPostgres: function blankPostgres(sql: SQL, options?: BlankPostgresOptions):
     stop: () => Promise<void>;
     compute: boolean;
     trail?: {
-        sql: (tx: Bun.TransactionSQL) => Promise<string>;
+        sql: (tx: TransactionSQL) => Promise<string>;
         serve(s: Catboat, store: PostgresDocStore): void;
     } | undefined;
     undo?: {
-        sql: (tx: Bun.TransactionSQL) => Promise<string>;
+        sql: (tx: TransactionSQL) => Promise<string>;
         serve: (s: Catboat, store: PostgresDocStore) => void;
     } | undefined;
-    server: Bun.Server<{
+    server: Server<{
         link: string;
         who: Who;
         docs: string[];
@@ -1722,7 +1722,7 @@ migrations: const migrations: {
 
 # catboat/blank/start
 
-start: function start(dir?: string): Promise<Bun.Server<{
+start: function start(dir?: string): Promise<Server<{
     link: string;
     who: Who;
     docs: string[];

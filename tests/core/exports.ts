@@ -18,7 +18,8 @@ const tidy = (text: string) =>
   text
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "")
-    .replace(/import\("[^"]*"\)\./g, "")
+    // whether a type is said by where it comes from depends on what its file imports, not on what it is
+    .replace(/import\("[^"]*"\)\.|\bBun\./g, "")
     .replace(/^\s*\n/gm, "")
     .replace(/^export (?:default )?(?:declare )?|^declare /, "")
     .trim();

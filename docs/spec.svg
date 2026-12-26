@@ -109,8 +109,7 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="680" y="379">7 · The websocket</text>
 <text class="xf" x="680" y="401">/live auth &amp; catboat_present</text>
 <text class="xf" x="680" y="416">topic sub · routes msgs</text>
-<rect class="todo-bg" x="646.8" y="434" width="66.4" height="18" rx="9"/>
-<text class="todo-t" x="680" y="443">todo 551</text>
+<text class="slug" x="680" y="443">socket</text>
 </g>
 <g class="ls"><rect x="832" y="358" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="379">10 · The publish</text>

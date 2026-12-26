@@ -9,9 +9,9 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - A test holds what an app can import: each name of each of `package.json`'s `exports`, and how it is declared, is kept in
   `tests/core/exports.txt`, and one that goes or is declared another way fails the gate. `bun run exports` writes the file
   again (`tests/core/exports.ts`). Before, renaming `isStoreGone` passed every test on SQLite and the type check.
-- `catboat()` is being divided by the runtime loop's steps (todo 551), each a file in `src/runtime/` that is given what it
-  needs by name, and tried alone in `tests/core/runtime/`. An app calls what it did. Out so far: who comes in (`who.ts`), and the
-  pages that are here (`pages.ts`).
+- `catboat()` was one function of 731 lines that did every step of the runtime loop on the server. It now puts together the
+  files of `src/runtime/`, each a step, given what it asks by name and tried alone in `tests/core/runtime/` (551). An app
+  calls what it did, and is answered as it was.
 - Two faults of the tests' own, which failed now and then under load: a page left waits for its sockets to have closed, so
   none tries again in the next test (`tests/dom.ts`), and a trial's role on PostgreSQL is dropped once no trial still going
   has a copy of its own (`tests/pg.ts`).
