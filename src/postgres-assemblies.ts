@@ -27,17 +27,20 @@ import { sweepTrialSchemas } from "./postgres-trial.ts";
 import { soon } from "./step.ts";
 import { logged } from "./store.ts";
 
-/** A store made before an assembly said what it needs holds its code to names that can't say it: it is held to those that
- * can. */
+/** A store made before an assembly said what it needs, or held its words in `.md`, holds its code to older names: it is
+ * held to those that can. */
 async function namedAnew(tx: TransactionSQL) {
-  const was = "code name must be like lists.sql, an-item.js or lists.css";
   const held = (await tx`
-    select 1 from pg_constraint where conrelid = 'catboat_assembly_code'::regclass and conname = ${was}
-  `) as unknown[];
-  if (held.length)
-    await tx.unsafe(`alter table catboat_assembly_code drop constraint "${was}",
-      add constraint "code name must be like a.sql, a.js, a.css or a.needs.json"
-        check (name is not null and name ~ '^[a-z][a-z0-9.-]*\\.(css|js|sql|needs\\.json)$')`);
+    select conname from pg_constraint where conrelid = 'catboat_assembly_code'::regclass
+      and conname in (
+        'code name must be like lists.sql, an-item.js or lists.css',
+        'code name must be like a.sql, a.js, a.css or a.needs.json'
+      )
+  `) as { conname: string }[];
+  for (const { conname } of held)
+    await tx.unsafe(`alter table catboat_assembly_code drop constraint "${conname}",
+      add constraint "code name must be like a.sql, a.js, a.css, a.md or a.needs.json"
+        check (name is not null and name ~ '^[a-z][a-z0-9.-]*\\.(css|js|sql|md|needs\\.json)$')`);
 }
 
 /** A file of the example, its name and its SQL: `a.sql`, a colon, and the SQL fenced. */

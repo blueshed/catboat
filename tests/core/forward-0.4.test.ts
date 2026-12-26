@@ -105,6 +105,7 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
     const added = [
       "a member's number is never given again",
       "a store's sign-in says how long a session lasts",
+      "an assembly holds its words for agents",
       "an assembly says what it needs",
       "assemblies use draft, version, tested, and migrations",
       "assembly 1: notes.sql (tables)",
@@ -454,6 +455,7 @@ test("a fresh store has every step run on it, each doing nothing there, and star
       [
         ...libraryOwn(before),
         "a member's number is never given again",
+        "an assembly holds its words for agents",
         "an assembly says what it needs",
         "assemblies use draft, version, tested, and migrations",
         "catboat's assembly tables",
@@ -664,6 +666,7 @@ test("a store with the tables 0.3.16 made and no record of its steps: each step 
       [
         ...libraryOwn(all),
         "a member's number is never given again",
+        "an assembly holds its words for agents",
         "an assembly says what it needs",
         "assemblies use draft, version, tested, and migrations",
         "assembly 1: notes.sql (tables)",

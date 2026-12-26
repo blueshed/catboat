@@ -1,10 +1,13 @@
 import type { BunRequest, Server } from "bun";
 import type { Catboat } from "catboat";
 import { app, type AppOptions, chosen, database, dev, snapshotApp } from "catboat/app";
+import { assemblies } from "catboat/assemblies";
 import { folder, type Store } from "catboat/files";
+import { briefing } from "catboat/mcp";
 import type { SignIn } from "catboat/sign-in";
 import type { ObjectStore, SnapshotOptions } from "catboat/snapshot";
 
+import { withExamples } from "../assemblies/catalog.ts";
 import page from "./index.html";
 
 // The blank page's own SQL: who's in, and the assemblies, and nothing more. What else is said, and what a write
@@ -61,7 +64,8 @@ export function settled({
     trail: kept,
     undo,
     files: { store, max },
-    mcp: true,
+    mcp: (hasCompute: boolean) =>
+      withExamples(briefing(assemblies.told, hasCompute), { compute: hasCompute, postgres: false }),
     compute,
     assemblies: true,
     agent,

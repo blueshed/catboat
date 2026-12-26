@@ -6,11 +6,11 @@ import { packed } from "./packed.ts";
 const { text, js, css, rows, sql, components } = packed("japan");
 
 export async function written() {
-  const { tables, sql: own, instructions } = await sql();
+  const { tables, sql: own, words } = await sql();
   const code: Record<string, string> = {
     "japan.migration.sql": [tables, await rows()].join("\n"),
     "japan.sql": own,
-    "instructions.sql": instructions,
+    "japan.md": words,
     "home-page.js": page("home-page", drawn(await text("index.html")), await js("page.ts")),
     "deck-page.js": page("deck-page", drawn(await text("deck.html")), await js("deck.ts")),
     "week-and-month.js": await js("../week-and-month.ts"),

@@ -65,6 +65,7 @@ begin
         case
           when l.name like '%.sql' then 'a-migration'
           when l.name like '%.js' then 'a-component'
+          when l.name like '%.md' then 'a-word'
           else 'a-style'
         end,
         to_jsonb(l.name),
@@ -72,13 +73,13 @@ begin
           when l.name like '%.js' then jsonb_build_object('code', c.code, 'assembly', l.assembly)
           else jsonb_build_object('code', c.code)
         end,
-        (case when l.name like '%.sql' then '1' when l.name like '%.css' then '2' else '3' end)
+        (case when l.name like '%.sql' then '1' when l.name like '%.css' then '2' when l.name like '%.js' then '3' else '3m' end)
           || ' ' || lpad((case when l.name like '%.sql' then 0 else l.since end)::text, 10, '0')
           || ' ' || l.name
       from asks a
       cross join catboat_assembly_live l
       join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
-      where l.name like '%.sql' or l.name like '%.js' or l.name like '%.css'
+      where l.name like '%.sql' or l.name like '%.js' or l.name like '%.css' or l.name like '%.md'
       union all
       -- and to a bearer who isn't a member (a customer, by their own link): its web components and styles, not its SQL
       select

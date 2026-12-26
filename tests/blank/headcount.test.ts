@@ -35,8 +35,11 @@ beforeAll(async () => {
 });
 
 test("an agent is told of it, in the words beside its files", () => {
-  const told = s.read(1, "instructions").map((t) => [t.key, String(t.fields!.text).slice(0, 27)]);
-  expect(told).toEqual([["headcount", "A headcount at /headcount: "]]);
+  const told = s
+    .read(1, "code")
+    .filter((t) => t.kind === "a-word")
+    .map((t) => [t.key, String(t.fields!.code).slice(0, 27)]);
+  expect(told).toEqual([["headcount.md", "A headcount at /headcount: "]]);
 });
 
 test("not set up yet, it says so, and Set it up opens Needs, where it is set up as the headcount says it", async () => {

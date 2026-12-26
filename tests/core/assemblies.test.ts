@@ -74,8 +74,8 @@ test("an assembly holds its code by name, each named for what it is: a migration
   for (const body of [{}, { code: "x" }, { code: {} }])
     expect(no(() => s.write(1, { doc: "assemblies", kind: "an-assembly", fields: body }))).toBe(held);
   expect(no(() => s.write(1, edit(1, { code: [1] })))).toBe(held);
-  const named = "code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css or lists.needs.json";
-  for (const name of ["Page.css", "page", ".js", "a b.css", "x.json", "page.html", "lists.md"]) {
+  const named = "code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css, lists.md or lists.needs.json";
+  for (const name of ["Page.css", "page", ".js", "a b.css", "x.json", "page.html", "README.md"]) {
     expect(no(() => s.write(1, assembly({ [name]: "x" })))).toBe(named);
     expect(no(() => s.write(1, edit(1, { code: { [name]: "x" } })))).toBe(named);
   }
@@ -535,7 +535,7 @@ test("the whole app an agent is shown is one: it passes its trial, and does what
   expect(Object.keys(code)).toEqual([
     "jobs.migration.sql",
     "jobs.sql",
-    "instructions.sql",
+    "jobs.md",
     "a-job.js",
     "home-page.js",
     "jobs.css",
@@ -552,9 +552,115 @@ test("the whole app an agent is shown is one: it passes its trial, and does what
   expect(read(1, "jobs")).toEqual([{ key: 1, words: "Sweep the stairs", done: 1, by: "Root", mine: 1 }]);
   expect(no(() => s.write(2, { ...job, key: 1 }))).toBe("only who added a job takes it away");
   expect(no(() => s.write(2, { ...job, fields: {} }))).toBe("a job needs words");
-  expect(read(2, "instructions")[0]!.text).toContain("`jobs` is the house's jobs");
+  expect(read(2, "code").find((t) => t.key === "jobs.md")!.code).toContain("`jobs` is the house's jobs");
   s.write(1, { ...job, key: 1 });
   expect(read(1, "jobs")).toEqual([]);
+});
+
+test("assemblies hold words for agents in .md files: in approval order, beside doc_instructions, hidden from guests, upgraded from older stores", async () => {
+  const fresh = new Database(":memory:");
+  fresh.run(`pragma foreign_keys = on`);
+  const withGuest = `create view link (token, who, agent) as select * from member_links union all select 'guest-tok', 'guest/1', 0;`;
+  const w = assemblies(fresh, withGuest);
+  const r = members(fresh, w.sql, { root: "foo" });
+  const t = catboat(fresh);
+  w.serve(t, r);
+  t.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
+  const path = t.read(1, "members").find((x) => x.kind === "a-link")!.fields!.path as string;
+  const server = Bun.serve({
+    port: 0,
+    routes: { "/mcp/:token": mcp(t, briefing(assemblies.told, true), undefined, undefined, w.preview) },
+  });
+  const readInstr = async (args: object = {}) => {
+    const res = await fetch(`${server.url.origin}${path}`, {
+      method: "POST",
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "read_instructions", arguments: args },
+      }),
+    });
+    return ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
+  };
+  try {
+    // role-conditional doc_instructions + two separate .md files approved in order
+    t.write(
+      1,
+      assembly({
+        "roles.sql": `create view doc_instructions (who, doc, kind, key, fields) as
+          select a.who, 'instructions', 'a-word', 'role', json_object('text', 'Role-scoped word.') from asks a;`,
+        "zeta.md": "Zeta comes first.",
+      }),
+    );
+    await settled(fresh);
+    t.write(1, edit(1, approve(1, 0)));
+    t.write(1, assembly({ "alpha.md": "Alpha comes second." }));
+    await settled(fresh);
+    t.write(1, edit(2, approve(1, 1)));
+    // order in read_instructions: doc_instructions first, then .md files in approval order (zeta before alpha), then Blank's own
+    const opening = await readInstr();
+    expect(opening.indexOf("Role-scoped word.")).toBeGreaterThan(0);
+    expect(opening.indexOf("Zeta comes first.")).toBeGreaterThan(opening.indexOf("Role-scoped word."));
+    expect(opening.indexOf("Alpha comes second.")).toBeGreaterThan(opening.indexOf("Zeta comes first."));
+    expect(opening.indexOf("## Changing the app itself")).toBeGreaterThan(opening.indexOf("Alpha comes second."));
+    // non-member guest never sees .md files in `code`
+    expect(t.read("guest/1", "code").filter((x) => x.kind === "a-word")).toEqual([]);
+    // in Preview, an unapproved .md is read via trial
+    t.write(1, assembly({ "preview.md": "Only in preview." }));
+    await settled(fresh);
+    const sent: Record<string, unknown>[] = [];
+    const ws = {
+      data: { link: "foo", who: 1, docs: [] },
+      send: (m: string) => sent.push(...spread(JSON.parse(m))),
+      close() {},
+      subscribe() {},
+      unsubscribe() {},
+    } as unknown as Parameters<typeof t.websocket.message>[0];
+    t.websocket.message(ws, JSON.stringify({ try: 3, open: "code" }));
+    const trial = sent.find((m) => typeof m.trial === "string")!.trial as string;
+    expect(await readInstr({ trial })).toContain("Only in preview.");
+    expect(await readInstr()).not.toContain("Only in preview.");
+    t.websocket.message(ws, JSON.stringify({ try: 3, shut: 1 }));
+    t.write(1, edit(3, null));
+    // revert restores previous .md state
+    t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
+    await settled(fresh);
+    t.write(1, edit(4, approve(1, 2)));
+    const afterRevert = await readInstr();
+    expect(afterRevert).toContain("Zeta comes first.");
+    expect(afterRevert).not.toContain("Alpha comes second.");
+  } finally {
+    await server.stop(true);
+    fresh.close();
+  }
+
+  // upgrading a pre-.md SQLite store rebuilds catboat_assembly_code to allow .md while keeping existing code
+  const old = new Database(":memory:");
+  old.run(`pragma foreign_keys = on`);
+  const startOld = () => members(old, assemblies(old, "").sql, { root: "foo" });
+  startOld();
+  old.run(`insert into catboat_assembly (says, by) values ('kept', 1)`);
+  old.run(`insert into catboat_assembly_code (assembly, name, code) values (1, 'kept.needs.json', '{}')`);
+  old.run(`pragma foreign_keys = off`);
+  old.run(`create table was as select * from catboat_assembly_code; drop table catboat_assembly_code`);
+  old.run(`create table catboat_assembly_code (assembly integer not null references catboat_assembly on delete cascade,
+    name constraint "code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css or lists.needs.json" check (
+      name is not null and name glob '[a-z]*' and name not glob '*[^a-z0-9.-]*'
+      and (name glob '*?.css' or name glob '*?.js' or name glob '*?.sql' or name glob '*?.needs.json')),
+    code text not null default '', since integer, primary key (assembly, name));
+    insert into catboat_assembly_code select * from was; drop table was;
+    delete from catboat_forward where name = 'an assembly holds its words for agents'`);
+  old.run(`pragma foreign_keys = on`);
+  const addMd = () => old.run(`insert into catboat_assembly_code (assembly, name, code) values (1, 'kept.md', 'hi')`);
+  expect(addMd).toThrow("code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css or lists.needs.json");
+  startOld();
+  addMd();
+  expect(old.query(`select name, code from catboat_assembly_code order by name`).all()).toEqual([
+    { name: "kept.md", code: "hi" },
+    { name: "kept.needs.json", code: "{}" },
+  ]);
+  old.close();
 });
 
 test("a doc that says a thing twice, differently, fails on the copy, and is said at a start", async () => {

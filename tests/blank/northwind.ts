@@ -6,7 +6,7 @@ import { packed } from "./packed.ts";
 const { text, js, css, rows, sql, components } = packed("northwind");
 
 export async function written() {
-  const { tables, sql: own, instructions } = await sql();
+  const { tables, sql: own, words } = await sql();
   const code: Record<string, string> = {
     "northwind.migration.sql": [
       tables,
@@ -17,7 +17,7 @@ export async function written() {
         where id = 1 and name = 'Root';`,
     ].join("\n"),
     "northwind.sql": own,
-    "instructions.sql": instructions,
+    "northwind.md": words,
     "home-page.js": page("home-page", drawn(await text("index.html")), await js("page.ts")),
     "customer-page.js": page("customer-page", drawn(await text("customer.html")), await js("customer.ts")),
     ...(await css()),

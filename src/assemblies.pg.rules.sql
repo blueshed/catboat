@@ -102,9 +102,9 @@ begin
 
   if exists (
     select 1 from jsonb_object_keys(new.fields -> 'code') as k
-    where k !~ '^[a-z][a-z0-9.-]*\.(css|js|sql|needs\.json)$'
+    where k !~ '^[a-z][a-z0-9.-]*\.(css|js|sql|md|needs\.json)$'
   ) then
-    raise exception 'code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css or lists.needs.json' using errcode = 'P0001';
+    raise exception 'code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css, lists.md or lists.needs.json' using errcode = 'P0001';
   end if;
   perform catboat_needs_held(new.fields -> 'code');
 
@@ -217,9 +217,9 @@ begin
     end if;
     if exists (
       select 1 from jsonb_object_keys(new.fields -> 'code') as k
-      where k !~ '^[a-z][a-z0-9.-]*\.(css|js|sql|needs\.json)$'
+      where k !~ '^[a-z][a-z0-9.-]*\.(css|js|sql|md|needs\.json)$'
     ) then
-      raise exception 'code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css or lists.needs.json' using errcode = 'P0001';
+      raise exception 'code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css, lists.md or lists.needs.json' using errcode = 'P0001';
     end if;
     perform catboat_needs_held(new.fields -> 'code');
   end if;

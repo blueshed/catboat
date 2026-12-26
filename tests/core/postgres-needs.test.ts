@@ -425,7 +425,7 @@ pgTest("a store from before needs is brought forward, and a needs file let in", 
   await approve(had);
   await had.stop();
   await sql.unsafe(`alter table "${schema}".catboat_assembly_code
-    drop constraint "code name must be like a.sql, a.js, a.css or a.needs.json",
+    drop constraint "code name must be like a.sql, a.js, a.css, a.md or a.needs.json",
     add constraint "code name must be like lists.sql, an-item.js or lists.css"
       check (name is not null and name ~ '^[a-z][a-z0-9.-]*\\.(css|js|sql)$')`);
   const b = await start({ schema });

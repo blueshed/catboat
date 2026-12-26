@@ -12,7 +12,7 @@ import { blank, defaultDir, defaultStore } from "../../examples/blank/server.ts"
 import words from "../../examples/lists/lists.md" with { type: "text" };
 import { approve, part, sockets, spread, type, until } from "../dom.ts";
 import { write as aisles } from "./aisles.ts";
-import { opened, reopened, started, words as said } from "./started.ts";
+import { opened, reopened, started } from "./started.ts";
 
 const { dir, file, db, server, s, writer, at, door, grow } = started("story");
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
@@ -61,7 +61,7 @@ test("the page is blank: nothing of lists is in it, and a refusal is said", asyn
   void $<CatboatDoc>("#assemblies").write("an-assembly", null, { code: { Lists: "" } });
   await until(() => $("#no").textContent, "the refusal");
   expect($("#no").textContent).toBe(
-    "code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css or lists.needs.json",
+    "code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css, lists.md or lists.needs.json",
   );
   // nothing approved: the first member is shown the command that gives Claude the writer's door, to copy
   await until(() => !$("#start").hidden, "the way in");
@@ -94,7 +94,7 @@ test("lists is written through the door in one call, and is on nobody's page unt
   expect(Object.keys(code)).toEqual([
     "lists.migration.sql",
     "lists.sql",
-    "instructions.sql",
+    "lists.md",
     "examples.css",
     "columns.css",
     "lists.css",
@@ -108,8 +108,8 @@ test("lists is written through the door in one call, and is on nobody's page unt
   expect(code["home-page.js"]).not.toContain("new-member");
   expect(code["home-page.js"]).not.toContain("new-link");
   // what an agent is told of lists is all of lists' own words, its quoted names and examples with it: its
-  // instructions doc
-  expect(said(code["instructions.sql"]!)).toEqual([["lists", words.trim()]]);
+  // `.md` file
+  expect(code["lists.md"]).toBe(words.trim());
   expect(JSON.parse(await write(door))).toMatchObject([
     { kind: "an-assembly", fields: { says, by: "Root", via: "Writer" } },
   ]);
@@ -289,7 +289,7 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   // nor lists' page: tasks' own script puts its places beside it
   expect(wrote).not.toContain("home-page.js");
   const now = await live(door);
-  expect(said(now["instructions.sql"]!).map(([name]) => name)).toEqual(["lists", "aisles", "tasks"]);
+  expect(Object.keys(now).filter((name) => name.endsWith(".md"))).toEqual(["lists.md", "aisles.md", "tasks.md"]);
   // an open task leads back to the wall at any width: the column has each task, but not the wall, and
   // page.css shows a place's way back only on a narrow page
   expect(now["tasks.css"]).toContain("#task > .back {\n  display: flex;\n}");

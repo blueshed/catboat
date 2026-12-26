@@ -1,7 +1,7 @@
 // A folder of files, written into an app through its door as one assembly (`bun run blank:in <door> <folder> [says]`), to be
 // tried there and approved by a person, or not. A folder is one change, the files it adds or replaces, and not an app's
 // whole code. Beside its files:
-// - `<folder>.md`, its words for an agent, goes into the app's `instructions.sql`, beside what is told already. What it
+// - `<folder>.md`, its words for an agent, goes in as a file of its own, beside what is told already. What it
 //   does, for the person who approves it, is their first sentence, unless it is said (`says`).
 // - a stylesheet it shares with others (`@import "../../columns.css";`) goes in under its own name, and is left as it is
 //   where the app has one of that name: whoever runs the app may have changed it.
@@ -17,10 +17,9 @@ import { mkdir, readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
 import { call, live, propose } from "./door.ts";
-import { mergeInstructions } from "./instructions.ts";
 
-/** What an assembly holds: a migration, a web component, a style, or what it needs of each member's compute. */
-const CODE = /\.(sql|js|css|needs\.json)$/;
+/** What an assembly holds: a migration, a web component, a style, words for an agent, or what it needs of each member's compute. */
+const CODE = /^[a-z][a-z0-9.-]*\.(sql|js|css|md|needs\.json)$/;
 /** The file beside them that says where each stands: its names, in their places. */
 const PLACES = "places.json";
 
@@ -110,17 +109,6 @@ export async function stylesheets(path: string, now: Record<string, string> = {}
   return { ...sheets, [basename(path)]: css.replace(IMPORT, "") };
 }
 
-/** A folder's words for an agent, by the name each is told as (`harbour.md`'s is `harbour`). */
-async function words(folder: string): Promise<[string, string][]> {
-  const files = (await readdir(folder)).filter((name) => name.endsWith(".md")).sort();
-  return Promise.all(
-    files.map(async (file): Promise<[string, string]> => [
-      basename(file, ".md"),
-      (await Bun.file(join(folder, file)).text()).trim(),
-    ]),
-  );
-}
-
 /** Write a folder in through a door (`http://…/mcp/<link>`), as one assembly. Answers what the door said. */
 export async function write(door: string, folder: string, says?: string) {
   const now = await live(door);
@@ -132,14 +120,10 @@ export async function write(door: string, folder: string, says?: string) {
   for (const [name, path] of Object.entries(files))
     Object.assign(code, name.endsWith(".css") ? await stylesheets(path, now) : { [name]: await Bun.file(path).text() });
 
-  const told = await words(folder);
-  const instructions = told.reduce(
-    (sql, [name, text]) => mergeInstructions(sql, name, text, postgres ? "jsonb_build_object" : "json_object"),
-    code["instructions.sql"] ?? now["instructions.sql"] ?? "",
-  );
+  const first = Object.entries(code).find(([name]) => name.endsWith(".md"))?.[1];
   return propose(door, {
-    says: says ?? /^.+?[.!?](?=\s|$)/s.exec(told[0]?.[1] ?? "")?.[0] ?? `${folder}, from files`,
-    code: { ...code, ...(told.length ? { "instructions.sql": instructions } : {}) },
+    says: says ?? /^.+?[.!?](?=\s|$)/s.exec(first?.trim() ?? "")?.[0] ?? `${folder}, from files`,
+    code,
     // what a stylesheet imports stands before it
     places: [...Object.keys(code).filter((name) => !(name in files)), ...((await places(folder)) ?? [])],
   });

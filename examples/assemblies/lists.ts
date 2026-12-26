@@ -4,7 +4,6 @@
 import { drawn, module, moduleName, page, parted } from "./as-code.ts";
 import { stylesheets } from "./carry.ts";
 import { live, propose } from "./door.ts";
-import { mergeInstructions } from "./instructions.ts";
 
 const at = (path: string) => new URL(`../lists/${path}`, import.meta.url).pathname;
 const text = (path: string) => Bun.file(at(path)).text();
@@ -17,7 +16,7 @@ export async function lists(now: Record<string, string> = {}) {
   const code: Record<string, string> = {
     "lists.migration.sql": migration,
     "lists.sql": sql,
-    "instructions.sql": mergeInstructions(now["instructions.sql"] ?? "", "lists", (await text("lists.md")).trim()),
+    "lists.md": (await text("lists.md")).trim(),
     ...sheets,
   };
   for (const file of [...new Bun.Glob("*.ts").scanSync(at("components"))].sort())

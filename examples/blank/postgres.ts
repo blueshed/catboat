@@ -1,7 +1,14 @@
 // Blank, its store in PostgreSQL (`Bun.SQL`): the same page, door, assemblies, undo and trail as `server.ts` has on SQLite.
 import type { SQL } from "bun";
-import { postgresApp, type PostgresAppOptions, type PostgresAssembliesOptions } from "catboat/postgres";
+import { briefing } from "catboat/mcp";
+import {
+  postgresApp,
+  type PostgresAppOptions,
+  postgresAssemblies,
+  type PostgresAssembliesOptions,
+} from "catboat/postgres";
 
+import { withExamples } from "../assemblies/catalog.ts";
 import { type BlankOptions, serveBlank, settled, sql as own } from "./server.ts";
 
 export type BlankPostgresOptions = BlankOptions &
@@ -13,7 +20,9 @@ export async function blankPostgres(sql: SQL, options: BlankPostgresOptions = {}
   const { timeout, previewMinutes, trialSql } = options;
   const { port, given } = settled(options);
   const assemblies = { timeout, previewMinutes, trialSql };
-  const { door, ...started } = await postgresApp(sql, own, { ...options, ...given, assemblies });
+  const mcp = (hasCompute: boolean) =>
+    withExamples(briefing(postgresAssemblies.told, hasCompute), { compute: hasCompute, postgres: true });
+  const { door, ...started } = await postgresApp(sql, own, { ...options, ...given, mcp, assemblies });
   const server = serveBlank(started.s, port, started.compute);
   started.s.onStop(() => server.stop(true));
   return { ...started, server, writer: door! };

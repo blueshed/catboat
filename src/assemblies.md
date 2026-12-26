@@ -57,13 +57,10 @@ create trigger drop_job instead of delete on doc_jobs when old.kind = 'a-job' be
 end;
 ```
 
-`instructions.sql`, what the next agent is told:
+`jobs.md`, what the next agent is told:
 
-```sql
-create view doc_instructions (who, doc, kind, key, fields) as
-select a.who, 'instructions', 'a-word', 'jobs', json_object('text',
-    '`jobs` is the house''s jobs (`a-job`: `words`, `done` 1 or 0, `by`, `mine`). Add one with its `words`. Tick it with `done`.')
-  from asks a;
+```md
+`jobs` is the house's jobs (`a-job`: `words`, `done` 1 or 0, `by`, `mine`). Add one with its `words`. Tick it with `done`.
 ```
 
 `a-job.js`, how one job is drawn, wherever it is:
@@ -141,6 +138,9 @@ A name is lower-case letters, digits, dots and hyphens, starting with a letter. 
   `/` lists the pages there are. No page links to another unless you write the link, so say its path.
 - `*.css` is for every page. A later sheet comes after an earlier one. To order those of one assembly, put `places` beside
   `code`: `["base.css", "jobs.css"]`.
+- `*.md` is what the next agent is told of this part of the app, read by `read_instructions` in the order assemblies were
+  approved. Give each part its own name (`jobs.md`) so two assemblies don't overwrite each other. Say how it is worked: its
+  docs, what to write, what is refused.
 - `*.needs.json` is what the app needs of each member's compute (`needs`).
 
 `code`, `assemblies`, `members`, `undo`, `cells`, `credentials` and `needs` are catboat's own docs, and `trail`, the log of an
@@ -156,9 +156,9 @@ app that keeps one: give yours other names. `catboat_` begins the names of its o
 - `assemblies` shows everyone's that wait: `says`, `by`, `via` (the agent), `mine`, `code`, `draft` (how many times it has been
   written), and `changed`, the files approved since it was written: read those again before you go on. Its other fields are
   for the page that approves it.
-- `instructions.sql` is one file for the whole app. If `code` has one, copy it from there, keep every branch, and add yours
-  with `union all`. Don't build it from what `read_doc` of `instructions` tells you, which leaves out what is said to
-  others. It says how the app is worked: its docs, what to write, what is refused.
+- For words only some members may read (such as staff, not guests), define `doc_instructions` in SQL (`who, doc, kind, key,
+fields` with `fields` holding `text`). If `code` has one already, copy it from there, keep every branch, and add yours with
+  `union all`; don't build it from `read_doc` of `instructions`, which leaves out what is said to others.
 
 ## In Preview
 

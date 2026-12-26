@@ -18,6 +18,10 @@ What is new:
   assemblies, Preview, undo, files, trail and compute as on SQLite; `bun run blank:to-postgres` moves a Blank there.
 - **Compute** (`catboat/compute`; `compute: true` in `app()`, on in Blank): each member's cells, formulas, sources and
   credentials, on both stores; an assembly may say what it needs of them.
+- **Assembly Markdown words and Blank's example catalog**: assemblies hold words for agents in their own `*.md` files
+  (`jobs.md`), read in approval order by `read_instructions` without clobbering one another (`doc_instructions` stays for
+  role-scoped words); Blank's MCP door lists every example assembly as `example/<name>` with its routes, tables, docs,
+  components and needs worked out from its code.
 - **Only what changed is sent**: a thing that changed is told by its changed fields.
 - **Blank's start is catboat's** (`catboat/blank/start`): SQLite, PostgreSQL, Google Cloud Storage or S3, as its settings say.
 - **Lists, the café, Northwind, Calendar, Japan, the headcount and the patterns** are each designed again, as one page.
@@ -72,6 +76,19 @@ What changed, and may need something of you:
 
 ### Each change
 
+- **Assembly Markdown instructions, Blank example catalog, and skills polish** (518, 579):
+  - **Assemblies hold words for agents in `*.md` files** (579; `src/assemblies.tables.sql`, `src/assemblies.sql`,
+    `src/assemblies.ts`, `src/assemblies.pg.tables.sql`, `src/assemblies.pg.sql`, `src/assemblies.pg.rules.sql`,
+    `src/postgres-assemblies.ts`, `src/mcp.ts`, `src/postgres-migrate.ts`): each assembly keeps its own `*.md` file, exposed as
+    `a-word` in `doc_code` (hidden from guests), read in approval order by `read_instructions` live and in Preview beside any
+    role-scoped `doc_instructions` view, reverted automatically, and exported cleanly by `sqliteToPostgres`. Retired
+    `examples/assemblies/instructions.ts`; `carry.ts` and `lists.ts` now write `*.md` directly.
+  - **Blank's MCP door exposes example assemblies as `example/<name>`** (518; `examples/assemblies/catalog.ts`,
+    `examples/blank/server.ts`, `examples/blank/postgres.ts`): routes, tables, altered tables, docs, components, sibling imports
+    and compute needs are worked out straight from each folder's code, with shared CSS resolved, compute examples omitted when
+    compute is off, and `postgres/` overrides served on PostgreSQL.
+  - **Skills and `src/` hygiene**: added `.agents/skills/starting-on-catboat` symlink, documented compute and external sources
+    in `starting-on-catboat`, updated `catboat` skill references, and removed an example reference from `src/page.css`.
 - **Posts, cells, needs and migrations hardened** (623 to 626; reviews 124 to 128; 627 and 628 are open from review 128 findings 632 and 633):
   - **A formula reading an answer never yet had carries its source's trouble** (626; review 128, 629; `sourceTrouble`,
     `src/compute.ts`, `src/compute.sql`, `src/compute.pg.tables.sql`): a post in flight or a source that fails on its first try

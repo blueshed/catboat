@@ -206,18 +206,20 @@ export function assemblies(db: Database, sql: SQL, { timeout = 5_000 }: { timeou
   });
   // a store made before needs were said has a code table whose names can't be one: it is made again, as the tables
   // say it now, and what it held kept
-  step("an assembly says what it needs", () => {
+  const remakeCodeTable = (hasExt: string) => {
     const { sql } = db
       .query<{ sql: string }, []>(`select sql from sqlite_master where name = 'catboat_assembly_code'`)
       .get()!;
-    if (sql.includes(".needs.json")) return;
+    if (sql.includes(hasExt)) return;
     dropViews(db);
     db.run(`alter table catboat_assembly_code rename to catboat_assembly_code_was`);
     db.run(tables);
     db.run(`insert into catboat_assembly_code (assembly, name, code, since)
       select assembly, name, code, since from catboat_assembly_code_was`);
     db.run(`drop table catboat_assembly_code_was`);
-  });
+  };
+  step("an assembly says what it needs", () => remakeCodeTable(".needs.json"));
+  step("an assembly holds its words for agents", () => remakeCodeTable(".md"));
 
   /** What is live of the assemblies' SQL, run at every start; or, while a trial's parts are taken (`tested`), a mark in
    * its place, which the trial puts what is live by then in. */

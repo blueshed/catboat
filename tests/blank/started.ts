@@ -7,19 +7,10 @@ import { folder } from "catboat/files";
 
 import { write } from "../../examples/assemblies/carry.ts";
 import { blank, type BlankOptions } from "../../examples/blank/server.ts";
-import { columns } from "../../src/sql.ts";
 import { browser, enter, leave, loaded, until } from "../dom.ts";
 
 /** The patterns: each a page at a path of its own, and any of them beside the rest. */
 export const PATTERNS = ["chat", "inbox", "poll", "board", "bookings", "reminders", "search", "dungeon"];
-
-/** What an `instructions.sql` tells an agent: each of its words, by the name it is told as. */
-export function words(sql: string) {
-  const text = (column: number) =>
-    [...columns(sql, column)].map((said) => said.findLast(({ kind }) => kind === "string")!.value);
-  const told = text(4);
-  return text(3).map((name, i) => [name, told[i]]);
-}
 
 /** A blank app, where it is (`at`) and its agent's `door`: its store (`file`) and its files (`dir`) are in the temporary
  * folder, which `tests/tmpdir.ts` takes away, and it is stopped once the file's tests are done. */

@@ -28,9 +28,9 @@ beforeAll(async () => {
 });
 
 test("at /clock, a Swiss railway clock, telling Zurich's time; and an agent is told where to change that", () => {
-  const [told] = s.read(1, "instructions");
-  expect([told!.key, told!.fields!.text]).toEqual([
-    "clock",
+  const [told] = s.read(1, "code").filter((t) => t.kind === "a-word");
+  expect([told!.key, told!.fields!.code]).toEqual([
+    "clock.md",
     expect.stringContaining("change `data-zone` in `clock-page.js`"),
   ]);
   expect(clock().getAttribute("data-zone")).toBe("Europe/Zurich");

@@ -64,14 +64,16 @@ An assembly kept as files is a folder. `examples/assemblies/due/` is one, a day 
 
 - It holds what changes, and nothing else of the app. A file in it takes the place of the live one of its name: where that has
   been changed since, read it at the endpoint (`read_doc` of `code`) and change that.
-- `bun run blank:in <endpoint> <folder> [says]` writes a folder in, as one assembly. Its `.md` goes into the doc
-  `instructions`, beside what is told already. A stylesheet it imports from beside it (`@import "../../columns.css";`) goes in
+- `bun run blank:in <endpoint> <folder> [says]` writes a folder in, as one assembly. Its `.md` goes in by its own name, read by
+  `read_instructions` beside what is told already. A stylesheet it imports from beside it (`@import "../../columns.css";`) goes in
   by its own name, where the app has none of that name. Where the Blank is on PostgreSQL, a file in the folder's `postgres/`
   goes in place of the one of its name.
 - An assembly that adds to another's page imports what that page exports (`words.js` has `register` from Desktop's, `tasks.js`
   `listsPage` from Lists'). Where the page is another's, its trial fails and says so.
-- The others are in `examples/assemblies/index.md`, with what each is to be read for. Lists alone is written from an app in code,
-  by `examples/assemblies/lists.ts`.
+- The others are in `examples/assemblies/index.md`, with what each is to be read for, and Blank's MCP endpoint serves every one
+  of them as `example/<name>` in `read_instructions` (with its routes, tables, docs, components and needs worked out from its
+  code, and PostgreSQL overrides when running on PostgreSQL). Lists alone is written from an app in code, by
+  `examples/assemblies/lists.ts`.
 - `bun run blank:out <database> <folder>` takes what is live in a Blank out to a folder, a file for each name. A Blank with a
   migration in it is refused, as those ran once on the tables of their time.
 
@@ -165,7 +167,7 @@ The PostgreSQL schema must have no members yet. The Blank stays on SQLite until 
    - The files go to `S3_BUCKET`, or to the folder that `--files-to` says. `--schema` is `public` unless said.
    - A whole number's column becomes `bigint`. A NUL character is taken out. A value that its new column can't hold stops the
      move, and nothing is kept of it.
-   - The app's scripts, styles and needs go to `./pg-export`, its SQL to `./pg-export/sqlite-sql`, and what was changed or left
+   - The app's scripts, styles, words (`.md`) and needs go to `./pg-export`, its SQL to `./pg-export/sqlite-sql`, and what was changed or left
      behind (undo's steps, assemblies that waited) is listed in `./pg-export/MIGRATE.md`. Read that.
 3. Start Blank with `BLANK` unset, and `ROOT_TOKEN`, `WRITER_TOKEN` and `LINK_KEY` as they were. Every member's and agent's link
    works at once. The app's page and docs come back with step 5.

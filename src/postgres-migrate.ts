@@ -49,7 +49,7 @@ type SqliteIndexCol = { seqno: number; cid: number; name: string | null };
 export type SqliteToPostgresOptions = {
   /** Target PostgreSQL schema (default: `"public"`). */
   schema?: string;
-  /** Directory to export live `*.js`, `*.css`, `places.json`, `sqlite-sql/*.sql`, `sqlite-sql/tables.sql`, and `MIGRATE.md`. */
+  /** Directory to export live `*.js`, `*.css`, `*.md`, `*.needs.json`, `places.json`, `sqlite-sql/*.sql`, `sqlite-sql/tables.sql`, and `MIGRATE.md`. */
   outDir?: string;
   /** Optional source file store (e.g. `folder("/data/files")`) to copy kept files from. */
   filesFrom?: Store;
@@ -285,7 +285,7 @@ function fkAction(action: string): string {
   return up === "CASCADE" || up === "SET NULL" || up === "SET DEFAULT" || up === "RESTRICT" ? up : "";
 }
 
-const CODE_NAME = /^[a-z][a-z0-9.-]*\.(?:css|js|sql|needs\.json)$/;
+const CODE_NAME = /^[a-z][a-z0-9.-]*\.(?:css|js|sql|md|needs\.json)$/;
 const FILE_NAME = /^file:[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
 
 /** What a column that points at a table takes its type from: the table's key, and its columns' types in PostgreSQL. */
@@ -520,7 +520,7 @@ async function exportCode(outDir: string, code: { name: string; code: string }[]
     join(outDir, "MIGRATE.md"),
     [
       ...moved,
-      `- JS, CSS and needs: ${rest.join(", ") || "none"}`,
+      `- JS, CSS, words and needs: ${rest.join(", ") || "none"}`,
       `- SQL to be written again, in \`sqlite-sql/\`: ${sql.join(", ") || "none"}`,
       "",
       "## Next steps",

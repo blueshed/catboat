@@ -46,12 +46,3 @@ $$;
 create trigger write_job instead of insert or update or delete on doc_jobs
 for each row execute function write_job();
 ```
-
-`instructions.sql`:
-
-```sql
-create view doc_instructions (who, doc, kind, key, fields) as
-select a.who, 'instructions', 'a-word', 'jobs', jsonb_build_object('text',
-    '`jobs` is the house''s jobs (`a-job`: `words`, `done` 1 or 0, `by`, `mine`). Add one with its `words`. Tick it with `done`.')
-  from asks a;
-```

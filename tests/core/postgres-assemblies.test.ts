@@ -248,7 +248,10 @@ pgTest(
       const opening = (instr.body.result?.structuredContent?.text ?? "") as string;
       expect(opening).toContain("PostgreSQL");
       expect(opening).toContain("- `postgres`: PostgreSQL in CatBoat");
+      expect(opening).toContain("- `example/harbour`:");
       expect(Buffer.byteLength(opening)).toBeLessThan(40_000);
+      const harbourRef = await mcpCall(door, "read_instructions", { name: "example/harbour" });
+      expect((harbourRef.body.result?.structuredContent?.text ?? "") as string).toContain("PostgreSQL SQL included.");
       const pgRef = await mcpCall(door, "read_instructions", { name: "postgres" });
       const pgText = (pgRef.body.result?.structuredContent?.text ?? "") as string;
       expect(pgText).toStartWith("# PostgreSQL in CatBoat\n");
@@ -1574,5 +1577,123 @@ pgTest(
       "box-2.migration.sql": `create table box (id integer);`,
     };
     expect(await tried("A box, and one thing in it", code)).toEqual(RUNS);
+  },
+);
+
+pgTest(
+  "assemblies on PostgreSQL hold .md words for agents: read_instructions live and in Preview, order, revert, and upgrade",
+  async () => {
+    const { blankPostgres } = await loadPg();
+    const sql = new SQL(POSTGRES_URL!);
+    const schema = freshSchema();
+    const trial = await createTrialRole(sql);
+    const ROOT = `root-${randomBytes(8).toString("hex")}`;
+    const WRITER = `writer-${randomBytes(8).toString("hex")}`;
+    let started: Blank | undefined;
+    try {
+      started = await blankPostgres(sql, {
+        port: 0,
+        schema,
+        root: ROOT,
+        secret: SECRET,
+        writer: WRITER,
+        trialSql: trial.trialSql,
+      });
+      // simulate pre-.md Postgres store constraint and verify namedAnew upgrades it on restart
+      await started.stop();
+      await sql.unsafe(`alter table "${schema}".catboat_assembly_code
+        drop constraint "code name must be like a.sql, a.js, a.css, a.md or a.needs.json",
+        add constraint "code name must be like a.sql, a.js, a.css or a.needs.json"
+          check (name is not null and name ~ '^[a-z][a-z0-9.-]*\\.(css|js|sql|needs\\.json)$')`);
+      started = await blankPostgres(sql, {
+        port: 0,
+        schema,
+        root: ROOT,
+        secret: SECRET,
+        writer: WRITER,
+        trialSql: trial.trialSql,
+      });
+      const door = `${started.server.url.origin}${started.writer}`;
+      const waitTested = (id: number) =>
+        until(async () => {
+          const row = (await started!.s.readAsync(1, "assemblies")).find((t) => t.key === id);
+          const f = row?.fields as Tested | null;
+          return f?.tested != null ? f : undefined;
+        });
+
+      const a1 = await mcpCall(door, "add_thing", {
+        doc: "assemblies",
+        kind: "an-assembly",
+        fields: { says: "Zeta", code: { "zeta.md": "Zeta on Postgres." } },
+      });
+      const id1 = (a1.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+      expect((await waitTested(id1)).fails).toBe(0);
+      await started.s.writeAsync(1, {
+        doc: "assemblies",
+        kind: "an-assembly",
+        key: id1,
+        fields: { approve: { draft: 1, version: 0 } },
+      });
+
+      const a2 = await mcpCall(door, "add_thing", {
+        doc: "assemblies",
+        kind: "an-assembly",
+        fields: { says: "Alpha", code: { "alpha.md": "Alpha on Postgres." } },
+      });
+      const id2 = (a2.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+      expect((await waitTested(id2)).fails).toBe(0);
+      // in Preview, alpha.md is visible through trial before approval
+      const ws = await openWs(`ws://127.0.0.1:${started.server.port}/live`, {
+        cookie: `link=${ROOT}`,
+        origin: `http://127.0.0.1:${started.server.port}`,
+      });
+      try {
+        ws.send({ try: id2, open: "code" });
+        const meta = await ws.next((m) => m.try === id2 && typeof m.trial === "string");
+        const inPreview = ((await mcpCall(door, "read_instructions", { trial: meta.trial })).body.result
+          ?.structuredContent?.text ?? "") as string;
+        expect(inPreview).toContain("Zeta on Postgres.");
+        expect(inPreview).toContain("Alpha on Postgres.");
+        expect(inPreview.indexOf("Alpha on Postgres.")).toBeGreaterThan(inPreview.indexOf("Zeta on Postgres."));
+        ws.send({ try: id2, shut: 1 });
+      } finally {
+        await ws.close();
+      }
+      await started.s.writeAsync(1, {
+        doc: "assemblies",
+        kind: "an-assembly",
+        key: id2,
+        fields: { approve: { draft: 1, version: 1 } },
+      });
+      const liveText = ((await mcpCall(door, "read_instructions")).body.result?.structuredContent?.text ??
+        "") as string;
+      expect(liveText).toContain("Zeta on Postgres.");
+      expect(liveText).toContain("Alpha on Postgres.");
+      expect(liveText.indexOf("Alpha on Postgres.")).toBeGreaterThan(liveText.indexOf("Zeta on Postgres."));
+
+      // revert takes alpha.md away and leaves zeta.md
+      const rev = await mcpCall(door, "add_thing", {
+        doc: "assemblies",
+        kind: "an-assembly",
+        fields: { revert: 1 },
+      });
+      const revId = (rev.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+      expect((await waitTested(revId)).fails).toBe(0);
+      await started.s.writeAsync(1, {
+        doc: "assemblies",
+        kind: "an-assembly",
+        key: revId,
+        fields: { approve: { draft: 1, version: 2 } },
+      });
+      const afterRev = ((await mcpCall(door, "read_instructions")).body.result?.structuredContent?.text ??
+        "") as string;
+      expect(afterRev).toContain("Zeta on Postgres.");
+      expect(afterRev).not.toContain("Alpha on Postgres.");
+    } finally {
+      await started?.stop();
+      await dropSchema(sql, schema);
+      await trial.cleanup();
+      await sql.close();
+    }
   },
 );

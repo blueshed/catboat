@@ -4,7 +4,6 @@ import { Glob } from "bun";
 
 import { module, moduleName, parted } from "../../examples/assemblies/as-code.ts";
 import { stylesheets } from "../../examples/assemblies/carry.ts";
-import { mergeInstructions } from "../../examples/assemblies/instructions.ts";
 import { statements } from "../../src/sql.ts";
 
 /** SQL without the view it makes by this `name`. */
@@ -25,15 +24,14 @@ export function packed(name: string) {
     css: () => stylesheets(at(`${name}.css`)),
     /** Its rows, written so that those there already are left as they are. */
     rows: async () => (await text("data.sql")).replace(/^insert into /gm, "insert or ignore into "),
-    /** Its SQL: its tables, run once; its views and triggers; and apart from them what an agent is told, its own words
-     * (`<name>.md`) after what its SQL tells some. */
+    /** Its SQL: its tables, run once; its views and triggers (including any role-scoped `doc_instructions`); and its own
+     * words (`<name>.md`). */
     sql: async () => {
       const [tables, all] = parted(await text(`${name}.migration.sql`));
-      const told = statements(all).find(({ head }) => head[2] === "doc_instructions")!.text;
       return {
         tables,
-        sql: without(all, "doc_instructions"),
-        instructions: mergeInstructions(told, name, (await text(`${name}.md`)).trim()),
+        sql: all,
+        words: (await text(`${name}.md`)).trim(),
       };
     },
     /** Its web components, each by the name it is imported by. */

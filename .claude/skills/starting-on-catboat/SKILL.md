@@ -15,6 +15,8 @@ is empty. Don't write a server, a database or a sign-in.
 - **Live updates.** What one person writes, the others see at once.
 - **Who sees what.** Each person sees and changes only what the app's rules allow.
 - **A way in for you**, as an agent of the person who asked. You see what they see. You can't invite anyone.
+- **Compute and external sources.** Each member has cells, formulas over shared cells, schedules (`cron`), `fetch`/`post`
+  sources for external APIs, and encrypted per-member credentials. An app declares what it needs in a `.needs.json` file.
 - **Undo, and files and pictures**, for an app that wants them.
 
 ## Before you write anything
@@ -46,7 +48,8 @@ curl -s <address> -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_instructions","arguments":{}}}'
 ```
 
-Call `read_instructions` first: it says how to write a change, and how it is tested. **Every change goes through that address.
+Call `read_instructions` first: it says how to write a change, how it is tested, and lists both the references and working
+example assemblies (`example/…`) you can read right at the door. **Every change goes through that address.
 The app is kept in its store, so don't edit the files in the folder.** Each change is an *assembly*, and waits at the top
 right of the person's page, behind a button that says how many (“1 assembly”). They open it, Preview it and Approve it. You
 can't approve one.

@@ -832,7 +832,7 @@ the-members[no-agents]::part(agent-form) {
 the-members a-member[data-me="1"] {
   order: -1;
 }
-/* as heavy as an id, so a page's spacing for its members' document (lists' `#members`) isn't brought in */
+/* as heavy as an id, so a page's spacing for its members' document (`#members`) isn't brought in */
 the-members > catboat-doc:is(#members, *) {
   display: flex;
   flex-direction: column;

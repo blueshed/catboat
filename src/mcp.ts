@@ -255,8 +255,14 @@ export function mcp(
       );
     }
     const index = [...references].map(([n, { about }]) => `- \`${n}\`: ${about}`);
+    const wordsOf = (await on.hasAssembliesForAsync(me))
+      ? (await on.readAsync(me, "code"))
+          .filter((t) => t.kind === "a-word")
+          .map((t) => (t.fields as { code?: string } | null)?.code?.trim())
+      : [];
     const told = [
       ...(await on.readAsync(me, "instructions")).map((t) => (t.fields as { text?: string } | null)?.text),
+      ...wordsOf,
       words,
       index.length &&
         `Each of these is read by its name (\`read_instructions\` with \`{"name": "…"}\`):\n\n${index.join("\n")}`,

@@ -6,9 +6,8 @@ import { beforeAll, expect, test } from "bun:test";
 
 import { write } from "../../examples/assemblies/carry.ts";
 import { callTool, live } from "../../examples/assemblies/door.ts";
-import { mergeInstructions } from "../../examples/assemblies/instructions.ts";
 import { part, states, type, until } from "../dom.ts";
-import { opened, PATTERNS, started, words } from "./started.ts";
+import { opened, PATTERNS, started } from "./started.ts";
 
 const { db, s, at, door, tried, approved, grow } = started("patterns");
 let sam = 0;
@@ -42,16 +41,12 @@ beforeAll(async () => {
 test("each stands beside the others, and what an agent is told has the words of all eight", async () => {
   const names = db.query<{ name: string }, []>(`select name from catboat_assembly_live`).all();
   for (const name of PATTERNS) expect(names.map((l) => l.name)).toContain(`${name}.sql`);
-  const told = s.read(1, "instructions").map((t) => t.key);
-  expect(told).toEqual([...PATTERNS]);
-  // written again, a pattern's words take the place of its own, beside the rest
-  const again = mergeInstructions((await live(door))["instructions.sql"]!, "chat", "Chat, again");
-  expect(
-    words(again)
-      .map(([name]) => name)
-      .sort(),
-  ).toEqual([...PATTERNS].sort());
-  expect(words(again)).toContainEqual(["chat", "Chat, again"]);
+  const now = await live(door);
+  expect(Object.keys(now).filter((name) => name.endsWith(".md"))).toEqual(PATTERNS.map((name) => `${name}.md`));
+  const told = await callTool(door, "read_instructions", {});
+  const at = PATTERNS.map((name) => told.indexOf(now[`${name}.md`]!.trim()));
+  expect(at.every((i) => i > 0)).toBe(true);
+  expect(at).toEqual([...at].sort((a, b) => a - b));
 });
 
 test("chat: a room is made by naming it; who is in it says something, who isn't is told why", () => {
@@ -214,146 +209,36 @@ test("bookings: from one time to another, a clash said and not refused, and only
   expect(read(1, "spaces", "a-space")[0]!.fields).toEqual({ name: "Meeting room", bookings: 2 });
 });
 
-test("adding a pattern preserves restricted instruction branches and refuses unsupported instructions.sql", async () => {
-  const { Database } = await import("bun:sqlite");
-  // what is said on either store is read back
-  for (const object of ["json_object", "jsonb_build_object"] as const)
-    expect(words(mergeInstructions("", "chat", "Chat's words", object))).toEqual([["chat", "Chat's words"]]);
-  const restricted = `
-    -- restricted instructions
-    create view doc_instructions (who, doc, kind, key, fields) as
-    select a.who, 'instructions', 'a-word', 'secret', json_object('text', 'Owner only: union all inside string')
-      from asks a where a.member = 1
-    union all
-    select a.who, 'instructions', 'a-word', 'public', json_object('text', 'Everyone sees this')
-      from asks a;`;
-  const merged = mergeInstructions(restricted, "chat", "Chat's words");
-  // Verify on a live SQLite DB with two members (1 and 2) that member 2 NEVER sees the restricted branch!
-  const testDb = new Database(":memory:");
-  testDb.run(`create table asks (who integer, member integer); insert into asks values (1, 1), (2, 2);`);
-  testDb.run(merged);
-  const for1 = testDb
-    .query<{ key: string }, []>(`select key from doc_instructions where who = 1`)
-    .all()
-    .map((r) => r.key);
-  const for2 = testDb
-    .query<{ key: string }, []>(`select key from doc_instructions where who = 2`)
-    .all()
-    .map((r) => r.key);
-  expect([for1, for2]).toEqual([
-    ["secret", "public", "chat"],
-    ["public", "chat"],
+test("two assemblies drafted concurrently each add their own .md without clobbering the other", async () => {
+  const one = await callTool(door, "add_thing", {
+    doc: "assemblies",
+    kind: "an-assembly",
+    fields: { says: "First note", code: { "alpha.md": "Alpha words for agents." } },
+  });
+  const two = await callTool(door, "add_thing", {
+    doc: "assemblies",
+    kind: "an-assembly",
+    fields: { says: "Second note", code: { "beta.md": "Beta words for agents." } },
+  });
+  await approved(one);
+  // second was written before first was approved; approving it after seeing keeps both
+  const { key, draft, version } = await tried(two);
+  db.run(`insert into catboat_assembly_seen (assembly, member, draft, version) values (?, 1, ?, ?)`, [
+    key,
+    draft,
+    version,
   ]);
-  // Re-merging chat replaces only unconditional generated chat (even with apostrophes) while keeping restricted branches intact
-  const mergedAgain = mergeInstructions(merged, "chat", "Updated chat's words");
-  const mergedThird = mergeInstructions(mergedAgain, "chat", "Third chat");
-  testDb.run(`drop view doc_instructions; ${mergedThird}`);
-  expect(
-    testDb
-      .query<{ key: string }, []>(`select key from doc_instructions where who = 2`)
-      .all()
-      .map((r) => r.key),
-  ).toEqual(["public", "chat"]);
-
-  // comments around a WHERE clause without trailing semicolon never swallow the restriction
-  const commented = `
-    create view doc_instructions (who, doc, kind, key, fields) as
-    select who, 'instructions', 'a-word', 'private', '{}'
-    from asks /* staff */ where who = 1 /* end */ -- trailing`;
-  const mergedCommented = mergeInstructions(commented, "chat", "Chat words");
-  testDb.run(`drop view doc_instructions; ${mergedCommented}`);
-  expect([
-    testDb
-      .query<{ key: string }, []>(`select key from doc_instructions where who = 1`)
-      .all()
-      .map((r) => r.key),
-    testDb
-      .query<{ key: string }, []>(`select key from doc_instructions where who = 2`)
-      .all()
-      .map((r) => r.key),
-  ]).toEqual([["private", "chat"], ["chat"]]);
-
-  // computed key `'chat' || '-private'` is NOT misidentified as `chat` and stays intact
-  const computed = `
-    create view doc_instructions (who, doc, kind, key, fields) as
-    select a.who, 'instructions', 'a-word', 'chat' || '-private', json_object('text', 'staff')
-      from asks a where a.who = 1;`;
-  const mergedComputed = mergeInstructions(computed, "chat", "Everyone chat");
-  testDb.run(`drop view doc_instructions; ${mergedComputed}`);
-  expect([
-    testDb
-      .query<{ key: string }, []>(`select key from doc_instructions where who = 1`)
-      .all()
-      .map((r) => r.key),
-    testDb
-      .query<{ key: string }, []>(`select key from doc_instructions where who = 2`)
-      .all()
-      .map((r) => r.key),
-  ]).toEqual([["chat-private", "chat"], ["chat"]]);
-  testDb.close();
-
-  // same-name restricted/custom branches are refused in every SQL shape
-  for (const shape of [
-    `select a.who, 'instructions', 'a-word', 'chat', json_object('text', 'Staff chat') from asks a where a.who = 1
-     union all
-     select a.who, 'instructions', 'a-word', 'chat', json_object('text', 'Guest chat') from asks a where a.who = 2;`,
-    `select who, 'instructions', 'a-word', /* staff */ 'chat', json_object('text', 'staff') from asks where who = 1`,
-    `select who, 'instructions', 'a-word', -- staff
-     'chat', json_object('text', 'staff') from asks where who = 1`,
-    `select coalesce(a.who, 0), 'instructions', 'a-word', 'chat', json_object('text', 'staff') from asks a where a.who = 1`,
-    `select a.who as who, 'instructions' as doc, 'a-word' as kind, 'chat' as key, json_object('text', 'staff') as fields from asks a where a.who = 1`,
-    `select distinct a.who, 'instructions', 'a-word', 'chat' key, json_object('text', 'staff') from asks a where a.who = 1`,
-    `select a.who, 'instructions', 'a-word', (('chat')), json_object('text', 'staff') from asks a where a.who = 1`,
-    `select a.who, 'instructions', 'a-word', 'chat' as 'key', json_object('text', 'staff') from asks a where a.who = 1`,
-    `select a.who, 'instructions', 'a-word', "chat", json_object('text', 'staff') from asks a where a.who = 1`,
-    `select a.who, 'instructions', 'a-word', 'chat' collate nocase, json_object('text', 'staff') from asks a where a.who = 1`,
-    `select a.who, 'instructions', 'a-word', ('chat' collate nocase), json_object('text', 'staff') from asks a where a.who = 1`,
-    `select a.who, 'instructions', 'a-word', cast('chat' as text), json_object('text', 'staff') from asks a where a.who = 1`,
-    `select a.who, 'instructions', 'a-word', 'chat' [key], json_object('text', 'staff') from asks a where a.who = 1`,
-  ]) {
-    expect(() =>
-      mergeInstructions(`create view doc_instructions (who, doc, kind, key, fields) as ${shape}`, "chat", "All"),
-    ).toThrow("custom or restricted branch for chat");
-  }
-  // Computed key wrapped in separate parens `('chat') || ('-x')` stays intact; <4-column branch stays intact
-  expect(
-    mergeInstructions(
-      `create view doc_instructions (who, doc, kind, key, fields) as select a.who, 'instructions', 'a-word', ('chat') || ('-x'), '{}' from asks a where a.who = 1`,
-      "chat",
-      "All",
-    ),
-  ).toContain("('chat') || ('-x')");
-  expect(
-    mergeInstructions(
-      `create view doc_instructions (who, doc, kind, key, fields) as select 1 /* end */`,
-      "chat",
-      "All",
-    ),
-  ).toContain("select 1");
-
-  // Quoted identifiers with doubled quotes and comment-only SQL are handled cleanly; unclosed tokens are refused
-  const withIdent = mergeInstructions(
-    `create view doc_instructions (who, doc, kind, key, fields) as select "a""b".who, 'instructions', 'a-word', 'custom', '{}' from asks "a""b" where "a""b".who = 1;`,
-    "chat",
-    "x",
-  );
-  expect(withIdent).toContain(`"a""b".who = 1`);
-  expect(mergeInstructions("/* empty */ -- none", "chat", "x")).toContain("'chat'");
-  expect(() => mergeInstructions("select 'unclosed", "chat", "x")).toThrow("never closed");
-  expect(() => mergeInstructions("/* unclosed comment", "chat", "x")).toThrow("never closed");
-
-  // Unsupported / multi-statement instructions.sql is refused explicitly rather than stripping conditions
-  expect(() => mergeInstructions("select 1;", "chat", "x")).toThrow("not a single `create view doc_instructions");
-  expect(() =>
-    mergeInstructions(
-      "create view doc_instructions (who, doc, kind, key, fields) as select 1; create view other as select 2;",
-      "chat",
-      "x",
-    ),
-  ).toThrow("multiple statements");
-  expect(() =>
-    mergeInstructions("create view doc_instructions (who, doc, kind, key, fields) as values (1,2,3,4,5);", "chat", "x"),
-  ).toThrow("unsupported branch");
+  s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approve: { draft, version } } });
+  const told = await callTool(door, "read_instructions", {});
+  expect(told).toContain("Alpha words for agents.");
+  expect(told).toContain("Beta words for agents.");
+  // taking both away leaves the app clean
+  const drop = await callTool(door, "add_thing", {
+    doc: "assemblies",
+    kind: "an-assembly",
+    fields: { says: "Drop notes", code: { "alpha.md": "", "beta.md": "" } },
+  });
+  await approved(drop);
 });
 
 test("reminders: each their own, the soonest first, saying once it is due", () => {

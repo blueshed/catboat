@@ -42,6 +42,8 @@ test("Japan assembly passes trial, approves live on blank, and serves its three 
 test("a pattern goes in beside it, and each says its own words to an agent", async () => {
   const written = await tried(await grow("poll"));
   expect([written.fails, written.tested]).toEqual([0, expect.stringContaining("No table has fewer rows.")]);
-  const told = (written.code as Record<string, string>)["instructions.sql"];
-  for (const words of ["You are co-planning", "'japan'", "'poll'"]) expect(told).toContain(words);
+  const code = written.code as Record<string, string>;
+  expect(code["poll.md"]).toContain("Polls at /poll");
+  expect(code["japan.md"]).toBeUndefined();
+  expect(code["japan.sql"]).toBeUndefined();
 });

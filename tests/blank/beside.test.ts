@@ -5,11 +5,11 @@ import { expect, test } from "bun:test";
 import { live, propose } from "../../examples/assemblies/door.ts";
 import { write as lists } from "../../examples/assemblies/lists.ts";
 import { part, type, until } from "../dom.ts";
-import { opened, started, words } from "./started.ts";
+import { opened, started } from "./started.ts";
 
 const { s, at, door, tried, approved, grow } = started("beside");
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
-const told = async () => words((await live(door))["instructions.sql"]!).map(([name]) => name);
+const told = async () => Object.keys(await live(door)).filter((name) => name.endsWith(".md"));
 
 test("a stylesheet two of them share goes in with the first, and stays as it has been changed since", async () => {
   await approved(await grow("chat"));
@@ -23,12 +23,12 @@ test("a stylesheet two of them share goes in with the first, and stays as it has
   expect(poll.says).toBe("Polls at /poll: a question and its choices, with a vote each, changed at will.");
   await approved(JSON.stringify([poll]));
   expect((await live(door))["columns.css"]).toBe(changed);
-  expect(await told()).toEqual(["chat", "poll"]);
+  expect(await told()).toEqual(["chat.md", "poll.md"]);
 });
 
 test("Lists goes beside them, their words and the changed stylesheet left as they are; and it shares a list", async () => {
   await approved(await lists(door));
-  expect(await told()).toEqual(["chat", "poll", "lists"]);
+  expect(await told()).toEqual(["chat.md", "poll.md", "lists.md"]);
   expect((await live(door))["columns.css"]).toContain("--in: 1rem");
   s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
   await opened(`${at}/`);

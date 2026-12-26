@@ -30,7 +30,7 @@ test("Northwind is written through the door in one call, its scripts importing f
   expect(Object.keys(code)).toEqual(
     expect.arrayContaining(["northwind.migration.sql", "northwind.sql", "home-page.js", "customer-page.js"]),
   );
-  expect(Object.keys(code).filter((name) => !/\.(sql|css|js)$/.test(name))).toEqual([]);
+  expect(Object.keys(code).filter((name) => !/\.(sql|css|js|md)$/.test(name))).toEqual([]);
   expect(code["an-order.js"]).toContain(`import { day, money, stands, to } from "./fields.js";`);
   // a page's imports stay at the top, as a web component's are
   expect(code["home-page.js"]).toStartWith(
@@ -111,6 +111,8 @@ test("an agent at the door is told whom it works for, then how Northwind is work
 test("a pattern goes in beside it, and each says its own words to an agent", async () => {
   const written = await tried(await grow("poll"));
   expect([written.fails, written.tested]).toEqual([0, expect.stringContaining("No table has fewer rows.")]);
-  const told = (written.code as Record<string, string>)["instructions.sql"];
-  for (const words of ["You work at Northwind", "'northwind'", "'poll'"]) expect(told).toContain(words);
+  const code = written.code as Record<string, string>;
+  expect(code["poll.md"]).toContain("Polls at /poll");
+  expect(code["northwind.md"]).toBeUndefined();
+  expect(code["northwind.sql"]).toBeUndefined();
 });

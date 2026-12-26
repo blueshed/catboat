@@ -68,7 +68,7 @@ but for a sign-in link or guest link, which is never `<a>` or `<link>`.
 | sign-in link      | what lets someone in and says who they are (`token`, `who`, `agent`); what it carries is a token                                                                                                                                           | `<a>`, `<link>`                                             |
 | token             | the secret value carried by a sign-in link or guest link                                                                                                                                                                                   | a session cookie                                            |
 | guest page        | a page (`<catboat-doc guest>`, `s.page(..., { guest: true })`) opened by a guest link (`?link=…`), with `referrer-policy: no-referrer`                                                                                                     | a member's sign-in link                                     |
-| instructions      | an app's words for agents (`doc_instructions`, read over the MCP endpoint via `read_instructions`)                                                                                                                                         |                                                             |
+| instructions      | an app's words for agents: each assembly's `*.md` file, plus `doc_instructions` for words only some members may read (read over the MCP endpoint via `read_instructions`)                                                                  |                                                             |
 | identity provider | what `AUTH` names: routes where someone signs in with an account of another service's. catboat keeps the session, one for each browser                                                                                                     |                                                             |
 | MCP endpoint      | the HTTP endpoint (`/mcp/<token>`) where an agent reads docs, writes, and writes assemblies                                                                                                                                                |                                                             |
 | provider          | what says whose a browser's session is, or refuses it, in place of looking up a person's sign-in link: a cookie of its own, and routes where someone signs in                                                                              |                                                             |
@@ -299,11 +299,12 @@ by whoever would write the next assembly.
 
 An assembly holds files, each by its name:
 
-- **SQL**: views and triggers (`lists.sql`), and migrations (`due.migration.sql`). An agent is told of the change by a thing in
-  the `instructions` doc (`doc_instructions`), which it reads as its member may (runtime 2).
+- **SQL**: views and triggers (`lists.sql`), and migrations (`due.migration.sql`). For words only some members may read, an
+  assembly may also define `doc_instructions`, which an agent reads as its member may (runtime 2).
 - **Web components** (`an-item.js`), each a script that may import another of the app's. A page is one too: the page at `/` places
   `<home-page>`, and the page at `/customer` places `<customer-page>`.
-- **Styles** (`lists.css`), and what it needs of each member's compute (`harbour.needs.json`).
+- **Styles** (`lists.css`), **words for agents** (`jobs.md`, read in approval order by `read_instructions`), and what it needs of
+  each member's compute (`harbour.needs.json`).
 
 It is written whole, in one write to `assemblies`, with what it does in words for the person who approves it. It is known by a
 number never given to another, and keeps the app's version it was written against. Only whoever wrote it writes it again, or

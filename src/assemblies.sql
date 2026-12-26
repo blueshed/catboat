@@ -14,13 +14,14 @@ select assembly, name, coalesce(kept, back, (select coalesce(max(since), 0) from
 create view doc_code (who, doc, kind, key, fields, sort) as
 select a.who, 'code', case
     when l.name glob '*.sql' then 'a-migration' when l.name glob '*.js' then 'a-component'
-    else 'a-style' end,
+    when l.name glob '*.md' then 'a-word' else 'a-style' end,
   l.name, iif(l.name glob '*.js', json_object('code', c.code, 'assembly', l.assembly), json_object('code', c.code)),
-  printf('%d %010d %s', case
-    when l.name glob '*.sql' then 1 when l.name glob '*.css' then 2 else 3 end,
+  printf('%s %010d %s', case
+    when l.name glob '*.sql' then '1' when l.name glob '*.css' then '2'
+    when l.name glob '*.js' then '3' else '3m' end,
     iif(l.name glob '*.sql', 0, l.since), l.name)
   from asks a, catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
-  where l.name glob '*.sql' or l.name glob '*.js' or l.name glob '*.css'
+  where l.name glob '*.sql' or l.name glob '*.js' or l.name glob '*.css' or l.name glob '*.md'
 union all
 -- and to a bearer who isn't a member (a customer, by their own link): its web components and styles, which draw
 -- their page; not its migrations

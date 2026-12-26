@@ -69,5 +69,6 @@ Read the file for the step at hand. Each stands alone, and says each thing once.
 - **[Patterns: a game, a board, a log](reference/patterns.md)** (2, 3, 7): a board of things inside things, a move and an
   event, a log, a command that joins an open page.
 
-Blank's MCP endpoint serves the query, writes, elements, page, patterns and postgres references to agents who have nothing else:
+Blank's MCP endpoint serves the `modelling`, `query`, `writes`, `elements`, `page`, `patterns`, `needs`, `compute` (and
+`postgres` on PostgreSQL) references, plus Blank's example assemblies (`example/<name>`), to agents who have nothing else:
 `CLAUDE.md` says how they are written.

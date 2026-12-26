@@ -214,8 +214,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="424" y="781">2 · The assembly</text>
 <text class="xf" x="424" y="803">SQL migrations, views, JS, CSS</text>
 <text class="xf" x="424" y="818">+ instructions → doc_assemblies</text>
-<rect class="todo-bg" x="349.85" y="836" width="148.29999999999998" height="18" rx="9"/>
-<text class="todo-t" x="424" y="845">todos 518 · 579 · 590</text>
+<rect class="todo-bg" x="390.8" y="836" width="66.4" height="18" rx="9"/>
+<text class="todo-t" x="424" y="845">todo 590</text>
 </g>
 <g class="ls"><rect x="576" y="760" width="208" height="108" rx="9"/>
 <text class="h" x="680" y="781">3 · The trial</text>

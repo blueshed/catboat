@@ -10,7 +10,9 @@ preview it on your page and approve it:
 bun run blank:in <door> examples/assemblies/board
 ```
 
-This page is for people. Beside its code, a folder has a `.md` of its own name for agents: all of it is what an agent in the
+This page is for people. Blank's MCP door also lists every folder here as `example/<name>` in `read_instructions`, with its
+routes, tables, docs, components and needs worked out from its code (and its `postgres/` files when running on PostgreSQL).
+Beside its code, a folder has a `.md` of its own name for agents: all of it is what an agent in the
 app is told, and its first sentence is what the person who approves it reads. A stylesheet that several share (`@import "../../columns.css";`) goes in with the first
 of them, and is left as it is from then on.
 
@@ -63,6 +65,6 @@ The SQL of the others is SQLite's.
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`write.ts`](write.ts)                             | The commands `blank:in`, `blank:lists` and `blank:out`                                                                                                     |
 | [`carry.ts`](carry.ts)                             | Reads a folder, and writes it in as one assembly. `blank:out` takes what is live in a SQLite Blank out to a folder, where none of it came with a migration |
+| [`catalog.ts`](catalog.ts)                         | Exposes every folder here at Blank's MCP door as an `example/<name>` reference, with its structure worked out from its code                                |
 | [`door.ts`](door.ts)                               | What an agent does at a door: calls a tool, reads what is live, proposes an assembly                                                                       |
-| [`instructions.ts`](instructions.ts)               | Puts an app's words for an agent beside those told already                                                                                                 |
 | [`lists.ts`](lists.ts), [`as-code.ts`](as-code.ts) | Write [Lists](../lists), an app in code, in as an assembly. It is refused where there is a page at `/` already                                             |
