@@ -7,21 +7,13 @@ import { Database } from "bun:sqlite";
 import type { BunRequest, Server, ServerWebSocket } from "bun";
 
 import { misreads, type Said, type Thing } from "./delta.ts";
-import {
-  docKey,
-  type OpenDoc,
-  opening,
-  partsNews,
-  readWhole,
-  type Seen,
-  tellOf,
-  type Whole,
-  wholeNews,
-} from "./open-doc.ts";
+import { docKey, type OpenDoc, opening, tellOf, type Whole, wholeNews } from "./open-doc.ts";
 import { here, pageRoutes, whileUp } from "./page-routes.ts";
 import { LEASE_LOST, OUT_OF_DATE } from "./runtime/closing.ts";
+import { asTheyAre, openDocs } from "./runtime/delta.ts";
 import { onStore } from "./runtime/on-store.ts";
 import { gone, pagesOn } from "./runtime/pages.ts";
+import { queryOn } from "./runtime/query.ts";
 import { whoComesIn } from "./runtime/who.ts";
 import { NO_LINK } from "./seal.ts";
 import { FencedError, isStoreGone } from "./snapshot.ts";
@@ -44,7 +36,7 @@ import {
   type Who,
   type Write,
 } from "./store.ts";
-import { couldChange, EVERYTHING, type Invalidation, merged, NOTHING } from "./touched.ts";
+import { EVERYTHING, type Invalidation, merged, NOTHING } from "./touched.ts";
 
 export { here, secure } from "./page-routes.ts";
 export { ANYONE, type Around, both, No, type PatchOp, type Recorded, Unchanged, viewOf, type Who, type Write };
@@ -163,106 +155,12 @@ export function catboat(
   const stoppers: (() => void | Promise<void>)[] = [];
 
   const { whose, whoHas, visitor, current, touch } = whoComesIn(on, provider, allowGuests);
+  const query = queryOn(on);
+  const docs = openDocs(on, query);
   const pages = pagesOn(on, { whose, current, provider, shut: SHUT });
 
-  // The docs that are open, and what has been written since each was last asked
-
-  const opened = new Map<string, OpenDoc>();
-  /** Counted up at each write. A view's parts are stamped with it as a write may have changed them, and a doc keeps the
-   * one it was last asked at: it is behind, if a part of its view has a later one. */
-  let gen = 0;
-  const stamps = new Map<string, number[]>();
-  /** How many parts each view has, as last asked. */
-  const counts = new Map<string, number>();
-  const behind = (o: OpenDoc) =>
-    (stamps.get(o.view) ?? []).some((g) => g > o.gen) || (counts.get(o.view) ?? o.parts.length) !== o.parts.length;
-  /** The `gen` a view last couldn't be asked at. It isn't tried again until something more is written. */
-  const failed = new Map<string, number>();
-  /** Texts read at one `gen`, and what was told of a change in them, shared by every doc that reads the same. */
-  const fresh = (): { gen: number; seen: Seen; worked: Map<string, Said[]> } => ({
-    gen,
-    seen: new Map(),
-    worked: new Map(),
-  });
-  let reading = fresh();
-  const readings = () => (reading.gen === gen ? reading : (reading = fresh()));
-
-  function* partsOf(view: string, tx?: unknown) {
-    const parts = yield* of(store.partsOf(view, tx));
-    counts.set(view, parts.length);
-    return parts;
-  }
-
-  /** One person's one doc, whole. */
-  function* whole(who: Who, doc: string, seen: Seen = new Map()): Step<Whole> {
-    const view = viewOf(doc);
-    const parts = yield* partsOf(view);
-    const texts = parts.length ? yield* of(store.ask(view, [...parts.keys()], [{ who, doc }])) : undefined;
-    return readWhole(doc, parts.length, !!parts[0]?.sort, texts?.get(docKey(who, doc)), seen);
-  }
-
-  /** Stamp each part of an open view that could read otherwise now. */
-  function* mark(what: Invalidation): Step<void> {
-    if (what.whole) store.invalidateParts?.();
-    gen++;
-    for (const view of new Set(Array.from(opened.values(), (o) => o.view))) {
-      const parts = yield* partsOf(view);
-      const stamp = stamps.get(view) ?? stamps.set(view, []).get(view)!;
-      stamp.length = Math.min(stamp.length, parts.length);
-      for (const [i, part] of parts.entries()) if (couldChange(what, part)) stamp[i] = gen;
-    }
-  }
-
-  /** Ask one view's docs again: the parts stamped since each was asked, then whole those that need it. */
-  function* askAgain(view: string, docs: OpenDoc[], told: Told[], tx?: unknown): Step<void> {
-    const parts = yield* partsOf(view, tx);
-    const { seen, worked } = readings();
-    const stamp = stamps.get(view) ?? [];
-    const dirty = [...parts.keys()].filter((i) => docs.some((o) => (stamp[i] ?? 0) > o.gen));
-    for (const o of docs) o.gen = gen;
-    const sorted = !!parts[0]?.sort;
-    const texts = yield* of(store.ask(view, dirty, docs, tx));
-    const rest = docs.filter((o) => {
-      const asked = { count: parts.length, sorted, dirty };
-      const news = partsNews(o, asked, texts.get(docKey(o.who, o.doc)), seen, worked);
-      if (news) told.push(...tellOf(o, news));
-      return !news;
-    });
-    if (!rest.length) return;
-    const all = yield* of(store.ask(view, [...parts.keys()], rest, tx));
-    for (const o of rest) {
-      const now = readWhole(o.doc, parts.length, sorted, all.get(docKey(o.who, o.doc)), seen);
-      told.push(...tellOf(o, wholeNews(o, now, sorted)));
-    }
-  }
-
-  /** What is kept of some open docs now, as a way to put it back. */
-  const asTheyAre = (docs: OpenDoc[]) => {
-    const was = docs.map(({ gen, parts, rev, kept }) => ({ gen, parts, rev, kept }));
-    return () => docs.forEach((o, i) => Object.assign(o, was[i]));
-  };
-
-  /** Ask some docs again, all as the store is at one moment. A view that can't be asked is logged, and its docs left
-   * behind to be asked after the next write; the others go on. */
-  function* again(docs: OpenDoc[]): Step<Told[]> {
-    const told: Told[] = [];
-    function* each(apart: Parameters<Parameters<typeof store.snapshot>[0]>[0]): Step<void> {
-      for (const [view, its] of Map.groupBy(docs, (o) => o.view)) {
-        const putBack = asTheyAre(its);
-        const had = told.length;
-        try {
-          yield* of(apart((tx) => run(askAgain(view, its, told, tx))));
-        } catch (e) {
-          putBack();
-          told.length = had;
-          failed.set(view, gen);
-          console.error(`${view} couldn't be asked:`, (e as Error).message);
-        }
-      }
-    }
-    yield* of(store.snapshot((apart) => run(each(apart))));
-    return told;
-  }
+  const { partsOf, whole } = query;
+  const { opened, isBehind, mark, askAgain } = docs;
 
   /** Send what is told to each page that has its doc open. */
   function publish(told: Told[]) {
@@ -273,14 +171,14 @@ export function catboat(
 
   /** Tell the pages with these docs open what is new in them. If that fails, each doc is put back as it was, still
    * behind: a page told a thing twice puts it where it stands. */
-  function* deliver(docs: OpenDoc[], ask: () => Soon<Told[]> = () => run(again(docs))): Step<Told[]> {
-    if (!docs.length) return [];
-    const putBack = asTheyAre(docs);
+  function* deliver(its: OpenDoc[], ask: () => Soon<Told[]> = () => run(askAgain(its))): Step<Told[]> {
+    if (!its.length) return [];
+    const putBack = asTheyAre(its);
     try {
       const told = yield* of(ask());
       // one closed meanwhile and opened again has been sent whole since
       const isClosed = (o: OpenDoc) => opened.get(docKey(o.who, o.doc)) !== o;
-      const gone = new Set(docs.filter(isClosed).map((o) => docKey(o.who, o.doc)));
+      const gone = new Set(its.filter(isClosed).map((o) => docKey(o.who, o.doc)));
       return publish(told.filter((t) => !gone.has(docKey(t.who, t.doc))));
     } catch (e) {
       putBack();
@@ -297,7 +195,7 @@ export function catboat(
     const left = yield* pages.check(what, by);
     yield* mark(left ? merged(what, written()) : what);
     const isTheirs = (o: OpenDoc) => writer != null && String(o.who) === String(writer);
-    const late = [...opened.values()].filter(behind);
+    const late = docs.behind();
     const others = late.filter((o) => !isTheirs(o));
     const told = yield* deliver(late.filter(isTheirs));
     if (sqlite && others.length > AT_ONCE) tellTheRest();
@@ -369,9 +267,9 @@ export function catboat(
       orNotTold(() => {
         // whoever has gone since changes who is present
         if (now(pages.check())) now(mark(written()));
-        const late = [...opened.values()].filter((o) => behind(o) && failed.get(o.view) !== gen);
-        for (const docs of Map.groupBy(late, (o) => o.view).values()) {
-          now(deliver(docs));
+        const late = docs.askable();
+        for (const its of Map.groupBy(late, (o) => o.view).values()) {
+          now(deliver(its));
           if (performance.now() > until) break;
         }
         // until none is: one asked may find its view has other parts now, which leaves more behind
@@ -412,13 +310,13 @@ export function catboat(
   const takeFill = (key: string) => {
     const fill = filled.get(key);
     filled.delete(key);
-    return fill?.gen === gen && (!local || local.touched.still()) ? fill.now : undefined;
+    return fill?.gen === docs.gen() && (!local || local.touched.still()) ? fill.now : undefined;
   };
 
   /** Read a doc to fill a page with. */
   function* fill(me: Who, doc: string): Step<Whole> {
-    const asked = gen;
-    const read = yield* whole(me, doc, readings().seen);
+    const asked = docs.gen();
+    const read = yield* whole(me, doc, docs.seen());
     const at = performance.now();
     for (const [key, f] of filled) if (at - f.at > MINUTE) filled.delete(key);
     filled.set(docKey(me, doc), { gen: asked, at, now: read });
@@ -445,7 +343,7 @@ export function catboat(
     // what is kept of the doc is made anew below, so the other pages that have it are told first what they are behind on
     if (opened.size && local && !local.touched.still()) yield* tell(written());
     const was = opened.get(key);
-    if (was && behind(was)) {
+    if (was && isBehind(was)) {
       if (yield* pages.check()) {
         yield* mark(written());
         tellTheRest();
@@ -453,7 +351,7 @@ export function catboat(
       if (opened.get(key) === was) yield* deliver([was]);
     }
     if (ws && gone(ws)) return;
-    return keepOpen(me, doc, takeFill(key) ?? (yield* whole(me, doc, readings().seen)), gen);
+    return keepOpen(me, doc, takeFill(key) ?? (yield* whole(me, doc, docs.seen())), docs.gen());
   }
 
   /** The same, on PostgreSQL. `then` is given the doc in the same moment it is kept, before more can be told of it. */
@@ -467,11 +365,11 @@ export function catboat(
     };
     if (isGone()) return;
     const fill = takeFill(key);
-    const asked = gen;
-    const read = fill ?? (await soon(whole(me, doc, readings().seen)));
+    const asked = docs.gen();
+    const read = fill ?? (await soon(whole(me, doc, docs.seen())));
     if (isGone()) return;
     const was = opened.get(key);
-    if (gen === asked && !(was && (turns || was.rev !== read.rev))) return keep(read, asked);
+    if (docs.gen() === asked && !(was && (turns || was.rev !== read.rev))) return keep(read, asked);
     // something was written as it was read, or another page has the doc open and is being told of it: so it is read again
     // in turn, and that page told what is new. Out of turn, one of the two would be left as it was
     return inTurn(async () => {
@@ -484,7 +382,7 @@ export function catboat(
       if (was) {
         await soon(deliver([was], () => tellOf(was, wholeNews(was, read, !!part?.sort))));
       }
-      return keep(read, gen);
+      return keep(read, docs.gen());
     });
   }
 
@@ -646,7 +544,7 @@ export function catboat(
     /** The same, answered once they are told. */
     changedAsync: async () => void (await tellAll(local ? written() : EVERYTHING)),
     /** How many open docs are behind what has been written. */
-    behind: () => [...opened.values()].filter(behind).length,
+    behind: () => docs.behind().length,
     /** The docs open now, each with how many pages have it and the `rev` they were last told. */
     heard: () => [...opened.values()].map(({ who, doc, n, rev }) => ({ who, doc, n, rev })),
     /** Do something as the server stops. */
