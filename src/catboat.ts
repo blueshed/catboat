@@ -18,7 +18,10 @@ import {
   type Whole,
   wholeNews,
 } from "./open-doc.ts";
-import { here, pageRoutes, type Visitor, whileUp } from "./page-routes.ts";
+import { here, pageRoutes, whileUp } from "./page-routes.ts";
+import { LEASE_LOST, NOT_ASKED, OUT_OF_DATE } from "./runtime/closing.ts";
+import { onStore } from "./runtime/on-store.ts";
+import { PROVIDER_FAILED, whoComesIn } from "./runtime/who.ts";
 import { NO_LINK } from "./seal.ts";
 import { FencedError, isStoreGone } from "./snapshot.ts";
 import { sqliteDocStore, usesAccounts } from "./sqlite.ts";
@@ -28,9 +31,6 @@ import {
   type Around,
   both,
   type DocStore,
-  hooksOf,
-  isLocalDocStore,
-  isSqliteDocStore,
   No,
   type PatchOp,
   type Recorded,
@@ -103,13 +103,6 @@ const AT_ONCE = 32;
 const TURN = 10;
 const MINUTE = 60_000;
 
-/** What a socket is closed with. A page shut out says why; the others come back by themselves. */
-const LEASE_LOST = [1001, "Store lease lost: reconnect."] as const;
-const NOT_ASKED = [1011, "The store couldn't be asked: come back."] as const;
-const OUT_OF_DATE = [4401, "This page is from before an update: load it again."] as const;
-/** Said in place of a provider's own error, which could hold a session. */
-const PROVIDER_FAILED = "the browser sign-in provider failed";
-
 const envFlag = (name: string) => !["0", "false"].includes(process.env[name]?.trim().toLowerCase() ?? "");
 
 export const USES_ACCOUNTS = "This store uses accounts (AUTH): refusing to start in link mode";
@@ -143,23 +136,16 @@ export function catboat(
   const allowGuests = options.guestLinks ?? envFlag("GUEST_LINKS");
   const allowPublicFiles = options.publicFiles ?? envFlag("PUBLIC_FILES");
   const docStore: DocStore = source instanceof Database ? sqliteDocStore(source, { secret }) : source;
-  const store = hooksOf(docStore)!;
-  if (!store)
-    throw new Error("catboat() takes a store made by sqliteDocStore(), snapshotDocStore(), or openPostgresDocStore()");
-  // a store on SQLite answers at once, and one in this process (`local`) keeps a write at once; PostgreSQL does neither
-  const sqlite = isSqliteDocStore(docStore) ? docStore : undefined;
-  const local = isLocalDocStore(docStore) ? docStore : undefined;
+  const on = onStore(docStore, () => options.unavailable?.() ?? false);
+  const { store, sqlite, local, run, unavailable } = on;
   const onSqlite = (what: string) => {
     if (!sqlite) throw new Error(`${what} requires a store on SQLite`);
     return sqlite;
   };
-  /** Run a step that asks the store: at once on SQLite. */
-  const run = <T>(step: Step<T>): Soon<T> => (sqlite ? now(step) : soon(step));
   const atOnce = <T>(step: Step<T>): T => (onSqlite("without `Async` this"), now(step));
   const later = async <T>(step: Step<T>): Promise<T> => run(step);
 
-  const { seal, unseal } = store;
-  const up = { unavailable: () => (options.unavailable?.() ?? false) || (sqlite?.fenced ?? false) };
+  const { seal } = store;
   if (provider) {
     // a cookie no browser would keep signs nobody in: Bun says so of its name now
     new Bun.Cookie(provider.cookie, "");
@@ -185,53 +171,7 @@ export function catboat(
   const hearers: Hearer[] = [];
   const stoppers: (() => void | Promise<void>)[] = [];
 
-  // Who comes in
-
-  /** Who a link or session opens a page as, as it is kept; or, for an agent, the door. Null: nobody. */
-  function* whose(kept: string, agent = false, tx?: unknown): Step<Who | null> {
-    if (!provider || agent) return yield* of(store.who(kept, agent, allowGuests, tx));
-    const session = unseal(kept);
-    if (!session) return null;
-    try {
-      const me = yield* of(!sqlite && provider.whoAsync ? provider.whoAsync(session, tx) : provider.who(session));
-      return me === ANYONE ? null : me;
-    } catch (e) {
-      if (e instanceof FencedError) throw e;
-      console.error(PROVIDER_FAILED);
-      return null;
-    }
-  }
-  const whoHas = (link: string | null | undefined, agent = false, tx?: unknown) => whose(seal(link ?? "")!, agent, tx);
-
-  /** Who a request comes in as. A guest page takes the link in its address first, then the browser's cookie. */
-  function* visitor(req: BunRequest, guest: boolean): Step<Visitor> {
-    const link = guest && allowGuests ? new URL(req.url).searchParams.get("link") : null;
-    if (provider && link) {
-      const kept = seal(link)!;
-      const me = yield* of(store.guestWhose(kept));
-      if (me != null) return { me, token: link, kept, isGuest: true };
-    }
-    const token = (provider ? req.cookies.get(provider.cookie) : (link ?? req.cookies.get("link"))) ?? "";
-    const kept = seal(token)!;
-    return { me: yield* whose(kept), token, kept, isGuest: false };
-  }
-
-  /** Who a page is now, or null if it is to be shut out: a session keeps only the page of who it was opened for. */
-  function* current(ws: Socket, tx?: unknown): Step<Who | null> {
-    const { link, who, guest } = ws.data;
-    const me = guest ? (allowGuests ? yield* of(store.guestWhose(link, tx)) : null) : yield* whose(link, false, tx);
-    return provider && String(me) !== String(who) ? null : me;
-  }
-
-  /** Note that a page's session was used. What it was used for doesn't wait for it. */
-  function touch(ws: Socket) {
-    const session = provider?.touch && !ws.data.guest && !up.unavailable() && unseal(ws.data.link);
-    if (!session) return;
-    void Promise.try(() => provider.touch!(session)).catch((e) => {
-      if (e instanceof FencedError) ws.close(...LEASE_LOST);
-      else console.error(PROVIDER_FAILED);
-    });
-  }
+  const { whose, whoHas, visitor, current, touch } = whoComesIn(on, provider, allowGuests);
 
   // The docs that are open, and what has been written since each was last asked
 
@@ -413,7 +353,7 @@ export function catboat(
 
   /** Tell every page what was written, whoever wrote it (`writer`, by their page `by`) first. */
   function* tell(what: Invalidation, { writer, by }: { writer?: Who; by?: Socket } = {}): Step<Told[]> {
-    if (up.unavailable()) return [];
+    if (unavailable()) return [];
     const left = yield* checkPages(what, by);
     yield* mark(left ? merged(what, written()) : what);
     const isTheirs = (o: OpenDoc) => writer != null && String(o.who) === String(writer);
@@ -513,7 +453,7 @@ export function catboat(
   /** While a doc is open: each second, tell what another connection wrote and what couldn't be told; each minute, ask again
    * what reads the clock. */
   function tick() {
-    if (!opened.size || up.unavailable()) return rest();
+    if (!opened.size || unavailable()) return rest();
     const clock = Date.now() - minute >= MINUTE;
     if (clock) minute = Date.now();
     orNotTold(() => {
@@ -526,7 +466,7 @@ export function catboat(
 
   /** Say in the store whether this page's who is here, for an app's views to read (`present`). */
   function present(ws: Socket, isHere: boolean) {
-    if (!presence || up.unavailable()) return;
+    if (!presence || unavailable()) return;
     const told = Promise.try(() => store.present(both(ws.data.who)[0], isHere));
     told.catch((e) => {
       if (e instanceof FencedError) ws.close(...LEASE_LOST);
@@ -745,7 +685,7 @@ export function catboat(
   /** Let a page's socket in, from this site's own pages alone. One without a link that opens anything is let in to be told
    * so, and closed: a browser doesn't say why a socket was refused. */
   const live = (guest: boolean) =>
-    whileUp(up, async (req: BunRequest, s: Server<Socket["data"]>) => {
+    whileUp(on, async (req: BunRequest, s: Server<Socket["data"]>) => {
       server = s;
       if (!here(req)) return new Response("not from here", { status: 403 });
       const { me, token, kept, isGuest } = await run(visitor(req, guest));
@@ -755,7 +695,7 @@ export function catboat(
         return new Response(null, { status: 400 });
     });
 
-  const http = pageRoutes({ provider, up, run, visitor, whoHas, fill, shut: SHUT[1], endSession, live });
+  const http = pageRoutes({ provider, up: on, run, visitor, whoHas, fill, shut: SHUT[1], endSession, live });
 
   const closeAll = (code: number = LEASE_LOST[0], reason: string = LEASE_LOST[1]) => {
     for (const ws of [...pages]) ws.close(code, reason);
@@ -791,7 +731,7 @@ export function catboat(
       return onSqlite("db").db;
     },
     store: docStore,
-    unavailable: up.unavailable,
+    unavailable,
     /** Close every page's socket; it comes back. */
     closeAll,
     /** Whose a link is: a person's opens a page, an agent's the door. */
@@ -828,14 +768,14 @@ export function catboat(
     routes: http.routes,
     websocket: {
       open(ws: Socket) {
-        if (up.unavailable()) return ws.close(...LEASE_LOST);
+        if (unavailable()) return ws.close(...LEASE_LOST);
         if (ws.data.no) return ws.close(SHUT[0], ws.data.no);
         const isFirst = !hasPage(ws.data.who);
         pages.add(ws);
         if (isFirst) present(ws, true);
       },
       message(ws: Socket, text: string | Buffer) {
-        if (up.unavailable()) return ws.close(...LEASE_LOST);
+        if (unavailable()) return ws.close(...LEASE_LOST);
         if (local) return now(message(ws, text));
         const before = lastHeard.get(ws) ?? Promise.resolve();
         const heard = before.then(() => soon(message(ws, text))).catch((e: unknown) => lost(ws, e));

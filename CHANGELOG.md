@@ -9,6 +9,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - A test holds what an app can import: each name of each of `package.json`'s `exports`, and how it is declared, is kept in
   `tests/core/exports.txt`, and one that goes or is declared another way fails the gate. `bun run exports` writes the file
   again (`tests/core/exports.ts`). Before, renaming `isStoreGone` passed every test on SQLite and the type check.
+- `catboat()` is being divided by the runtime loop's steps (todo 551), each a file in `src/runtime/` that is given what it
+  needs by name, and tried alone in `tests/core/runtime/`. An app calls what it did. Out so far: who comes in (`who.ts`).
 
 ## [0.5.1] - 2026-12-26
 
