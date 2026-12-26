@@ -8,10 +8,10 @@ import pgGuideMd from "./assemblies.pg.md" with { type: "text" };
 import assembliesRulesSql from "./assemblies.pg.rules.sql" with { type: "text" };
 import assembliesViewsSql from "./assemblies.pg.sql" with { type: "text" };
 import assembliesTablesSql from "./assemblies.pg.tables.sql" with { type: "text" };
-import { assemblies, served, told } from "./assemblies.ts";
 import { PREVIEW_MINUTES } from "./assembly-preview.ts";
 import { approves, CODE_AT, heard, moduleRoutes } from "./assembly-serve.ts";
 import { approving } from "./assembly-sql.ts";
+import { served, told, words } from "./assembly-words.ts";
 import { type Catboat, No, type Socket, type Who } from "./catboat.ts";
 import { hourly } from "./hourly.ts";
 import type { Instructions, Preview } from "./mcp.ts";
@@ -54,8 +54,8 @@ function inPg(words: string, pg: string) {
 }
 
 const pgWords = {
-  instructions: inPg(assemblies.words.instructions, served(pgGuideMd, "assemblies.pg.md")),
-  named: { ...assemblies.words.named, postgres: served(postgresRef, "postgres") },
+  instructions: inPg(words.instructions, served(pgGuideMd, "assemblies.pg.md")),
+  named: { ...words.named, postgres: served(postgresRef, "postgres") },
 } satisfies Instructions;
 
 export type PostgresAssembliesOptions = {
