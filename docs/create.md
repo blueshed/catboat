@@ -14,7 +14,7 @@ This says what the template holds, where it runs, and what to check before a ver
 ## The template
 
 Blank's code stays in this repository, which gives it as `catboat/blank`. The template depends on it through GitHub, as
-`"catboat": "github:blueshed/catboat#v0.4.5"`, so nothing of blank is copied into an app, and there is no npm publish and no build
+`"catboat": "github:blueshed/catboat#v0.5.0"`, so nothing of blank is copied into an app, and there is no npm publish and no build
 step. Its version is that of the catboat it is on, and both move together.
 
 `bun create blueshed/catboat` isn't a way to start: it would bring this whole repository, and rename the package that every
@@ -112,10 +112,10 @@ place, and the bucket stays. Each step is in the template's
 
 ## Checklist before sharing
 
-Walk this as a visitor, in a fresh folder outside this repository, once the tag `v0.4.5` is pushed:
+Walk this as a visitor, in a fresh folder outside this repository, once the tag `v0.5.0` is pushed:
 
 1. `bun create blueshed/blank try-blank && cd try-blank`.
-2. `bun install` brought `github:blueshed/catboat#v0.4.5`, and not catboat's `devDependencies` (`@happy-dom/global-registrator`).
+2. `bun install` brought `github:blueshed/catboat#v0.5.0`, and not catboat's `devDependencies` (`@happy-dom/global-registrator`).
    An install from a folder (`file:`) does bring those.
 3. `bun run dev`, and open the printed link. `bun check` finds no type errors.
 4. Give an MCP client the printed address (`claude mcp add --transport http blank <address>`), and ask it to write an assembly.

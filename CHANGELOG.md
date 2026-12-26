@@ -6,6 +6,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
 ### From 0.4.5
 
 Copy the store before you update. A Blank's store this version has opened isn't for 0.4.5 again: the way back is the copy
@@ -80,6 +82,9 @@ What changed, and may need something of you:
 
 ### Each change
 
+- **Review 131** confirmed the four holds from reviews 129 and 130 (629, 630, 637, 638) mended on `v0.4.5` stores and on
+  Linux arm64 with PostgreSQL 17. Review 112's structural refactors on `src/` remain tracked as open todos in `todo.jsonl`
+  for post-0.5.0 work.
 - **Reviews 129 and 130 mended (629 to 643) and specification restructured** (`src/assemblies.ts`, `src/assembly-sql.ts`,
   `src/members.ts`, `src/migrations.ts`, `src/postgres-assemblies.ts`, `src/postgres-made.ts`, `src/mcp.ts`, `src/app.ts`,
   `src/postgres.ts`, `src/assemblies.md`, `docs/spec.md`, `docs/spec.ts`, `docs/guide.md`, `.claude/skills/`,
