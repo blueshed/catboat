@@ -160,11 +160,14 @@ export function enter(url: string) {
 
 export async function leave() {
   pageGen++;
-  for (const ws of sockets.splice(0)) ws.close();
+  const its = sockets.splice(0);
+  for (const ws of its) ws.close();
   // Wait for any in-flight HTTP module import from `src/code.ts` while happy-dom globals still exist;
   // subsequent queued imports see the incremented `pageGen` and resolve as no-ops before teardown.
   while (imports.size) await Promise.allSettled([...imports]);
-  // what the sockets closing sets going on the page ends while there is still a page
+  // what the sockets closing sets going on the page ends while there is still a page: one that closed after it was gone
+  // would try again a second later (`dial`), in the next test, and find no `location`
+  await until(() => its.every((ws) => ws.readyState === Native.CLOSED), "the page's sockets, closed");
   await Bun.sleep(10);
   // happy-dom tells each element left in a page it closes that it is disconnected, while it says it is connected: taken
   // out first, each is told as a browser tells it

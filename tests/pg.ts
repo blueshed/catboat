@@ -5,6 +5,8 @@ import { randomBytes } from "node:crypto";
 
 import { SQL } from "bun";
 
+import { until } from "./until.ts";
+
 export const POSTGRES_URL = process.env.POSTGRES_URL;
 export const pgTest = POSTGRES_URL ? test : test.skip;
 /** `catboat/postgres`, and Blank on it. */
@@ -41,8 +43,14 @@ export function onPostgres() {
       const trialSql = new SQL(url.toString());
       after.push(async () => {
         await trialSql.close();
-        await sql.unsafe(`drop owned by "${role}" cascade`);
-        await sql.unsafe(`drop role "${role}"`);
+        // a trial that was still going as its test ended may make its copy, or drop it, between these two
+        await until(async () => {
+          await sql.unsafe(`drop owned by "${role}" cascade`).catch(() => {});
+          return sql.unsafe(`drop role "${role}"`).then(
+            () => true,
+            () => false,
+          );
+        }, `${role} dropped`);
       });
       return { role, trialSql };
     },
