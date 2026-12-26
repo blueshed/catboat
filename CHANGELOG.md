@@ -44,6 +44,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
   as they are kept; how one is kept with a write; and how one is taken.
 - Assemblies on SQLite have files of their own for their tables as each version left them (`src/assembly-tables.ts`), the copy
   one is tried on (`src/assembly-copy.ts`) and what an agent is told of them (`src/assembly-words.ts`).
+- The MCP endpoint's tools, the message it is sent and the images it shows with a doc are said in files of their own, in
+  `src/mcp/`.
 - Two faults of the tests' own, which failed now and then under load: a page left waits for its sockets to have closed, so
   none tries again in the next test (`tests/dom.ts`), and a trial's role on PostgreSQL is dropped once no trial still going
   has a copy of its own (`tests/pg.ts`).
