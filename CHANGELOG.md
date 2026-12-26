@@ -40,6 +40,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - A test of the harbour on PostgreSQL failed about one run in thirty, on a busy machine: happy-dom's window took the timers
   of the server in the same process with it as a page was left, and that server never looked at its sources again. What
   has no wait is Bun's own timer now, in the tests' page (`tests/dom.ts`). No app was touched by it.
+- Undo is in parts, in `src/undo/`: the rules a step is taken by, which ask no database and have tests of their own; the steps
+  as they are kept; how one is kept with a write; and how one is taken.
 - Two faults of the tests' own, which failed now and then under load: a page left waits for its sockets to have closed, so
   none tries again in the next test (`tests/dom.ts`), and a trial's role on PostgreSQL is dropped once no trial still going
   has a copy of its own (`tests/pg.ts`).
