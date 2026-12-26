@@ -8,6 +8,9 @@ import anAssembly from "./an-assembly.ts" with { type: "bytes" };
 import assemblySays from "./assembly-says.ts" with { type: "bytes" };
 import attrs from "./attrs.ts" with { type: "bytes" };
 import catboatDoc from "./catboat-doc.ts" with { type: "bytes" };
+import cellCard from "./cell-card.ts" with { type: "bytes" };
+import cellKinds from "./cell-kinds.ts" with { type: "bytes" };
+import cellLook from "./cell-look.ts" with { type: "bytes" };
 import code from "./code.ts" with { type: "bytes" };
 import edits from "./edits.ts" with { type: "bytes" };
 import frame from "./frame.ts" with { type: "bytes" };
@@ -47,6 +50,9 @@ export const BROWSER_SOURCES: Record<string, string> = {
   "/public-modules.ts": utf8.decode(publicModules),
   "/attrs.ts": utf8.decode(attrs),
   "/catboat-doc.ts": utf8.decode(catboatDoc),
+  "/cell-card.ts": utf8.decode(cellCard),
+  "/cell-kinds.ts": utf8.decode(cellKinds),
+  "/cell-look.ts": utf8.decode(cellLook),
   "/code.ts": utf8.decode(code),
   "/edits.ts": utf8.decode(edits),
   "/frame.ts": utf8.decode(frame),

@@ -30,6 +30,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
   store each kept a list of their own (554). A test fails where `src/` makes a doc or a table that isn't said there.
 - What an assembly does, in words, is in a file of its own (`src/assembly-says.ts`), and so is the page Preview draws it in,
   with the policy that shuts it in (`src/preview-page.ts`). `an-assembly` draws the same row and the same Preview.
+- A cell's card is in files of its own: what a cell is and how it shows (`src/cell-kinds.ts`, with tests of its own), its
+  front (`src/cell-card.ts`) and its look (`src/cell-look.ts`). `catboat/the-cell` turns them over, as it did.
 - Two faults of the tests' own, which failed now and then under load: a page left waits for its sockets to have closed, so
   none tries again in the next test (`tests/dom.ts`), and a trial's role on PostgreSQL is dropped once no trial still going
   has a copy of its own (`tests/pg.ts`).
