@@ -43,7 +43,7 @@ import type { PostgresDocStore } from "./postgres-store.ts";
 import { reading } from "./postgres/transaction.ts";
 import { seals } from "./seal.ts";
 import type { Json } from "./shinko/formula.ts";
-import { FencedError } from "./snapshot.ts";
+import { FencedError } from "./snapshot/fenced.ts";
 import { sourceOf, TIMERS } from "./sources.ts";
 import { viewsLeft } from "./sql.ts";
 import { hooksOf, logged, viewOf } from "./store.ts";

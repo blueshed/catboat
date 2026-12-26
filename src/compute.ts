@@ -17,7 +17,7 @@ import type { Migrations, SQL } from "./members.ts";
 import { has, left } from "./migrations.ts";
 import needs from "./needs.sql" with { type: "text" };
 import { check, FormulaError, type HostFunction, type Json, refs, run } from "./shinko/formula.ts";
-import { FencedError, isStoreGone } from "./snapshot.ts";
+import { FencedError, isStoreGone } from "./snapshot/fenced.ts";
 import { AT, type By, type Cells, type Kept, sourceOf, sources, TIMERS, type Timers, UNANSWERED } from "./sources.ts";
 import { viewsLeft } from "./sql.ts";
 import { logged, type SqliteDocStore } from "./store.ts";

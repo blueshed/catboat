@@ -10,7 +10,7 @@ import { pair, type Thing } from "./delta.ts";
 import skill from "./door.md" with { type: "text" };
 import { openKept, readBounded, type Store } from "./files.ts";
 import { whileUp } from "./page-routes.ts";
-import { FencedError } from "./snapshot.ts";
+import { FencedError } from "./snapshot/fenced.ts";
 import { RevokedError } from "./store.ts";
 
 /** The version whose every request says it, and those before it, which say it once, in `initialize`. */

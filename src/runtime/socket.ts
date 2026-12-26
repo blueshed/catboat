@@ -6,7 +6,7 @@ import type { Hearer, Provider, Socket } from "../catboat.ts";
 import { misreads } from "../delta.ts";
 import { docKey } from "../open-doc.ts";
 import { here, whileUp } from "../page-routes.ts";
-import { FencedError } from "../snapshot.ts";
+import { FencedError } from "../snapshot/fenced.ts";
 import { now, of, soon, type Step } from "../step.ts";
 import { No, RevokedError, viewOf, type Who, type Write } from "../store.ts";
 import { LEASE_LOST, OUT_OF_DATE } from "./closing.ts";

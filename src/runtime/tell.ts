@@ -2,7 +2,7 @@
 // open, each second and each minute, for what was written by other means and what reads the clock.
 import type { Socket, Told } from "../catboat.ts";
 import type { OpenDoc } from "../open-doc.ts";
-import { isStoreGone } from "../snapshot.ts";
+import { isStoreGone } from "../snapshot/fenced.ts";
 import { now, type Soon, soon, type Step } from "../step.ts";
 import type { Watcher, Who } from "../store.ts";
 import { EVERYTHING, type Invalidation, merged, NOTHING } from "../touched.ts";

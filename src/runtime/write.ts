@@ -1,7 +1,7 @@
 // The write (docs/spec.md, runtime 6 and 8): given to the doc's view, whose triggers answer it, and what it changed told
 // before it is answered.
 import type { Provider, Socket, Told } from "../catboat.ts";
-import { FencedError } from "../snapshot.ts";
+import { FencedError } from "../snapshot/fenced.ts";
 import { of, type Step } from "../step.ts";
 import { refusal, RevokedError, Unchanged, validateWrite, type Who, type Write } from "../store.ts";
 import type { OnStore } from "./on-store.ts";

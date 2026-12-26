@@ -4,7 +4,7 @@ import type { BunRequest } from "bun";
 
 import type { Provider, Socket } from "../catboat.ts";
 import type { Visitor } from "../page-routes.ts";
-import { FencedError } from "../snapshot.ts";
+import { FencedError } from "../snapshot/fenced.ts";
 import { of, type Step } from "../step.ts";
 import { ANYONE, type Who } from "../store.ts";
 import { LEASE_LOST } from "./closing.ts";

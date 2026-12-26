@@ -15,6 +15,9 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - `openPostgresDocStore()` was one function of 850 lines. It now puts together the files of `src/postgres/`: a transaction,
   the views, asking them, the write, who a link is, who is present, the accounts, and what is told between servers, which
   has tests that need no database (`tests/core/postgres/`). What it asks PostgreSQL is what it asked (583, in part).
+- A store kept in a bucket is in files of its own, in `src/snapshot/`: which process has it (`lease.ts`), a bucket
+  (`objects.ts`), and Google's (`google.ts`). `src/snapshot.ts` is left with the store and its commits (568). The lease is
+  tried without a store (`tests/core/snapshot-lease.test.ts`). `catboat/snapshot` gives the names it gave.
 - Two faults of the tests' own, which failed now and then under load: a page left waits for its sockets to have closed, so
   none tries again in the next test (`tests/dom.ts`), and a trial's role on PostgreSQL is dropped once no trial still going
   has a copy of its own (`tests/pg.ts`).

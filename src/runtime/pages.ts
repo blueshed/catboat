@@ -1,7 +1,7 @@
 // The pages that are here, each by its socket (docs/spec.md, runtime 7): who is `present`, and shutting out a page whose
 // link or session opens nothing any more, before it is told of another change.
 import type { Provider, Socket } from "../catboat.ts";
-import { FencedError } from "../snapshot.ts";
+import { FencedError } from "../snapshot/fenced.ts";
 import { of, type Step } from "../step.ts";
 import { both, type Who } from "../store.ts";
 import { EVERYTHING } from "../touched.ts";
