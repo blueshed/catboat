@@ -6,6 +6,10 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- A test holds what an app can import: each name of each of `package.json`'s `exports`, and how it is declared, is kept in
+  `tests/core/exports.txt`, and one that goes or is declared another way fails the gate. `bun run exports` writes the file
+  again (`tests/core/exports.ts`). Before, renaming `isStoreGone` passed every test on SQLite and the type check.
+
 ## [0.5.1] - 2026-12-26
 
 - **Review 132** (`24d1806`) recorded and its findings mended (644, 645): `guardAssemblyMigrationPg()` refuses newly

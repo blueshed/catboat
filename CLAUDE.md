@@ -120,6 +120,10 @@ bun run verify
 [application patterns](tests/bench/results.md) and live pages. For [presence and notifications](tests/bench/presence.md)
 alone, run `bun run bench presence`, optionally with `--people 16,64,256`.
 
+`tests/core/exports.txt` is what an app can import, each name with how it is declared: a test fails where one goes or
+changes. `bun run exports` writes it again, after a change that is meant, and the file's difference is said in the
+CHANGELOG.
+
 `bun run phases` draws the spec's picture again after a todo or a
 phase changes; the tests fail while it is behind. `bun run test:browser` runs the real-browser smoke suite
 (`tests/browser/smoke.ts`) in `Bun.WebView` (WKWebView on macOS, Chrome on Linux; `WEBVIEW_BACKEND=chrome|webkit`

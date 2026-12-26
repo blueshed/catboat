@@ -22,6 +22,7 @@
     "shinko": "bun tests/shinko/bring.ts",
     "verify": "bun fmt --check && bun lint --max-warnings=0 && bun check && bun run test --coverage",
     "bench": "bun tests/lists/difference.ts",
+    "exports": "bun tests/core/exports.ts",
     "phases": "bun -e 'const { drawn } = await import(\"./docs/spec.ts\"); await Bun.write(\"docs/spec.svg\", await drawn())'",
     "lighthouse": "bun tests/lists/lighthouse.ts"
   },
