@@ -1,6 +1,6 @@
 ---
 name: starting-on-catboat
-description: Starts a new app that a group of people will share and use together, such as a supper, a rota, a poll, a Secret Santa, a trip, a board or a game. Members, invitations, sign-in links and live updates are already made. Use when someone asks for such an app in any folder, even an empty one, or speaks of members, invitations or a trust network, unless they have said what to build it with. Not for changing an app that already runs on something else.
+description: Starts a new shared app that a group of people will use together, such as a supper, a rota, a poll, a Secret Santa, a trip, a board or a game, using CatBoat Blank (members, invitations, sign-in links and live updates included). Use when someone asks to build a new shared group app and has not chosen another stack. Not for changing an app that already runs on something else or for unrelated mentions of invitations or members.
 ---
 
 # Start an app that people share

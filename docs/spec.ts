@@ -1,4 +1,4 @@
-// The spec's picture, `docs/spec.svg`: each loop's steps, data transforms, boundaries (Browser, Server + SQLite,
+// The spec's picture, `docs/spec.svg`: each loop's steps, data transforms, boundaries (Browser, Server + DocStore,
 // isolated in-memory copies, person-only approval gate), branches, and open todos from `todo.jsonl`.
 // `bun run phases` draws it again; `tests/core/spec.test.ts` fails while it is behind `docs/spec.md` or `todo.jsonl`.
 
@@ -30,11 +30,11 @@ const TRANSFORM: Record<string, [string, string]> = {
   publish: ["per-(who, doc) topic fan-out", "→ changed fields / null + rev"],
   "dom-change": ["in-place DOM patch by key", "& after · keeps focus/scroll"],
   "component-again": ["shared MutationObserver batch", "→ render(), leaves active input"],
-  stands: ["live DB tables + doc_code", "a-plan · /code/v/<v> ES modules"],
-  assembly: ["SQL migrations, views, JS, CSS", "+ instructions → doc_assemblies"],
+  stands: ["live DB schema + doc_code", "a-plan · /code/v/<v> ES modules"],
+  assembly: ["run-once SQL, JS, CSS, .md", "+ needs → doc_assemblies"],
   trial: ["child proc (5s) · scrubbed copy", "JS/SQL guards, restart, health"],
   frame: ["CSP srcdoc iframe · viewer copy", "postMessage relay · records seen"],
-  approve: ["PERSON ONLY · { draft, version }", "atomic tx: forward + views + v++"],
+  approve: ["PERSON ONLY · { draft, version }", "atomic tx: forward + live + v++"],
   "app-again": ["publish doc_code + MCP docs", "append→hot-import · edit→reload"],
 };
 
@@ -42,6 +42,7 @@ const TRANSFORM: Record<string, [string, string]> = {
 const BESIDE_NOTE: Record<string, string> = {
   who: "gates 1, 2, 7, 8, 10 · sign-in/guest links, AUTH, LINK_KEY",
   door: "enters 2, 3 (read) & 8 (write) · stateless MCP at /mcp/:token",
+  compute: "docs cells/credentials · external sources, formulas & needs",
   files: "reads 2 (who / anyone) · file:<sha256>.<ext> in folder or Bun.s3",
   trail: "hooks 8 tx · optional audit trail (trail) & per-member undo/redo",
   routes: "drives 1 · maps URL paths to docs & <*-page> elements",
@@ -144,7 +145,7 @@ export function draw(spec: string, todos: string) {
   }
 
   // =========================================================================
-  // 1. THE RUNTIME LOOP (CATBOAT) — Browser (top) vs Server + SQLite (bottom)
+  // 1. THE RUNTIME LOOP (CATBOAT) — Browser (top) vs Server + DocStore (bottom)
   // =========================================================================
   const rtTop = 94;
   out.push(
@@ -159,7 +160,7 @@ export function draw(spec: string, todos: string) {
   out.push(`<text class="lane-t" transform="translate(42,${brY + brH / 2}) rotate(-90)">BROWSER</text>`);
 
   out.push(`<rect class="lane lane-sv" x="24" y="${svY}" width="${W - 48}" height="${svH}" rx="12"/>`);
-  out.push(`<text class="lane-t" transform="translate(42,${svY + svH / 2}) rotate(-90)">SERVER + SQLITE</text>`);
+  out.push(`<text class="lane-t" transform="translate(42,${svY + svH / 2}) rotate(-90)">SERVER + DOCSTORE</text>`);
 
   const wireY = brY + brH + 27;
   out.push(`<line class="wire" x1="56" y1="${wireY}" x2="${W - 36}" y2="${wireY}"/>`);
@@ -364,7 +365,7 @@ export function draw(spec: string, todos: string) {
 
   // 5 -> 6 (atomic tx)
   arrow(`M${COL[3]} ${blRow2 + BH / 2 + 12} H${COL[1] + BW + 8}`);
-  label((COL[1] + BW + COL[3]) / 2, blRow2 + BH / 2 - 2, "atomic tx: migrations + views/triggers + v++", "lbl");
+  label((COL[1] + BW + COL[3]) / 2, blRow2 + BH / 2 - 2, "atomic tx: run-once SQL + live files + v++", "lbl");
 
   // 6 -> 1 (loop back to app as it stands)
   arrow(`M${COL[1]} ${blRow2 + BH / 2} H${cx(0)} V${blRow1 + BH + 8}`);
@@ -415,7 +416,7 @@ export function draw(spec: string, todos: string) {
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-labelledby="t d">
 <title id="t">catboat's two loops (docs/spec.md), ${loops.map((l) => l.boxes.length).join(" phases and ")} phases — steps, transforms, boundaries, and open todos</title>
-<desc id="d">The runtime loop split across Browser and Server+SQLite (SSR open, WebSocket write/sync loop, multiplayer fan-out, and MCP door entry); the building loop (Blank) with isolated in-memory trial and preview copies and the person-only approval gate; and the six cross-cutting pieces beside the loops.</desc>
+<desc id="d">The runtime loop split across Browser and Server+DocStore (SSR open, WebSocket write/sync loop, multiplayer fan-out, and MCP door entry); the building loop (Blank) with isolated in-memory trial and preview copies and the person-only approval gate; and the seven cross-cutting pieces beside the loops.</desc>
 <style>
 text{font-family:system-ui,-apple-system,sans-serif;text-anchor:middle;dominant-baseline:central}
 .l{text-anchor:start} .r{text-anchor:end}

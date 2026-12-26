@@ -221,15 +221,30 @@ export function assemblies(db: Database, sql: SQL, { timeout = 5_000 }: { timeou
   };
   step("an assembly says what it needs", () => remakeCodeTable((def) => !def.includes(".needs.json")));
   step("an assembly holds its words for agents", () => remakeCodeTable((def) => !def.includes(".md")));
-  step("an assembly runs its sql once", () => remakeCodeTable((def) => def.includes(".migration.sql")));
+  step("an assembly runs its sql once", () => {
+    remakeCodeTable((def) => def.includes(".migration.sql"));
+    // Waiting drafts from before 0.5.0 were tried under rebuild-on-start SQL rules: preserve their files for the
+    // author, but clear old trial and Preview evidence so they re-try under run-once migration rules.
+    db.run(
+      `delete from catboat_assembly_seen where assembly in (
+         select id from catboat_assembly where approved is null
+           and exists (select 1 from catboat_assembly_code c where c.assembly = catboat_assembly.id and c.name glob '*.sql')
+       )`,
+    );
+    db.run(
+      `update catboat_assembly set tested = null, fails = null where approved is null and coalesce(fails, 0) = 0
+         and exists (select 1 from catboat_assembly_code c where c.assembly = catboat_assembly.id and c.name glob '*.sql')`,
+    );
+  });
 
-  // A pre-0.5.0 store kept `*.sql` in `catboat_assembly_live` and rebuilt it at every start. Promote those live SQL files
-  // once inside `members()`'s migration transaction so their views and triggers become permanent migrated objects.
+  // A pre-0.5.0 store kept `*.sql` in `catboat_assembly_live` and rebuilt it at every start, in name order. Promote
+  // those live SQL files once inside `members()`'s migration transaction so their views and triggers become permanent
+  // migrated objects.
   const liveSqlRows = db
     .query<{ code: string }, []>(
       `select c.code from catboat_assembly_live l
        join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
-       where l.name glob '*.sql' order by l.since, l.name`,
+       where l.name glob '*.sql' order by l.name`,
     )
     .all();
   const promoted: Migrations = liveSqlRows.length
@@ -290,7 +305,10 @@ export function assemblies(db: Database, sql: SQL, { timeout = 5_000 }: { timeou
     };
   }
 
-  const composed = (on: Database) => `${views}\n${typeof sql === "string" ? sql : sql(on)}\n;\n${rules}`;
+  const composed = Object.assign(
+    (on: Database) => `${views}\n${typeof sql === "string" ? sql : sql(on)}\n;\n${rules}`,
+    { migrations: promoted },
+  );
 
   let look: Preview | undefined;
   return {

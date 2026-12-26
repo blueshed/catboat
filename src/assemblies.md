@@ -4,8 +4,9 @@ This app is grown by assemblies, and you may write one. An assembly is a set of 
 for what is kept and who may do what, web components for the page, styles for how it looks. It is tried on a copy of the
 database, a person sees it in Preview, and it becomes live when they approve it. You can't approve one.
 
-1. Read `code`: the app as it stands. If its one `a-table` is `member`, the app is blank. Say so in plain words, and ask what
-   they want and who shares it, if they haven't said.
+1. Read `code` (`a-plan`, live files `a-code`/`a-word`/`a-need`, schema `a-table`/`a-view`/`a-trigger`). It is blank only
+   with no live files or pages and `member` as its only table — if so, say so and ask what they want; otherwise preserve what
+   it already does.
 2. A small, complete request needs no more questions: build it, and say in `says` what you decided. Read `modelling` first
    where people are to see different things, where a wrong guess would cost them much, or to change who sees or does what in
    an app in use.
@@ -124,21 +125,17 @@ It is written with `add_thing`:
 
 A name is lower-case letters, digits, dots and hyphens, starting with a letter. Its ending says what it is.
 
-- `*.sql` is a migration: it runs once when approved (in alphabetical order), and is recorded in `catboat_forward`. Tables,
-  indexes, `alter table`, seed rows, views, triggers, and (on PostgreSQL) functions all go in `*.sql` and stay across
-  restarts. To change or drop them later, write another `*.sql` (`drop view if exists doc_jobs; create view …`). `code`
-  shows live `a-table`, `a-view`, `a-trigger` (and `a-function` on PostgreSQL) definitions. A migration may replace `link`,
-  `doc_members` or `approvers`, not catboat's other start-made views or triggers.
-- `*.js` is a browser module. It imports from `catboat/thing`, `catboat/route`, `catboat/said`, `catboat/patch`,
-  `catboat/qr`, compute's own elements (`needs` says which), and from its siblings by name (`./fields.js`). `a-job.js` defines the element that draws each `a-job`.
-  `home-page.js` defines the page at `/`, and `chat-page.js` one at `/chat`. With no `home-page.js`,
-  `/` lists the pages there are. No page links to another unless you write the link, so say its path.
-- `*.css` is for every page. A later sheet comes after an earlier one. To order those of one assembly, put `places` beside
-  `code`: `["base.css", "jobs.css"]`.
-- `*.md` is what the next agent is told of this part of the app, read by `read_instructions` in the order assemblies were
-  approved. Give each part its own name (`jobs.md`) so two assemblies don't overwrite each other. Say how it is worked: its
-  docs, what to write, what is refused.
-- `*.needs.json` is what the app needs of each member's compute (`needs`).
+- `*.sql` is a migration: runs once on approval (alphabetically), recorded in `catboat_forward`. Tables, indexes, seed rows,
+  views, triggers and (PostgreSQL) functions stay across restarts; change or drop them with another `*.sql`. `code` shows live
+  `a-table`/`a-view`/`a-trigger` (`a-function` on PG). May replace `link`, `doc_members`, `approvers` or `auditors`, not other
+  start-made catboat views or triggers.
+- `*.js` is a browser module importing `catboat/*` (`thing`, `route`, `said`, `patch`, `qr`, compute elements in `needs`) or
+  siblings (`./fields.js`). `home-page.js` serves `/`, `chat-page.js` serves `/chat`; without `home-page.js`, `/` lists pages.
+  Link between pages explicitly.
+- `*.css` applies to every page (later sheets come after earlier ones; order within an assembly via `places`: `["base.css", "jobs.css"]`).
+- `*.md` is agent instructions read by `read_instructions` in first-approved order (replacing keeps its slot, like `.js`/`.css`).
+  Give each part its own name (`jobs.md`) and state its docs, writes and refusals.
+- `*.needs.json` declares member compute needs (`needs`).
 
 `code`, `assemblies`, `members`, `undo`, `cells`, `credentials` and `needs` are catboat's own docs, and `trail`, the log of an
 app that keeps one: give yours other names. `catboat_` begins the names of its own tables.

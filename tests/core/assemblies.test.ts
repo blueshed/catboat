@@ -234,7 +234,7 @@ test("an assembly tried can't say a link: every token in the copy is the copy's 
   db.run(`create table guest (id integer primary key, token unique)`);
   db.run(`insert into guest (token) values ('guest-link')`);
   // each is the copy's own: told only where it is one, refused in words its SQL says
-  const tell = `create temp table ask (x); create temp trigger tell after insert on ask begin
+  const tell = `create table ask (x); create trigger tell after insert on ask begin
     select raise(abort, 'every link is the copy''s') where not exists (select 1 from guest where token not glob 'copy.*')
       and not exists (select 1 from catboat_link where token not glob 'copy.*');
     select raise(abort, 'one is not') where 1;
@@ -250,7 +250,7 @@ test("an assembly tried can't say a link: every token in the copy is the copy's 
   expect(await tried(tell)).toBe("It fails on a copy of the store: tell.migration.sql: every link is the copy's");
   // and words a rule makes of what it reads are not said, nor what SQLite quotes back of it, but what its SQL says
   const said = (words: string) =>
-    `create temp table ask (x); create temp trigger tell after insert on ask begin select ${words}; end;
+    `create table ask (x); create trigger tell after insert on ask begin select ${words}; end;
      insert into ask values (1);`;
   expect(await tried(said(`raise(abort, (select group_concat(token) from guest))`))).toBe(
     "It fails on a copy of the store: tell.migration.sql: a rule refused it, in words its SQL doesn't say",

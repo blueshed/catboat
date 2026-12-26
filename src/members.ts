@@ -269,7 +269,7 @@ export function agentDoor(db: Database, { name, token }: Agent) {
 }
 
 /** The app's SQL: as it is, or as a store says it (`catboat/assemblies`: what is everyone's of its migrations). */
-export type SQL = string | ((on: Database) => string);
+export type SQL = string | (((on: Database) => string) & { migrations?: Migrations });
 
 /** Puts the trust network around the app's SQL, and answers what makes what is said, and what a write means,
  * again: on this store, or on a copy of it (`catboat/assemblies` tries an assembly so). */
@@ -322,9 +322,11 @@ export function members(db: Database, sql: SQL, { secret, root, owner = {}, migr
   // The app's migrations read catboat's views, and find none that a start makes besides: `link`, say, may be the app's own.
   // They and the first remake are kept or none are, so a start that fails leaves the store as it was. Each is run as it is
   // written, `encrypt` and `decrypt` in it, as a secret may be said later.
+  const attached = typeof sql === "function" ? sql.migrations : undefined;
+  const allMigrations = attached ? { ...attached, ...once } : once;
   inOne(db, () => {
     making(db, () => db.run(said_(shared)));
-    for (const [name, text] of Object.entries(once)) step(name, text);
+    for (const [name, text] of Object.entries(allMigrations)) step(name, text);
     remake(db);
   });
 

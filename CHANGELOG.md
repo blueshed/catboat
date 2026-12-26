@@ -80,6 +80,22 @@ What changed, and may need something of you:
 
 ### Each change
 
+- **Reviews 129 and 130 mended (629 to 643) and specification restructured** (`src/assemblies.ts`, `src/assembly-sql.ts`,
+  `src/members.ts`, `src/migrations.ts`, `src/postgres-assemblies.ts`, `src/postgres-made.ts`, `src/mcp.ts`, `src/app.ts`,
+  `src/postgres.ts`, `src/assemblies.md`, `docs/spec.md`, `docs/spec.ts`, `docs/guide.md`, `.claude/skills/`,
+  `tests/bench/patterns.ts`):
+  - **0.4.5 assembly upgrades (629, 637, 640, 643):** promote legacy live `*.sql` in name order (`order by l.name`) on both
+    SQLite and PostgreSQL, automatically when `a.sql` is passed to `members()` without `app()`; invalidate stale trial and
+    Preview evidence on waiting SQL drafts and refuse stored empty `""` SQL files in `runSteps()`; unmark promoted PostgreSQL
+    functions from `STARTS`.
+  - **SQLite assembly SQL safety and sealing (638, 639, 641):** run assembly SQL as written so `encrypt()`/`decrypt()` stay
+    intact when `LINK_KEY` is added later; refuse `create temp`/`temporary` and `temp.*` objects in `own()`; share one
+    `OVERRIDABLE` view list (`link`, `doc_members`, `approvers`, `auditors`) across SQLite and PostgreSQL.
+  - **MCP hints and edit schema (630, 635):** advertise `openWorldHint: true` and outbound HTTP effects on write tools when
+    compute is enabled (keeping read tools closed-world); document and express `fields` xor `patch` via `oneOf` on `edit_thing`.
+  - **Docs, skills and bench (631 to 634, 636, 642):** restructured `docs/spec.md` (and `docs/spec.ts` / `spec.svg`) with the
+    two loops ahead of grouped Words, Compute beside the loops, and incremental-update rules; aligned `docs/guide.md`,
+    `src/assemblies.md`, `query.md`, `modelling-catboat`, `starting-on-catboat`, `catboat`, and `tests/bench/patterns.ts`.
 - **Blank assemblies run `*.sql` once as recorded migrations** (`src/assemblies.sql`, `src/assemblies.pg.sql`,
   `src/assemblies.rules.sql`, `src/assemblies.pg.rules.sql`, `src/assemblies.ts`, `src/assembly-sql.ts`,
   `src/assembly-trial.ts`, `src/migrations.ts`, `src/postgres-assemblies.ts`, `src/postgres-assembly-sql.ts`,
@@ -88,9 +104,9 @@ What changed, and may need something of you:
     on approval in alphabetical order, is recorded in `catboat_forward`, and never enters `catboat_assembly_live`.
   - `doc_code` exposes live migrated `a-view`, `a-trigger` and (on PostgreSQL) `a-function` items directly from the database
     catalog alongside `a-table` (for members; hidden from guests).
-  - Assembly migrations may replace overridable default views (`link`, `doc_members`, `approvers`), promoting them out of
-    start-made objects; dropping or replacing non-overridable start-made views, triggers or functions (`asks`, `doc_code`,
-    `doc_assemblies`, `catboat_*`) is refused.
+  - Assembly migrations may replace overridable default views (`link`, `doc_members`, `approvers`, `auditors`), promoting
+    them out of start-made objects; dropping or replacing non-overridable start-made views, triggers or functions (`asks`,
+    `doc_code`, `doc_assemblies`, `catboat_*`) is refused.
   - Writing `""` for a `*.sql` file is refused; `{"revert": 1}` reverts live `.js`/`.css`/`.md`/`.needs.json` files while SQL
     migrations stay. Pre-0.5.0 stores with live `*.sql` files promote them once on startup.
   - Merged all example assemblies in `examples/assemblies/` into single `*.sql` files and moved Blank's default `approvers` view

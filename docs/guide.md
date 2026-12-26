@@ -204,7 +204,8 @@ create trigger add_item instead of insert on doc_list …;
 - While one runs, a row may point at one that isn't there yet, so a table can be made again. By its end, none may.
 - One that uses `encrypt` or `decrypt` runs in `app()`, which has the secret. Run before it, it is refused.
 - SQL given to `app()` as a string, or a function of the database, is run at every start instead, and its views and triggers
-  are made again each time. Blank's is, as its assemblies change it.
+  are made again each time. In Blank, catboat's own views and triggers are remade at each start, while assembly `*.sql` files
+  run once as recorded migrations (`catboat_forward`) and stay.
 
 **Before an update, copy the database.** A newer catboat brings its own tables forward as it opens a database, and an older
 one may not open it again. If an update stops at the start, the way on is a later version, or the copy.
@@ -212,10 +213,11 @@ one may not open it again. If an update stops at the start, the way on is a late
 - **To 0.4, from 0.3.16.** Start it cleanly on 0.3.16 first. Once 0.4 has opened it, whether or not it started, it is no
   longer for 0.3.16. If 0.3.16 is run on it anyway, it leaves two records of its migrations, `brought_forward` and
   `catboat_forward`, and 0.4 refuses that.
-- **From 0.4.5 to a later version, with compute** (Blank has it unless told `compute: false`). Once the later one has opened
-  it, 0.4.5 stops with `"catboat_cell" uses the reserved catboat_ prefix`. Without compute 0.4.5 opens it, and puts the
-  views and triggers of its own version of the app in place of the later one's, which the later one then leaves as they are. So
-  to come forward again, start from the copy.
+- **From 0.4.5 to 0.5.0+, with compute** (Blank has it unless told `compute: false`). Once 0.5.0 has opened
+  it, 0.4.5 stops with `"catboat_cell" uses the reserved catboat_ prefix`. Without compute, 0.4.5 opens it, drops the
+  views and triggers that 0.5.0 promoted out of `catboat_assembly_live` into run-once migrations, and puts its own built-in
+  views in place — leaving those assembly views missing even if you start 0.5.0 again. Always roll back from the pre-upgrade
+  copy.
 
 ## Backing up a database
 
@@ -346,7 +348,8 @@ for people who trust each other.
   of the rows, and what each write costs. It doesn't draw the page or try who may write what.
 - **SQL that is refused**, in a trial and at approval: a statement that begins `attach`, `vacuum`, `pragma`, `begin`, `commit`,
   `end`, `rollback`, `savepoint` or `release`; a comment or quote left open; a parameter (`$`, `@`, `:` or `#` outside quotes);
-  and in a `.sql`, anything but views and triggers.
+  temporary objects (`create temp …`); and dropping or replacing catboat's non-overridable start-made views, triggers or
+  functions (a migration may replace `link`, `doc_members`, `approvers` or `auditors`).
 - **Preview** is the page as it would be, over a copy of the database for that person alone. Any member may open it. The copy lasts until Preview is
   closed, the assembly is written again or another is approved, and at most a day. Members are read there and not written. The
   frame reaches no network and no storage, and one that tries to go to another address closes Preview. What it can still reach
@@ -355,8 +358,10 @@ for people who trust each other.
   owner, and with no such view any person may. It is refused if the assembly was written again, or another approved, since the
   person was shown it. If the assembly was edited, or the app has moved on since it was written, that person must preview it
   first.
-- **Migrations run once**, at approval, in the transaction that makes it live, and what they make stays. A `.sql`'s views and
-  triggers are made again at each approval and each start, and go when it is left out.
+- **Every `*.sql` file runs once**, at approval, in alphabetical order in the transaction that makes the assembly live,
+  recorded in `catboat_forward` ([the building loop](spec.md#the-building-loop)). Tables, indexes, seed rows, views,
+  triggers and (on PostgreSQL) functions all stay across restarts; changing or dropping them later is another `*.sql`
+  migration. CatBoat's own start-made views and triggers are remade at each start, leaving migrated ones alone.
 - **Open pages** take a new style, or a new script that comes after those they have run, where they stand. A script replaced
   or removed reloads the page once. So a new command is best added by a script that registers itself with the page
   ([patterns](../.claude/skills/catboat/reference/patterns.md)): what someone is typing is kept.
@@ -392,8 +397,9 @@ const { s } = app(db, { lists: migration }, { trail: { keep: { rows: 1000, days:
 ## JSON Patch writes
 
 An edit sends `fields` or a `patch` (RFC 6902), never both: `this.patch(ops)`, `doc.patch(kind, key, ops)`, or `edit_thing`
-at the MCP endpoint. A `test` in it refuses the edit if the thing has changed. Its limits are in the specification
-([the triggers](spec.md#8-the-triggers)). `catboat/patch` has the functions, for a page or a server: `validatePatch`,
+at the MCP endpoint. A `test` in it refuses the edit if the thing has changed. A patch has at most 256 operations, values at
+most 32 deep, and copies at most 1 MiB in all ([the triggers](spec.md#8-the-triggers)). `catboat/patch` has the functions,
+for a page or a server: `validatePatch`,
 `applyPatch`, `diffPatch`, `guardedPatch`, `parsePointer`, `escapePointer`, `deepEqual` and `PatchError`.
 
 ## Undo and redo

@@ -3,7 +3,7 @@
 // what the migrations made: its views, triggers and functions.
 import type { TransactionSQL } from "bun";
 
-import { changedByAnother, STARTS } from "./migrations.ts";
+import { changedByAnother, OVERRIDABLE, STARTS } from "./migrations.ts";
 import { qi } from "./postgres-sql.ts";
 
 /** A view, a trigger or a function that stands in a schema: no other has its `key`, and `sql` makes it in whichever schema is
@@ -91,15 +91,13 @@ export async function viewsPg(tx: TransactionSQL) {
   return new Set(all.map(({ name }) => name));
 }
 
-/** Default CatBoat views an assembly migration may take over; once replaced, they move out of `STARTS` into migrated. */
-const OVERRIDABLE_PG = new Set(["view link", "view doc_members", "view approvers", "view auditors"]);
 /** Core CatBoat views/functions recreated outside `STARTS` that an assembly migration must never replace or drop. */
 const CORE_PG = (it: Standing) =>
   it.name.startsWith("catboat_") || (it.type === "view" && ["asks", "member_links", "members"].includes(it.name));
 
 /** Run an assembly's migration `work` on PostgreSQL, and refuse where it dropped or replaced a non-overridable start-made
  * or core CatBoat view, trigger or function, or put a new trigger on one. Replacing an overridable default view (`link`,
- * `doc_members`, `approvers`) promotes it out of `STARTS` so future starts leave it alone. */
+ * `doc_members`, `approvers`, `auditors`) promotes it out of `STARTS` so future starts leave it alone. */
 export async function guardAssemblyMigrationPg(
   tx: TransactionSQL,
   schema: string,
@@ -118,7 +116,7 @@ export async function guardAssemblyMigrationPg(
     present.add(it.key);
     const had = was.get(it.key);
     if (had && (it.oid !== had.oid || it.rev !== had.rev)) {
-      if (OVERRIDABLE_PG.has(it.key)) promoted.add(it.key);
+      if (OVERRIDABLE.has(it.key)) promoted.add(it.key);
       else throw refuse(it.name, it.type);
     }
   }
@@ -153,6 +151,29 @@ export async function dropMadePg(tx: TransactionSQL, schema: string) {
     tx,
     remade.filter(({ type }) => type === "function").map(({ key }) => key),
   );
+}
+
+/** Run legacy live-SQL promotion `work`, and unmark any function it creates or replaces from `STARTS` so `makingPg`
+ * keeps it as a migrated function rather than a start-made one. */
+export async function promotePg(tx: TransactionSQL, schema: string, work: () => Promise<void>) {
+  const { remade = [] } = await told(tx, schema);
+  const before = new Map(remade.filter(({ type }) => type === "function").map((it) => [it.key, it]));
+  await work();
+  const after = await standing(tx, schema);
+  const promoted = new Set(
+    after
+      .filter(({ type, key, oid, rev }) => {
+        if (type !== "function") return false;
+        const had = before.get(key);
+        return had && (oid !== had.oid || rev !== had.rev);
+      })
+      .map(({ key }) => key),
+  );
+  if (promoted.size)
+    await keep(
+      tx,
+      remade.map(({ key }) => key).filter((k) => !promoted.has(k)),
+    );
 }
 
 /** Do a start's `work`, and keep what it made for the next to drop. What a migration made it leaves as it is. */

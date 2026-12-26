@@ -404,9 +404,9 @@ test("the trail and files absent at the start, and there later: what was kept is
         code: {
           "check.sql": `create view doc_trail_check (who, doc, kind, key, fields) as
             select 1, 'trail_check', 'a-count', 1, json_object('n', (select count(*) from trail_entry));`,
-          "check.migration.sql": `create temp table t (x); create temp trigger t_tr after insert on t begin
+          "check.migration.sql": `create table t (x); create trigger t_tr after insert on t begin
             select raise(abort, 'trial saw old trail') where (select count(*) from trail_entry) > 0;
-            end; insert into t values (1);`,
+            end; insert into t values (1); drop table t;`,
         },
       },
     });

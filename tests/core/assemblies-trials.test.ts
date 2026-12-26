@@ -20,7 +20,7 @@ test("on a sealed store, a copy's links are sealed too, and open to the copy's o
   w.serve(t, made);
   // something encrypted by the store's secret, kept where no link is
   on.run(`create table kept (sealed); insert into kept values (encrypt('a secret thing'))`);
-  const tell = `create temp table ask (x); create temp trigger tell after insert on ask begin
+  const tell = `create table ask (x); create trigger tell after insert on ask begin
     select raise(abort, 'opens the copy''s') where (select decrypt(token) from catboat_link) glob 'copy.*';
     select raise(abort, 'opens the store''s') where (select decrypt(sealed) from kept) is not null;
     select raise(abort, 'opens neither'); end; insert into ask values (1);`;
@@ -393,7 +393,7 @@ test("on a store whose links are sealed, an assembly's migrations read them on t
   sealed.close();
 });
 
-test("assembly migrations with encrypt() defaults stay plain SQLite on an unencrypted store", async () => {
+test("assembly migrations with encrypt() defaults keep encrypt() so sealing later works", async () => {
   const on = new Database(":memory:");
   const w = assemblies(on, sql);
   const r = members(on, w.sql, { root: "foo" });
@@ -402,7 +402,7 @@ test("assembly migrations with encrypt() defaults stay plain SQLite on an unencr
   t.write(
     1,
     assembly({
-      "guest.migration.sql": `create table guest (id integer primary key, token unique default (encrypt(lower(hex(randomblob(16))))));`,
+      "guest.sql": `create table guest (id integer primary key, token unique default (encrypt(lower(hex(randomblob(16))))));`,
     }),
   );
   await settled(on);
@@ -410,14 +410,19 @@ test("assembly migrations with encrypt() defaults stay plain SQLite on an unencr
   expect(a!.fields!.tested).toStartWith(RUNS);
   t.write(1, edit(a!.key as number, approve(a!.fields!.draft as number, a!.fields!.version as number)));
   await settled(on);
-  // open on a plain SQLite connection with no catboat functions registered and insert using the default
-  const plainConn = Database.deserialize(on.serialize());
+  // unsealed store runs default cleanly as plain hex, and preserves encrypt() in schema for later LINK_KEY
+  on.run(`insert into guest default values`);
+  const row = on.query<{ token: string }, []>(`select token from guest`).get()!;
+  expect(row.token).toMatch(/^[0-9a-f]{32}$/);
+  const sealedDb = Database.deserialize(on.serialize());
   try {
-    plainConn.run(`insert into guest default values`);
-    const row = plainConn.query<{ token: string }, []>(`select token from guest`).get()!;
-    expect(row.token).toMatch(/^[0-9a-f]{32}$/);
+    const w2 = assemblies(sealedDb, sql);
+    members(sealedDb, w2.sql, { root: "foo", secret: "a-secret" });
+    sealedDb.run(`insert into guest default values`);
+    const tokens = sealedDb.query<{ token: string }, []>(`select token from guest order by id`).all();
+    expect(tokens[1]!.token).toStartWith("sealed.");
   } finally {
-    plainConn.close();
+    sealedDb.close();
     on.close();
   }
 });

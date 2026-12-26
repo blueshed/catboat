@@ -1,6 +1,6 @@
 ---
 name: catboat
-description: Builds and changes apps on catboat, a single-page app of routes and docs over SQLite or PostgreSQL views, one for each doc, `doc_<name> (who, doc, kind, key, fields)`, with members and their sign-in links, each member's compute (cells, formulas and sources), an MCP endpoint for agents, and apps grown from blank at runtime, an assembly at a time. Covers the map, each doc's view and its triggers, refusals in the app's own words, members and other sign-in links, the MCP endpoint's instructions, the server (SQLite, GCS snapshots, or PostgreSQL via `catboat/postgres`), compute, the page and its routes, elements made from `Thing`, the look, tests in SQL and happy-dom, and the walk. Use when building, changing or testing an app under catboat/ (examples/northwind, lists, cafe, japan, blank), or writing an assembly into blank through its MCP endpoint.
+description: Builds and changes CatBoat apps — single-page apps over SQLite, GCS snapshots, or PostgreSQL views (`doc_<name>`) with live websockets, members, compute, and an MCP endpoint. Use when working in a CatBoat checkout (examples or an app in code), or when writing assemblies into a running Blank app over its MCP endpoint.
 ---
 
 # Building an app on catboat
@@ -33,9 +33,10 @@ Copy this, and tick each step as it passes:
 - [ ] 9 The walk: a desk and a phone, as each person; a fresh agent given only a sign-in link
 ```
 
-An app grown from blank takes the same steps by assemblies: [Grown from blank](reference/blank.md) says how.
+An app grown from a running Blank over its MCP endpoint has no local test tree: follow `read_instructions` there and
+[Grown from blank](reference/blank.md) instead of steps 4, 8 and `bun test`.
 
-Run `bun test tests/<app>` after each step, and `bun run verify` before handing it over; go on only when it
+In a checkout, run `bun test tests/<app>` after each step, and `bun run verify` before handing it over; go on only when it
 passes. Handed over, it is reviewed (`reviewing-catboat`, its `diff` lens).
 
 **The map** (step 1) is one picture of the docs. Each is a box named as its route (`orders`, `order/<id>`), with

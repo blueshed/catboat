@@ -21,8 +21,8 @@ the action fails? What would they do next?
 Use the stories the app already has. Ordinary sentences are enough. Keep exploration in proportion to the change. A
 request to move a button rarely calls for a new model.
 
-An assembly's `says` carries the story for whoever approves it. What later agents must know, the rules and refusals, goes
-in the app's `instructions` doc.
+An assembly's `says` carries the story for whoever approves it. What later agents must know — shared rules and refusals —
+goes in a named Markdown file (`*.md`), or in `doc_instructions` where only some members may read it.
 
 In catboat's repository, a story is kept as a test in `tests/<app>/story.test.ts`, its title the story's
 sentence, written as each who (`.claude/skills/catboat/reference/tests-and-walk.md`), and the docs it touches

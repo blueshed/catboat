@@ -48,9 +48,10 @@ const patch = {
   },
 };
 
-/** What a tool does, as MCP hints it: none reaches past the app. */
+/** What a tool does, as MCP hints it: read tools never reach past the app; write tools may when compute is on. */
 const CLOSED = { openWorldHint: false };
 const READ_ONLY = { readOnlyHint: true, ...CLOSED };
+const WRITE_TOOLS = new Set(["add_thing", "edit_thing", "remove_thing"]);
 
 /** A tool: what it takes, all of it but what is `optional`, and what it answers. */
 const tool = (
@@ -60,10 +61,16 @@ const tool = (
   answers: object,
   annotations: object,
   optional: string[] = [],
+  schemaExtra: object = {},
 ) => ({
   name,
   description,
-  inputSchema: { type: "object", properties: takes, required: Object.keys(takes).filter((f) => !optional.includes(f)) },
+  inputSchema: {
+    type: "object",
+    properties: takes,
+    required: Object.keys(takes).filter((f) => !optional.includes(f)),
+    ...schemaExtra,
+  },
   outputSchema: { type: "object", properties: answers, required: Object.keys(answers) },
   annotations,
 });
@@ -101,11 +108,17 @@ const DOC_TOOLS = [
   tool("add_thing", "Add a thing to a doc. Answers what changed there.", { doc, kind, fields }, CHANGED, CLOSED),
   tool(
     "edit_thing",
-    "Change some of a thing's fields (or apply RFC 6902 patch ops). Answers what changed there.",
+    "Change some of a thing's fields or apply RFC 6902 patch ops (pass exactly one of fields or patch). Answers what changed there.",
     { doc, kind, key, fields, patch },
     CHANGED,
     CLOSED,
     ["fields", "patch"],
+    {
+      oneOf: [
+        { required: ["fields"], not: { required: ["patch"] } },
+        { required: ["patch"], not: { required: ["fields"] } },
+      ],
+    },
   ),
   tool("remove_thing", "Take a thing out of a doc. Answers what changed there.", { doc, kind, key }, CHANGED, {
     destructiveHint: true,
@@ -225,17 +238,26 @@ export function mcp(
   file?: (me: Who, at: string, link: string) => object | Promise<object>,
   store?: Store,
   preview?: Preview,
+  openWorld?: boolean,
 ) {
+  const { instructions: words, named } = typeof instructions === "string" ? { instructions, named: {} } : instructions;
+  const external = openWorld ?? "compute" in named;
   const trial = {
     type: "string",
     description: "Private trial ID from the member's open Preview. Omit for live data.",
   };
-  const docTools = DOC_TOOLS.map((t) => ({
-    ...t,
-    inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, ...(preview && { trial }) } },
-  }));
+  const docTools = DOC_TOOLS.map((t) => {
+    const open = external && WRITE_TOOLS.has(t.name);
+    return {
+      ...t,
+      description: open
+        ? `${t.description} May trigger outbound HTTP requests when changing compute sources or cells they watch.`
+        : t.description,
+      annotations: open ? { ...t.annotations, openWorldHint: true } : t.annotations,
+      inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, ...(preview && { trial }) } },
+    };
+  });
   const tools = file ? [...docTools, FILE_PATH] : docTools;
-  const { instructions: words, named } = typeof instructions === "string" ? { instructions, named: {} } : instructions;
   const references = new Map(
     Object.entries(named).map(([name, text]) => {
       const about = /^# (.+)$/m.exec(text)?.[1];

@@ -460,7 +460,20 @@ test("retained-code upgrade sets aside un-carriable live/waiting code, ignores h
         }),
       ),
     ).toBe("the app has changed since it was written: try it on the app as it is, then approve it");
-    // preview assembly 4 on draft 2, then approve -> extra_tbl exists AND old live doc_extra view is GONE!
+    // under 0.5.0 run-once SQL rules, stored `extra.sql = ""` fails its trial until rewritten as an explicit migration
+    const a4row = rep.db
+      .query<{ tested: string; fails: number }, []>(`select tested, fails from catboat_assembly where id = 4`)
+      .get()!;
+    expect(a4row.fails).toBe(1);
+    expect(a4row.tested).toContain(`SQL runs once and isn't taken away with ""`);
+    // author rewrites `extra.sql` to explicitly drop `doc_extra` (draft 3), previews, then approves
+    rep.s.write(1, {
+      doc: "assemblies",
+      kind: "an-assembly",
+      key: 4,
+      fields: { code: { "extra.sql": "drop view if exists doc_extra;" } },
+    });
+    await settled(rep.db);
     const sent: Record<string, any>[] = [];
     const ws = {
       data: { link: "foo", who: 1, docs: [] },
@@ -471,10 +484,10 @@ test("retained-code upgrade sets aside un-carriable live/waiting code, ignores h
     rep.s.websocket.message(ws, JSON.stringify({ try: 4, open: "notes" }));
     rep.s.websocket.message(ws, JSON.stringify({ try: 4, seen: 1 }));
     rep.s.websocket.message(ws, JSON.stringify({ try: 4, shut: 1 }));
-    rep.s.write(1, { doc: "assemblies", kind: "an-assembly", key: 4, fields: { approve: { draft: 2, version: 3 } } });
+    rep.s.write(1, { doc: "assemblies", kind: "an-assembly", key: 4, fields: { approve: { draft: 3, version: 3 } } });
     expect(has(rep.db, "extra_tbl")).toBe(true);
-    // under run-once SQL migrations, promoted `doc_extra` stays and `extra.sql` never re-enters `catboat_assembly_live`
-    expect(rep.db.query(`select 1 from sqlite_master where type = 'view' and name = 'doc_extra'`).get()).not.toBeNull();
+    // explicit drop migration removes `doc_extra` and `extra.sql` never re-enters `catboat_assembly_live`
+    expect(rep.db.query(`select 1 from sqlite_master where type = 'view' and name = 'doc_extra'`).get()).toBeNull();
     expect(rep.db.query(`select 1 from catboat_assembly_live where name = 'extra.sql'`).get()).toBeNull();
     // revert assembly 4 -> reverts live files (`a-note.js`) while SQL stays
     rep.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
@@ -486,7 +499,8 @@ test("retained-code upgrade sets aside un-carriable live/waiting code, ignores h
       key: rev.key,
       fields: { approve: { draft: rev.fields!.draft, version: 4 } },
     });
-    expect(rep.db.query(`select 1 from sqlite_master where type = 'view' and name = 'doc_extra'`).get()).not.toBeNull();
+    // SQL migrations stay on revert (`doc_extra` remains dropped)
+    expect(rep.db.query(`select 1 from sqlite_master where type = 'view' and name = 'doc_extra'`).get()).toBeNull();
     await settled(rep.db);
   } finally {
     rep.stop();

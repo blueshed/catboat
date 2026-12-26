@@ -19,6 +19,7 @@ import { doings, previewingPg, type Serving } from "./postgres-assembly-preview.
 import { fitPg, forwardPg, StepError } from "./postgres-assembly-sql.ts";
 import { testAssemblyPg } from "./postgres-assembly-trial.ts";
 import { evalAppSql, type PgAppSql } from "./postgres-extras.ts";
+import { promotePg } from "./postgres-made.ts";
 import type { PostgresRemake } from "./postgres-members.ts";
 import { issuePgPass, verifyPgPass } from "./postgres-pass.ts";
 import { checkIdent, rowsPg } from "./postgres-sql.ts";
@@ -138,20 +139,37 @@ export function postgresAssemblies(
       { exists: boolean },
     ];
     if (!exists) return;
+    const [ran] = (await tx`select 1 from catboat_forward where name = 'assembly sql runs once'`) as unknown[];
+    if (ran) return;
     const rows = (await tx`
       select c.code from catboat_assembly_live l
       join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
-      where l.name like '%.sql' order by l.since, l.name
+      where l.name like '%.sql' order by l.name
     `) as { code: string }[];
-    if (!rows.length) return;
-    for (const { code } of rows) if (code.trim()) await tx.unsafe(code);
-    await tx`delete from catboat_assembly_live where name like '%.sql'`;
+    if (rows.length) {
+      await promotePg(tx, schema, async () => {
+        for (const { code } of rows) if (code.trim()) await tx.unsafe(code);
+      });
+      await tx`delete from catboat_assembly_live where name like '%.sql'`;
+    }
+    await tx`
+      delete from catboat_assembly_seen where assembly in (
+        select id from catboat_assembly where approved is null
+          and exists (select 1 from catboat_assembly_code c where c.assembly = catboat_assembly.id and c.name like '%.sql')
+      )
+    `;
+    await tx`
+      update catboat_assembly set tested = null, fails = null, trying_until = null
+      where approved is null and coalesce(fails, 0) = 0
+        and exists (select 1 from catboat_assembly_code c where c.assembly = catboat_assembly.id and c.name like '%.sql')
+    `;
     await tx`insert into catboat_forward (name) values ('assembly sql runs once') on conflict do nothing`;
   };
 
   const composed = async (tx: TransactionSQL) => {
     await tx.unsafe(assembliesTablesSql);
     await tx.unsafe(`alter table catboat_assembly add column if not exists trying_until bigint`);
+    await tx`insert into catboat_forward (name) values ('assembly sql runs once') on conflict do nothing`;
     await namedAnew(tx);
     return [await evalAppSql(appSql, tx), assembliesViewsSql, assembliesRulesSql]
       .filter((part) => part.trim())

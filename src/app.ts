@@ -6,7 +6,7 @@
 //   const db = database(file);
 //   const { s } = app(db, { lists: migration });
 //
-// SQL given as a string, or as a function of the store, is run at every start: Blank's is, as an assembly may change it.
+// SQL given as a string, or as a function of the store, is run at every start; assembly `*.sql` files run once as migrations.
 import { Database } from "bun:sqlite";
 import { resolve } from "node:path";
 
@@ -134,7 +134,7 @@ function wire(
   if (mcp) {
     const told = briefing(mcp === true && grown ? makeAssemblies.told : mcp, !!compute);
     Object.assign(s.routes, {
-      "/mcp/:token": makeMcp(s, told, fileStore ? paths(s) : undefined, fileStore, grown?.preview),
+      "/mcp/:token": makeMcp(s, told, fileStore ? paths(s) : undefined, fileStore, grown?.preview, !!compute),
     });
   }
   if (grown) Object.assign(s.routes, grown.serve(s, remake));

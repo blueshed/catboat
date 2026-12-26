@@ -5,165 +5,96 @@
 >
 > — Peter, 10 December 2026
 
-catboat is two loops. The runtime loop, twelve phases, is how a write reaches every page that has its doc open. The building
-loop, six, is how an app is grown from blank while it runs, an assembly at a time. This page says what each phase takes and
-gives, in the words below. How catboat behaves, and its limits, is [the guide](guide.md). How to write an app is
-[the skill](../.claude/skills/catboat/SKILL.md).
+catboat is built around **two loops** over a `DocStore` (SQLite, SQLite snapshots in object storage, or PostgreSQL):
+
+- **The runtime loop, 12 phases:** how a database query becomes live HTML and web components in a browser, and how a write from a person or an AI agent reaches every open page showing that doc.
+- **The building loop, 6 phases:** how a running app is grown from Blank, one assembly at a time — tried in isolation, previewed in a sandboxed frame, and approved only by a person.
+
+Alongside the loops sit identity and links, the MCP door for agents, per-member compute, content-addressed files, audit trail and undo, and routes.
+
+This document specifies the **contracts** between phases: what each takes, what it gives, and what never changes without a breaking release. Operational behaviour, tuning limits, and version-upgrade steps live in [the guide](guide.md). How to build an app lives in [the skill](../.claude/skills/catboat/SKILL.md).
 
 ## The rule
 
-- A phase takes only what its row says: what the phase before it gives, or a phase it names.
-- A phase may be made quicker, put right where it was wrong, or let take more than it did. What it gives stays what it gave,
-  or more: never less, never different.
-- Nothing done to a phase asks an earlier phase, or the app, for anything it doesn't already give.
-- An app says each thing once: its queries, its triggers and the rules on its tables, its web components, and their styles.
-  Nothing else is asked of it. Grown from blank, it says them in its assemblies.
-- Only a release marked as breaking may change what a phase takes or gives, or what an app supplies. The change is written here
-  first. The release names the databases and clients it supports, brings those databases and their code forward, and explains
-  what an app must change.
-
-Each todo in `todo.jsonl` names its phase (`phase`), and is held to this page before it is built.
-
-## Words
-
-> If we overlap browser terms or sql terms we need to be distinct so that we can understand what we are talking
-> about. First law of language - distinct!
->
-> — Peter, 11 December 2026
-
-A word of SQL's, the browser's, MCP's or Bun's means here only what it means there. catboat's own words are none of theirs,
-but for a sign-in link or guest link, which is never `<a>` or `<link>`.
-
-**catboat's own**
-
-| Word              | Is                                                                                                                                                                                                                                         | Not                                   |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------- |
-| doc               | what a page opens, named as `order/10248`: its query's word, then which one. It is a list of things, for each who as they may see it                                                                                                       | the browser's `document`              |
-| who               | the user that a sign-in link, guest link or provider says someone is                                                                                                                                                                       |                                       |
-| anyone            | public: the who a doc names for a file given to whoever asks, with a link or none. It reads files, and nothing else                                                                                                                        | a member; a link's who                |
-| thing             | one item of a doc: a kind, a key and its fields                                                                                                                                                                                            |                                       |
-| kind              | what type of thing it is, and its element's name                                                                                                                                                                                           | a SQL or JS type                      |
-| key               | the id saying which one of its kind it is                                                                                                                                                                                                  | HTML's `id`                           |
-| sort order        | where a thing stands in its doc: its query's sixth column, `sort`, where the query gives one                                                                                                                                               | SQL's `order by`                      |
-| fields            | a thing's data, as JSON: words, a number, an object, a thing, or a list of things                                                                                                                                                          | `<body>`, a request's body            |
-| top-level         | the things of a doc with no parent in it                                                                                                                                                                                                   |                                       |
-| parent / children | a thing holding others in its fields (nested), and the things it holds                                                                                                                                                                     |                                       |
-| secret            | what encrypts tokens in the database, kept where the database isn't (`LINK_KEY`)                                                                                                                                                           | a key                                 |
-| rev               | what a doc is, said short: each thing's hash (its kind, key, sort order and fields) added together                                                                                                                                         |                                       |
-| the write         | a thing added, edited or removed, by a person at their page or their agent at the MCP endpoint: its fields, some of them, an RFC 6902 `patch`, or `null`                                                                                   | `document.write()`                    |
-| the delta         | what puts a doc someone has open back in step with its query                                                                                                                                                                               | a difference                          |
-| refusal           | a validation error: a write declined in the app's words (where `error` is what broke)                                                                                                                                                      | an unexpected error                   |
-| database          | an app's SQLite file, or its Postgres database (`catboat/postgres`)                                                                                                                                                                        | `catboat/files`'s blob `Store`        |
-| DocStore          | where docs are read and written (`catboat/store`): SQLite, SQLite snapshots in a bucket (`catboat/snapshot`), or PostgreSQL (`catboat/postgres`)                                                                                           | `database`; `catboat/files`'s `Store` |
-| migration         | SQL run once on a database, and recorded by its name: tables, indexes, seed rows, views, triggers, and (on PostgreSQL) functions — for an app in code or an assembly                                                                       | catboat's own start-made views        |
-| code              | SQL, web components, styles and needs, each by its name: what an assembly holds, and, approved, what is live (the doc `code`)                                                                                                              | the library                           |
-| plan              | the live web components in order, each by its name with the assembly its code is from, and the app's version: one thing in `code`, by which a page runs them                                                                               | SQLite's query plan                   |
-| blank             | catboat with nothing of an app's own: members, and an empty page, where assemblies are written                                                                                                                                             |                                       |
-| approve           | what only a person does, to make an assembly live                                                                                                                                                                                          | accept                                |
-| assembly          | what an app is grown from blank by: SQL, web components, styles and words for agents, tried, approved and reverted as one                                                                                                                  | the delta; the browser's `change`     |
-| draft             | an assembly's revision number, one more each time it is written again                                                                                                                                                                      | the app's `version`                   |
-| version           | the app's revision number, one more each time an assembly is approved (0 on blank)                                                                                                                                                         | an assembly's `draft`                 |
-| members           | the people in the app (the `members` doc), managed by whoever the app allows                                                                                                                                                               |                                       |
-| owner             | the first member, whose sign-in link is `ROOT_TOKEN`                                                                                                                                                                                       |                                       |
-| sign-in link      | what lets someone in and says who they are (`token`, `who`, `agent`); what it carries is a token                                                                                                                                           | `<a>`, `<link>`                       |
-| token             | the secret value carried by a sign-in link or guest link                                                                                                                                                                                   | a session cookie                      |
-| guest page        | a page (`<catboat-doc guest>`, `s.page(..., { guest: true })`) opened by a guest link (`?link=…`), with `referrer-policy: no-referrer`                                                                                                     | a member's sign-in link               |
-| instructions      | an app's words for agents: each assembly's `*.md` file, plus `doc_instructions` for words only some members may read (read over the MCP endpoint via `read_instructions`)                                                                  |                                       |
-| identity provider | what `AUTH` names: routes where someone signs in with an account of another service's. catboat keeps the session, one for each browser                                                                                                     |                                       |
-| MCP endpoint      | the HTTP endpoint (`/mcp/<token>`) where an agent reads docs, writes, and writes assemblies                                                                                                                                                |                                       |
-| provider          | what says whose a browser's session is, or refuses it, in place of looking up a person's sign-in link: a cookie of its own, and routes where someone signs in                                                                              |                                       |
-| account           | who someone is by another's service: who says so, and its own name for them. It is a member's once they open their invitation, their own sign-in link, and sign in                                                                         |                                       |
-| the library       | catboat's own TypeScript and SQL                                                                                                                                                                                                           | an app's code                         |
-| compute           | each member's cells, kept by the server and shared between members, read and written as docs (`cells`, `cells/<id>`, `cells/*`, `credentials`)                                                                                             | a doc                                 |
-| cell              | one place in a member's compute, by its name (`guests`; `{~/guests}` in a formula, `{/2/guests}` another's): a value, or a formula over other cells                                                                                        | a thing; a table's row or column      |
-| formula           | what a cell is worked out by: an expression that reads only the cells it names (`{~/guests} * 2`), and reaches no clock, network or host                                                                                                   | SQL; a web component                  |
-| source            | a cell under `sources/` that says what the server brings in for its member, and into which cell: a cron (the time), a bag (a cell's last values), a fetch (what an address answers), a doc (its things) or a post (what a service answers) | an assembly's code                    |
-| credential        | what a service asks for (an API key, a token), kept for a member by its name, sent to its own host alone, and never told again                                                                                                             | the `secret`; a token                 |
-| need              | what an assembly asks of each member's compute, in a file of its own (`harbour.needs.json`): a cell with its value, formula or source, or a credential with its host. Each member sets it up, or uses another's                            | a package's dependency                |
-| type              | what a cell says it is, and how it shows, as a media type: `text/plain`, `text/markdown`, `application/json` or `text/javascript` (code, run only to draw what it yields), with `shows=` its way                                           |
-| way               | how a cell is drawn (`shows=`): text, number, money, markdown, tree or line, each by a reader, with its own parameters (`currency=EUR`)                                                                                                    |
-| card              | a cell on a page, in the member's Compute panel or placed alone (`<the-cell name="guests">`): its front draws it its way, and Edit turns it to its back, where it is changed                                                               |
-
-**Borrowed, in their owner's sense**
-
-- SQL's: the query (the `select` a doc's `doc_` view holds), a view, a table, a trigger, a row, a database.
-- The browser's: the page (in JavaScript, `document`), the DOM, an element, an attribute, a web component, a shadow
-  root, a part, a stylesheet, an input, an event, a frame, render.
-- Bun's: the websocket, a message, subscribe, publish, a topic.
-
-In prose, a query _returns_, the server _sends_ or _publishes_, and the database _stores_.
+- **Say each thing once.** An app writes its queries, triggers and table rules, web components, and styles — nothing else, and never in two places. Grown from Blank, it writes them in assemblies.
+- **Respect the boundaries.** Components never talk to the server directly; delta asks nothing extra of the app; AI agents read and write through the same views and triggers as browsers; only a person approves an assembly.
+- **Update incrementally, never by brute force.** Over a live websocket, send only the things and fields that changed (never flood the wire with whole docs unless a page is genuinely out of step), patch the DOM in place, and keep focus, active typing, open dialogs, and scroll intact. When an app grows live, update styles in place and hot-import new components — reload a page only when an already-loaded module is replaced, removed, or reordered.
+- **No silent breaks.** Changing what an app supplies or what crosses the wire requires a breaking release: updated here first, naming the databases and clients it supports, with a documented upgrade path for existing databases and apps.
 
 ## The runtime loop
 
 ![catboat, phase by phase: the runtime loop's twelve phases and the building loop's six, and the open todos on each](spec.svg)
 
-| #   | Phase                    | `phase`           | Takes                                                                                            | Gives                                                                                                                                                                               |
-| --- | ------------------------ | ----------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | The subscribe            | `subscribe`       | a page naming each doc it shows, for the person who opened it                                    | the who and each doc, for the query; and the page's websocket subscribed to each doc                                                                                                |
-| 2   | The query                | `query`           | a who and a doc                                                                                  | the doc as they see it: its things, each a kind, a key and its fields, as JSON, in order                                                                                            |
-| 3   | Its JSON                 | `json`            | the query's answer                                                                               | the doc's top-level things, each parent holding its children in its fields                                                                                                          |
-| 4   | The DOM                  | `dom`             | the JSON                                                                                         | an element for each thing: named by its kind, its key `key`, its fields `data-*` attributes, its children nested, in order                                                          |
-| 5   | The web component        | `component`       | its element: `data-*` attributes and children                                                    | what a person sees and uses, rendered in its own shadow root, styled by its parts                                                                                                   |
-| 6   | The write                | `write`           | a person's action on a component (or a form's `submit`)                                          | a `write` event: some of its fields, or `null`; or a `patch` event: RFC 6902 operations; the doc's element makes it a message by the thing's kind and key                           |
-| 7   | The websocket            | `socket`          | the message: doc, kind, key (none on an add) and `fields` (`null` on removal) or `patch`         | the message at the server, as the who that opened the page; who has a page open (`catboat_present`, where the database has that table); and back, whatever is published to the page |
-| 8   | The triggers             | `triggers`        | the message, and its who                                                                         | the tables changed; or a refusal in the app's own words, or that nothing changed, and no more                                                                                       |
-| 9   | The delta                | `delta`           | a write that changed the tables, the docs people have open (1), and what each was last sent (10) | for each doc: each thing new, with all its fields; of each changed, the fields that changed; and each gone                                                                          |
-| 10  | The publish              | `publish`         | the delta                                                                                        | to each page subscribed to the doc: a message for each thing: all its fields where it is new, those that changed where it isn't, or `null` when it has gone                         |
-| 11  | The DOM change           | `dom-change`      | those messages                                                                                   | the same elements, changed in place: added, those of their `data-*` attributes and children that changed set, or removed                                                            |
-| 12  | The web component, again | `component-again` | its `data-*` attributes and children changed                                                     | rendered again, once for all that changed together, leaving an input someone is in until they leave it                                                                              |
+| #   | Phase                    | `phase`           | Takes                                                                                             | Gives                                                                                                                                             |
+| --- | ------------------------ | ----------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | The subscribe            | `subscribe`       | a page naming each doc it shows, for the person who opened it                                     | the `who` and each doc for the query, and the page's websocket subscribed to each doc                                                             |
+| 2   | The query                | `query`           | a `who` and a doc                                                                                 | the doc as they may see it: its things, each a kind, a key, and its fields as JSON, in order                                                      |
+| 3   | Its JSON                 | `json`            | the query's answer                                                                                | the doc's top-level things, with each parent holding its nested children in its fields                                                            |
+| 4   | The DOM                  | `dom`             | the JSON                                                                                          | an element per thing: tag named by its kind, `key` attribute, `data-*` attributes for fields, children nested in order                            |
+| 5   | The web component        | `component`       | its element (`data-*` attributes and child elements)                                              | what a person sees and uses, rendered in its own shadow root and styled via `::part()`                                                            |
+| 6   | The write                | `write`           | a person's action on a component (or a form's `submit`)                                           | a `write` event (fields or `null`) or `patch` event (RFC 6902 ops), turned by the doc element into a message keyed by doc, kind, and key          |
+| 7   | The websocket            | `socket`          | the message: doc, kind, optional key (omitted on add), and `fields` (`null` on remove) or `patch` | the message delivered to the server as the page's `who`, presence in `catboat_present` (when present), and published updates returned to the page |
+| 8   | The triggers             | `triggers`        | the message and its `who`                                                                         | the tables changed; or a refusal in the app's own words, or no-op (and nothing further)                                                           |
+| 9   | The delta                | `delta`           | a write that changed tables, the open docs (1), and what each was last sent (10)                  | per open doc: new things (all fields), changed things (only changed fields), and removed things                                                   |
+| 10  | The publish              | `publish`         | the delta                                                                                         | to each subscribed page: one message per thing — all fields if new, changed fields if edited, or `null` if gone                                   |
+| 11  | The DOM change           | `dom-change`      | those messages                                                                                    | the same elements updated in place: inserted, moved, `data-*` attributes and children patched, or removed                                         |
+| 12  | The web component, again | `component-again` | changed `data-*` attributes and children                                                          | a single batched re-render per update, preserving any input currently being edited until the user leaves it                                       |
 
 ### 1. The subscribe
 
-A page names each doc it shows. It arrives with each of them filled: the server runs phases 2 to 4 for the page's who (7), and
-each doc carries its `rev`. The page's websocket then subscribes to each doc, with that `rev`, and hears whatever is published
-to it. Where the `rev` still matches, nothing more is sent. Where it doesn't, the doc's top-level things are sent whole, in one
-message, and the page puts them right where it stands (11). A websocket that comes back subscribes again, with the `rev` it
-last had. Leaving a doc, or closing the websocket, unsubscribes it.
+A page names each doc it shows. The server fills every doc during the initial render by running phases 2–4 for the page's `who` (7), attaching each doc's `rev`. The page's websocket then subscribes to each doc with that `rev`:
+
+- If the `rev` still matches, nothing more is sent.
+- If it does not, the doc's top-level things are sent whole in one message and reconciled in place (11).
+
+When a websocket reconnects, it resubscribes with the last `rev` it received. Leaving a doc or closing the websocket unsubscribes it.
 
 ### 2. The query
 
-The query is the only place an app says what is in a doc, who may see it, and in what order. Each doc's query is a view of its
-own, named `doc_` and the first word of the doc's name (`doc_order` answers `order/10248`, `order/10249`…). Asked for one who
-and one doc, it returns that doc's things as that who may see them. A sixth column, `sort`, gives each thing's sort order.
-Without it, no order is promised.
+The query is the **only** place an app says what is in a doc, who may see it, and in what order. Each doc's query is a view named `doc_` plus the first segment of the doc's name (`doc_order` answers `order/10248`, `order/10249`, …).
+
+Queried for one `who` and one doc, it returns the rows that `who` is allowed to see. An optional sixth column, `sort`, sets each thing's order; without `sort`, no order is promised.
 
 ### 3. Its JSON
 
-A child is a row of the doc in its own right, so a write finds it by its kind and key. Its parent names it in its fields by
-reference, `{ kind, key }`, with the `key` of the same JSON type as the child's. This phase puts the child's fields there from its
-row. A reference that matches no row, or goes round in a circle, is dropped. Children nest at most 32 deep, and a doc fills at
-most `max(rows × 32, 32,768)` of them; a row past either limit stays top-level, and a warning is logged. A child given whole,
-`{ kind, key, fields }`, is accepted, and must match its row. The doc's top-level things are those with no parent in it.
+Every nested child is also a row of the doc in its own right so writes address it directly by `(kind, key)`. A parent references a child in its fields as `{ kind, key }` with `key` of the same JSON type as the child's row; phase 3 resolves each reference to the child's fields.
+
+- References that match no row or form a cycle are dropped.
+- A child supplied inline as `{ kind, key, fields }` is accepted and must match its row.
+- Nesting depth and expansion limits are defined in [the guide](guide.md#things-in-things); rows beyond either limit remain top-level and log a warning.
+- The doc's top-level things are those with no parent in the doc.
 
 ### 4. The DOM
 
-One mapping makes elements from the JSON: on the server for the page that arrives filled, and on the page for each message.
-Each field is a lower-case `data-<name>` attribute, words and numbers as they are and any other value as JSON text. A field that
-is a thing, or a list of things, is children. The thing's identity is `key`. So no field can set one of HTML's own attributes. A
-kind that isn't a custom element's name makes no element.
+One shared mapping builds elements from JSON both on the server (SSR) and in the browser (live updates):
+
+- Tag name is `kind`; identity is the `key` attribute.
+- Each scalar field becomes a lowercase `data-<name>` attribute (strings and numbers verbatim; other JSON values serialized as JSON text). Because fields always use `data-*`, no field can overwrite an HTML attribute.
+- A field whose value is a thing or list of things becomes nested child elements.
+- A `kind` that is not a valid custom-element name produces no element.
 
 ### 5. The web component
 
-An app's element renders its thing from its `data-*` attributes, in its own shadow root, named by parts that a stylesheet styles.
-Its children show where its display has a `<slot>`. It never writes to the server itself.
+An app's web component renders from its `data-*` attributes inside its own shadow root, exposing `::part()` names for styling and `<slot>` for nested children. A component never talks to the server directly.
 
 ### 6. The write
 
-A component asks for a write by an event: `write`, with the fields to change, or `null` to take the thing away; or `patch`, with
-RFC 6902 operations on the thing's own fields. The doc's element hears it, and makes the message from the thing's kind, its
-`key` and the doc's name. An add is asked of the doc's element itself (`doc.add()`), with no key.
+A component requests a write by dispatching an event:
 
-A write carries a mark of the page's own, and is answered with it, to that page alone: done, or refused in words, which the
-doc's element gives to the component that asked. It is answered done once what it changed has been published (10) to the
-writer's own open docs, and to everyone's where 32 or fewer are behind; the rest are published to just after. What changed is
-never the answer: it is published, to every page alike.
+- `write`: the fields to change, or `null` to remove the thing.
+- `patch`: an RFC 6902 JSON Patch array against the thing's own fields.
 
-While the websocket is lost, or the page is shut out (7), the doc's element can't be used, and a write is refused in words, never
-kept to be sent later.
+The enclosing `<catboat-doc>` element listens for these events (and form `submit` events) and constructs the wire message using the doc name, `kind`, and `key`. Adding a new thing is requested on the doc element (`doc.add()`), with no `key`.
+
+Every write carries a page-local `mark` and receives a reply for that page alone — either done or a refusal in words (forwarded back to the requesting component). "Done" means the write is committed and its delta has been published (10) to the writer's own open docs (and to all other subscribers up to the synchronous fan-out threshold in [the guide](guide.md#one-message-both-ways); any remaining subscribers receive it immediately after). Changed data is never returned in the write reply; it always arrives via publish.
+
+While the websocket is disconnected or shut out (7), the doc element cannot be used: writes are refused immediately and never queued.
 
 ### 7. The websocket
 
-One websocket carries all of a page's docs, both ways, a message at a time. From the page:
+One websocket carries all of a page's docs in both directions.
+
+From the page:
 
 ```json
 { "open": "list/1", "rev": "~k2f" }
@@ -174,7 +105,7 @@ One websocket carries all of a page's docs, both ways, a message at a time. From
 { "doc": "list/1", "kind": "an-item", "key": 2, "fields": null, "mark": 4 }
 ```
 
-To the page: a doc whole, a new thing, some fields of a changed one, one gone, and the two answers to a write:
+To the page (whole doc, new thing, changed fields, removed thing, write done, write refused):
 
 ```json
 { "doc": "list/1", "rev": "~k2f", "things": [{ "kind": "an-item", "key": 2, "fields": { "text": "bread", "done": 0 } }] }
@@ -185,82 +116,53 @@ To the page: a doc whole, a new thing, some fields of a changed one, one gone, a
 { "doc": "list/1", "no": "only its maker names a list", "mark": 2 }
 ```
 
-Who the page is for comes from its sign-in link, or from a [provider](guide.md#signing-in-with-an-account), by a cookie of its
-own and never an address. It is checked as the page opens, at every message and before each publish.
-
-A page shut out is closed (`4401`, with the reason) before it hears the delta, and tries no more. So is each page of a session
-that signs out. Only the page whose own write replaced its own sign-in link goes on, by the new one. A page left open from
-version 0.4.5 or before has a `rev` with no `~`: it is closed so too, and told to load again, as it would misread what is published now. A
-page that loses its connection for another reason tries again, and subscribes to its docs again (1). A close says nothing about
-whether a write was kept.
-
-A guest page (`<catboat-doc guest>`, `s.page(..., { guest: true })`) is let in by the guest link in its address (`?link=…`), or by
-the browser's cookie when its address has none. The link is sent nowhere (`no-referrer`).
-
-Where the database has a table `catboat_present (who)`, as `members` makes, who has a page open is kept there: added as their
-first websocket opens, removed as their last closes, cleared at a start, and published to every open doc whose query reads it.
+- **Identity:** Determined from the browser's sign-in link cookie or [provider](guide.md#signing-in-with-an-account) session cookie — never from a page URL, except on a **guest page** (`<catboat-doc guest>`, `s.page(..., { guest: true })`), which accepts `?link=…` with `referrer-policy: no-referrer` (or falls back to the browser's cookie). Identity is verified on open, on every incoming message, and before every publish.
+- **Revocation and reconnect:** A page whose access is revoked or whose session signs out is closed with `4401` (with the reason) before receiving any further delta, and does not reconnect. The single exception is the page whose own write rotated its own sign-in link; it continues on the new link. On any other disconnect, the page reconnects and resubscribes (1). A disconnect says nothing about whether an in-flight write committed.
+- **Presence:** When the database has `catboat_present (who)` (created by `members`), catboat inserts a `who` when their first websocket opens, removes them when their last closes, clears the table at server start, and publishes changes to open docs whose queries read it.
 
 ### 8. The triggers
 
-A write goes to the same doc's view, as an insert, update or delete on it. The view's triggers say what it means beneath, and
-refuse in the app's words. A rule a row must keep is on its table, and refuses by its name. A write that changes nothing is
-answered so, and goes no further.
+A write executes as an `insert`, `update`, or `delete` on the doc's `doc_*` view. The view's `instead of` triggers define what the write means on the underlying tables and refuse invalid writes in the app's own words. Table `check` constraints enforce row invariants and refuse using the constraint's name. A write that changes nothing stops here and triggers no delta.
 
-An edit sends `fields` or a `patch`, not both:
+An edit supplies either `fields` or `patch`, never both:
 
-- **`fields`** are merged into the thing's: those sent replace theirs, and one sent as `null` is taken away.
-- **`patch`** is RFC 6902 (`add`, `remove`, `replace`, `move`, `copy`, `test`), applied whole or not at all to the thing's own row,
-  in which a child is only its `{ kind, key }`: a child is changed by its own kind and key. A failed `test` is refused:
-  `it changed since you read it`. A patch has at most 256 operations, values at most 32 deep, and copies at most 1 MiB in all.
+- **`fields`**: merged into the existing fields; provided keys overwrite existing ones, and `null` removes a key.
+- **`patch`**: RFC 6902 (`add`, `remove`, `replace`, `move`, `copy`, `test`), applied atomically to the thing's own row (where children appear only as `{ kind, key }` references — edit a child via its own kind and key). A failed `test` refuses with `it changed since you read it`. Operation, depth, and copy-size limits are in [the guide](guide.md#json-patch-writes).
 
-Writes are made one at a time, in the order they arrive; on PostgreSQL, whichever server they arrive at. Two edits of one thing's
-different fields both stand. Of the same field, the later stands, unless a `test` or the app's trigger checks what the writer was
-shown.
+Writes execute sequentially in arrival order (across replicas on PostgreSQL). Concurrent edits to different fields of the same thing both stand; edits to the same field are last-write-wins unless guarded by a `patch` `test` or a trigger.
 
 ### 9. The delta
 
-The delta is what puts a doc someone has open back in step with its query. After a write, each open doc it could have changed is
-asked again (2, 3) and compared with what was last sent.
+After a write commits, catboat re-queries every open doc the write could have affected (phases 2–3) and compares against what was last sent:
 
-- **Which docs** is known from the queries alone. A query is cut at its top-level `union all` into parts, and only the parts that
-  read a table the write changed are asked. A part that reads the clock is asked again each minute while a doc of it is open, and
-  every part after another program writes to the database.
-- **Which fields.** Of a thing that changed, the delta is the fields whose values changed. One with no value now is `null`.
-- **What a thing holds.** Its children don't say which field each is from. So where one came, went or moved in it, the delta is
-  every field of its that holds any, each child whole. A child that changed itself is told by itself.
-- **A thing whose fields come in another order than they did** is told whole, as its children stand by that order.
-
-Nothing of this is asked of the app.
+- **Scope:** Derived automatically from the SQL views — nothing extra is asked of the app. A view is split at top-level `union all` into parts, and only parts reading a table touched by the write are re-queried. Parts reading the clock re-check every minute while open; external database writes trigger a full re-check.
+- **Fields:** For a changed thing, the delta contains only the fields whose values changed (`null` when a field was removed).
+- **Children:** Because child elements do not record which parent field produced them, whenever a parent gains, loses, or reorders children, the delta resends all of that parent's child-holding fields whole. When only a child's own fields change, the child is sent on its own.
+- **Field order:** If a thing's fields arrive in a different order than before, the thing is sent whole so child order stays consistent.
 
 ### 10. The publish
 
-A doc's delta is published to the pages that subscribed to that doc as that who (1), and to no others. A message for each thing:
+Each doc's delta is published only to pages subscribed to that doc as that `who` (1), one message per changed thing:
 
-- **New**: all its fields.
-- **Changed**: the fields that did. `some` says they are only some of them, and `holds` that what it holds is among them.
-- **Gone**: `null`.
+- **New**: all fields.
+- **Changed**: only changed fields, with `some: 1` (and `holds: 1` when child-holding fields are included).
+- **Gone**: `fields: null`.
 
-A child is published where it stands, marked `held`. A new top-level thing says which it comes `after` (`null` is first), and
-nothing where it is last. One whose sort order (2) changed says so too. The last message of a delta carries the doc's new `rev`.
+A nested child is marked `held: 1` and updated in place. A new or re-sorted top-level thing includes `after` (`null` for first, omitted for last). The final message of a delta carries the doc's new `rev`.
 
 ### 11. The DOM change
 
-A message changes the elements of its thing wherever they stand in the doc:
+Incoming messages patch the matching elements in place:
 
-- A new one is put where the message says, or last. One already there that is said to stand elsewhere is moved.
-- A changed one has the attributes of the fields it is sent set as the mapping (4) says, and its children where they are sent. A
-  field sent as `null` takes its attribute away. Its other `data-*` attributes stay.
-- One gone is removed.
+- A new thing is inserted at `after` (or at the end); an existing thing whose position changed is moved.
+- A changed thing updates only the `data-*` attributes sent (removing any sent as `null`) and replaces its children if sent; other `data-*` attributes stay untouched.
+- A gone thing is removed.
 
-Attributes that aren't `data-*` (the page's classes, `style`, `hidden`) are left alone. A page sent a change to a thing it doesn't
-have is out of step: it asks for the doc again, whole, and draws nothing more of it until that comes. A doc sent whole is put
-right by key, in place, so what someone is typing, an open dialog and where the page is scrolled all stay.
+Non-`data-*` attributes owned by the page (`class`, `style`, `hidden`) are left alone. If a delta names a thing not present in the DOM, the page is out of step: it requests the whole doc and ignores further deltas until it arrives. A whole-doc message reconciles elements by `key` in place, preserving focus, active typing, open dialogs, and scroll position.
 
 ### 12. The web component, again
 
-A component is rendered once for all of its `data-*` attributes that changed together, and needs to declare none of them
-(`observedAttributes`). One that reacts to a field's change says `changed(name, was, now)`. An input someone is typing in keeps
-what they type until they leave it, and then shows what the doc says.
+A component re-renders once per batch of `data-*` attribute changes without needing to declare `observedAttributes`. A component that needs per-field reactions implements `changed(name, was, now)`. An input the user is currently typing in keeps their draft text until they leave it, then reflects the doc's value.
 
 ## The building loop
 
@@ -268,145 +170,176 @@ what they type until they leave it, and then shows what the doc says.
 >
 > — Peter, 12 December 2026
 
-| #   | Phase                | `phase`     | Takes                                                                                                                                                                                                                                                   | Gives                                                                                                                                                                                                                                                                                        |
-| --- | -------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | The app as it stands | `stands`    | blank, and every assembly approved, in order                                                                                                                                                                                                            | the SQL (migrations, views and triggers), web components and styles that are live, each by its name, and the database's tables, as SQLite stores them                                                                                                                                        |
-| 2   | The assembly         | `assembly`  | the app as it stands, and what someone wants of it                                                                                                                                                                                                      | an assembly, with what it does in words, what it needs of each member's compute where it needs any, and the app's version it was written against: one write to `assemblies`, by a member or their agent                                                                                      |
-| 3   | The trial            | `trial`     | the assembly                                                                                                                                                                                                                                            | what it did on a copy of the database, as approving it would, and at a start after it: that it runs, or how it fails, in words; the rows each table lost or gained, and the tables new; and that each need could be set up as it is said, or why not                                         |
-| 4   | The frame            | `frame`     | an assembly tested, and a person who asks to preview it                                                                                                                                                                                                 | the page as it would be with it, in a frame, from a copy of the database of their own; and whether it runs there, or what failed, and the order its web components ran in; and that they previewed that draft on the version                                                                 |
-| 5   | The approval         | `approve`   | a person's word, naming the draft they were shown and the app's version they were shown it on, of an assembly that passed its trial and, where the app has moved past it or the draft was edited (`draft > 1`), that they previewed on the app as it is | in one transaction: its `*.sql` migrations run once and recorded, catboat's own views and `docs` updated; its web components, styles, words and needs live; and its version; or a refusal in words, and nothing                                                                              |
-| 6   | The app, again       | `app-again` | what is live now                                                                                                                                                                                                                                        | to every open page, the web components and styles that are live now, and their plan; to every agent at the MCP endpoint, what the instructions say of the app; to each member, what the needs live ask of their compute, and which are met; and every waiting assembly, tested again on them |
+| #   | Phase                | `phase`     | Takes                                                                                                                                                                                | Gives                                                                                                                                                                                               |
+| --- | -------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | The app as it stands | `stands`    | blank, and every assembly approved, in order                                                                                                                                         | the live web components, styles, instructions (`.md`), and compute needs (`.needs.json`), plus the database's live tables, views, triggers, and functions                                           |
+| 2   | The assembly         | `assembly`  | the app as it stands, and what someone wants of it                                                                                                                                   | an assembly with its files, human summary, compute needs (if any), and base version — written in one write to `assemblies` by a member or their agent                                               |
+| 3   | The trial            | `trial`     | the assembly                                                                                                                                                                         | results of applying the assembly to an isolated copy of the database and restarting: pass/fail in words, table/row diffs, query plans and timings, and compute-need validation                      |
+| 4   | The frame            | `frame`     | a passing assembly and a person who asks to preview it                                                                                                                               | the app rendered in a sandboxed iframe against a private database copy, reporting load success or errors and component load order, and recording that this person previewed this `(draft, version)` |
+| 5   | The approval         | `approve`   | a person's confirmation naming `{ draft, version }` for a passing assembly (previewed on the current app whenever `draft > 1` or the app has moved past the assembly's base version) | atomically: `*.sql` migrations run once and recorded in `catboat_forward`, live `.js`/`.css`/`.md`/`.needs.json` updated, and `version` incremented; or a refusal in words and no change            |
+| 6   | The app, again       | `app-again` | what is live now                                                                                                                                                                     | updated styles, components, and plan to every open page; updated instructions to MCP agents; updated compute needs to each member; and every waiting assembly re-tried against the new version      |
 
-The building loop runs on the runtime loop. An assembly written (2) and its approval (5) are writes to `assemblies` (runtime 6 to
-8), and what is live reaches each page by the publish of `code` (runtime 10 to 12). What an assembly adds is what the runtime loop
-takes of any app: queries, triggers, rules on tables, web components and styles.
+The building loop rides on the runtime loop: writing an assembly (2) and approving it (5) are writes to `assemblies` (runtime 6–8), and live updates reach open pages through publishes of `code` (runtime 10–12). Everything an assembly adds is what the runtime loop already takes from any app: queries, triggers, table rules, web components, and styles.
 
 ### 1. The app as it stands
 
-At version 0 it is blank. At each version after, it is blank and every assembly approved, in the order they were approved: each
-live `.js`, `.css`, `.md` and `.needs.json` file by its name (the last approved of that name), plus the database's live tables,
-views, triggers and (on PostgreSQL) functions as the database stores them. It is read as the doc `code`, by whoever would write
-the next assembly.
+At version 0, the app is Blank. At every version after, it is Blank plus all approved assemblies in approval order: each live `.js`, `.css`, `.md`, and `.needs.json` file (the latest approved of that name), together with the database's live tables, views, triggers, and (on PostgreSQL) functions. Whoever writes the next assembly reads this state from the `code` doc.
 
-- **SQL.** Every `*.sql` file in an assembly is a migration, run once on approval in alphabetical order and recorded in
-  `catboat_forward`: tables, indexes, `alter table`, seed rows, views, triggers, and (on PostgreSQL) functions all stay and are
-  never dropped or rebuilt on approval or server restart. Changing or dropping them later is another `*.sql` migration. `code`
-  exposes the live schema directly (`a-table`, `a-view`, `a-trigger`, `a-function`). A migration may replace `link`, `doc_members`
-  or `approvers`, but not catboat's other start-made views or triggers.
-- **Styles, then web components**, stand in the order their names came in, and by name within a version unless the assembly gave
-  their order. One replaced keeps its place. One removed and written again comes last. One reverted is where it stood.
-- **A page loads its web components** as browser modules, by the plan (`scripts` and `version`), from an address for each version:
-  `/code/v/<version>/<name>`, or `/code/p/<pass>/v/<version>/<name>` for a guest page. `catboat/*` is at `/_catboat/*.js`, by the
-  page's import map, and `./fields.js` is the live file by that name, whichever assembly it came in.
+- **SQL migrations.** Every `*.sql` file in an assembly runs **once** on approval in alphabetical order and is recorded in `catboat_forward`. Tables, indexes, `alter table`, seed rows, views, triggers, and (on PostgreSQL) functions stay in the database and are never dropped or rebuilt on subsequent approvals or restarts. Changing or dropping any of them later is another `*.sql` migration. `code` exposes the live database schema directly (`a-table`, `a-view`, `a-trigger`, and `a-function` on PostgreSQL). A migration may replace `link`, `doc_members`, `approvers`, or `auditors`, but not catboat's other start-made views, triggers, or functions.
+- **File order.** Styles, web components, and `.md` instructions keep the order their names first appeared (alphabetical within a single version unless the assembly specified an order). Replacing a file keeps its slot; removing and later re-adding it places it last; reverting restores its prior slot.
+- **Module loading.** Pages load web components as browser ES modules according to the `plan` (`scripts` and `version`) from `/code/v/<version>/<name>` (or `/code/p/<pass>/v/<version>/<name>` for guest pages). `catboat/*` resolves via `/_catboat/*.js` in the page's import map, and relative imports such as `./fields.js` resolve to the live file of that name regardless of which assembly introduced it.
 
 ### 2. The assembly
 
-An assembly holds files, each by its name:
+An assembly bundles files by name:
 
-- **SQL**: run-once migrations (`lists.sql`, `due.sql`) holding tables, indexes, seed rows, views, triggers and functions. For
-  words only some members may read, an assembly may also define `doc_instructions`, which an agent reads as its member may
-  (runtime 2).
-- **Web components** (`an-item.js`), each a script that may import another of the app's. A page is one too: the page at `/` places
-  `<home-page>`, and the page at `/customer` places `<customer-page>`.
-- **Styles** (`lists.css`), **words for agents** (`jobs.md`, read in approval order by `read_instructions`), and what it needs of
-  each member's compute (`harbour.needs.json`).
+- **SQL (`*.sql`)**: run-once migrations defining tables, indexes, seed rows, views, triggers, and (on PostgreSQL) functions. For role-specific agent instructions, a migration may also define `doc_instructions` (filtered by `who`, runtime 2).
+- **Web components (`*.js`)**: ES modules that may import `catboat/*` or other live app modules. Pages are web components too (`/` renders `<home-page>`, `/customer` renders `<customer-page>`).
+- **Styles (`*.css`)**, **agent instructions (`*.md`)** (read via `read_instructions`), and **compute needs (`*.needs.json`)**.
 
-It is written whole, in one write to `assemblies`, with what it does in words for the person who approves it. It is known by a
-number never given to another, and keeps the app's version it was written against. Only whoever wrote it writes it again, or
-takes it away.
+An assembly is written whole in one write to `assemblies`, along with a plain-language summary for the approver. It receives a unique ID and records the app `version` it was written against. Only its author may edit or delete it.
 
-Written again, it is the same assembly, its `draft` one more, written against the app as it is then. `code` is a JSON object,
-merged like any field: naming one file changes that one, and `null` drops a file from the assembly. A live `.js`, `.css`, `.md`
-or `.needs.json` file given as `""` is taken out of the app when the assembly is approved; `""` for a `*.sql` file is refused
-because SQL runs once and stays. The row says what the assembly adds, replaces, takes away and runs once, and which of its names
-have changed in the app since it was written.
+Editing an assembly increments its `draft` and updates its base `version` to the current app version. Its `code` field is a JSON object merged like any other field: setting a filename updates it, setting `null` drops it from the draft, and setting `""` marks a live `.js`, `.css`, `.md`, or `.needs.json` file for removal on approval (`""` is refused for `*.sql`, since SQL runs once and stays). The assembly's row summarizes what it adds, replaces, removes, and runs once, and flags any files that changed in the live app since the draft was written.
 
-`{ "revert": 1 }` is an assembly that puts back the live `.js`, `.css`, `.md` and `.needs.json` files from before the last
-approved, each name where it stood. It is approved as any is. What SQL migrations made stays, so one that had only SQL is
-refused.
+Writing `{ "revert": 1 }` creates an assembly that restores the live `.js`, `.css`, `.md`, and `.needs.json` files from before the previous approval (preserving file order), approved through the same gate. Because SQL migrations stay once run, reverting a SQL-only assembly is refused.
 
 ### 3. The trial
 
-Once an assembly is written, or its code changed, it is tried on a copy of the database, in a process of its own: made live as
-approving it would, then started again. No sign-in link or secret of the database's opens anything there. Until it has passed, it
-can't be approved. What it did is on its row: `tested` in words, and `fails`, which is `null` while it waits, `0` if it passed and
-`1` if it failed.
+Whenever an assembly is created or its code changes, it is tried in a separate process on an isolated copy of the database: applied as approval would, then started again. No live sign-in link or secret works inside a trial. An assembly cannot be approved until its trial passes (`fails = 0`; `null` while running, `1` on failure, with diagnostics in `tested`).
 
-It says the rows each table lost or gained, the tables that are new, and any of the `instructions` that are gone. It also says how
-each doc the assembly changes is asked (9), with what a write to each table costs, timed. None of these fails it. It fails on:
+The trial reports (informational, never failing on their own): table and row count diffs, removed instructions, and for each changed doc, its query plan and timed write costs per table.
 
-- a web component that doesn't read as a script, or that imports a file that isn't there, a name that file doesn't export, or in a
-  circle, unless it was so already;
-- SQL that reaches outside the database, ends its transaction, leaves a comment open, or drops/replaces a non-overridable
-  start-made catboat view, trigger or function (an approval refuses these too);
-- a row that points at one that isn't there;
-- a doc that says one thing twice, differently;
-- a change that takes `members` or `code` from the page, or an assembly that waits from `assemblies`.
+The trial fails on:
 
-It says no value read from a row: the words of a rule, and what SQLite quotes back, are said only where the SQL says them. It
-doesn't draw the page or try what each member may write, and says so.
+- a web component that fails to parse, imports a missing file or unexported symbol, or introduces a new import cycle;
+- SQL that reaches outside the database, breaks its transaction, leaves an unclosed comment, or drops/replaces a protected catboat view, trigger, or function (approval enforces the same guards);
+- broken foreign-key references;
+- a doc returning two conflicting things with the same kind and key;
+- a change that removes `members` or `code` from the page, or hides waiting drafts from `assemblies`;
+- a compute need that cannot be configured as declared.
+
+Trial output never leaks row values from the database; constraint or SQL error text is shown only where the SQL itself wrote it. A trial does not render the browser UI or test per-member write permissions, and states that clearly.
 
 ### 4. The frame
 
-A person who asks previews the page as it would be with the assembly. While the trial still runs, the preview waits for it, and if
-it failed, says why.
+A person may preview an assembly as the running app would look with it. If the trial is still running, the preview waits for it and reports any failure.
 
-- **The frame** is `<iframe sandbox="allow-scripts allow-forms">`, of no origin, under a strict Content Security Policy. Scripts
-  come only from `/_catboat/`, `/code/` and the import map; styles by `<link>`; pictures and media from `/file/` or `data:`; a worker
-  only from a Blob. It can make no request and submit no form elsewhere (`connect-src 'none'`, `form-action 'none'`). It is held in
-  a document whose `frame-src 'none'` lets it go nowhere: a draft that tries closes the preview.
-- **Its docs** come from a copy of the database for that page alone, with the assembly made live in it: the runtime loop, run on
-  the copy. Its websocket is relayed through the page that holds it. What is written there stays there. `members` is read and not
-  written, `assemblies` isn't in it, and undo starts empty.
-- **An agent may join it.** The preview shows its person a `trial` ID, which their own agent gives with each call at the MCP
-  endpoint. Neither may write `assemblies` or `members`, and the agent keeps no file there.
-- **It ends** when the frame or its page closes, the agent's link is removed (for the agent), the assembly is written again, or
-  another is approved. Written again while the frame is open, the preview starts anew.
+- **Sandbox:** `<iframe sandbox="allow-scripts allow-forms">` with an opaque origin and a strict Content Security Policy: scripts only from `/_catboat/`, `/code/`, and the import map; styles via `<link>`; media from `/file/` or `data:`; workers only from Blobs; `connect-src 'none'`, `form-action 'none'`, and `frame-src 'none'` (any navigation attempt closes the preview).
+- **Private copy:** Backed by a dedicated copy of the database with the assembly applied, running the normal runtime loop relayed over the host page's websocket. Writes stay in the copy. `members` is read-only, `assemblies` is absent, and undo starts empty.
+- **Agent in preview:** The preview displays a `trial` ID that the viewer's own agent can pass on MCP calls to read and write the same preview copy (still barred from writing `assemblies` or `members`, and from storing files).
+- **Lifecycle:** A preview ends when the frame or page closes, the viewer's/agent's link is revoked, the assembly is edited (which restarts the preview), or another assembly is approved.
 
-Once its docs are open and its modules have loaded, the frame says whether the page runs, or what failed: a doc refused and a page
-element never defined are failures too. If nothing failed, the database records that this person saw this `draft` on this
-`version`.
+Once all docs open and all modules load without error (a refused doc or an undefined page element counts as a failure), the database records that this person previewed this `draft` on this `version`.
 
 ### 5. The approval
 
-Only a person approves, never an agent. Which person is the app's to say, by a view of its own (`approvers`). They write
-`{ approve: { draft, version } }`, naming the draft they were shown and the app's version they were shown it on. It is refused:
+Only a person approves — never an agent. Who may approve is defined by the app's `approvers` view. Approval is a write `{ approve: { draft, version } }` naming the exact draft and app version the person reviewed. It is refused if:
 
-- if the assembly was written again since, or another approved since;
-- if its trial hasn't passed;
-- if the same write changes the assembly too;
-- if the assembly was edited (`draft > 1`), or the app has moved past the version it was written against, and this person hasn't
-  previewed that draft on the app as it is (4).
+- the assembly was edited since, or another assembly was approved since;
+- its trial has not passed;
+- the same write also modifies the assembly;
+- the assembly was edited (`draft > 1`) or the app has moved past the version it was written against, and this person has not previewed that `draft` on the current `version` (4).
 
-In one transaction its migrations run, each recorded in `catboat_forward`, its views and triggers are made again, and its web
-components, styles and needs become live, as the app's next version. If any of it fails, it is refused in words, and none of it is
-done.
+In a single transaction: the assembly's `*.sql` migrations run once in alphabetical order and are recorded in `catboat_forward`, catboat's own catalog views refresh, its `.js`, `.css`, `.md`, and `.needs.json` files become live, and the app's `version` increments. If any step fails, the entire transaction rolls back and returns a refusal in words.
 
 ### 6. The app, again
 
-Every open page has what is live now. Its styles change where they stand, and a new one comes after the rest. Web components that
-come after all those the page has loaded are loaded beside them. If one it has loaded was replaced, taken away or moved, the page
-loads again once, and runs none of the new ones first. An agent reads what the instructions say now. Every waiting assembly is
-tried again (3) on the app as it is.
+Every open page receives the new live state:
+
+- Styles update in place; newly added stylesheets append after existing ones.
+- Web components appended after all modules the page has loaded are imported live without reloading. If any already-loaded module was replaced, removed, or reordered, the page reloads once without running new modules first.
+- MCP agents see the updated instructions; each member sees updated compute needs and whether theirs are met; every waiting assembly is re-tried (3) against the new version.
 
 ## Beside the loops
 
-These take part in the loops at the phases named, and give no phase anything it doesn't already take.
+These capabilities plug into the loops at the phases noted without adding new inputs to any phase.
 
-- **Who and links** (`who`): a sign-in link, `link (token, who, agent)`, or a provider says who someone is (runtime 1, 7). Who may
-  read is what the query returns (runtime 2), who may write is what the triggers allow (runtime 8), and who may approve is the
-  app's own view (building 5). A person's link (`agent` 0) opens pages, and an agent's (`agent` 1) opens the MCP endpoint: neither
-  opens the other. An app's own guest link (`agent` 0) is carried in a guest page's address (runtime 7). An agent is told no
-  sign-in link, makes none, and invites no one. The tables, views and triggers of catboat's own begin `catboat_`, but for those an
-  app shares: `member`, `asks`, `member_links`, `link`, `members`, `approvers`, `auditors` and `trail`.
-- **The door** (`door`): the MCP endpoint. Over HTTP, an agent reads a doc's JSON (runtime 2, 3) and writes the same message to the
-  triggers (runtime 8). It is answered with each thing that changed, whole, as it has no page to put part of one on. It writes an
-  assembly (building 2), and never approves one (building 5).
-- **Files** (`files`): a file is named by its content, `file:<sha256>.<ext>`, in a doc's fields, in `catboat_file`, and at
-  `/file/<name>`. It is kept by someone the app lets in, and given to whoever has a doc that holds it, or to whoever asks where a
-  doc says it to `anyone` (runtime 2). An agent keeps and reads one by a pass that lasts a few minutes (`file_path`).
-- **The trail** (`trail`): where an app asks for it, a record of every write that changed the database, kept in the same transaction
-  (runtime 8), with who wrote it and through which agent, read as a doc by those the app's `auditors` view allows. Beside it, undo:
-  each member's last writes, stepped back through as writes to the same docs' triggers.
-- **Routes** (`routes`): a route names the doc the page opens (runtime 1).
-- **Apps and process** (`apps`, `process`): the examples, blank among them, the tests, the gate and deploying.
+- **Who and links** (`who`): A sign-in link (`link (token, who, agent)`) or identity provider determines `who` (runtime 1, 7). The query decides who may read (runtime 2), triggers decide who may write (runtime 8), and `approvers` decides who may approve (building 5). Person links (`agent = 0`) open pages; agent links (`agent = 1`) open the MCP endpoint — neither opens the other. Guest links (`agent = 0`) travel only in guest page URLs (runtime 7). Agents never see, create, or rotate sign-in links and never invite members. catboat's own internal objects are prefixed `catboat_`, except the shared app tables and views: `member`, `asks`, `member_links`, `link`, `members`, `approvers`, `auditors`, and `trail`.
+- **The door** (`door`): The stateless HTTP MCP endpoint (`/mcp/<token>`). An agent reads a doc's JSON (runtime 2–3), writes the same messages to triggers (runtime 8) — receiving each changed thing whole, since it has no DOM to patch — and drafts assemblies (building 2), but never approves one (building 5).
+- **Compute** (`compute`): The database never calls external networks or exposes per-user secrets — Compute is the per-member boundary where external APIs, schedules, and credentials enter the app as ordinary docs (`cells`, `cells/<id>`, `cells/*`, `credentials`). It provides reactive cells, pure formulas, host-scoped credentials, and server-side sources (`cron`, `bag`, `fetch`, `doc`, `post`). Assemblies may declare required cells, sources, or credentials in `*.needs.json` (building 2, 3, 6), which each member sets up or shares from another member.
+- **Files** (`files`): Content-addressed blobs named `file:<sha256>.<ext>` in doc fields, `catboat_file`, and `/file/<name>`. Uploaded by authenticated users and served to anyone who holds a doc referencing the file — or publicly when a doc exposes it to `anyone` (runtime 2). Agents upload and read files via short-lived passes (`file_path`).
+- **The trail** (`trail`): Optional audit log recording every database-changing write in the same transaction (runtime 8), capturing who wrote it and through which agent, readable as the `trail` doc by members allowed by `auditors`. Paired with per-member undo/redo, which replays inverse writes through the same doc triggers.
+- **Routes** (`routes`): Maps URL paths to the doc and `<*-page>` element a page opens (runtime 1).
+- **Apps and process** (`apps`, `process`): The example apps (Blank among them), the verification gate, deployment, and `todo.jsonl` (each open item names its `phase` from this specification and is held to it before being built).
+
+## Words
+
+> If we overlap browser terms or sql terms we need to be distinct so that we can understand what we are talking
+> about. First law of language - distinct!
+>
+> — Peter, 11 December 2026
+
+A word belonging to SQL, the browser, MCP, or Bun means here only what it means there. catboat's own words are distinct — except _sign-in link_ and _guest link_, which never mean HTML `<a>` or `<link>`.
+
+### Docs, writes & storage
+
+| Word              | Is                                                                                                                                     | Not                                   |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| doc               | what a page opens, named like `order/10248` (view prefix + id): a list of things as seen by one `who`                                  | the browser's `document`              |
+| thing             | one item in a doc: a `kind`, a `key`, and its `fields`                                                                                 |                                       |
+| kind              | what type of thing it is, and its custom element tag name                                                                              | a SQL or JS type                      |
+| key               | the identifier saying which one of its kind a thing is                                                                                 | HTML's `id`                           |
+| sort order        | where a thing stands in its doc: the query's optional sixth column, `sort`                                                             | SQL's `order by`                      |
+| fields            | a thing's data as JSON: strings, numbers, objects, a child thing, or a list of child things                                            | `<body>`; an HTTP body                |
+| top-level         | the things of a doc with no parent in that doc                                                                                         |                                       |
+| parent / children | a thing holding other things in its fields (nested), and the things it holds                                                           |                                       |
+| rev               | short fingerprint of a doc's state: sum of every thing's hash (`kind`, `key`, `sort`, `fields`)                                        |                                       |
+| the write         | an add, edit (`fields` or RFC 6902 `patch`), or remove (`null`) sent by a person or their agent                                        | `document.write()`                    |
+| the delta         | the minimal update bringing an open doc back in step with its query                                                                    | a generic diff                        |
+| refusal           | a validation or rule rejection in the app's own words (distinct from an unexpected `error`)                                            | an unexpected error                   |
+| database          | an app's SQLite file or PostgreSQL database (`catboat/postgres`)                                                                       | `catboat/files`'s blob `Store`        |
+| DocStore          | the storage interface (`catboat/store`): SQLite, SQLite snapshots in a bucket (`catboat/snapshot`), or PostgreSQL (`catboat/postgres`) | `database`; `catboat/files`'s `Store` |
+| migration         | SQL run once on a database and recorded by name: tables, indexes, seed rows, views, triggers, and (on PostgreSQL) functions            | catboat's own start-made views        |
+| the library       | catboat's own TypeScript and SQL                                                                                                       | an app's code                         |
+
+### Blank & assemblies
+
+| Word         | Is                                                                                                                                                                | Not                               |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| blank        | catboat with nothing of an app's own: members and an empty page where assemblies are written                                                                      |                                   |
+| assembly     | a unit of app growth from Blank: SQL migrations, web components, styles, agent instructions (`.md`), and compute needs (`.needs.json`), tried and approved as one | the delta; the browser's `change` |
+| code         | the live files (`.js`, `.css`, `.md`, `.needs.json`) and live database schema (`a-table`, `a-view`, `a-trigger`, `a-function`), exposed as the `code` doc         | the library                       |
+| plan         | the ordered list of live web components and current `version` (one thing in `code`) by which pages load modules                                                   | SQLite's query plan               |
+| draft        | an assembly's revision number, incremented on every edit                                                                                                          | the app's `version`               |
+| version      | the app's revision number, incremented on every approval (`0` on Blank)                                                                                           | an assembly's `draft`             |
+| approve      | what only a person does to make a passing assembly live                                                                                                           | accept                            |
+| instructions | an app's words for agents: each assembly's `*.md` file, plus optional `doc_instructions` for member-scoped words (read via `read_instructions`)                   |                                   |
+
+### Who, links & sessions
+
+| Word              | Is                                                                                                                                    | Not                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| who               | the user identity established by a sign-in link, guest link, or provider                                                              |                          |
+| anyone            | public `who` used only when a doc exposes a file to unauthenticated callers; reads files and nothing else                             | a member; a link's `who` |
+| members           | the people in the app (the `members` doc), managed by whoever the app allows                                                          |                          |
+| owner             | the first member, whose sign-in link is `ROOT_TOKEN`                                                                                  |                          |
+| sign-in link      | a link mapping `token -> (who, agent)` that authenticates a person (`agent = 0`) or agent (`agent = 1`)                               | `<a>`, `<link>`          |
+| token             | the secret carried by a sign-in link or guest link                                                                                    | a session cookie         |
+| secret            | the external key (`LINK_KEY`) encrypting tokens and credentials in the database                                                       | a `key`                  |
+| guest page        | a page (`<catboat-doc guest>`, `s.page(..., { guest: true })`) opened by a guest link (`?link=…`) with `referrer-policy: no-referrer` | a member's sign-in link  |
+| identity provider | what `AUTH` names: routes signing people in with an external account while catboat manages per-browser sessions                       |                          |
+| provider          | a custom session authenticator replacing person sign-in links with its own cookie and sign-in routes                                  |                          |
+| account           | an external `(issuer, subject)` identity bound to a member when they open their invitation link and sign in                           |                          |
+| MCP endpoint      | the HTTP endpoint (`/mcp/<token>`) where an agent reads docs, writes, and drafts assemblies                                           |                          |
+
+### Compute
+
+| Word       | Is                                                                                                                                                                  | Not                            |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| compute    | per-member reactive cells kept by the server and shareable between members, exposed as docs (`cells`, `cells/<id>`, `cells/*`, `credentials`)                       | a doc                          |
+| cell       | one named slot in a member's compute (`guests`; `{~/guests}` in a formula, `{/2/guests}` another's): a value or a formula over other cells                          | a thing; a table row or column |
+| formula    | a pure expression over named cells (`{~/guests} * 2`) with no access to clock, network, or host                                                                     | SQL; a web component           |
+| source     | a cell under `sources/` declaring server-side input into a target cell: `cron` (time), `bag` (history), `fetch` (HTTP GET), `doc` (doc rows), or `post` (HTTP POST) | an assembly's code             |
+| credential | a secret (API key or token) stored per member by name, sent only to its declared host, and never read back                                                          | `secret`; `token`              |
+| need       | a compute requirement declared by an assembly (`*.needs.json`): a cell (value, formula, or source) or a credential with its host                                    | a package dependency           |
+| type       | a cell's media type (`text/plain`, `text/markdown`, `application/json`, or `text/javascript` for view-only renderers) plus optional `shows=`                        |                                |
+| way        | how a cell renders (`shows=`): `text`, `number`, `money`, `markdown`, `tree`, or `line`, with reader parameters (e.g. `currency=EUR`)                               |                                |
+| card       | a cell displayed in the Compute panel or standalone (`<the-cell name="guests">`): front renders in its way; Edit flips to the back to modify it                     |                                |
+
+### Borrowed, in their owner's sense
+
+- **SQL's:** the query (the `select` inside a doc's `doc_` view), view, table, trigger, row, database.
+- **The browser's:** the page (in JavaScript, `document`), the DOM, element, attribute, web component, shadow root, part, stylesheet, input, event, frame, render.
+- **Bun's:** the websocket, message, subscribe, publish, topic.
+
+In prose, a query _returns_, the server _sends_ or _publishes_, and the database _stores_.

@@ -116,9 +116,11 @@ select a.who, 'menu', 'a-dish', d.id, json_object('name', d.name) from asks a jo
 - The doc `members` has an `a-member` for each: `name`, `me`, `colour` (1 to 6), `by` (who invited them), `agent` and
   `present` (1, or `null`). It has an `a-link` too for each of the reader's own agents: take the people by their kind, not
   every child of the doc. Each changes their own name at the top right, in the members' panel.
-- To say more of each member there, make your own `doc_members`, from the view `members`. Inviting and renaming still work:
-  `create view doc_members as select who, doc, kind, key, iif(kind = 'a-member', json_patch(fields, json_object('boats',
-(select count(*) from boat where by = key))), fields) fields from members;`
+- To say more of each member there, define your own `doc_members` over the view `members` — inviting and renaming still work.
+  In a first migration in code, `doc_members` isn't there yet; in Blank, default `doc_members` already exists, so inspect
+  `code`'s live `a-view` `doc_members` first (preserving any custom fields or rules already there) and drop it before
+  recreating:
+  `drop view if exists doc_members; create view doc_members as select who, doc, kind, key, iif(kind = 'a-member', json_patch(fields, json_object('boats', (select count(*) from boat where by = key))), fields) fields from members;`
 
 ## Dates and times
 

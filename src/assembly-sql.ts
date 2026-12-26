@@ -8,8 +8,7 @@ import { No, type Who } from "./catboat.ts";
 import { settle } from "./compute.ts";
 import { type Rows, rowsIn } from "./in-write.ts";
 import { guardAssemblyMigration, has } from "./migrations.ts";
-import { plain, seals } from "./seal.ts";
-import { statements, tokens } from "./sql.ts";
+import { folded, statements, tokens, unquote } from "./sql.ts";
 import { viewIn } from "./sqlite.ts";
 import { now, of, type Soon, type Step } from "./step.ts";
 
@@ -34,19 +33,32 @@ export function twice(rows: { kind: string; key: string | number; fields: string
   }
 }
 
+/** Whether a statement creates a temporary table, view, trigger, or index (`create temp …` or `create … temp.x`). */
+function makesTemp(head: string[]) {
+  if (head[0] !== "create") return false;
+  if (head[1] === "temp" || head[1] === "temporary") return true;
+  for (let i = 2; i < head.length; i++) {
+    const tok = head[i]!;
+    if (tok === "as" || tok === "on" || tok === "(" || tok === "using") break;
+    if (tok === "." && folded(unquote(head[i - 1]!)) === "temp") return true;
+  }
+  return false;
+}
+
 /** An assembly's SQL, read before it is run, just as it will be: refused whole where a statement is one of `BARRED`,
- * or a comment is left open, which would take in what is run after it. So is a parameter, as nothing gives this SQL
- * one: in the brackets of one (`$a(')`) SQLite reads a quote as a letter, and what follows, read here as a string,
- * is a statement there. */
+ * makes a temporary object, or leaves a comment open, which would take in what is run after it. So is a parameter, as
+ * nothing gives this SQL one: in the brackets of one (`$a(')`) SQLite reads a quote as a letter, and what follows, read
+ * here as a string, is a statement there. */
 export function own(code: string) {
   for (const { kind, value } of tokens(code))
     if (kind === "mark" && "$@:#".includes(value))
       throw new Error(`an assembly doesn't say \`${value}\` outside quotes: nothing gives its SQL a parameter`);
-  const word = statements(code)
-    .flatMap((s) => s.begins)
-    .find((w) => BARRED.includes(w));
+  const stmts = statements(code);
+  const word = stmts.flatMap((s) => s.begins).find((w) => BARRED.includes(w));
   if (word)
     throw new Error(`an assembly doesn't say \`${word}\`: its SQL is run on this store alone, all of it or none`);
+  if (stmts.some(({ head }) => makesTemp(head)))
+    throw new Error("an assembly makes nothing temporary: what it creates must stay in the store");
   return code;
 }
 
@@ -130,10 +142,12 @@ export function* runSteps(rows: Rows, assembly: Who, run: (file: File) => Soon<u
   const files = yield* of(
     rows<File>(
       `select name, code from catboat_assembly_code
-       where assembly = $1 and name like '%.sql' and code <> ''`,
+       where assembly = $1 and name like '%.sql'`,
       assembly,
     ),
   );
+  if (files.some(({ code }) => code === ""))
+    throw new No(`SQL runs once and isn't taken away with "": write a migration to change or drop what it made`);
   yield* of(rows(`drop view if exists docs`));
   for (const file of inOrder(files)) {
     yield* of(run(file));
@@ -212,7 +226,8 @@ export function forward(on: Database, assembly: Who, remake: () => void) {
         runSteps(rowsIn(on), assembly, ({ name, code }) => {
           try {
             const text = own(code);
-            if (statements(text).length) on.run(seals(on).sealed ? text : plain(text));
+            // Run as written (`encrypt`/`decrypt` stay in stored SQL so adding LINK_KEY later seals links cleanly)
+            if (statements(text).length) on.run(text);
           } catch (e) {
             throw new No(`${name}: ${fit(on, e)}`);
           }

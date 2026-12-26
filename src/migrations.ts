@@ -31,7 +31,7 @@ export const changedByAnother = (name: string) =>
 
 /** Default CatBoat views an assembly migration may take over by dropping and recreating; once taken over, a start
  * leaves them as migrated views. */
-const OVERRIDABLE = new Set(["view link", "view doc_members", "view approvers", "view auditors"]);
+export const OVERRIDABLE = new Set(["view link", "view doc_members", "view approvers", "view auditors"]);
 
 /** A view or a trigger, by its kind and name. */
 const keyOf = ({ type, name }: { type: string; name: string }) => `${type} ${name}`;
@@ -58,9 +58,9 @@ export function withoutViews(on: Database, work: () => void) {
 }
 
 /** Run an assembly's migration `work`, and refuse where it dropped or replaced a non-overridable start-made view or
- * trigger, or put a new trigger on one. Replacing an overridable default view (`link`, `doc_members`, `approvers`)
- * promotes it out of `STARTS` so future starts leave it alone. A trailing view held during `work` ensures no dropped
- * `rowid` is reused. */
+ * trigger, or put a new trigger on one. Replacing an overridable default view (`link`, `doc_members`, `approvers`,
+ * `auditors`) promotes it out of `STARTS` so future starts leave it alone. A trailing view held during `work` ensures
+ * no dropped `rowid` is reused. */
 export function guardAssemblyMigration(
   on: Database,
   work: () => void,

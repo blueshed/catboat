@@ -20,23 +20,13 @@ export type Pattern = {
 };
 
 const lists = await Bun.file(new URL("../../examples/lists/lists.migration.sql", import.meta.url)).text();
-/** A pattern's SQL as blank is given it: its assembly's (`examples/assemblies/<name>/`), so what is measured is what
- * is grown. */
-const grown = async (name: string): Promise<[string, string]> => [
-  await Bun.file(new URL(`../../examples/assemblies/${name}/${name}.migration.sql`, import.meta.url)).text(),
-  await Bun.file(new URL(`../../examples/assemblies/${name}/${name}.sql`, import.meta.url)).text(),
-];
+/** A pattern's SQL as blank is given it: its assembly's (`examples/assemblies/<name>/<name>.sql`), so what is measured is
+ * what is grown. */
+const grown = (name: string) =>
+  Bun.file(new URL(`../../examples/assemblies/${name}/${name}.sql`, import.meta.url)).text();
 const [CHAT, INBOX, POLL, BOARD, BOOKINGS, REMINDERS, SEARCH] = (await Promise.all(
   ["chat", "inbox", "poll", "board", "bookings", "reminders", "search"].map(grown),
-)) as [
-  [string, string],
-  [string, string],
-  [string, string],
-  [string, string],
-  [string, string],
-  [string, string],
-  [string, string],
-];
+)) as [string, string, string, string, string, string, string];
 
 /** Members 1 to `n`, each invited by the first. */
 function people(db: Database, n: number) {
@@ -128,8 +118,8 @@ const ownLists = (open: "all" | number): Pattern => ({
 const chat = (size: number | "all"): Pattern => ({
   name: size === "all" ? "chat, one room for everyone" : `chat, rooms of ${size}`,
   is: "a room's last 50 messages (a correlated limit), and how many are in it; post, and leave and come back",
-  tables: CHAT[0],
-  sql: CHAT[1],
+  tables: "",
+  sql: CHAT,
   seed(db, n) {
     people(db, n);
     const per = size === "all" ? n : size;
@@ -159,8 +149,8 @@ const chat = (size: number | "all"): Pattern => ({
 const inbox: Pattern = {
   name: "an inbox each",
   is: "notes to me, and how many are unread; send one to someone, read one",
-  tables: INBOX[0],
-  sql: INBOX[1],
+  tables: "",
+  sql: INBOX,
   seed(db, n) {
     people(db, n);
     const letter = db.query(`insert into letter (to_member, from_member, text) values (?, ?, ?)`);
@@ -190,8 +180,8 @@ const inbox: Pattern = {
 const poll: Pattern = {
   name: "a poll everyone sees",
   is: "a question and five choices, each with its count of votes (a sum by group), and mine; vote, change a vote",
-  tables: POLL[0],
-  sql: POLL[1],
+  tables: "",
+  sql: POLL,
   seed(db, n) {
     people(db, n);
     db.run(`insert into poll (id, question) values (1, 'which?')`);
@@ -210,8 +200,8 @@ const poll: Pattern = {
 const leaderboard: Pattern = {
   name: "a leaderboard everyone sees",
   is: "the top 50 by points (a window, rank()), and my own place; score a little, and into the top and out",
-  tables: BOARD[0],
-  sql: BOARD[1],
+  tables: "",
+  sql: BOARD,
   seed(db, n) {
     people(db, n);
     for (let p = 1; p <= n; p++) db.run(`insert into score values (?, ?)`, [p, (p * 7919) % 10000]);
@@ -236,8 +226,8 @@ const leaderboard: Pattern = {
 const bookings: Pattern = {
   name: "bookings, a space each open",
   is: "ten spaces of 200 bookings, each saying if it clashes with another (a row against its siblings); book, move one",
-  tables: BOOKINGS[0],
-  sql: BOOKINGS[1],
+  tables: "",
+  sql: BOOKINGS,
   seed(db, n) {
     people(db, n);
     const book = db.query(`insert into booking (space, by, starts, ends) values (?, ?, ?, ?)`);
@@ -284,8 +274,8 @@ const bookings: Pattern = {
 const reminders: Pattern = {
   name: "reminders, each their own",
   is: "my reminders, each saying if it is due (it reads the clock); add one, and take it away",
-  tables: REMINDERS[0],
-  sql: REMINDERS[1],
+  tables: "",
+  sql: REMINDERS,
   seed(db, n) {
     people(db, n);
     const add = db.query(`insert into reminder (member, due, text) values (?, ?, ?)`);
@@ -355,8 +345,8 @@ end;`,
 const search: Pattern = {
   name: "search, each their own words",
   is: "notes everyone reads, found by SQLite's full-text index (FTS5) for the words each person last asked; ask again, add a note",
-  tables: SEARCH[0],
-  sql: SEARCH[1],
+  tables: "",
+  sql: SEARCH,
   seed(db, n) {
     people(db, n);
     const words = ["kyoto", "osaka", "train", "temple", "noodle", "garden", "market", "river"];

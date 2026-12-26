@@ -133,7 +133,9 @@ export async function postgresApp(
   if (mcp) {
     const filePaths = filesOpt ? postgresFilePaths(store) : undefined;
     const told = briefing(mcp === true && grown ? postgresAssemblies.told : mcp, compute);
-    Object.assign(s.routes, { "/mcp/:token": makeMcp(s, told, filePaths, filesOpt?.store, grown?.preview) });
+    Object.assign(s.routes, {
+      "/mcp/:token": makeMcp(s, told, filePaths, filesOpt?.store, grown?.preview, compute),
+    });
   }
   if (grown) Object.assign(s.routes, grown.serve(s, store, remake, compute));
   const door = agent && (await store.mutate((tx) => agentDoorPg(tx, secret, agent)));
