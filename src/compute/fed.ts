@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 
 import { MAX_VALUE } from "../credentials.ts";
 import type { Json } from "../shinko/formula.ts";
-import type { By } from "../sources.ts";
+import type { By } from "../sources/kept.ts";
 import { fedBy, parsed, rowOf } from "./cells.ts";
 import { settle } from "./settle.ts";
 

@@ -3,7 +3,8 @@ import type { Database } from "bun:sqlite";
 
 import { credentials, NET, type Net } from "../credentials.ts";
 import { FencedError } from "../snapshot/fenced.ts";
-import { sources, TIMERS, type Timers } from "../sources.ts";
+import { sources } from "../sources.ts";
+import { TIMERS, type Timers } from "../sources/timers.ts";
 import { checksOn } from "./checks.ts";
 import { commitsOn } from "./commits.ts";
 import { depths } from "./depths.ts";

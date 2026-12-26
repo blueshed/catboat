@@ -79,7 +79,7 @@ export function computeTables(db: Database) {
     -- when each source last set the cell it feeds
     create table if not exists catboat_source_set (member integer not null, source text not null, at text not null,
       primary key (member, source)) without rowid;
-    -- each post source's last post (LastPost, src/sources.ts), kept though the source is changed or taken away, so neither
+    -- each post source's last post (LastPost, src/sources/kept.ts), kept though the source is changed or taken away, so neither
     -- sends it again
     create table if not exists catboat_post (member integer not null, source text not null, asks text not null, why text,
       primary key (member, source)) without rowid;
