@@ -5,6 +5,7 @@ import aLink from "./a-link.ts" with { type: "bytes" };
 import aMember from "./a-member.ts" with { type: "bytes" };
 import aWrite from "./a-write.ts" with { type: "bytes" };
 import anAssembly from "./an-assembly.ts" with { type: "bytes" };
+import assemblySays from "./assembly-says.ts" with { type: "bytes" };
 import attrs from "./attrs.ts" with { type: "bytes" };
 import catboatDoc from "./catboat-doc.ts" with { type: "bytes" };
 import code from "./code.ts" with { type: "bytes" };
@@ -12,6 +13,7 @@ import edits from "./edits.ts" with { type: "bytes" };
 import frame from "./frame.ts" with { type: "bytes" };
 import panel from "./panel.ts" with { type: "bytes" };
 import patch from "./patch.ts" with { type: "bytes" };
+import previewPage from "./preview-page.ts" with { type: "bytes" };
 import { PUBLIC_MODULES, SHELL_MODULES } from "./public-modules.ts";
 import publicModules from "./public-modules.ts" with { type: "bytes" };
 import qr from "./qr.ts" with { type: "bytes" };
@@ -40,6 +42,8 @@ export const BROWSER_SOURCES: Record<string, string> = {
   "/a-member.ts": utf8.decode(aMember),
   "/a-write.ts": utf8.decode(aWrite),
   "/an-assembly.ts": utf8.decode(anAssembly),
+  "/assembly-says.ts": utf8.decode(assemblySays),
+  "/preview-page.ts": utf8.decode(previewPage),
   "/public-modules.ts": utf8.decode(publicModules),
   "/attrs.ts": utf8.decode(attrs),
   "/catboat-doc.ts": utf8.decode(catboatDoc),
