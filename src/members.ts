@@ -7,9 +7,9 @@ import type { Database } from "bun:sqlite";
 import rules from "./members.rules.sql" with { type: "text" };
 import views from "./members.sql" with { type: "text" };
 import tables from "./members.tables.sql" with { type: "text" };
-import { dropViews, has, inOne, making, migrations } from "./migrations.ts";
+import { dropViews, has, inOne, making, migrated, migrations } from "./migrations.ts";
 import { checkLink, plain, SEALED_BUT_NO_KEY, sealedWithAnother, seals } from "./seal.ts";
-import { quote } from "./sql.ts";
+import { quote, tokens } from "./sql.ts";
 
 export type Options = {
   /** What links are encrypted with, if they are (`LINK_KEY`): as `catboat(db, secret)` is told. */
@@ -194,14 +194,27 @@ function numbered(db: Database) {
   const { sql } = db
     .query<{ sql: string }, []>(`select sql from sqlite_master where type = 'table' and name = 'member'`)
     .get()!;
-  if (/\binteger primary key autoincrement\b/i.test(sql)) return;
+  // scan SQL tokens so comments and string defaults like `default 'integer primary key autoincrement'` are ignored
+  const all = [...tokens(sql)];
+  const pk = all.findIndex(
+    (t, i) =>
+      t.kind === "word" &&
+      t.value === "integer" &&
+      all[i + 1]?.kind === "word" &&
+      all[i + 1]!.value === "primary" &&
+      all[i + 2]?.kind === "word" &&
+      all[i + 2]!.value === "key",
+  );
+  if (pk < 0 || (all[pk + 3]?.kind === "word" && all[pk + 3]!.value === "autoincrement")) return;
+  const kept = migrated(db);
   dropViews(db);
   const indexes = db
     .query<{ sql: string }, []>(
       `select sql from sqlite_master where type = 'index' and tbl_name = 'member' and sql is not null`,
     )
     .all();
-  const its = sql.slice(sql.indexOf("(")).replace(/\binteger primary key\b/i, "$& autoincrement");
+  const at = all[pk + 2]!.to;
+  const its = `${sql.slice(sql.indexOf("("), at)} autoincrement${sql.slice(at)}`;
   // those it is given, and not those it works out from them
   const columns = db
     .query<{ name: string }, []>(`select name from pragma_table_info('member')`)
@@ -216,6 +229,7 @@ function numbered(db: Database) {
     `update sqlite_sequence set seq = (select max(seq) from sqlite_sequence where name in ('member', 'catboat_link'))
      where name = 'member'`,
   );
+  for (const { sql: def } of kept) db.run(def);
 }
 
 /** Who asks, and for which member: a member for themself, an agent for the member whose link it has. An agent sees and

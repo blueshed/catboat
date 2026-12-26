@@ -72,6 +72,27 @@ What changed, and may need something of you:
 
 ### Each change
 
+- **Posts, cells, needs and migrations hardened** (623 to 626; reviews 124 to 128; 627 and 628 are open from review 128 findings 632 and 633):
+  - **A formula reading an answer never yet had carries its source's trouble** (626; review 128, 629; `sourceTrouble`,
+    `src/compute.ts`, `src/compute.sql`, `src/compute.pg.tables.sql`): a post in flight or a source that fails on its first try
+    surfaces its trouble to formulas reading that path or one meeting it, and clears it when the source moves, changes kind or
+    goes. On PostgreSQL, an entry with `\u0000` or a lone surrogate still edits, deletes and lets its member leave (128, 627).
+  - **An in-flight post checks its credential inside the write transactions** (`src/sources.ts`): the credential stamp is
+    captured when recording the post and verified when committing the answer.
+  - **A source card asks its editor whether an entry round-trips** (reviews 125 and 128, 630 and 631; `src/the-cell.ts`):
+    its front still shows the source and Run button, an untouched Save keeps the original JSON so an in-flight post isn't let
+    go, and an entry the form would alter opens as JSON.
+  - **An agent member is shown no needs, and Preview sets up only an assembly's required needs** (623, review 127;
+    `src/needs.sql`, `src/needs.pg.sql`, `src/needs.ts`).
+  - **Assembly migrations are guarded against replacing any start-made view, trigger or function, or adding a trigger to a
+    start-made view, by catalog identity** (reviews 126 and 128, 628; `src/migrations.ts`, `src/assembly-sql.ts`,
+    `src/postgres-made.ts`, `src/postgres-assembly-sql.ts`), and PostgreSQL trials preserve disabled, `always` and `replica`
+    trigger modes.
+  - **`numbered()` scans SQL tokens** rather than a regex when upgrading `member` to `autoincrement`, and preserves any
+    migrated views (`src/members.ts`).
+  - **`viewsLeft` and `tokens` handle multi-view `drop view`, `alter view ... rename to`, PostgreSQL dollar-quoted strings
+    and quoted identifier casing** (625; `src/sql.ts`, `src/postgres-sql.ts`).
+  - **`postgresApp()` asks its sign-in provider for its routes once** (624; `src/postgres.ts`, `src/sign-in.ts`).
 - **What a migration made is left alone** (reviews 121, 123, 124 and 126; `src/migrations.ts`, `src/postgres-made.ts`). A start
   dropped every view and trigger and made them again. It drops and makes catboat's own now, and those in assemblies' `.sql`. Their
   names are one row of `catboat_forward`.
@@ -143,7 +164,6 @@ What changed, and may need something of you:
   - **An app's SQL given as a function reads `asks` as it is called** (126, finding 8).
   - A number given and taken away before links kept their numbers (0.3.16), or put in by hand above any link's, can't be known, and
     may be given once more (126, finding 1).
-  - What isn't changed is 623 to 626.
 - **The longest PostgreSQL test is four** (`tests/core/postgres-assemblies.test.ts`), as beside others it took longer than the five
   seconds a test has.
 

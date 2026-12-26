@@ -7,38 +7,60 @@ import { changedByAnother, STARTS } from "./migrations.ts";
 import { qi } from "./postgres-sql.ts";
 
 /** A view, a trigger or a function that stands in a schema: no other has its `key`, and `sql` makes it in whichever schema is
- * asked. */
-type Standing = { key: string; type: "view" | "trigger" | "function"; name: string; on: string | null; sql: string };
+ * asked. `oid` and `rev` (a view's `_RETURN` rule transaction id) identify whether a migration replaced it. */
+type Standing = {
+  key: string;
+  type: "view" | "trigger" | "function";
+  name: string;
+  on: string | null;
+  oid: number;
+  rev: string | null;
+  sql: string;
+};
 
-/** What stands in `schema`. Catboat's own triggers aren't an app's to make, and one that is disabled does nothing. */
+const TRIGGER_MODE: Record<string, string> = { D: "disable", A: "enable always", R: "enable replica" };
+
+/** What stands in `schema`. Catboat's own triggers aren't an app's to make. Non-default trigger firing modes (`D`, `A`, `R`)
+ * are kept with the trigger's definition so a copy preserves them. */
 async function standing(tx: TransactionSQL, schema: string) {
   const all = (await tx`
     with here as (select oid from pg_namespace where nspname = ${schema})
-    select 'view' as type, c.relname as name, null as on, '' as args, c.oid, format('create view %I%s as %s', c.relname,
-      ' with (' || array_to_string(c.reloptions, ', ') || ')', pg_get_viewdef(c.oid)) as sql
+    select 'view' as type, c.relname as name, null as on, '' as args, c.oid::int as oid,
+      (select r.xmin::text from pg_rewrite r where r.ev_class = c.oid and r.rulename = '_RETURN') as rev,
+      null::text as enabled,
+      format('create view %I%s as %s', c.relname,
+        ' with (' || array_to_string(c.reloptions, ', ') || ')', pg_get_viewdef(c.oid)) as sql
     from pg_class c join here on here.oid = c.relnamespace where c.relkind = 'v'
     union all
-    select 'trigger', t.tgname, c.relname, '', t.oid, pg_get_triggerdef(t.oid, true)
+    select 'trigger', t.tgname, c.relname, '', t.oid::int, t.xmin::text, t.tgenabled::text, pg_get_triggerdef(t.oid, true)
     from pg_trigger t join pg_class c on c.oid = t.tgrelid join here on here.oid = c.relnamespace
-    where not t.tgisinternal and t.tgname !~ '^catboat_' and t.tgenabled <> 'D'
+    where not t.tgisinternal and t.tgname !~ '^catboat_'
     union all
-    select 'function', p.proname, null, format('(%s)', pg_get_function_identity_arguments(p.oid)), p.oid, pg_get_functiondef(p.oid)
+    select 'function', p.proname, null, format('(%s)', pg_get_function_identity_arguments(p.oid)), p.oid::int, p.xmin::text, null,
+      pg_get_functiondef(p.oid)
     from pg_proc p join here on here.oid = p.pronamespace where p.prokind <> 'a'
     order by oid
-  `) as (Omit<Standing, "key"> & { args: string })[];
+  `) as (Omit<Standing, "key"> & { args: string; enabled: string | null })[];
   // a function alone is said with its schema, and with a search path where it was made with one (`from current`)
-  return all.map(({ type, name, on, args, sql }): Standing => ({
-    key: `${type} ${name}${on ? ` on ${on}` : args}`,
-    type,
-    name,
-    on,
-    sql:
-      type === "function"
-        ? sql
-            .replace(/^(create or replace \w+ )(?:"(?:[^"]|"")+"|[^".]+)\./i, "$1")
-            .replace(`\n SET search_path TO '${schema}'\n`, "\n SET search_path FROM CURRENT\n")
-        : sql,
-  }));
+  return all.map(({ type, name, on, args, oid, rev, enabled, sql }): Standing => {
+    const mode = type === "trigger" && enabled ? TRIGGER_MODE[enabled] : undefined;
+    return {
+      key: `${type} ${name}${on ? ` on ${on}` : args}`,
+      type,
+      name,
+      on,
+      oid,
+      rev,
+      sql:
+        type === "function"
+          ? sql
+              .replace(/^(create or replace \w+ )(?:"(?:[^"]|"")+"|[^".]+)\./i, "$1")
+              .replace(`\n SET search_path TO '${schema}'\n`, "\n SET search_path FROM CURRENT\n")
+          : mode
+            ? `${sql}; alter table ${qi(on!)} ${mode} trigger ${qi(name)}`
+            : sql,
+    };
+  });
 }
 
 /** What stands in `schema`, as what the last start made (`remade`) and what migrations did (`migrated`). A start before 0.5.0
@@ -67,6 +89,28 @@ export async function viewsPg(tx: TransactionSQL) {
     name: string;
   }[];
   return new Set(all.map(({ name }) => name));
+}
+
+/** Run an assembly's migration `work` on PostgreSQL, and refuse where it replaced a view, trigger or function that a start
+ * makes, or put a new trigger on a start-made view. A table rename touches neither a view's `oid` nor its `_RETURN` rule's
+ * `xmin`. */
+export async function guardAssemblyMigrationPg(
+  tx: TransactionSQL,
+  schema: string,
+  work: () => Promise<unknown>,
+  refuse: (name: string, kind: string, onView?: string) => Error,
+) {
+  const { remade = [] } = await told(tx, schema);
+  const was = new Map(remade.map((it) => [it.key, { oid: it.oid, rev: it.rev }]));
+  await work();
+  for (const it of await standing(tx, schema)) {
+    const had = was.get(it.key);
+    if (had) {
+      if (it.oid !== had.oid || it.rev !== had.rev) throw refuse(it.name, it.type);
+    } else if (it.type === "trigger" && it.on && was.has(`view ${it.on}`)) {
+      throw refuse(it.name, it.type, it.on);
+    }
+  }
 }
 
 /** Drop the views and triggers that the last start made. A function stays, as a table may be made with one: it is replaced. */

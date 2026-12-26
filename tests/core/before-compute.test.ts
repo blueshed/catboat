@@ -68,7 +68,7 @@ test("a café as 0.4.5 left it starts with what it held, asked as it was, and no
 test("a number 0.4.5 gave a member who has gone is given to nobody after it, by an invitation or a migration", async () => {
   const file = restored("numbers");
   const old = new Database(file);
-  old.run(`alter table member add column nick default 'autoincrement';
+  old.run(`alter table member add column nick default 'integer primary key autoincrement';
     alter table member add column short as (substr(name, 1, 1)); create index member_nick on member (nick);
     delete from catboat_link where id > 1; delete from member where id = 2`);
   const links = old.query<{ seq: number }, []>(`select seq from sqlite_sequence where name = 'catboat_link'`).get()!
@@ -85,11 +85,20 @@ test("a number 0.4.5 gave a member who has gone is given to nobody after it, by 
   const { s } = app(db, { ...cara, dan: "insert into member (name, inviter) values ('Dan', 1)" }, { root: "foo" });
   s.write(1, { doc: "members", kind: "a-member", fields: { name: "Eve" } });
   expect(names()).toEqual([
-    [links + 2, "Dan", "autoincrement", "D"],
-    [links + 3, "Eve", "autoincrement", "E"],
+    [links + 2, "Dan", "integer primary key autoincrement", "D"],
+    [links + 3, "Eve", "integer primary key autoincrement", "E"],
   ]);
   sound(db);
   db.close();
+
+  // a store without `asks` whose `member` lacks `autoincrement` keeps its migrated view across the rebuild
+  const kept = database(":memory:");
+  kept.run(`create table member (id integer primary key, name text not null, inviter integer, said text not null default '{}', agent integer not null default 0);
+    insert into member (id, name) values (1, 'Root');
+    create view member_kept as select id, name from member`);
+  app(kept, "", { root: "foo" });
+  expect(kept.query(`select id, name from member_kept`).all()).toEqual([{ id: 1, name: "Root" }]);
+  kept.close();
 });
 
 test("a café first made now holds of catboat's own what 0.4.5's does, so 0.4.5 opens it", async () => {

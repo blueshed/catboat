@@ -75,14 +75,15 @@ select a.who, 'needs', 'a-need', n.key,
       where n.what <> 'credential' and coalesce(json_extract(n.need, '$.shared'), '[]') = '[]' and c.path = n.cell
         and c.member <> a.member and exists (select 1 from json_each(c.shared) s where s.value in ('*', a.member))))),
   printf('%s %d %s', n.file, case n.what when 'cell' then 1 when 'source' then 2 else 3 end, n.key)
-from asks a join named n
+from asks a join member am on am.id = a.member and not am.agent join named n
 where a.who not glob 'compute/*'
 union all
 select who, 'needs', 'a-need', key, json_object('what', what, 'need', json(need), 'file', file, 'left', json('true'),
     'optional', json('false'), 'met', json('true'), 'differs', json('false'), 'unshared', json('false'), 'shared', json('[]')),
   '~ ' || key
 from (select a.who, n.*, row_number() over (partition by a.who, n.key order by n.version desc) nth
-  from asks a join once n join catboat_cell c on c.member = a.member and c.path = n.key
+  from asks a join member am on am.id = a.member and not am.agent join once n
+    join catboat_cell c on c.member = a.member and c.path = n.key
   where a.who not glob 'compute/*' and case
     when json_extract(n.need, '$.formula') is not null then c.formula is json_extract(n.need, '$.formula')
     when n.what = 'source' then c.value is json(json_extract(n.need, '$.json'))

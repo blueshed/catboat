@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
 
 import type { Migrations } from "./members.ts";
 import { untold } from "./seal.ts";
-import { quote } from "./sql.ts";
+import { folded, quote } from "./sql.ts";
 
 /** Whether the store has a table (or a view), or that column of it. */
 export const has = (db: Database, table: string, column?: string) =>
@@ -32,13 +32,42 @@ export const changedByAnother = (name: string) =>
 /** A view or a trigger, by its kind and name. */
 const keyOf = ({ type, name }: { type: string; name: string }) => `${type} ${name}`;
 
-/** The views and triggers in `main`. */
+/** The views and triggers in `main`, with each row's schema identity (`rowid`) and its target table/view (`tbl_name`). */
 const standing = (on: Database) =>
   on
-    .query<{ type: string; name: string; sql: string }, []>(
-      `select type, name, sql from main.sqlite_master where type in ('view', 'trigger')`,
+    .query<{ rowid: number; type: string; name: string; tbl_name: string; sql: string }, []>(
+      `select rowid, type, name, tbl_name, sql from main.sqlite_master where type in ('view', 'trigger')`,
     )
     .all();
+
+/** What a migration made that stands in `main`. */
+export const migrated = (on: Database) => told(on).migrated ?? [];
+
+/** Run an assembly's migration `work`, and refuse where it replaced a view or trigger that a start makes (which the next
+ * remake would drop or overwrite) or put a new trigger on a start-made view. A table rename that SQLite rewrites a standing
+ * view for keeps its `rowid`; a trailing view held during `work` ensures no dropped `rowid` is reused. */
+export function guardAssemblyMigration(
+  on: Database,
+  work: () => void,
+  refuse: (name: string, kind: string, onView?: string) => Error,
+) {
+  const { remade = [] } = told(on);
+  const was = new Map(remade.map((it) => [folded(keyOf(it)), it.rowid]));
+  on.run(`create view catboat_last as select 1`);
+  try {
+    work();
+  } finally {
+    on.run(`drop view if exists catboat_last`);
+  }
+  for (const it of standing(on)) {
+    const rowid = was.get(folded(keyOf(it)));
+    if (rowid !== undefined) {
+      if (it.rowid !== rowid) throw refuse(it.name, it.type);
+    } else if (it.type === "trigger" && was.has(folded(`view ${it.tbl_name}`))) {
+      throw refuse(it.name, it.type, it.tbl_name);
+    }
+  }
+}
 
 /** Drop views and triggers: all there are, before strict table renames, or some. */
 export function dropViews(on: Database, some: { type: string; name: string }[] = standing(on)) {

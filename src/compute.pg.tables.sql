@@ -139,6 +139,13 @@ begin
   -- when a source last set its cell, what it is still to keep and what it said of the cell it feeds are its entry's:
   -- changed, or taken away, none of them is what it says now
   if tg_op <> 'INSERT' and old.path like 'sources/%' and (tg_op = 'DELETE' or old.value is distinct from new.value) then
+    begin
+      if old.value is json object and (old.value::jsonb ->> 'into') like '~/%' then
+        insert into catboat_cell_dirty (member, path) values (old.member, substr(old.value::jsonb ->> 'into', 3))
+          on conflict do nothing;
+      end if;
+    exception when data_exception then null;
+    end;
     delete from catboat_source_set where member = old.member and 'sources/' || source = old.path;
     delete from catboat_bag_due where member = old.member and 'sources/' || source = old.path;
     update catboat_cell set trouble = null

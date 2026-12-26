@@ -5,10 +5,10 @@ import type { SQL, TransactionSQL } from "bun";
 import { checkGuards, liveSql, madeAtStarts, runSteps, twice } from "./assembly-sql.ts";
 import { No } from "./catboat.ts";
 import { settlePg } from "./postgres-compute.ts";
-import { viewsPg } from "./postgres-made.ts";
+import { guardAssemblyMigrationPg } from "./postgres-made.ts";
 import type { PostgresRemake } from "./postgres-members.ts";
 import { ownPg, PG_SQL, qi, rowsPg } from "./postgres-sql.ts";
-import { remade, viewsLeft } from "./sql.ts";
+import { remade } from "./sql.ts";
 import { soon } from "./step.ts";
 import { viewOf } from "./store.ts";
 
@@ -94,11 +94,13 @@ export async function forwardPg(tx: TransactionSQL, assembly: number, { remake, 
     tx.unsafe(code).catch((e: unknown) => {
       throw new StepError(name, e);
     });
-  const steps = await soon(runSteps(rowsPg(tx), assembly, run));
+  await guardAssemblyMigrationPg(
+    tx,
+    copy ?? remake.schema,
+    () => soon(runSteps(rowsPg(tx), assembly, run)),
+    (name, kind, onView) => new No(madeAtStarts(name, kind, onView)),
+  );
   await remake(tx, copy);
-  const stand = await viewsPg(tx);
-  const gone = [...viewsLeft(steps, PG_SQL)].find((view) => !stand.has(view));
-  if (gone) throw new No(madeAtStarts(gone));
   await soon(checkGuards(rowsPg(tx), "1"));
   if (compute) await settlePg(tx, secret);
 }

@@ -43,7 +43,7 @@ export function sessionLimits({ days, hours = 8, idleMinutes = days == null ? 30
 }
 
 /** A sign-in's routes: refused where there is none to begin at. */
-export function begins(routes: ReturnType<SignIn["routes"]>) {
+function begins(routes: ReturnType<SignIn["routes"]>) {
   if (typeof routes?.["/sign-in"] === "function") return routes;
   throw new Error("A sign-in begins at /sign-in, and this one has no such route");
 }
@@ -58,13 +58,13 @@ export function sessions(store: DocStore, signIn: SignIn, opts: SessionOptions =
 }
 
 /** The provider for a sign-in, its sessions kept in the store. One with no `/sign-in` is refused, and nothing is changed. */
-export function signedInBy({ auth }: DocStore, signIn: SignIn, opts: SessionOptions = {}): Provider {
+export function signedInBy(store: Pick<DocStore, "auth">, signIn: SignIn, opts: SessionOptions = {}): Provider {
   const { maxAgeMs, idleMs } = sessionLimits(opts);
   /** How far behind a session's last use may be: a page that writes often doesn't write its session as often. */
   const touchGrainMs = idleMs ? Math.min(MINUTE, idleMs / 2) : MINUTE;
   /** A session made, and last used, no later than these has ended. */
   const ended = (now: number) => [now - maxAgeMs, idleMs ? now - idleMs : -1] as const;
-  const active = (session: string, tx?: unknown) => auth.findSession(hash(session), ...ended(Date.now()), tx);
+  const active = (session: string, tx?: unknown) => store.auth.findSession(hash(session), ...ended(Date.now()), tx);
   const set = (req: BunRequest, name: string, value: string, ms: number) =>
     req.cookies.set(name, value, {
       httpOnly: true,
@@ -81,15 +81,15 @@ export function signedInBy({ auth }: DocStore, signIn: SignIn, opts: SessionOpti
     if (![issuer, subject].every((s) => typeof s === "string" && s.trim()))
       return new Response("The sign-in named no account.", { status: 403 });
     const who =
-      (await auth.findAccount(issuer, subject)) ??
-      (await auth.bindInvite(req.cookies.get("invited") ?? "", issuer, subject));
+      (await store.auth.findAccount(issuer, subject)) ??
+      (await store.auth.bindInvite(req.cookies.get("invited") ?? "", issuer, subject));
     if (who == null)
       return new Response("Nobody has invited this account: open your invitation, then sign in.", { status: 403 });
     const session = randomBytes(32).toString("base64url");
     const sid = randomBytes(8).toString("hex");
     const now = Date.now();
     // this browser's last one ends as this one begins
-    await auth.createSession(hash(session), sid, who, now, ...ended(now), hash(req.cookies.get("session") ?? ""));
+    await store.auth.createSession(hash(session), sid, who, now, ...ended(now), hash(req.cookies.get("session") ?? ""));
     req.cookies.delete({ name: "invited", path: "/" });
     set(req, "session", session, maxAgeMs);
     return new Response(null, { status: 302, headers: { location: "/" } });
@@ -106,14 +106,14 @@ export function signedInBy({ auth }: DocStore, signIn: SignIn, opts: SessionOpti
     whoAsync: async (session, tx) => (await active(session, tx))?.member ?? null,
     touch(session) {
       const now = Date.now();
-      return auth.touchSession(hash(session), now, now - touchGrainMs);
+      return store.auth.touchSession(hash(session), now, now - touchGrainMs);
     },
-    out: (session) => auth.deleteSession(hash(session)),
+    out: (session) => store.auth.deleteSession(hash(session)),
     routes: {
       ...routes,
       /** `/in/<link>`: a member's invitation, kept by this browser for an hour while they sign in. */
       async "/in/:link"(req: BunRequest) {
-        if (!(await auth.checkInvite(req.params.link!)))
+        if (!(await store.auth.checkInvite(req.params.link!)))
           return new Response("That link opens nothing.", { status: 401 });
         set(req, "invited", req.params.link!, HOUR);
         return new Response(null, { status: 302, headers: { location: "/sign-in", "referrer-policy": "no-referrer" } });

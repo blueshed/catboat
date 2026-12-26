@@ -1668,3 +1668,106 @@ test("a fenced store's compute stops as it next writes or fetches, idle or not: 
   expect(waiting.size).toBe(0);
   expect(cells(s, 1).f).toBeUndefined();
 });
+
+test("a formula reading an answer never yet had carries its source's trouble, and clears it when the source moves or goes", async () => {
+  const { timers } = ticking();
+  const answers: ((r: Response) => void)[] = [];
+  const net: Net = {
+    lookup: async () => [{ address: "93.184.216.34", family: 4 }],
+    fetch: () => new Promise((ok) => answers.push(ok)),
+  };
+  const { s } = start(database(":memory:"), { timers, net });
+  const troubleOf = (key: string) =>
+    (s.read(1, "cells").find((c) => c.key === key)?.fields as { trouble?: string | null } | undefined)?.trouble ?? null;
+  s.write(1, {
+    doc: "credentials",
+    kind: "a-credential",
+    fields: { name: "k", host: "a.example", header: "X-Key", value: "test-not-a-real-key", posts: true },
+  });
+  add(s, 1, { name: "ask", json: '"hi"' });
+  add(s, 1, { name: "f", formula: '{~/answer} ?? "ok"' });
+  add(s, 1, { name: "f_sub", formula: '{~/answer/text} ?? "ok"' });
+  add(s, 1, { name: "f_up", formula: '{~/parent} ?? "ok"' });
+  // healthy source that hasn't failed or posted yet adds no trouble; duplicate source is ignored
+  add(s, 1, {
+    name: "sources/a-bad",
+    json: JSON.stringify({ kind: "fetch", url: "not-a-url", every: 60_000, into: "~/answer" }),
+  });
+  add(s, 1, {
+    name: "sources/b-bag",
+    json: JSON.stringify({ kind: "bag", from: "~/missing", into: "~/answer", keep: 2 }),
+  });
+  add(s, 1, {
+    name: "sources/c-dup",
+    json: JSON.stringify({ kind: "bag", from: "~/missing", into: "~/answer", keep: 3 }),
+  });
+  expect([cells(s, 1).f, troubleOf("f")]).toEqual(["ok", null]);
+  edit(s, 1, "sources/b-bag", null);
+  edit(s, 1, "sources/c-dup", null);
+  // post in flight before `answer` exists surfaces pending trouble on `f` and on a child-path reader `f_sub`
+  const post = { kind: "post", url: "https://a.example/ask", from: "~/ask", into: "~/answer", credential: "k" };
+  add(s, 1, { name: "sources/p", json: JSON.stringify(post) });
+  await until(() => answers.length === 1, "posted");
+  expect([cells(s, 1).f, troubleOf("f"), troubleOf("f_sub")]).toEqual([
+    "ok",
+    "sources/p: asked, and not answered yet",
+    "sources/p: asked, and not answered yet",
+  ]);
+  // a source failing on a child path surfaces trouble to a formula reading the parent path too
+  add(s, 1, {
+    name: "sources/q",
+    json: JSON.stringify({
+      kind: "post",
+      url: "https://a.example/q",
+      from: "~/ask",
+      into: "~/parent/child",
+      credential: "k",
+    }),
+  });
+  await until(() => answers.length === 2, "posted q");
+  expect(troubleOf("f_up")).toBe("sources/q: asked, and not answered yet");
+  edit(s, 1, "sources/q", null);
+  // changing a post to a cron while its post row still exists doesn't report pending post trouble on the cron's cell
+  add(s, 1, { name: "f_when", formula: '{~/when} ?? "wait"' });
+  edit(s, 1, "sources/p", { json: JSON.stringify({ kind: "cron", at: "0 9 1 1 *", into: "~/when" }) });
+  expect(troubleOf("f_when")).toBeNull();
+  // let the earlier in-flight requests finish so `sources/p` can send again once restored
+  answers[0]!(new Response('"late"', { status: 200 }));
+  answers[1]!(new Response('"late"', { status: 200 }));
+  // restoring the post and failing on first try surfaces the source's error on `f` and `f_sub`
+  edit(s, 1, "sources/p", { json: JSON.stringify(post) });
+  edit(s, 1, "ask", { json: '"hi2"' });
+  await until(() => answers.length === 3, "posted again");
+  answers[2]!(new Response("bad", { status: 500 }));
+  await until(() => troubleOf("f")?.includes("500"), "failed");
+  expect([troubleOf("f"), troubleOf("f_sub")]).toEqual([
+    "sources/p: a.example answered 500",
+    "sources/p: a.example answered 500",
+  ]);
+  // moving the source to another `into` clears `f`'s trouble
+  edit(s, 1, "sources/p", { json: JSON.stringify({ ...post, into: "~/other" }) });
+  expect(troubleOf("f")).toBeNull();
+  // moving it back, asking a new question so it posts again, failing, then deleting the source clears `f`'s trouble too
+  edit(s, 1, "sources/p", { json: JSON.stringify(post) });
+  edit(s, 1, "ask", { json: '"hi3"' });
+  await until(() => answers.length === 4, "posted third time");
+  answers[3]!(new Response("bad", { status: 502 }));
+  await until(() => troubleOf("f")?.includes("502"), "failed again");
+  edit(s, 1, "sources/p", null);
+  expect(troubleOf("f")).toBeNull();
+  // a source with \u0000 or a lone surrogate can still be edited, removed, and its member taken away
+  add(s, 2, {
+    name: "sources/odd",
+    json: '{"kind":"fetch","url":"https://a.example/\\u0000","every":60000,"into":"~/x"}',
+  });
+  edit(s, 2, "sources/odd", {
+    json: '{"kind":"fetch","url":"https://a.example/\\ud800","every":60000,"into":"~/x"}',
+  });
+  edit(s, 2, "sources/odd", null);
+  add(s, 2, {
+    name: "sources/odd",
+    json: '{"kind":"fetch","url":"https://a.example/\\u0000","every":60000,"into":"~/x"}',
+  });
+  s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
+  expect(s.read(1, "members").some((m) => m.key === 2)).toBe(false);
+});

@@ -246,7 +246,7 @@ type Run = {
 };
 
 /** What a post whose answer never came is told, as it is of one its server stopped before it had. */
-const UNANSWERED = "its answer never came: it may have been charged for. Run it to ask again";
+export const UNANSWERED = "its answer never came: it may have been charged for. Run it to ask again";
 const LET_GO = "it was changed before its answer came, so that was let go. Run it to ask again";
 const FEEDS = `it feeds itself, round about, ${DEEPEST} times`;
 /** How a post ended: what it was answered, or why it wasn't. */
@@ -401,12 +401,11 @@ export function sources(cells: Cells, timers: Timers, { web, mayNot, holds, doc,
     try {
       const ask = await cells.commit((on) => record(on, id, source, said, depth, again));
       if (ask) {
-        const held = holds(credential);
         const ending = await web(url, credential, { body: ask.body, ...(headers && { headers }) }).then(
           (value): End => ({ value }),
           (e: Error): End => ({ why: e.message }),
         );
-        await cells.commit((on) => end(on, id, said, holds(credential) === held ? ending : { why: LET_GO }, depth));
+        await cells.commit((on) => end(on, id, said, ask.held, ending, depth));
       }
     } catch (e) {
       return say(id, (e as Error).message, source.into);
@@ -432,21 +431,22 @@ export function sources(cells: Cells, timers: Timers, { web, mayNot, holds, doc,
     on.posted(id, { asks: ask.asks, why: why ?? UNANSWERED });
     if (!why) on.counted(credential, { day, posts: posts + 1 });
     on.say(id, why, into, !why);
-    return why ? undefined : ask;
+    return why ? undefined : { ...ask, held: holds(credential) };
   }
 
   /** Whether source `id` may run still, and its entry says what it `said`. */
   const saysStill = (on: Kept, id: string, said: string) =>
     entries(on).some((e) => e.id === id && e.said === said && e.why === undefined);
 
-  /** Keep how a post ended, and what it was answered, where its entry says still what it `said`. */
-  function end(on: Commit, id: string, said: string, ending: End, depth: number) {
+  /** Keep how a post ended, and what it was answered, where its entry says still what it `said` and its credential is still
+   * what it was. */
+  function end(on: Commit, id: string, said: string, held: string, ending: End, depth: number) {
     const last = on.post(id);
     // it has none where its member is gone
     if (!last) return;
     let why = "why" in ending ? ending.why : undefined;
     const source = saysStill(on, id, said) ? (JSON.parse(said) as Post) : undefined;
-    if (!source) why = LET_GO;
+    if (!source || holds(source.credential) !== held) why = LET_GO;
     else if ("value" in ending)
       try {
         on.set(...setting(id, said, source.into, ending.value, depth));
@@ -567,7 +567,7 @@ export function sources(cells: Cells, timers: Timers, { web, mayNot, holds, doc,
       } catch (e) {
         // whatever a member's cells hold, the rest run, and the server starts. It isn't tried again till it is changed:
         // tried at each commit, it would say so in another
-        running.set(id, { said, stop: () => {} });
+        running.set(id, { said, stop: unkept });
         say(id, (e as Error).message, one.source.into);
       }
     }

@@ -292,14 +292,16 @@ export function workedOut(code: Map<string, string>) {
   return { fails: [...fails, ...after], unsaid };
 }
 
-/** What a Preview sets up for the member looking at it, as they would in Needs, so the page is seen working: each cell and
- * source its assembly's needs files (`code`) say, whichever other says it too, unmet and not optional, by its key in the
- * member's `needs` doc (`things`). */
+/** What a Preview sets up for the member looking at it, as they would in Needs, so the page is seen working: each required
+ * cell and source its assembly's needs files (`code`) say, whichever other says it too, that is still unmet, by its key
+ * in the member's `needs` doc (`things`). */
 export function toSetUp(things: { key?: unknown; fields?: unknown }[], code: string[]) {
-  const its = new Set<unknown>(code.flatMap((text) => Object.keys(needed(text).cells)));
+  const its = new Set<unknown>(
+    code.flatMap((text) => Object.entries(needed(text).cells).flatMap(([k, n]) => (n.optional ? [] : [k]))),
+  );
   return things.flatMap(({ key, fields }) => {
-    const { met, optional } = fields as Record<string, unknown>;
-    return met || optional || !its.has(key) ? [] : [key as string];
+    const { met } = fields as Record<string, unknown>;
+    return met || !its.has(key) ? [] : [key as string];
   });
 }
 

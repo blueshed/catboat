@@ -13,6 +13,7 @@
 import type { CatboatDoc } from "./catboat-doc.ts";
 import { type Edits, shownAs } from "./edits.ts";
 import { openIn, PANEL_CSS, partOf, say } from "./panel.ts";
+import { deepEqual } from "./patch.ts";
 import { series } from "./series.ts";
 import "./shows.ts";
 import type { Shows, Way } from "./shows.ts";
@@ -450,6 +451,8 @@ export abstract class Cards extends HTMLElement {
 
   /** The cell the back is on, as it was turned over, or as it was before it went: none, for a new one. */
   #changing?: Cell;
+  /** What `edit-source` read back when opened on a source cell: if Save reads the same, the entry stays as it was written. */
+  #sourceWas?: string;
   /** What was last written for a type that isn't a source, kept while a source's fields are shown in its place. */
   #draft = "";
 
@@ -475,6 +478,7 @@ export abstract class Cards extends HTMLElement {
     $("remove-this").hidden = !cell;
     const name = $<HTMLInputElement>("name");
     this.#changing = cell;
+    this.#sourceWas = undefined;
     name.readOnly = cell != null || named !== "";
     name.value = named;
     const as = cell ? asOf(cell) : isSource(named) ? "source" : undefined;
@@ -485,6 +489,15 @@ export abstract class Cards extends HTMLElement {
       name.value = cell.name;
       this.#choose(as!, wayOf(cell));
       this.#writer().value = as === "formula" ? cell.formula : cell.value;
+      if (as === "source") {
+        // ask the editor itself whether it can represent the entry without changing it; if not, edit as JSON
+        const round = this.#writer().value;
+        if (deepEqual(round, cell.value)) this.#sourceWas = JSON.stringify(round);
+        else {
+          this.#choose("json", wayOf(cell));
+          this.#writer().value = cell.value;
+        }
+      }
       $<HTMLInputElement>("currency").value = kept(cell.type).options.currency ?? "";
       $<HTMLInputElement>("everyone").checked = cell.shared.includes("*");
     } else this.#choose(as ?? "text");
@@ -610,7 +623,11 @@ export abstract class Cards extends HTMLElement {
       );
     }
     try {
-      const written = this.#writer().value;
+      const read = this.#writer().value;
+      const written =
+        as === "source" && was && this.#sourceWas !== undefined && JSON.stringify(read) === this.#sourceWas
+          ? was.value
+          : read;
       const value = as === "formula" ? { formula: written } : { formula: null, json: JSON.stringify(written) };
       const no = was
         ? await doc.write("a-cell", name, { ...value, type, shared }, this)

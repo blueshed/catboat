@@ -1636,6 +1636,37 @@ test("an assembly's `.sql` holds views and triggers alone, since it is run at ev
   expect(() => remade('create view "unclosed as select 1')).toThrow('a quoted token `"` is never closed');
   expect(() => remade("create view `unclosed as select 1")).toThrow("a quoted token ``` is never closed");
   expect(() => remade("create view [unclosed as select 1")).toThrow("an identifier `[` is never closed by `]`");
+
+  // viewsLeft follows multi-view drops, renames, dollar-quoted strings, and dialect identifier casing
+  const { past, tokens, viewsLeft } = await import("../../src/sql.ts");
+  const dollarSkip = (sql: string, i: number) => {
+    if (sql[i] === "$") {
+      const m = /^\$(?:[A-Za-z_]\w*)?\$/.exec(sql.slice(i));
+      if (m) {
+        const end = sql.indexOf(m[0], i + m[0].length);
+        return end < 0 ? sql.length : end + m[0].length;
+      }
+    }
+    return past(sql, i);
+  };
+  const pgLike = { skip: dollarSkip, bodies: false, remade: ["view", "function", "trigger"], foldQuoted: false };
+  expect([
+    ...viewsLeft(
+      [
+        `create view a as select 1; create view "Keep" as select 1; create view c as select 1;
+         drop view if exists public.a, c cascade; alter view "Keep" rename to "Kept";`,
+      ],
+      pgLike,
+    ),
+  ]).toEqual(["Kept"]);
+  expect([...viewsLeft([`create view a as select 1; create view b as select 2; drop view a, b restrict;`])]).toEqual(
+    [],
+  );
+  expect(
+    [...tokens(`select $$a''b$$, $tag$don't''stop$tag$`, dollarSkip)]
+      .filter((t) => t.kind === "string")
+      .map((t) => t.value),
+  ).toEqual(["a''b", "don't''stop"]);
 });
 
 test("an app is its migrations: each is run once, what it made stays, and a change is another", async () => {

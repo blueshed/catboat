@@ -79,9 +79,11 @@ export function* tokens(sql: string, skip = past): Generator<Token> {
     const c = sql[i]!;
     to = skip(sql, i);
     if (to > i) {
-      if (c === "'" || c === "$")
-        yield { kind: "string", value: sql.slice(i + 1, to - 1).replaceAll("''", "'"), from: i, to };
-      else if (c !== "-" && c !== "/") yield { kind: "name", value: unquote(sql.slice(i, to)), from: i, to };
+      if (c === "'") yield { kind: "string", value: sql.slice(i + 1, to - 1).replaceAll("''", "'"), from: i, to };
+      else if (c === "$") {
+        const tag = sql.indexOf("$", i + 1) + 1 - i;
+        yield { kind: "string", value: sql.slice(i + tag, to - tag), from: i, to };
+      } else if (c !== "-" && c !== "/") yield { kind: "name", value: unquote(sql.slice(i, to)), from: i, to };
       continue;
     }
     to = i + 1;
@@ -124,10 +126,10 @@ export function* columns(sql: string, at: number): Generator<Token[]> {
 type Statement = { head: string[]; begins: string[]; text: string };
 
 /** Which database's SQL is read: where a quoted word or a comment in it ends (`skip`); whether a trigger has a body of
- * statements (`bodies`); what a start makes again of it (`remade`); and the schema those are in, where it has a name
- * (`home`). */
-export type Dialect = { skip: typeof past; bodies: boolean; remade: string[]; home?: string };
-const SQLITE: Dialect = { skip: past, bodies: true, remade: ["view", "trigger"], home: "main" };
+ * statements (`bodies`); what a start makes again of it (`remade`); the schema those are in, where it has a name
+ * (`home`); and whether quoted identifiers fold case (`foldQuoted`: SQLite does, PostgreSQL doesn't). */
+export type Dialect = { skip: typeof past; bodies: boolean; remade: string[]; home?: string; foldQuoted?: boolean };
+const SQLITE: Dialect = { skip: past, bodies: true, remade: ["view", "trigger"], home: "main", foldQuoted: true };
 
 /** Split SQL into its statements, a trigger with its body as one (the `end` that closes it begins none). A quote,
  * bracket or `/*` comment left open is refused: SQLite reads it to the end, with whatever is put after it. */
@@ -169,24 +171,60 @@ export function statements(sql: string, { skip, bodies } = SQLITE): Statement[] 
   return out;
 }
 
+/** Normalize an identifier token as its dialect does: unquoted words are folded, quoted names only where `foldQuoted`. */
+const ident = (word: string, foldQuoted = true) => {
+  const quoted = word[0] === '"' || word[0] === "`" || word[0] === "[";
+  const raw = unquote(word);
+  return !quoted || foldQuoted ? folded(raw) : raw;
+};
+
 /** What a `create`, a `drop` or an `alter` that begins so (`head`) names, past `or replace` and `if exists`: its kind, and
  * its name, in the schema it is said to be in. PostgreSQL's constraint trigger and recursive view are a trigger and a view. */
-function named(head: string[]): { kind: string; name: string; schema?: string } {
+function named(head: string[], foldQuoted = true): { kind: string; name: string; schema?: string } {
   const at = head[1] === "or" ? 3 : 1;
   const [kind = "", ...rest] = head.slice(["constraint", "recursive"].includes(head[at]!) ? at + 1 : at);
   const said = rest[0] === "if" ? rest.slice(rest.indexOf("exists") + 1) : rest;
-  const [first = "", dot, second = ""] = said.map((word) => folded(unquote(word)));
+  const [first = "", dot, second = ""] = said.map((word) => ident(word, foldQuoted));
   return dot === "." ? { kind, schema: first, name: second } : { kind, name: first };
 }
 
-/** The views that some SQL leaves made, by their names in lower case: each it makes, but one it then drops. */
+/** The views that some SQL leaves made, as its dialect names them: each it makes or renames to, but one it drops or renames
+ * away. Handles multi-view `drop view a, b` and `alter view a rename to b`. */
 export function viewsLeft(sql: string[], dialect = SQLITE) {
+  const foldQuoted = dialect.foldQuoted ?? true;
   const left = new Set<string>();
-  for (const { head } of sql.flatMap((text) => statements(text, dialect))) {
-    const { kind, name } = named(head);
+  for (const { head, text } of sql.flatMap((part) => statements(part, dialect))) {
+    const { kind, name } = named(head, foldQuoted);
     if (kind !== "view") continue;
     if (head[0] === "create") left.add(name);
-    if (head[0] === "drop") left.delete(name);
+    else if (head[0] === "drop") {
+      // walk the full statement past `drop view [if exists]` so comma-separated views are all dropped
+      const all = [...tokens(text, dialect.skip)];
+      let i = all.findIndex((t) => t.kind === "word" && t.value === "view") + 1;
+      if (all[i]?.kind === "word" && all[i]!.value === "if") i += 2;
+      while (i < all.length) {
+        const cur = all[i]!;
+        if (cur.kind === "word" && (cur.value === "cascade" || cur.value === "restrict")) break;
+        if (cur.kind === "mark" && (cur.value === "," || cur.value === ";")) {
+          i++;
+          continue;
+        }
+        const raw = (t: Token) => (t.kind === "name" && !foldQuoted ? t.value : folded(t.value));
+        if (all[i + 1]?.kind === "mark" && all[i + 1]!.value === "." && all[i + 2]) {
+          left.delete(raw(all[i + 2]!));
+          i += 3;
+        } else {
+          left.delete(raw(cur));
+          i++;
+        }
+      }
+    } else if (head[0] === "alter") {
+      const to = head.indexOf("rename");
+      if (to > 0 && head[to + 1] === "to" && head[to + 2]) {
+        left.delete(name);
+        left.add(ident(head[to + 2]!, foldQuoted));
+      }
+    }
   }
   return left;
 }

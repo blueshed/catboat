@@ -143,6 +143,10 @@ end;
 create trigger catboat_cell_gone after delete on catboat_cell begin
   insert into catboat_cell_dirty (member, path) select old.member, old.path
     where not exists (select 1 from catboat_cell_dirty where member = old.member and path = old.path);
+  -- formulas reading the cell a failing source fed need to clear their trouble even when that cell never existed
+  insert into catboat_cell_dirty (member, path) select old.member, substr(old.value ->> 'into', 3)
+    where old.path glob 'sources/*' and old.value ->> 'into' glob '~/*'
+      and not exists (select 1 from catboat_cell_dirty where member = old.member and path = substr(old.value ->> 'into', 3));
   delete from catboat_source_set where member = old.member and 'sources/' || source = old.path;
   update catboat_cell set trouble = null where old.path glob 'sources/*' and member = old.member and formula is null
     and substr(trouble, 1, length(old.path) + 2) = old.path || ': ';
@@ -152,6 +156,9 @@ end;
 -- away (above), they are forgotten, and it fetches anew.
 create trigger catboat_source_said after update of value on catboat_cell
 when old.path glob 'sources/*' and old.value is not new.value begin
+  insert into catboat_cell_dirty (member, path) select old.member, substr(old.value ->> 'into', 3)
+    where old.value ->> 'into' glob '~/*'
+      and not exists (select 1 from catboat_cell_dirty where member = old.member and path = substr(old.value ->> 'into', 3));
   delete from catboat_source_set where member = old.member and 'sources/' || source = old.path;
   update catboat_cell set trouble = null where member = old.member and formula is null
     and substr(trouble, 1, length(old.path) + 2) = old.path || ': ';

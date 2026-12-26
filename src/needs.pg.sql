@@ -63,14 +63,15 @@ select a.who, 'needs'::text, 'a-need'::text, n.key,
       where n.what <> 'credential' and coalesce(n.need -> 'shared', '[]'::jsonb) = '[]'::jsonb and c.path = n.cell
         and c.member <> a.member and (c.shared @> '"*"'::jsonb or c.shared @> to_jsonb(a.member))), '[]'::jsonb)),
   n.file || ' ' || case n.what when 'cell' then 1 when 'source' then 2 else 3 end || ' ' || n.key
-from asks a cross join named n
+from asks a join member am on am.id = a.member and am.agent = 0 cross join named n
 where a.who not like 'compute/%'
 union all
 select who, 'needs', 'a-need', key, jsonb_build_object('what', what, 'need', need, 'file', file, 'left', true,
     'optional', false, 'met', true, 'differs', false, 'unshared', false, 'shared', '[]'::jsonb),
   '~ ' || key
 from (select a.who, n.*, row_number() over (partition by a.who, n.key order by n.version desc) as nth
-  from asks a cross join once n join catboat_cell c on c.member = a.member and c.path = n.key
+  from asks a join member am on am.id = a.member and am.agent = 0 cross join once n
+    join catboat_cell c on c.member = a.member and c.path = n.key
   where a.who not like 'compute/%' and case
     when n.need ->> 'formula' is not null then c.formula is not distinct from n.need ->> 'formula'
     when n.what = 'source' then catboat_same_json(c.value, n.need -> 'json')

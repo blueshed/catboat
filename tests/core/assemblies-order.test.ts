@@ -272,7 +272,36 @@ test("an assembly changes a migration's doc by a migration of its own, and not b
     "loud is a view that is made at every start, so it goes in a file that is run then (*.sql), not in a migration";
   const rule = "create trigger hush instead of insert on loud begin select 1; end;";
   expect((await tried({ "loud.sql": "", "a.migration.sql": `drop view loud; ${loud}` })).tested).toEndWith(own);
-  expect((await tried({ "a.migration.sql": rule })).tested).toContain("hush was made by a migration");
+  expect((await tried({ "a.migration.sql": rule })).tested).toEndWith(
+    "hush is on loud, which is made at every start, so it goes in a file that is run then (*.sql), not in a migration",
+  );
+  // replacing `doc_members` (whose rowid would otherwise be reused) or a start-made trigger is refused too
+  const replaceMembers = `drop view doc_members;
+    create view doc_members (who, doc, kind, key, fields) as select who, doc, kind, key, json_set(fields, '$.hi', 1) from members;`;
+  const replaceTrigger = `drop trigger catboat_invite;
+    create trigger catboat_invite instead of insert on doc_members begin select raise(abort, 'shut'); end;`;
+  expect((await tried({ "m.migration.sql": replaceMembers })).tested).toEndWith(
+    "doc_members is a view that is made at every start, so it goes in a file that is run then (*.sql), not in a migration",
+  );
+  expect((await tried({ "t.migration.sql": replaceTrigger })).tested).toEndWith(
+    "catboat_invite is a trigger that is made at every start, so it goes in a file that is run then (*.sql), not in a migration",
+  );
+  // approval runs the same migration guard in-process too (defense-in-depth if an assembly were pre-stamped)
+  for (const [key, expected] of [
+    [(await tried({ "loud.sql": "", "a.migration.sql": `drop view loud; ${loud}` })).key, own],
+    [
+      (await tried({ "a.migration.sql": rule })).key,
+      "hush is on loud, which is made at every start, so it goes in a file that is run then (*.sql), not in a migration",
+    ],
+    [
+      (await tried({ "t.migration.sql": replaceTrigger })).key,
+      "catboat_invite is a trigger that is made at every start, so it goes in a file that is run then (*.sql), not in a migration",
+    ],
+  ] as const) {
+    db.run(`update catboat_assembly set tested = 'It runs', fails = 0 where id = ?`, [key]);
+    const row = s.read(1, "assemblies").find((a) => a.key === key)!.fields as { draft: number; version: number };
+    expect(no(() => s.write(1, edit(key, approve(row.draft, row.version))))).toBe(expected);
+  }
   // a table renamed is renamed in the migration's doc, whatever the assemblies' SQL says beside it
   expect(await approved({ "loud.sql": "", "a.migration.sql": "alter table item rename to thing" })).toEqual([
     ["milk"],

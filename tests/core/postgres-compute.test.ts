@@ -1126,3 +1126,46 @@ pgTest("a server whose turn at the sources has passed sets nothing, and asks not
   await Bun.sleep(50);
   expect(answers).toHaveLength(1);
 });
+
+pgTest(
+  "on PostgreSQL, a formula reading an answer never yet had clears its trouble when its source moves or goes",
+  async () => {
+    const { timers } = ticking();
+    const { a } = await two(() => ({
+      timers,
+      net: { lookup: at, fetch: () => Promise.resolve(new Response("bad", { status: 500 })) },
+    }));
+    const troubleOf = async (key: string) =>
+      ((await a.s.readAsync(1, "cells")).find((c) => c.key === key)?.fields as { trouble?: string | null } | undefined)
+        ?.trouble ?? null;
+    await a.add(1, { name: "f", formula: '{~/rate} ?? "ok"' });
+    const rate = { kind: "fetch", url: "https://q.example/", every: 60_000, into: "~/rate" };
+    await a.add(1, { name: "sources/rate", json: JSON.stringify(rate) });
+    await until(async () => (await troubleOf("f"))?.includes("500"), "failed");
+    await a.s.writeAsync(1, {
+      doc: "cells",
+      kind: "a-cell",
+      key: "sources/rate",
+      fields: { json: JSON.stringify({ ...rate, into: "~/other" }) },
+    });
+    await until(async () => (await troubleOf("f")) === null, "cleared");
+    // a source with \u0000 or a lone surrogate can still be edited, removed, and its member taken away on PostgreSQL
+    await a.add(2, {
+      name: "sources/odd",
+      json: '{"kind":"fetch","url":"https://q.example/\\u0000","every":60000,"into":"~/x"}',
+    });
+    await a.s.writeAsync(2, {
+      doc: "cells",
+      kind: "a-cell",
+      key: "sources/odd",
+      fields: { json: '{"kind":"fetch","url":"https://q.example/\\ud800","every":60000,"into":"~/x"}' },
+    });
+    await a.s.writeAsync(2, { doc: "cells", kind: "a-cell", key: "sources/odd", fields: null });
+    await a.add(2, {
+      name: "sources/odd",
+      json: '{"kind":"fetch","url":"https://q.example/\\u0000","every":60000,"into":"~/x"}',
+    });
+    await a.s.writeAsync(1, { doc: "members", kind: "a-member", key: 2, fields: null });
+    expect((await a.s.readAsync(1, "members")).some((m) => m.key === 2)).toBe(false);
+  },
+);

@@ -20,7 +20,8 @@ import {
 } from "./postgres-extras.ts";
 import { agentDoorPg, postgresMembers, type PostgresMembersOptions } from "./postgres-members.ts";
 import { openPostgresDocStore } from "./postgres-store.ts";
-import { begins, sessionLimits, type SessionOptions, signedInBy, type SignIn } from "./sign-in.ts";
+import { sessionLimits, type SessionOptions, signedInBy, type SignIn } from "./sign-in.ts";
+import type { DocStore } from "./store.ts";
 import type { TrailOptions } from "./trail.ts";
 import type { UndoOptions } from "./undo.ts";
 
@@ -75,8 +76,19 @@ export async function postgresApp(
     publicFiles,
   }: PostgresAppOptions,
 ) {
-  // a sign-in that can't be is refused before anything in the store is changed
-  if (signIn) begins(signIn.routes(() => new Response()));
+  // validate and build sign-in routes once before anything in the store is changed
+  const storeAuth: { auth?: DocStore["auth"] } = {};
+  const provider =
+    signIn &&
+    signedInBy(
+      {
+        get auth() {
+          return storeAuth.auth!;
+        },
+      },
+      signIn,
+      session,
+    );
   const [every, migrations] = typeof appSql === "object" ? ["", appSql] : [appSql, {}];
   const grown = grows
     ? postgresAssemblies(sql, every, { ...(grows === true ? {} : grows), schema, secret })
@@ -105,7 +117,7 @@ export async function postgresApp(
     accounts: !!signIn,
   });
   const store = await openPostgresDocStore(sql, { schema, secret, channel, instance, heartbeatMs });
-  const provider = signIn && signedInBy(store, signIn, session);
+  storeAuth.auth = store.auth;
   if (signIn) {
     const { maxAgeMs, idleMs } = sessionLimits(session);
     await store.auth.markAccounts(Date.now(), maxAgeMs, idleMs);

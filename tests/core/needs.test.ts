@@ -8,7 +8,7 @@ import { assemblies } from "catboat/assemblies";
 import { members } from "catboat/members";
 
 import { MAX_VALUE } from "../../src/credentials.ts";
-import { heldNeeds, needed, workedOut } from "../../src/needs.ts";
+import { heldNeeds, needed, toSetUp, workedOut } from "../../src/needs.ts";
 import { approve, assembly, edit, makeAssemblyStore } from "./assemblies-harness.ts";
 
 const WEATHER = { kind: "fetch", url: "https://api.example.com/wind", every: 600_000, into: "~/harbour/weather" };
@@ -364,4 +364,28 @@ test("a source's need may say an example of what it brings, and no other's may",
   expect(why({ cells: { "sources/b": { json: bag, example: "x".repeat(MAX_VALUE) } } })).toBe(
     "sources/b: a value is at most 5 MiB, as JSON",
   );
+});
+
+test("an agent member is shown no needs, and Preview sets up only what its assembly requires", async () => {
+  const { s, last, settled } = makeAssemblyStore("", true);
+  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bot", agent: 1 } });
+  const bot = s.read(1, "members").find((m) => (m.fields as { name: string }).name === "Bot")!.key as number;
+  s.write(1, assembly({ "a.needs.json": JSON.stringify({ cells: { x: { json: 1, optional: true } } }) }));
+  await settled();
+  let row = last();
+  s.write(1, edit(row.key, approve(row.draft, row.version)));
+  expect(s.read(1, "needs").map((t) => t.key)).toEqual(["x"]);
+  expect(s.read(bot, "needs")).toEqual([]);
+  // Preview of an optional need skips it even if another file requires the same cell
+  const things = [{ key: "x", fields: { met: false, optional: false } }];
+  expect(toSetUp(things, [JSON.stringify({ cells: { x: { json: 1, optional: true } } })])).toEqual([]);
+  expect(toSetUp(things, [JSON.stringify({ cells: { x: { json: 1 } } })])).toEqual(["x"]);
+  // taking the need away leaves a `left` row for a member who kept it, and still nothing for an agent member
+  s.write(1, { doc: "needs", kind: "a-need", key: "x", fields: { use: "mine" } });
+  s.write(1, assembly({ "a.needs.json": "" }));
+  await settled();
+  row = last();
+  s.write(1, edit(row.key, approve(row.draft, row.version)));
+  expect(s.read(1, "needs").map((t) => [t.key, (t.fields as { left?: boolean }).left])).toEqual([["x", true]]);
+  expect(s.read(bot, "needs")).toEqual([]);
 });

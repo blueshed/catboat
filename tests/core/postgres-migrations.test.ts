@@ -181,7 +181,33 @@ pgTest(
         "doc_loud is a view that is made at every start, so it goes in a file that is run then (*.sql), not in a migration",
       );
       const rule = "create trigger hush instead of insert on doc_loud for each row execute function add_note();";
-      expect(await tried({ "hush.migration.sql": rule })).toContain("hush was made by a migration");
+      expect(await tried({ "hush.migration.sql": rule })).toEndWith(
+        "hush is on doc_loud, which is made at every start, so it goes in a file that is run then (*.sql), not in a migration",
+      );
+      // replacing a start-made trigger or function in a migration is refused too
+      expect(
+        await tried({
+          "loud.sql": `${view("loud", "'text', t.text", "shouted")}
+            create or replace function loud_fn() returns trigger language plpgsql as $$ begin return new; end $$;
+            create trigger loud_tr instead of insert on doc_loud for each row execute function loud_fn();`,
+        }),
+      ).toStartWith("It runs on a copy");
+      expect(
+        await tried({
+          "fn.migration.sql":
+            "create or replace function loud_fn() returns trigger language plpgsql as $$ begin return null; end $$;",
+        }),
+      ).toEndWith(
+        "loud_fn is a function that is made at every start, so it goes in a file that is run then (*.sql), not in a migration",
+      );
+      expect(
+        await tried({
+          "tr.migration.sql":
+            "drop trigger loud_tr on doc_loud; create trigger loud_tr instead of insert on doc_loud for each row execute function add_note();",
+        }),
+      ).toEndWith(
+        "loud_tr is a trigger that is made at every start, so it goes in a file that is run then (*.sql), not in a migration",
+      );
       const change = `drop view doc_notes cascade; ${view("notes", "'text', 'a ' || t.text")}`;
       expect(await tried({ "notes.migration.sql": change })).toStartWith("It runs on a copy");
       for (let n = 0; n < 2; n++) {
@@ -192,6 +218,49 @@ pgTest(
       }
     } finally {
       await its.stop();
+    }
+  },
+);
+
+pgTest(
+  "postgresApp asks sign-in for its routes once, and preserves disabled and always/replica triggers on trials",
+  async () => {
+    const schema = fresh();
+    const { postgresApp } = await loadPg();
+    let built = 0;
+    const signIn = {
+      routes: () => {
+        built++;
+        return { "/sign-in": () => new Response("ok") };
+      },
+    };
+    const once = {
+      notes: `${notes}
+        create function noop() returns trigger language plpgsql as $$ begin return new; end $$;
+        create trigger off_tr after insert on note for each row execute function noop();
+        alter table note disable trigger off_tr;
+        create trigger always_tr after insert on note for each row execute function noop();
+        alter table note enable always trigger always_tr;
+        create trigger rep_tr after insert on note for each row execute function noop();
+        alter table note enable replica trigger rep_tr;`,
+    };
+    const { trialSql } = await trialRole();
+    const { s, stop } = await postgresApp(sql, once, {
+      schema,
+      root: "foo",
+      secret: "bar",
+      signIn,
+      assemblies: { trialSql },
+    });
+    try {
+      expect(built).toBe(1);
+      await s.writeAsync(1, assembly({ "ok.css": "body {}" }));
+      const last = async () => (await s.readAsync(1, "assemblies")).at(-1)!;
+      await until(async () => ((await last()).fields as { tested: string | null }).tested != null);
+      expect(((await last()).fields as { tested: string }).tested).toStartWith("It runs on a copy");
+    } finally {
+      await stop();
+      await trialSql.close();
     }
   },
 );

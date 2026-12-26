@@ -324,4 +324,28 @@ test("a page that names a source that isn't there adds it as one", async () => {
   await until(() => !$("#none").hidden, "missing");
   $("#add").click();
   expect([$("#as").hidden, !!$("edit-text")]).toEqual([false, true]);
+  // a source whose fields wouldn't round-trip through the form keeps its source front + Run button, and opens as JSON
+  for (const [key, entry] of [
+    ["sources/spaced", { kind: "fetch", url: "https://a.example/x ", every: 60_000, into: "~/spaced" }],
+    ["sources/ms", { kind: "fetch", url: "https://a.example/ms", every: 1001, into: "~/ms" }],
+  ] as const) {
+    add(1, key, { json: JSON.stringify(entry) });
+    place(`<the-cell name="${key}"></the-cell>`);
+    await until(() => $(`[aria-label="Edit ${key}"]`), "shown");
+    expect($(`[aria-label="Run ${key} now"]`).hidden).toBe(false);
+    $(`[aria-label="Edit ${key}"]`).click();
+    expect(!!$("edit-json")).toBe(true);
+    write(1, key, null);
+  }
+  // an untouched Save on a post whose keys are in another order keeps the exact original JSON (and doesn't drop an in-flight post)
+  const ordered = '{"kind":"post","url":"https://a.example/ask","from":"~/ask","into":"~/ans","credential":"k"}';
+  add(1, "sources/ord", { json: ordered });
+  place(`<the-cell name="sources/ord"></the-cell>`);
+  await until(() => $('[aria-label="Edit sources/ord"]'), "shown");
+  $('[aria-label="Edit sources/ord"]').click();
+  expect(!!$("edit-source")).toBe(true);
+  save();
+  await until(() => !turned(), "closed");
+  expect(cell("sources/ord")!.json).toBe(ordered);
+  write(1, "sources/ord", null);
 });

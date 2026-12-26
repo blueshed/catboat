@@ -122,7 +122,12 @@ export function pastPg(sql: string, i: number): number {
 }
 
 /** PostgreSQL's SQL, as `src/sql.ts` reads it: a trigger there calls a function, and has no body. */
-export const PG_SQL: Dialect = { skip: pastPg, bodies: false, remade: ["view", "function", "trigger"] };
+export const PG_SQL: Dialect = {
+  skip: pastPg,
+  bodies: false,
+  remade: ["view", "function", "trigger"],
+  foldQuoted: false,
+};
 
 /** Strip single-quoted and nested dollar-quoted string literals plus SQL comments, keeping identifiers and keywords
  * (used to inspect dollar-quoted function bodies). */

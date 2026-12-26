@@ -496,3 +496,16 @@ pgTest(
     await pg.stop();
   },
 );
+
+pgTest("an agent member is shown no needs on PostgreSQL", async () => {
+  const schema = fresh();
+  const b = await start({ schema });
+  await b.s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Bot", agent: 1 } });
+  const bot = (await b.s.readAsync(1, "members")).find((m) => (m.fields as { name: string }).name === "Bot")!
+    .key as number;
+  await b.s.writeAsync(1, written({ "wind.needs.json": JSON.stringify(WIND) }));
+  await approve(b);
+  expect((await b.s.readAsync(1, "needs")).length).toBeGreaterThan(0);
+  expect(await b.s.readAsync(bot, "needs")).toEqual([]);
+  await b.stop();
+});

@@ -18,7 +18,7 @@ import { has, left } from "./migrations.ts";
 import needs from "./needs.sql" with { type: "text" };
 import { check, FormulaError, type HostFunction, type Json, refs, run } from "./shinko/formula.ts";
 import { FencedError, isStoreGone } from "./snapshot.ts";
-import { AT, type By, type Cells, type Kept, sources, TIMERS, type Timers } from "./sources.ts";
+import { AT, type By, type Cells, type Kept, sourceOf, sources, TIMERS, type Timers, UNANSWERED } from "./sources.ts";
 import { viewsLeft } from "./sql.ts";
 import { logged, type SqliteDocStore } from "./store.ts";
 import { type Touched, touched } from "./touched.ts";
@@ -247,6 +247,30 @@ function gathered(values: [path: string, value: Json][]): Json {
   return out;
 }
 
+/** Trouble for a cell that does not exist yet because the source feeding it (or a path meeting it) has failed or is
+ * waiting for its first answer. */
+function sourceTrouble(db: Database, member: number, path: string): string | undefined {
+  const rows = db
+    .query<{ path: string; value: string | null; error: string | null; postWhy: string | null }, [number]>(
+      `select c.path, c.value, c.error, p.why postWhy from catboat_cell c
+       left join catboat_post p on p.member = c.member and 'sources/' || p.source = c.path
+       where c.member = ?1 and c.path glob 'sources/*' and c.path not glob 'sources/*/*'
+         and c.formula is null
+       order by c.path`,
+    )
+    .all(member);
+  const fed = new Set<string>();
+  for (const row of rows) {
+    const source = sourceOf(parsed(row.value));
+    if (typeof source === "string" || fed.has(source.into)) continue;
+    fed.add(source.into);
+    if (!meet(fedBy(source.into), path)) continue;
+    if (row.error !== null) return `${row.path}: ${row.error}`;
+    if (source.kind === "post" && row.postWhy === UNANSWERED) return `${row.path}: asked, and not answered yet`;
+  }
+  return undefined;
+}
+
 /** What a formula of `owner`'s, at `at`, reads by a reference: one member's cell, or everyone's who share it with them, by
  * member. The cells everyone has at a path are kept in `kept`, for the other formulas of a write that read them. Each
  * cell read that isn't kept up is `told`, with whose it is. */
@@ -261,7 +285,14 @@ export function lookup(
   const to = resolve(owner, at, ref);
   if (!to) return undefined;
   const { member, path } = to;
-  const read = (of: number, cells: Near[]) => readIn(cells, of, owner, path, (cell) => told?.(of, cell));
+  const read = (of: number, cells: Near[]) => {
+    const val = readIn(cells, of, owner, path, (cell) => told?.(of, cell));
+    if (val === undefined && of === owner && told) {
+      const late = sourceTrouble(db, of, path);
+      if (late) told(of, { path, value: undefined, shared: [], late });
+    }
+    return val;
+  };
   if (member !== "*") return read(member, near(db, path, member).get(member) ?? []);
   const everyone = kept.get(path) ?? kept.set(path, near(db, path)).get(path)!;
   const out: Record<string, Json> = {};
@@ -491,7 +522,16 @@ function sayCell(
     source,
     why ?? null,
   ]);
-  if (into !== undefined) trouble(db, member, source, into, behind);
+  if (into !== undefined) {
+    trouble(db, member, source, into, behind);
+    const target = fedBy(into);
+    if (!rowOf(db, member, target))
+      db.run(
+        `insert into catboat_cell_dirty (member, path) select ?1, ?2
+         where not exists (select 1 from catboat_cell_dirty where member = ?1 and path = ?2)`,
+        [member, target],
+      );
+  }
   settle(db);
 }
 

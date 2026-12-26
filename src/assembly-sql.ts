@@ -7,9 +7,9 @@ import { every, type Fields } from "./attrs.ts";
 import { No, type Who } from "./catboat.ts";
 import { settle } from "./compute.ts";
 import { type Rows, rowsIn } from "./in-write.ts";
-import { has } from "./migrations.ts";
+import { guardAssemblyMigration, has } from "./migrations.ts";
 import { plain, seals } from "./seal.ts";
-import { remade, statements, tokens, viewsLeft } from "./sql.ts";
+import { remade, statements, tokens } from "./sql.ts";
 import { viewIn } from "./sqlite.ts";
 import { now, of, type Soon, type Step } from "./step.ts";
 
@@ -154,9 +154,12 @@ export function* runSteps(rows: Rows, assembly: Who, run: (file: File) => Soon<u
   return files.map(({ code }) => code);
 }
 
-/** Words for a view that a migration made again by the name of one that a start did, which is dropped as that one is. */
-export const madeAtStarts = (view: string) =>
-  `${view} is a view that is made at every start, so it goes in a file that is run then (*.sql), not in a migration`;
+/** Words for a view, trigger or function that a migration made again by the name of one that a start did, or a trigger
+ * placed on a start-made view, which a start drops or overwrites. */
+export const madeAtStarts = (name: string, kind: string, onView?: string) =>
+  onView
+    ? `${name} is on ${onView}, which is made at every start, so it goes in a file that is run then (*.sql), not in a migration`
+    : `${name} is a ${kind} that is made at every start, so it goes in a file that is run then (*.sql), not in a migration`;
 
 /** What must hold once an assembly is made live, tried or approved: the first member (`first`, as `docs` has them) still
  * sees who's in, the code, and each assembly waiting, so it can be put right. */
@@ -216,19 +219,22 @@ export const liveOn = (on: Database) => now(liveSql(rowsIn(on), (code, name) => 
 /** Run an assembly's migrations, make the docs and rules again (`remake`), and see that what must hold does: that every row
  * points at one that is there, too. What they changed of the cells is worked out with them, as a write's is. */
 export function forward(on: Database, assembly: Who, remake: () => void) {
-  const steps = now(
-    runSteps(rowsIn(on), assembly, ({ name, code }) => {
-      try {
-        const text = own(code);
-        on.run(seals(on).sealed ? text : plain(text));
-      } catch (e) {
-        throw new No(`${name}: ${fit(on, e)}`);
-      }
-    }),
+  guardAssemblyMigration(
+    on,
+    () =>
+      now(
+        runSteps(rowsIn(on), assembly, ({ name, code }) => {
+          try {
+            const text = own(code);
+            on.run(seals(on).sealed ? text : plain(text));
+          } catch (e) {
+            throw new No(`${name}: ${fit(on, e)}`);
+          }
+        }),
+      ),
+    (name, kind, onView) => new No(madeAtStarts(name, kind, onView)),
   );
   remake();
-  const gone = [...viewsLeft(steps)].find((view) => !has(on, view));
-  if (gone) throw new No(madeAtStarts(gone));
   if (on.query(`pragma foreign_key_check`).get()) throw new No("it leaves a row pointing at one that isn't there");
   now(checkGuards(rowsIn(on), 1));
   if (has(on, "catboat_cell_dirty")) settle(on);
