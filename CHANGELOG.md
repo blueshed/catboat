@@ -48,6 +48,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
   `src/mcp/`.
 - Todo 576 is closed, as it is no longer so: a trial is given its SQL as a list. Four open todos (555, 581, 585, 587) name the
   files their code is in now.
+- The tests of what PostgreSQL's servers tell each other try a store that doesn't listen too, so the gate holds every line
+  where there is no PostgreSQL.
 - Two faults of the tests' own, which failed now and then under load: a page left waits for its sockets to have closed, so
   none tries again in the next test (`tests/dom.ts`), and a trial's role on PostgreSQL is dropped once no trial still going
   has a copy of its own (`tests/pg.ts`).

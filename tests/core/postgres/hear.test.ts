@@ -96,3 +96,14 @@ test("a watcher that fails doesn't keep the others from being told", async () =>
   log.mockRestore();
   expect(told).toEqual([["item"]]);
 });
+
+test("one that doesn't listen, as a trial's copy doesn't, still tells its own watchers", async () => {
+  const { sql, servers } = wire();
+  const heard = await hearing(sql, { channel: "catboat", instance: "a", listen: false }, () => {});
+  expect(servers).toEqual([]);
+  const told: string[][] = [];
+  heard.watch((tables) => void told.push(tables));
+  heard.changed(["item"]);
+  expect(told).toEqual([["item"]]);
+  await heard.close();
+});
