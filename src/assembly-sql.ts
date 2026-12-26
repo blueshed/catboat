@@ -9,7 +9,7 @@ import { settle } from "./compute/settle.ts";
 import { type Rows, rowsIn } from "./in-write.ts";
 import { guardAssemblyMigration, has } from "./migrations.ts";
 import { folded, statements, tokens, unquote } from "./sql.ts";
-import { viewIn } from "./sqlite.ts";
+import { viewIn } from "./sqlite/view.ts";
 import { now, of, type Soon, type Step } from "./step.ts";
 
 /** How a statement begins that ends the transaction an assembly is run in, or opens another inside it, or reaches past

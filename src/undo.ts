@@ -11,7 +11,7 @@ import type { SQL } from "./members.ts";
 import { has, migrations } from "./migrations.ts";
 import { OWN_DOCS } from "./own.ts";
 import { deepEqual, diffPatch, guardedPatch, parsePointer, PatchError, type PatchOp } from "./patch.ts";
-import { applyWithHooks } from "./sqlite.ts";
+import { applyWithHooks } from "./sqlite/write.ts";
 import { now, of, type Soon, type Step } from "./step.ts";
 import { type Around, isAppRefusal, isLocalDocStore, isPassing, type SqliteDocStore } from "./store.ts";
 import { doing } from "./trail.ts";

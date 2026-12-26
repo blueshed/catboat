@@ -4,7 +4,8 @@
 import type { Database } from "bun:sqlite";
 
 import { has } from "./migrations.ts";
-import { applyWrite, viewIn } from "./sqlite.ts";
+import { viewIn } from "./sqlite/view.ts";
+import { applyWrite } from "./sqlite/write.ts";
 import { now, of, type Soon, type Step } from "./step.ts";
 import { both, type Recorded, viewOf, type Who, type Write } from "./store.ts";
 

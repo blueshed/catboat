@@ -1,4 +1,4 @@
-// Who a link opens a page as, on PostgreSQL (`src/sqlite.ts` has SQLite's).
+// Who a link opens a page as, on PostgreSQL (`src/sqlite/hooks.ts` has SQLite's).
 import type { TransactionSQL } from "bun";
 
 import { ANYONE, both, type Who } from "../store.ts";
