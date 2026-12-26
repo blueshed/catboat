@@ -129,7 +129,7 @@ async function postgres(options: Options, schema = fresh(), first = true): Promi
     compute: { timers, net },
     ...rest,
   });
-  const { reading } = await import("../../src/postgres-store.ts");
+  const { reading } = await import("../../src/postgres/transaction.ts");
   const { seal } = sealer(rest.secret ?? "");
   if (first) await store.mutate((tx) => tx.unsafe(BRENDA));
   stops.push(stop);

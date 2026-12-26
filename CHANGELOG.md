@@ -12,6 +12,9 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - `catboat()` was one function of 731 lines that did every step of the runtime loop on the server. It now puts together the
   files of `src/runtime/`, each a step, given what it asks by name and tried alone in `tests/core/runtime/` (551). An app
   calls what it did, and is answered as it was.
+- `openPostgresDocStore()` was one function of 850 lines. It now puts together the files of `src/postgres/`: a transaction,
+  the views, asking them, the write, who a link is, who is present, the accounts, and what is told between servers, which
+  has tests that need no database (`tests/core/postgres/`). What it asks PostgreSQL is what it asked (583, in part).
 - Two faults of the tests' own, which failed now and then under load: a page left waits for its sockets to have closed, so
   none tries again in the next test (`tests/dom.ts`), and a trial's role on PostgreSQL is dropped once no trial still going
   has a copy of its own (`tests/pg.ts`).

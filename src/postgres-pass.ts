@@ -3,7 +3,8 @@
 import { randomBytes } from "node:crypto";
 
 import type { Catboat } from "./catboat.ts";
-import { type PostgresDocStore, reading } from "./postgres-store.ts";
+import type { PostgresDocStore } from "./postgres-store.ts";
+import { reading } from "./postgres/transaction.ts";
 import { hooksOf, type Who } from "./store.ts";
 
 /** Issue a short-lived multi-replica pass (`file` or `code` scope) in `catboat_pass` so any Bun replica can verify it. */

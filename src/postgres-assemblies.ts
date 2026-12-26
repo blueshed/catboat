@@ -23,8 +23,9 @@ import { promotePg } from "./postgres-made.ts";
 import type { PostgresRemake } from "./postgres-members.ts";
 import { issuePgPass, verifyPgPass } from "./postgres-pass.ts";
 import { checkIdent, rowsPg } from "./postgres-sql.ts";
-import { type PostgresDocStore, reading } from "./postgres-store.ts";
+import type { PostgresDocStore } from "./postgres-store.ts";
 import { sweepTrialSchemas } from "./postgres-trial.ts";
+import { reading } from "./postgres/transaction.ts";
 import { soon } from "./step.ts";
 import { logged } from "./store.ts";
 

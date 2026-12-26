@@ -8,7 +8,10 @@ import { addresses, fileRoutes, type FilesOptions, type Store } from "./files.ts
 import { type Hand, handOf, type InWrite, type Keeping } from "./in-write.ts";
 import { issuePgPass, verifyPgPass } from "./postgres-pass.ts";
 import { qi, rowsPg } from "./postgres-sql.ts";
-import { type PgAround, type PgRecorded, type PostgresDocStore, reading, valuesIn } from "./postgres-store.ts";
+import type { PostgresDocStore } from "./postgres-store.ts";
+import { valuesIn } from "./postgres/ask.ts";
+import { reading } from "./postgres/transaction.ts";
+import type { PgAround, PgRecorded } from "./postgres/write.ts";
 import { soon } from "./step.ts";
 import { hooksOf } from "./store.ts";
 import trailRulesSql from "./trail.pg.rules.sql" with { type: "text" };

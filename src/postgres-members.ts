@@ -12,7 +12,9 @@ import type { Agent, Migrations } from "./members.ts";
 import { evalAppSql, type PgAppSql } from "./postgres-extras.ts";
 import { dropMadePg, makingPg } from "./postgres-made.ts";
 import { checkIdent, qi } from "./postgres-sql.ts";
-import { installPgTriggers, linkOpensPg, lockSchema } from "./postgres-store.ts";
+import { installPgTriggers } from "./postgres/touch.ts";
+import { lockSchema } from "./postgres/transaction.ts";
+import { linkOpensPg } from "./postgres/who.ts";
 import { NO_LINK, SEALED_BUT_NO_KEY, sealedWithAnother, sealer } from "./seal.ts";
 
 /** Rebuild the union `docs` view across every `doc_*` view in `schema`. */
