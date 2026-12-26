@@ -14,7 +14,7 @@ import { COMPUTE_MODULES } from "./public-modules.ts";
 import { seals } from "./seal.ts";
 import { columns, quote } from "./sql.ts";
 import { now } from "./step.ts";
-import { health } from "./touched.ts";
+import { health } from "./view-health.ts";
 
 /** A copy of the store, and the draft to try there: `parts` make its docs and rules again, sealed with `seal` where the
  * store's links are. */

@@ -4,7 +4,7 @@ import type { TransactionSQL } from "bun";
 
 import { pastPg, qi } from "../postgres-sql.ts";
 import { both, type DocViewPart, type Who } from "../store.ts";
-import { cut } from "../touched.ts";
+import { cut } from "../view-parts.ts";
 import { analyzePgPlan, readingFunctions } from "./plan.ts";
 import type { InSchema } from "./transaction.ts";
 

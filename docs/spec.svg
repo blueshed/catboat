@@ -220,8 +220,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="680" y="781">3 · The trial</text>
 <text class="xf" x="680" y="803">child proc (5s) · scrubbed copy</text>
 <text class="xf" x="680" y="818">JS/SQL guards, restart, health</text>
-<rect class="todo-bg" x="649.95" y="836" width="60.1" height="18" rx="9"/>
-<text class="todo-t" x="680" y="845">5 todos</text>
+<rect class="todo-bg" x="586.95" y="836" width="186.1" height="18" rx="9"/>
+<text class="todo-t" x="680" y="845">todos 576 · 577 · 581 · 620</text>
 </g>
 <g class="ls"><rect x="832" y="760" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="781">4 · The frame</text>

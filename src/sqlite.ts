@@ -28,7 +28,8 @@ import {
   type Who,
   type Write,
 } from "./store.ts";
-import { anything, type Invalidation, type Part, type Touched, touched } from "./touched.ts";
+import { anything, type Invalidation, type Touched, touched } from "./touched.ts";
+import type { Part } from "./view-parts.ts";
 
 export type { DocStore, LocalDocStore, SqliteDocStore };
 

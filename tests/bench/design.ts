@@ -7,7 +7,7 @@ import type { Database } from "bun:sqlite";
 
 import type { Who, Write } from "catboat";
 
-import { cut } from "../../src/touched.ts";
+import { cut } from "../../src/view-parts.ts";
 
 /** A view's SQL after its `as`, cut at each top-level `union all`, as catboat cuts it (`touched.ts`); one piece, and
  * why, where that isn't safe. */

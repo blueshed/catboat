@@ -20,6 +20,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
   tried without a store (`tests/core/snapshot-lease.test.ts`). `catboat/snapshot` gives the names it gave.
 - A pass, by which a file, a draft's code or a trial's copy is read for a few minutes, is in a module of its own
   (`src/pass.ts`), beside PostgreSQL's (564). `catboat/files` gives the names it gave.
+- What a trial says of a view's cost is out of the core, in `src/view-health.ts` (556), and what a view reads, from its SQL,
+  is in `src/view-parts.ts`, tried alone.
 - Two faults of the tests' own, which failed now and then under load: a page left waits for its sockets to have closed, so
   none tries again in the next test (`tests/dom.ts`), and a trial's role on PostgreSQL is dropped once no trial still going
   has a copy of its own (`tests/pg.ts`).
