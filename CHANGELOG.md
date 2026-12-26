@@ -26,6 +26,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
   (`settle.ts`), a credential as it is given, and running the members' sources, which was one function of 256 lines
   (`run.ts`). `catboat/compute` gives the names it gave, and `tests/core/compute-steps.test.ts` tries the parts alone.
 - A member's sources are a file for each kind, in `src/sources/`, and `sources()`, a function of 327 lines, runs them (570).
+- What of catboat's own docs and tables goes no further is said once, in `src/own.ts`: the trail, undo and a copy of the
+  store each kept a list of their own (554). A test fails where `src/` makes a doc or a table that isn't said there.
 - Two faults of the tests' own, which failed now and then under load: a page left waits for its sockets to have closed, so
   none tries again in the next test (`tests/dom.ts`), and a trial's role on PostgreSQL is dropped once no trial still going
   has a copy of its own (`tests/pg.ts`).

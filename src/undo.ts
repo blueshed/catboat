@@ -9,6 +9,7 @@ import { both, type Catboat, No, type Who, type Write } from "./catboat.ts";
 import { added, inSqlite, type InWrite, keptOnSqlite, type Thing } from "./in-write.ts";
 import type { SQL } from "./members.ts";
 import { has, migrations } from "./migrations.ts";
+import { OWN_DOCS } from "./own.ts";
 import { deepEqual, diffPatch, guardedPatch, parsePointer, PatchError, type PatchOp } from "./patch.ts";
 import { applyWithHooks } from "./sqlite.ts";
 import { now, of, type Soon, type Step } from "./step.ts";
@@ -36,9 +37,8 @@ type UndoStep = Thing & {
   whose: string | null;
 };
 
-// a credential is never undone: its value would be kept again, in words, in what undoes it (`catboat/compute`); nor a
-// need set up, which is the cells it made, each taken away as any other
-const SKIPPED = ["undo", "trail", "assemblies", "code", "members", "credentials", "needs"];
+/** Those of catboat's own docs that are never undone. */
+const SKIPPED = Object.keys(OWN_DOCS).filter((doc) => !OWN_DOCS[doc]!.undone);
 
 /** The most that the steps of a member and their agents hold between them, in bytes: past it the oldest go, but never the
  * last. A step holds what it changed as it was and as it is, each way, so one of a cell of 5 MiB is about 20. */

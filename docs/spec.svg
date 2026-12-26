@@ -314,7 +314,7 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="235.33333333333334" y="1382">Apps and process <tspan class="slug">(apps, process)</tspan></text>
 <text class="xf" x="235.33333333333334" y="1405">static examples, blank template, verify gate &amp; deploys</text>
 <rect class="todo-bg" x="202.13333333333333" y="1423" width="66.4" height="18" rx="9"/>
-<text class="todo-t" x="235.33333333333334" y="1432">18 todos</text>
+<text class="todo-t" x="235.33333333333334" y="1432">17 todos</text>
 </g>
 <text class="foot l" x="30" y="1486">Generated from docs/spec.md &amp; todo.jsonl. Badges show open todos; solid arrows show primary flow, dashed show branches/relays.</text>
 </svg>

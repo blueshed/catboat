@@ -13,6 +13,7 @@ import { hourly } from "./hourly.ts";
 import { added, type Hand, inSqlite, type InWrite, keptOnSqlite } from "./in-write.ts";
 import { type SQL } from "./members.ts";
 import { has, migrations, withoutViews } from "./migrations.ts";
+import { OWN_DOCS } from "./own.ts";
 import type { PatchOp } from "./patch.ts";
 import { now, of, type Step } from "./step.ts";
 import type { SqliteDocStore } from "./store.ts";
@@ -33,10 +34,6 @@ export type TrailOptions = {
 /** A guest's hand is nobody's. */
 const NOBODY: Hand = { by: null, by_name: null, via: null };
 
-/** What a trail never keeps, by doc: a credential's value, which is said nowhere again, and what a member's cell holds,
- * which is theirs to share. That it was written is kept, and what it is called. */
-const PRIVATE: Record<string, string[]> = { credentials: ["value"], cells: ["json", "formula"] };
-
 /** What is said of an assembly, with its code by the names of its files: the code itself is in `catboat_assembly_code`. */
 function codeNamed(said: object): object {
   const names = (code: unknown) => (code && typeof code === "object" ? Object.keys(code) : "[code]");
@@ -54,8 +51,8 @@ function codeNamed(said: object): object {
 function kept(w: Write, { maxFields = 4096, redact }: TrailOptions): string | null {
   const said = w.patch ?? w.fields;
   if (said == null) return null;
-  // whatever `redact` says
-  const hidden = PRIVATE[w.doc];
+  // whatever `redact` says: that it was written is kept, and what it is called
+  const hidden = OWN_DOCS[w.doc]?.hidden;
   if (hidden)
     return JSON.stringify(
       Array.isArray(said)

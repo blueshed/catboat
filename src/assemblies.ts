@@ -45,6 +45,7 @@ import { enforceEncrypted, type Migrations, type SQL } from "./members.ts";
 import { dropViews, has, inOne, migrations, withoutViews } from "./migrations.ts";
 import needs from "./needs.md" with { type: "text" };
 import { examples } from "./needs.ts";
+import { CLEARED } from "./own.ts";
 import { heldPass, pass } from "./pass.ts";
 import { quote } from "./sql.ts";
 import { now } from "./step.ts";
@@ -79,14 +80,8 @@ function copy(db: Database, remake: Remake) {
   );
   for (const { name } of kept.all())
     it.run(`update ${quote(name)} set token = encrypt('copy.' || lower(hex(randomblob(16)))) where token is not null`);
-  for (const cleared of [
-    "catboat_trail",
-    "trail_entry",
-    "catboat_undo",
-    "catboat_session",
-    "catboat_account",
-    "catboat_auth",
-  ])
+  // `trail_entry` is the trail of a store from before 0.4
+  for (const cleared of [...CLEARED, "trail_entry"])
     if (it.query(`select 1 from sqlite_master where type = 'table' and name = ?`).get(cleared))
       it.run(`delete from "${cleared}"`);
   // and an assembly's SQL keeps a link there as it must on the store
