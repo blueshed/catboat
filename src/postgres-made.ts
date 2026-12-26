@@ -91,9 +91,12 @@ export async function viewsPg(tx: TransactionSQL) {
   return new Set(all.map(({ name }) => name));
 }
 
-/** Core CatBoat views/functions recreated outside `STARTS` that an assembly migration must never replace or drop. */
+/** Core CatBoat views, triggers and functions recreated outside `STARTS` that an assembly migration must never replace
+ * or drop. Per-table `catboat_touched_*` triggers are excluded so app tables can be renamed or dropped;
+ * `installPgTriggers()` reconciles them after the migration. */
 const CORE_PG = (it: Standing) =>
-  it.name.startsWith("catboat_") || (it.type === "view" && ["asks", "member_links", "members"].includes(it.name));
+  (it.name.startsWith("catboat_") && !(it.type === "trigger" && it.name.startsWith("catboat_touched_"))) ||
+  (it.type === "view" && ["asks", "member_links", "members"].includes(it.name));
 
 /** Run an assembly's migration `work` on PostgreSQL, and refuse where it dropped or replaced a non-overridable start-made
  * or core CatBoat view, trigger or function, or put a new trigger on one. Replacing an overridable default view (`link`,

@@ -93,7 +93,7 @@ export async function forwardPg(tx: TransactionSQL, assembly: number, { remake, 
 }
 
 /** Words for a thing a doc says twice, differently, as anyone sees it; or nothing: as `findTwice` says it in a trial on SQLite. */
-export async function findTwicePg(tx: TransactionSQL, sql: SQL, schema: string): Promise<string | undefined> {
+export async function findTwicePg(tx: TransactionSQL, schema: string): Promise<string | undefined> {
   const suspect = (await tx`
     select distinct who, doc from docs where who not like 'compute/%'
     group by who, doc, kind, key
@@ -109,7 +109,7 @@ export async function findTwicePg(tx: TransactionSQL, sql: SQL, schema: string):
       select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = ${schema} and c.relname = ${view} and c.relkind = 'v'
     `) as unknown[];
-    const kind = (await writtenPg(sql, schema, thing.kind)) ? thing.kind : "a thing";
+    const kind = (await writtenPg(tx, schema, thing.kind)) ? thing.kind : "a thing";
     return `${kind} is said twice in ${there ? `a doc of ${view}` : "a doc"}, differently`;
   }
 }

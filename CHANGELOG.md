@@ -6,6 +6,14 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Approving a PostgreSQL assembly that renames, drops, or disables triggers on an app table no longer fails on
+  `catboat_touched_*` triggers, and `installPgTriggers()` drops stale, disabled, or replaced `catboat_touched_*` triggers
+  so renamed tables keep only their own (`src/postgres-made.ts`, `src/postgres-store.ts`).
+- PostgreSQL assembly trials no longer hang when a doc returns conflicting rows for a `kind` not written literally in
+  `catboat_assembly_code`: `findTwicePg()` checks `writtenPg()` on the trial's own transaction `tx` instead of opening a
+  second pooled connection that waited on `tx`'s view locks (`src/postgres-assembly-sql.ts`,
+  `src/postgres-assembly-trial.ts`).
+
 ## [0.5.0] - 2026-12-26
 
 ### From 0.4.5

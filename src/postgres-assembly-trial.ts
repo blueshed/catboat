@@ -181,7 +181,7 @@ export async function testAssemblyPg(
     // and a start after it, which runs its SQL again
     const after = await inTrial(async (tx) => {
       await app.remake(tx, trialSchema);
-      const fault = await findTwicePg(tx, execSql, trialSchema);
+      const fault = await findTwicePg(tx, trialSchema);
       if (fault) throw new No(fault);
       return holdsPg(tx, trialSchema);
     });

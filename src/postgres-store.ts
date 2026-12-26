@@ -283,17 +283,6 @@ export async function installPgTriggers(tx: SQL, schema: string, channel: string
     end;
     $$;
   `);
-  const existing = new Set(
-    (
-      (await tx`
-        select c.relname || ':' || t.tgname as k
-        from pg_trigger t
-        join pg_class c on c.oid = t.tgrelid
-        join pg_namespace n on n.oid = c.relnamespace
-        where n.nspname = ${schema} and not t.tgisinternal and t.tgname ~ '^catboat_touched_'
-      `) as { k: string }[]
-    ).map((r) => r.k),
-  );
   const tables = (await tx`
     select c.relname as name
     from pg_class c
@@ -302,19 +291,40 @@ export async function installPgTriggers(tx: SQL, schema: string, channel: string
       and c.relname not in ('catboat_pass', 'catboat_preview')
     order by c.relname
   `) as { name: string }[];
+  // Postgres cuts a name at 63 bytes, which would make these four the same: a long one is said by its hash
+  const wanted = new Map<string, string>();
   for (const { name } of tables) {
-    const qTable = `${qSchema}.${qi(name)}`;
-    const safeName = name.replaceAll("'", "''");
-    // Postgres cuts a name at 63 bytes, which would make these four the same: a long one is said by its hash
     const long = Buffer.byteLength(name) > 63 - "catboat_touched__i".length;
     const heard = `catboat_touched_${long ? createHash("sha256").update(name).digest("hex").slice(0, 16) : name}`;
+    wanted.set(name, heard);
+  }
+  const existing = (await tx`
+    select c.relname as tbl, t.tgname as name,
+      (t.tgenabled = 'O' and p.proname = 'catboat_touch' and pn.nspname = ${schema}) as ok
+    from pg_trigger t
+    join pg_class c on c.oid = t.tgrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    join pg_proc p on p.oid = t.tgfoid
+    join pg_namespace pn on pn.oid = p.pronamespace
+    where n.nspname = ${schema} and not t.tgisinternal and t.tgparentid = 0 and t.tgname ~ '^catboat_touched_'
+  `) as { tbl: string; name: string; ok: boolean }[];
+  const kept = new Set<string>();
+  for (const { tbl, name, ok } of existing) {
+    const heard = wanted.get(tbl);
+    const expected = heard && [`${heard}_i`, `${heard}_u`, `${heard}_d`, `${heard}_t`].includes(name);
+    if (ok && expected) kept.add(`${tbl}:${name}`);
+    else await tx.unsafe(`drop trigger ${qi(name)} on ${qSchema}.${qi(tbl)}`);
+  }
+  for (const [name, heard] of wanted) {
+    const qTable = `${qSchema}.${qi(name)}`;
+    const safeName = name.replaceAll("'", "''");
     for (const [suffix, op] of [
       ["i", "insert"],
       ["u", "update"],
       ["d", "delete"],
     ] as const) {
       const trigName = `${heard}_${suffix}`;
-      if (existing.has(`${name}:${trigName}`)) continue;
+      if (kept.has(`${name}:${trigName}`)) continue;
       await tx.unsafe(`
         create trigger ${qi(trigName)} after ${op} on ${qTable}
         for each row
@@ -323,7 +333,7 @@ export async function installPgTriggers(tx: SQL, schema: string, channel: string
       `);
     }
     const truncName = `${heard}_t`;
-    if (!existing.has(`${name}:${truncName}`)) {
+    if (!kept.has(`${name}:${truncName}`)) {
       await tx.unsafe(`
         create trigger ${qi(truncName)} after truncate on ${qTable}
         for each statement execute function ${qSchema}.catboat_touch();
