@@ -23,7 +23,7 @@ export type OnStore = {
   unavailable: () => boolean;
 };
 
-export function onStore(docStore: DocStore, unavailable = () => false): OnStore {
+export function onStore(docStore: DocStore, unavailable: () => boolean): OnStore {
   const store = hooksOf(docStore);
   if (!store)
     throw new Error("catboat() takes a store made by sqliteDocStore(), snapshotDocStore(), or openPostgresDocStore()");

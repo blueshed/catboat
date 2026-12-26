@@ -19,9 +19,10 @@ import {
   wholeNews,
 } from "./open-doc.ts";
 import { here, pageRoutes, whileUp } from "./page-routes.ts";
-import { LEASE_LOST, NOT_ASKED, OUT_OF_DATE } from "./runtime/closing.ts";
+import { LEASE_LOST, OUT_OF_DATE } from "./runtime/closing.ts";
 import { onStore } from "./runtime/on-store.ts";
-import { PROVIDER_FAILED, whoComesIn } from "./runtime/who.ts";
+import { gone, pagesOn } from "./runtime/pages.ts";
+import { whoComesIn } from "./runtime/who.ts";
 import { NO_LINK } from "./seal.ts";
 import { FencedError, isStoreGone } from "./snapshot.ts";
 import { sqliteDocStore, usesAccounts } from "./sqlite.ts";
@@ -145,7 +146,6 @@ export function catboat(
   const atOnce = <T>(step: Step<T>): T => (onSqlite("without `Async` this"), now(step));
   const later = async <T>(step: Step<T>): Promise<T> => run(step);
 
-  const { seal } = store;
   if (provider) {
     // a cookie no browser would keep signs nobody in: Bun says so of its name now
     new Bun.Cookie(provider.cookie, "");
@@ -158,20 +158,12 @@ export function catboat(
     4401,
     hasSignIn ? "Sign in to come in." : provider ? "Your session ended." : "That link opens nothing.",
   ] as const;
-  /** Whether the store says who is `present`. Nobody is yet. */
-  const { presence } = store;
-  if (presence && local) local.db.run(`delete from catboat_present`);
-
   let server: Server<Socket["data"]> | undefined;
-  /** Every page's socket that is open. */
-  const pages = new Set<Socket>();
-  const hasPage = (who: Who) => pages.values().some((ws) => String(ws.data.who) === String(who));
-  /** Whether a page has gone, or been closed. */
-  const gone = (ws: Socket) => ws.readyState > WebSocket.OPEN;
   const hearers: Hearer[] = [];
   const stoppers: (() => void | Promise<void>)[] = [];
 
   const { whose, whoHas, visitor, current, touch } = whoComesIn(on, provider, allowGuests);
+  const pages = pagesOn(on, { whose, current, provider, shut: SHUT });
 
   // The docs that are open, and what has been written since each was last asked
 
@@ -296,65 +288,13 @@ export function catboat(
     }
   }
 
-  let checking = false;
-  let leftMeanwhile = false;
-  /** Close each page whose link or session opens nothing now; but one whose own write replaced its link (`by`) goes on with
-   * the new one. A page that can't be checked is closed to come back. Whether anyone left. */
-  function* checkPages(what = EVERYTHING, by?: Socket): Step<boolean> {
-    if (!pages.size || !(yield* of(store.authTouched(what)))) return false;
-    function* check(ws: Socket, tx: unknown): Step<void> {
-      try {
-        if ((yield* current(ws, tx)) != null) return;
-        const next = ws.data.next ?? (ws === by && !provider && (yield* of(store.ownToken(ws.data.who, tx))));
-        ws.data.next = undefined;
-        if (next) {
-          ws.data.link = next;
-          if ((yield* current(ws, tx)) != null) return;
-        }
-        ws.close(...SHUT);
-      } catch (e) {
-        lost(ws, e);
-      }
-    }
-    let left = false;
-    checking = true;
-    try {
-      // a link can depend on who is present, so when one page goes the rest are checked again
-      do {
-        leftMeanwhile = false;
-        const all = [...pages];
-        yield* of(
-          store.read((tx) =>
-            run(
-              (function* () {
-                for (const ws of all) if (!gone(ws)) yield* check(ws, tx);
-              })(),
-            ),
-          ),
-        );
-        left ||= leftMeanwhile;
-      } while (leftMeanwhile);
-    } catch (e) {
-      for (const ws of [...pages]) lost(ws, e);
-    } finally {
-      checking = leftMeanwhile = false;
-    }
-    return left;
-  }
-  /** Close a page whose link couldn't be checked: it comes back, and opens its docs again. */
-  function lost(ws: Socket, e: unknown) {
-    if (e instanceof FencedError) return ws.close(...LEASE_LOST);
-    console.error("a page couldn't be checked:", (e as Error).message);
-    ws.close(...NOT_ASKED);
-  }
-
   /** What was written to a store in this process and not told yet: by code, or by another connection. */
   const written = () => local?.touched.take() ?? NOTHING;
 
   /** Tell every page what was written, whoever wrote it (`writer`, by their page `by`) first. */
   function* tell(what: Invalidation, { writer, by }: { writer?: Who; by?: Socket } = {}): Step<Told[]> {
     if (unavailable()) return [];
-    const left = yield* checkPages(what, by);
+    const left = yield* pages.check(what, by);
     yield* mark(left ? merged(what, written()) : what);
     const isTheirs = (o: OpenDoc) => writer != null && String(o.who) === String(writer);
     const late = [...opened.values()].filter(behind);
@@ -428,7 +368,7 @@ export function catboat(
       const until = performance.now() + TURN;
       orNotTold(() => {
         // whoever has gone since changes who is present
-        if (now(checkPages())) now(mark(written()));
+        if (now(pages.check())) now(mark(written()));
         const late = [...opened.values()].filter((o) => behind(o) && failed.get(o.view) !== gen);
         for (const docs of Map.groupBy(late, (o) => o.view).values()) {
           now(deliver(docs));
@@ -462,19 +402,6 @@ export function catboat(
       untold = undefined;
       tellSoon({ ...what, clock });
     });
-  }
-
-  /** Say in the store whether this page's who is here, for an app's views to read (`present`). */
-  function present(ws: Socket, isHere: boolean) {
-    if (!presence || unavailable()) return;
-    const told = Promise.try(() => store.present(both(ws.data.who)[0], isHere));
-    told.catch((e) => {
-      if (e instanceof FencedError) ws.close(...LEASE_LOST);
-      else console.error("who is here couldn't be kept:", (e as Error).message);
-    });
-    if (!local) return;
-    if (checking) leftMeanwhile = true;
-    else changed();
   }
 
   // Opening, reading and writing a doc
@@ -519,7 +446,7 @@ export function catboat(
     if (opened.size && local && !local.touched.still()) yield* tell(written());
     const was = opened.get(key);
     if (was && behind(was)) {
-      if (yield* checkPages()) {
+      if (yield* pages.check()) {
         yield* mark(written());
         tellTheRest();
       }
@@ -551,7 +478,7 @@ export function catboat(
       if (isGone()) return;
       const read = await soon(whole(me, doc));
       const [part] = await soon(partsOf(viewOf(doc)));
-      if (opened.has(key)) await soon(checkPages());
+      if (opened.has(key)) await soon(pages.check());
       if (isGone()) return;
       const was = opened.get(key);
       if (was) {
@@ -695,11 +622,17 @@ export function catboat(
         return new Response(null, { status: 400 });
     });
 
-  const http = pageRoutes({ provider, up: on, run, visitor, whoHas, fill, shut: SHUT[1], endSession, live });
-
-  const closeAll = (code: number = LEASE_LOST[0], reason: string = LEASE_LOST[1]) => {
-    for (const ws of [...pages]) ws.close(code, reason);
-  };
+  const http = pageRoutes({
+    provider,
+    up: on,
+    run,
+    visitor,
+    whoHas,
+    fill,
+    shut: SHUT[1],
+    endSession: pages.endSession,
+    live,
+  });
 
   return {
     /** Do something around each write that SQL can't do alone: `f(me, write, run)` runs the write itself. */
@@ -733,7 +666,7 @@ export function catboat(
     store: docStore,
     unavailable,
     /** Close every page's socket; it comes back. */
-    closeAll,
+    closeAll: pages.closeAll,
     /** Whose a link is: a person's opens a page, an agent's the door. */
     who: (link: string | null | undefined, agent = false) => atOnce(whoHas(link, agent)),
     whoAsync: (link: string | null | undefined, agent = false, tx?: unknown) => later(whoHas(link, agent, tx)),
@@ -770,37 +703,20 @@ export function catboat(
       open(ws: Socket) {
         if (unavailable()) return ws.close(...LEASE_LOST);
         if (ws.data.no) return ws.close(SHUT[0], ws.data.no);
-        const isFirst = !hasPage(ws.data.who);
-        pages.add(ws);
-        if (isFirst) present(ws, true);
+        if (pages.came(ws)) changed();
       },
       message(ws: Socket, text: string | Buffer) {
         if (unavailable()) return ws.close(...LEASE_LOST);
         if (local) return now(message(ws, text));
         const before = lastHeard.get(ws) ?? Promise.resolve();
-        const heard = before.then(() => soon(message(ws, text))).catch((e: unknown) => lost(ws, e));
+        const heard = before.then(() => soon(message(ws, text))).catch((e: unknown) => pages.lost(ws, e));
         lastHeard.set(ws, heard);
       },
       close(ws: Socket) {
         for (const h of hearers) h.close(ws);
-        const wasIn = pages.delete(ws);
         close(ws.data.who, ws.data.docs);
-        if (wasIn && !hasPage(ws.data.who)) present(ws, false);
+        if (pages.left(ws)) changed();
       },
     },
   };
-
-  /** End a session, and close every page that has it. */
-  async function endSession(session: string) {
-    const kept = seal(session)!;
-    const its = () => [...pages].filter((ws) => !ws.data.guest && ws.data.link === kept);
-    if (!its().length && (await run(whose(kept))) == null) return;
-    try {
-      await provider!.out?.(session);
-    } catch (e) {
-      if (e instanceof FencedError) throw e;
-      console.error(PROVIDER_FAILED);
-    }
-    for (const ws of its()) ws.close(...SHUT);
-  }
 }
