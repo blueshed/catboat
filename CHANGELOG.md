@@ -37,6 +37,9 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - The move of a SQLite store to PostgreSQL is four steps, each a function: the store is read, its files are copied, all of
   it is written in one transaction, and what was moved is told. Its parts, and those of compute there, have files of their
   own, in `src/postgres-migrate/` and `src/postgres-compute/`.
+- A test of the harbour on PostgreSQL failed about one run in thirty, on a busy machine: happy-dom's window took the timers
+  of the server in the same process with it as a page was left, and that server never looked at its sources again. What
+  has no wait is Bun's own timer now, in the tests' page (`tests/dom.ts`). No app was touched by it.
 - Two faults of the tests' own, which failed now and then under load: a page left waits for its sockets to have closed, so
   none tries again in the next test (`tests/dom.ts`), and a trial's role on PostgreSQL is dropped once no trial still going
   has a copy of its own (`tests/pg.ts`).

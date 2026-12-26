@@ -17,6 +17,7 @@ const NATIVE = [
   "File",
 ] as const;
 const Native = globalThis.WebSocket;
+const nativeTimeout = globalThis.setTimeout;
 
 /** The states each element has set (`:state(here)`): happy-dom has no ElementInternals, so they're kept here. */
 export const states = new WeakMap<Element, Set<string>>();
@@ -96,6 +97,12 @@ export function enter(url: string) {
     settings: { enableIframePageLoading: true, handleDisabledFileLoadingAsSuccess: true },
   });
   for (const [name, was] of kept) Object.defineProperty(globalThis, name, was);
+  // a window that closes forgets what it was to do next. The test's server is in this process too, and what it sets for its
+  // next turn as a page is open is still to be done once the page is left, or it waits for that for good: so what has no
+  // wait is Bun's own to do, and `leave` lets what the page set of those be done first
+  const paged = globalThis.setTimeout;
+  globalThis.setTimeout = ((then: () => void, wait?: number, ...of: []) =>
+    (wait ? paged : nativeTimeout)(then, wait, ...of)) as typeof setTimeout;
   asked.length = 0;
   for (const name of ["confirm", "alert", "prompt"])
     Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: () => void asked.push(name) });
