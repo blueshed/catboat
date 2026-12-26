@@ -18,6 +18,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - A store kept in a bucket is in files of its own, in `src/snapshot/`: which process has it (`lease.ts`), a bucket
   (`objects.ts`), and Google's (`google.ts`). `src/snapshot.ts` is left with the store and its commits (568). The lease is
   tried without a store (`tests/core/snapshot-lease.test.ts`). `catboat/snapshot` gives the names it gave.
+- A pass, by which a file, a draft's code or a trial's copy is read for a few minutes, is in a module of its own
+  (`src/pass.ts`), beside PostgreSQL's (564). `catboat/files` gives the names it gave.
 - Two faults of the tests' own, which failed now and then under load: a page left waits for its sockets to have closed, so
   none tries again in the next test (`tests/dom.ts`), and a trial's role on PostgreSQL is dropped once no trial still going
   has a copy of its own (`tests/pg.ts`).

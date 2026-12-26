@@ -39,13 +39,13 @@ import { approving, computes, findTwice, fit, forward, makeCopyLive } from "./as
 import { runTrial, runTrialStdin, type Task } from "./assembly-trial.ts";
 import { type Catboat, catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
 import { attachCompute } from "./compute.ts";
-import { heldPass, pass } from "./files.ts";
 import { type Rows, rowsIn } from "./in-write.ts";
 import type { Instructions, Preview } from "./mcp.ts";
 import { enforceEncrypted, type Migrations, type SQL } from "./members.ts";
 import { dropViews, has, inOne, migrations, withoutViews } from "./migrations.ts";
 import needs from "./needs.md" with { type: "text" };
 import { examples } from "./needs.ts";
+import { heldPass, pass } from "./pass.ts";
 import { quote } from "./sql.ts";
 import { now } from "./step.ts";
 import { logged, type SqliteDocStore } from "./store.ts";

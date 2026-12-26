@@ -4,8 +4,9 @@ import type { TransactionSQL } from "bun";
 
 import { both, type Catboat, viewOf, type Who } from "./catboat.ts";
 import filesTablesSql from "./files.pg.sql" with { type: "text" };
-import { addresses, fileRoutes, type FilesOptions, type Store } from "./files.ts";
+import { fileRoutes, type FilesOptions, type Store } from "./files.ts";
 import { type Hand, handOf, type InWrite, type Keeping } from "./in-write.ts";
+import { addresses } from "./pass.ts";
 import { issuePgPass, verifyPgPass } from "./postgres-pass.ts";
 import { qi, rowsPg } from "./postgres-sql.ts";
 import type { PostgresDocStore } from "./postgres-store.ts";
