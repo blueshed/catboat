@@ -19,11 +19,13 @@ This document specifies the **contracts** between phases: what each takes, what 
 - **Say each thing once.** An app writes its queries, triggers and table rules, web components, and styles — nothing else, and never in two places. Grown from Blank, it writes them in assemblies.
 - **Respect the boundaries.** Components never talk to the server directly; delta asks nothing extra of the app; AI agents read and write through the same views and triggers as browsers; only a person approves an assembly.
 - **Update incrementally, never by brute force.** Over a live websocket, send only the things and fields that changed (never flood the wire with whole docs unless a page is genuinely out of step), patch the DOM in place, and keep focus, active typing, open dialogs, and scroll intact. When an app grows live, update styles in place and hot-import new components — reload a page only when an already-loaded module is replaced, removed, or reordered.
-- **No silent breaks.** Changing what an app supplies or what crosses the wire requires a breaking release: updated here first, naming the databases and clients it supports, with a documented upgrade path for existing databases and apps.
+- **No silent breaks.** A phase may get faster, be corrected, or accept more input without a breaking release, as long as what it gives stays the same or grows and it asks nothing new of an earlier phase or of the app. Changing what a phase gives, what an app supplies, or what crosses the wire requires a breaking release: updated here first, naming the databases and clients it supports, with a documented upgrade path for existing databases and apps.
 
 ## The runtime loop
 
 ![catboat, phase by phase: the runtime loop's twelve phases and the building loop's six, and the open todos on each](spec.svg)
+
+**Core invariant: a live doc must agree with a fresh read.** Once all published updates arrive, an open page holds the exact same things, fields, and specified sort order as opening that doc anew for the same `who`.
 
 | #   | Phase                    | `phase`           | Takes                                                                                             | Gives                                                                                                                                             |
 | --- | ------------------------ | ----------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -69,7 +71,7 @@ Every nested child is also a row of the doc in its own right so writes address i
 One shared mapping builds elements from JSON both on the server (SSR) and in the browser (live updates):
 
 - Tag name is `kind`; identity is the `key` attribute.
-- Each scalar field becomes a lowercase `data-<name>` attribute (strings and numbers verbatim; other JSON values serialized as JSON text). Because fields always use `data-*`, no field can overwrite an HTML attribute.
+- Each field that is not a thing or a list of things becomes a lowercase `data-<name>` attribute (strings, numbers, and booleans verbatim; objects and arrays serialized as JSON text; a `null` field has no attribute). Because fields always use `data-*`, no field can overwrite an HTML attribute.
 - A field whose value is a thing or list of things becomes nested child elements.
 - A `kind` that is not a valid custom-element name produces no element.
 
@@ -122,7 +124,7 @@ To the page (whole doc, new thing, changed fields, removed thing, write done, wr
 
 ### 8. The triggers
 
-A write executes as an `insert`, `update`, or `delete` on the doc's `doc_*` view. The view's `instead of` triggers define what the write means on the underlying tables and refuse invalid writes in the app's own words. Table `check` constraints enforce row invariants and refuse using the constraint's name. A write that changes nothing stops here and triggers no delta.
+A write executes as an `insert`, `update`, or `delete` on the doc's `doc_*` view. The view's `instead of` triggers define what the write means on the underlying tables and refuse invalid writes in the app's own words. Table `check` constraints enforce row invariants and refuse using the constraint's name. A write that changes nothing stops here: the writer is answered `nothing changed`, and no delta follows.
 
 An edit supplies either `fields` or `patch`, never both:
 
@@ -186,7 +188,7 @@ The building loop rides on the runtime loop: writing an assembly (2) and approvi
 At version 0, the app is Blank. At every version after, it is Blank plus all approved assemblies in approval order: each live `.js`, `.css`, `.md`, and `.needs.json` file (the latest approved of that name), together with the database's live tables, views, triggers, and (on PostgreSQL) functions. Whoever writes the next assembly reads this state from the `code` doc.
 
 - **SQL migrations.** Every `*.sql` file in an assembly runs **once** on approval in alphabetical order and is recorded in `catboat_forward`. Tables, indexes, `alter table`, seed rows, views, triggers, and (on PostgreSQL) functions stay in the database and are never dropped or rebuilt on subsequent approvals or restarts. Changing or dropping any of them later is another `*.sql` migration. `code` exposes the live database schema directly (`a-table`, `a-view`, `a-trigger`, and `a-function` on PostgreSQL). A migration may replace `link`, `doc_members`, `approvers`, or `auditors`, but not catboat's other start-made views, triggers, or functions.
-- **File order.** Styles, web components, and `.md` instructions keep the order their names first appeared (alphabetical within a single version unless the assembly specified an order). Replacing a file keeps its slot; removing and later re-adding it places it last; reverting restores its prior slot.
+- **File order.** Styles, web components, and `.md` instructions keep the order their names first appeared (alphabetical within a single version unless the assembly specified an order). Replacing a file keeps its position; removing and later re-adding it places it last; reverting restores its prior position.
 - **Module loading.** Pages load web components as browser ES modules according to the `plan` (`scripts` and `version`) from `/code/v/<version>/<name>` (or `/code/p/<pass>/v/<version>/<name>` for guest pages). `catboat/*` resolves via `/_catboat/*.js` in the page's import map, and relative imports such as `./fields.js` resolve to the live file of that name regardless of which assembly introduced it.
 
 ### 2. The assembly
@@ -207,7 +209,7 @@ Writing `{ "revert": 1 }` creates an assembly that restores the live `.js`, `.cs
 
 Whenever an assembly is created or its code changes, it is tried in a separate process on an isolated copy of the database: applied as approval would, then started again. No live sign-in link or secret works inside a trial. An assembly cannot be approved until its trial passes (`fails = 0`; `null` while running, `1` on failure, with diagnostics in `tested`).
 
-The trial reports (informational, never failing on their own): table and row count diffs, removed instructions, and for each changed doc, its query plan and timed write costs per table.
+The trial reports (informational, never failing on their own): table and row count diffs, entries removed from `doc_instructions`, and for each changed doc, its query plan and timed write costs per table.
 
 The trial fails on:
 
@@ -240,7 +242,7 @@ Only a person approves — never an agent. Who may approve is defined by the app
 - the same write also modifies the assembly;
 - the assembly was edited (`draft > 1`) or the app has moved past the version it was written against, and this person has not previewed that `draft` on the current `version` (4).
 
-In a single transaction: the assembly's `*.sql` migrations run once in alphabetical order and are recorded in `catboat_forward`, catboat's own catalog views refresh, its `.js`, `.css`, `.md`, and `.needs.json` files become live, and the app's `version` increments. If any step fails, the entire transaction rolls back and returns a refusal in words.
+In a single transaction: the assembly's `*.sql` migrations run once in alphabetical order and are recorded in `catboat_forward`, catboat rebuilds its own views and triggers (including `docs`), its `.js`, `.css`, `.md`, and `.needs.json` files become live, and the app's `version` increments. If any step fails, the entire transaction rolls back and returns a refusal in words.
 
 ### 6. The app, again
 
@@ -250,13 +252,22 @@ Every open page receives the new live state:
 - Web components appended after all modules the page has loaded are imported live without reloading. If any already-loaded module was replaced, removed, or reordered, the page reloads once without running new modules first.
 - MCP agents see the updated instructions; each member sees updated compute needs and whether theirs are met; every waiting assembly is re-tried (3) against the new version.
 
+### Taking a change back
+
+| What to take back                                 | Mechanism                                            | Guarantee                                                                                                                                                           |
+| ------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A data write                                      | **Undo** (if enabled)                                | Replays the inverse write through the current triggers; refuses if someone else changed that field since.                                                           |
+| Live `.js`, `.css`, `.md`, or `.needs.json` files | **Revert** (`{"revert": 1}`)                         | Drafts an assembly restoring the non-SQL files from before the previous approval (through trial and approval); SQL migrations stay. Refused for SQL-only approvals. |
+| A schema or view change                           | **Another `*.sql` migration**                        | Explicitly alters or drops the objects and decides what becomes of existing data.                                                                                   |
+| Data deleted by a migration                       | **[Backup restore](guide.md#backing-up-a-database)** | Restores the database, file store, and `LINK_KEY` together.                                                                                                         |
+
 ## Beside the loops
 
 These capabilities plug into the loops at the phases noted without adding new inputs to any phase.
 
 - **Who and links** (`who`): A sign-in link (`link (token, who, agent)`) or identity provider determines `who` (runtime 1, 7). The query decides who may read (runtime 2), triggers decide who may write (runtime 8), and `approvers` decides who may approve (building 5). Person links (`agent = 0`) open pages; agent links (`agent = 1`) open the MCP endpoint — neither opens the other. Guest links (`agent = 0`) travel only in guest page URLs (runtime 7). Agents never see, create, or rotate sign-in links and never invite members. catboat's own internal objects are prefixed `catboat_`, except the shared app tables and views: `member`, `asks`, `member_links`, `link`, `members`, `approvers`, `auditors`, and `trail`.
 - **The door** (`door`): The stateless HTTP MCP endpoint (`/mcp/<token>`). An agent reads a doc's JSON (runtime 2–3), writes the same messages to triggers (runtime 8) — receiving each changed thing whole, since it has no DOM to patch — and drafts assemblies (building 2), but never approves one (building 5).
-- **Compute** (`compute`): The database never calls external networks or exposes per-user secrets — Compute is the per-member boundary where external APIs, schedules, and credentials enter the app as ordinary docs (`cells`, `cells/<id>`, `cells/*`, `credentials`). It provides reactive cells, pure formulas, host-scoped credentials, and server-side sources (`cron`, `bag`, `fetch`, `doc`, `post`). Assemblies may declare required cells, sources, or credentials in `*.needs.json` (building 2, 3, 6), which each member sets up or shares from another member.
+- **Compute** (`compute`): The database never calls external networks or exposes per-user secrets — Compute is the per-member boundary where external APIs, schedules, and credentials enter the app as ordinary docs (`cells`, `cells/<id>`, `cells/*`, `credentials`). It provides reactive cells, pure formulas, host-scoped credentials, and server-side sources (`cron`, `bag`, `fetch`, `doc`, `post`) that run even when no browser is open. Failed formulas or sources keep the cell's last value alongside `error` or `trouble` (and propagate `trouble` to dependent cells); editing or removing a source or credential discards superseded in-flight answers; `post` records each dispatch before sending and never auto-retries across failures or restarts; credentials are sent only to their declared host over HTTPS with no redirects and never appear in reads, Preview, undo, or the audit trail. Assemblies may declare required cells, sources, or credentials in `*.needs.json` (building 2, 3, 6), which each member sets up or shares from another member.
 - **Files** (`files`): Content-addressed blobs named `file:<sha256>.<ext>` in doc fields, `catboat_file`, and `/file/<name>`. Uploaded by authenticated users and served to anyone who holds a doc referencing the file — or publicly when a doc exposes it to `anyone` (runtime 2). Agents upload and read files via short-lived passes (`file_path`).
 - **The trail** (`trail`): Optional audit log recording every database-changing write in the same transaction (runtime 8), capturing who wrote it and through which agent, readable as the `trail` doc by members allowed by `auditors`. Paired with per-member undo/redo, which replays inverse writes through the same doc triggers.
 - **Routes** (`routes`): Maps URL paths to the doc and `<*-page>` element a page opens (runtime 1).
@@ -327,7 +338,7 @@ A word belonging to SQL, the browser, MCP, or Bun means here only what it means 
 | Word       | Is                                                                                                                                                                  | Not                            |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
 | compute    | per-member reactive cells kept by the server and shareable between members, exposed as docs (`cells`, `cells/<id>`, `cells/*`, `credentials`)                       | a doc                          |
-| cell       | one named slot in a member's compute (`guests`; `{~/guests}` in a formula, `{/2/guests}` another's): a value or a formula over other cells                          | a thing; a table row or column |
+| cell       | one named entry in a member's compute (`guests`; `{~/guests}` in a formula, `{/2/guests}` another's): a value or a formula over other cells                         | a thing; a table row or column |
 | formula    | a pure expression over named cells (`{~/guests} * 2`) with no access to clock, network, or host                                                                     | SQL; a web component           |
 | source     | a cell under `sources/` declaring server-side input into a target cell: `cron` (time), `bag` (history), `fetch` (HTTP GET), `doc` (doc rows), or `post` (HTTP POST) | an assembly's code             |
 | credential | a secret (API key or token) stored per member by name, sent only to its declared host, and never read back                                                          | `secret`; `token`              |
