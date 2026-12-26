@@ -99,8 +99,9 @@ const CORE_PG = (it: Standing) =>
   (it.type === "view" && ["asks", "member_links", "members"].includes(it.name));
 
 /** Run an assembly's migration `work` on PostgreSQL, and refuse where it dropped or replaced a non-overridable start-made
- * or core CatBoat view, trigger or function, or put a new trigger on one. Replacing an overridable default view (`link`,
- * `doc_members`, `approvers`, `auditors`) promotes it out of `STARTS` so future starts leave it alone. */
+ * or core CatBoat view, trigger or function, put a new trigger on one, or created a new trigger named `catboat_*`.
+ * Replacing an overridable default view (`link`, `doc_members`, `approvers`, `auditors`) promotes it out of `STARTS` so
+ * future starts leave it alone. */
 export async function guardAssemblyMigrationPg(
   tx: TransactionSQL,
   schema: string,
@@ -111,6 +112,7 @@ export async function guardAssemblyMigrationPg(
   const beforeAll = await standing(tx, schema, true);
   const remadeKeys = new Set(remade.map(({ key }) => key));
   const was = new Map(beforeAll.filter((it) => remadeKeys.has(it.key) || CORE_PG(it)).map((it) => [it.key, it]));
+  const beforeTriggerOids = new Set(beforeAll.filter((it) => it.type === "trigger").map(({ oid }) => oid));
   await work();
   const now = await standing(tx, schema, true);
   const present = new Set<string>();
@@ -132,6 +134,7 @@ export async function guardAssemblyMigrationPg(
     if (!was.has(it.key) && it.type === "trigger" && it.on) {
       const target = `view ${it.on}`;
       if (was.has(target) && !promoted.has(target)) throw refuse(it.name, it.type, it.on);
+      if (it.name.startsWith("catboat_") && !beforeTriggerOids.has(it.oid)) throw refuse(it.name, it.type);
     }
   }
   if (promoted.size) {

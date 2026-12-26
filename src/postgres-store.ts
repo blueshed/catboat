@@ -258,6 +258,14 @@ export async function lockSchema(tx: TransactionSQL, schema: string) {
   await tx`select pg_advisory_xact_lock(hashtext(${`catboat:${schema}`}))`;
 }
 
+/** The four change-tracking triggers installed per base table: suffix, SQL event, and whether it fires per row. */
+const TOUCH_TRIGGERS = [
+  ["i", "insert", true],
+  ["u", "update", true],
+  ["d", "delete", true],
+  ["t", "truncate", false],
+] as const;
+
 /** Install `catboat_touch` and per-table change-tracking triggers on every base table in `schema`. */
 export async function installPgTriggers(tx: SQL, schema: string, channel: string) {
   checkIdent(schema, "schema");
@@ -300,43 +308,36 @@ export async function installPgTriggers(tx: SQL, schema: string, channel: string
   }
   const existing = (await tx`
     select c.relname as tbl, t.tgname as name,
-      (t.tgenabled = 'O' and p.proname = 'catboat_touch' and pn.nspname = ${schema}) as ok
+      (p.proname = 'catboat_touch' and pn.nspname = ${schema}) as ours,
+      t.tgenabled = 'O' as enabled
     from pg_trigger t
     join pg_class c on c.oid = t.tgrelid
     join pg_namespace n on n.oid = c.relnamespace
     join pg_proc p on p.oid = t.tgfoid
     join pg_namespace pn on pn.oid = p.pronamespace
     where n.nspname = ${schema} and not t.tgisinternal and t.tgparentid = 0 and t.tgname ~ '^catboat_touched_'
-  `) as { tbl: string; name: string; ok: boolean }[];
+  `) as { tbl: string; name: string; ours: boolean; enabled: boolean }[];
   const kept = new Set<string>();
-  for (const { tbl, name, ok } of existing) {
+  for (const { tbl, name, ours, enabled } of existing) {
     const heard = wanted.get(tbl);
-    const expected = heard && [`${heard}_i`, `${heard}_u`, `${heard}_d`, `${heard}_t`].includes(name);
-    if (ok && expected) kept.add(`${tbl}:${name}`);
-    else await tx.unsafe(`drop trigger ${qi(name)} on ${qSchema}.${qi(tbl)}`);
+    const expected = heard != null && TOUCH_TRIGGERS.some(([s]) => name === `${heard}_${s}`);
+    if (expected && ours && enabled) kept.add(`${tbl}:${name}`);
+    else if (expected || ours) await tx.unsafe(`drop trigger ${qi(name)} on ${qSchema}.${qi(tbl)}`);
   }
   for (const [name, heard] of wanted) {
     const qTable = `${qSchema}.${qi(name)}`;
     const safeName = name.replaceAll("'", "''");
-    for (const [suffix, op] of [
-      ["i", "insert"],
-      ["u", "update"],
-      ["d", "delete"],
-    ] as const) {
+    for (const [suffix, op, eachRow] of TOUCH_TRIGGERS) {
       const trigName = `${heard}_${suffix}`;
       if (kept.has(`${name}:${trigName}`)) continue;
+      const scope = eachRow
+        ? `for each row
+        when (position(',${safeName},' in ',' || coalesce(current_setting('catboat.touched', true), '') || ',') = 0)`
+        : "for each statement";
       await tx.unsafe(`
         create trigger ${qi(trigName)} after ${op} on ${qTable}
-        for each row
-        when (position(',${safeName},' in ',' || coalesce(current_setting('catboat.touched', true), '') || ',') = 0)
+        ${scope}
         execute function ${qSchema}.catboat_touch();
-      `);
-    }
-    const truncName = `${heard}_t`;
-    if (!kept.has(`${name}:${truncName}`)) {
-      await tx.unsafe(`
-        create trigger ${qi(truncName)} after truncate on ${qTable}
-        for each statement execute function ${qSchema}.catboat_touch();
       `);
     }
   }

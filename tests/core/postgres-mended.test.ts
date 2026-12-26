@@ -696,6 +696,11 @@ pgTest("an assembly on PostgreSQL renames, disables triggers on, and drops an ap
     await b.s.writeAsync(1, { doc: "extra", kind: "an-extra", fields: { what: "two" } });
     expect(heard).toContainEqual(["extra2"]);
 
+    await sql.unsafe(`create function "${schema}".mine() returns trigger language plpgsql as $$ begin return new; end $$;
+      create trigger catboat_touched_mine after insert on "${schema}".extra2 for each row execute function "${schema}".mine();`);
+    await b.store.ensureTriggers();
+    expect(await touchTriggers()).toContainEqual({ tgname: "catboat_touched_mine", tgenabled: "O" });
+
     await live(4, { "drop.sql": `drop view doc_extra; drop table if exists extra2;` });
     expect(await rows(`select to_regclass('"${schema}".extra2') as tbl`)).toEqual([{ tbl: null }]);
 
@@ -708,6 +713,14 @@ pgTest("an assembly on PostgreSQL renames, disables triggers on, and drops an ap
     const badTr = await tried(6, { "member-gone.sql": `drop trigger catboat_member_gone on member;` });
     expect(badTr.fails).toBe(1);
     expect(badTr.tested).toContain("catboat_member_gone is a trigger that catboat remakes at each start");
+
+    const badTouch = await tried(7, {
+      "touch-tr.sql": `create table m (id integer);
+        create function my_tr() returns trigger language plpgsql as $$ begin return new; end $$;
+        create trigger catboat_touched_mine after insert on m for each row execute function my_tr();`,
+    });
+    expect(badTouch.fails).toBe(1);
+    expect(badTouch.tested).toContain("catboat_touched_mine is a trigger that catboat remakes at each start");
   } finally {
     unwatch();
     await b.stop();

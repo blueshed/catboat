@@ -6,6 +6,10 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **Review 132** (`24d1806`) recorded and its findings mended (644, 645): `guardAssemblyMigrationPg()` refuses newly
+  created `catboat_*` triggers at trial and approval alike, `installPgTriggers()` preserves pre-existing
+  non-`catboat_touch` triggers, and the four touch-trigger suffixes and operations are defined once in `TOUCH_TRIGGERS`
+  (`src/postgres-made.ts`, `src/postgres-store.ts`).
 - Approving a PostgreSQL assembly that renames, drops, or disables triggers on an app table no longer fails on
   `catboat_touched_*` triggers, and `installPgTriggers()` drops stale, disabled, or replaced `catboat_touched_*` triggers
   so renamed tables keep only their own (`src/postgres-made.ts`, `src/postgres-store.ts`).
