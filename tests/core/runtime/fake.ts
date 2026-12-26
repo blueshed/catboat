@@ -4,7 +4,7 @@ import type { Provider, Socket } from "catboat";
 
 import type { OnStore } from "../../../src/runtime/on-store.ts";
 import { now, soon } from "../../../src/step.ts";
-import type { LocalDocStore, SqliteDocStore, StoreHooks, Who } from "../../../src/store.ts";
+import type { DocStore, LocalDocStore, SqliteDocStore, StoreHooks, Who } from "../../../src/store.ts";
 
 /** Whether a store answers at once, as SQLite does, or later, as PostgreSQL does: a step is tried on both. */
 export const ANSWERS = ["at once", "later"] as const;
@@ -22,6 +22,7 @@ export function fake(answers: (typeof ANSWERS)[number], says: Partial<StoreHooks
   });
   const sqlite = answers === "at once" ? ({ ...local } as SqliteDocStore) : undefined;
   return {
+    docStore: { watch: () => () => {} } as unknown as DocStore,
     store,
     sqlite,
     local: sqlite as LocalDocStore | undefined,

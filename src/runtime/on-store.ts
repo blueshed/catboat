@@ -12,6 +12,8 @@ import {
 
 /** A store, as each step of the loop is given it. */
 export type OnStore = {
+  docStore: DocStore;
+  /** What catboat asks of it. */
   store: StoreHooks;
   /** The same store, where it is on SQLite, which answers at once; and where it is in this process, and keeps a write at
    * once too. PostgreSQL does neither. */
@@ -29,6 +31,7 @@ export function onStore(docStore: DocStore, unavailable: () => boolean): OnStore
     throw new Error("catboat() takes a store made by sqliteDocStore(), snapshotDocStore(), or openPostgresDocStore()");
   const sqlite = isSqliteDocStore(docStore) ? docStore : undefined;
   return {
+    docStore,
     store,
     sqlite,
     local: isLocalDocStore(docStore) ? docStore : undefined,

@@ -7,18 +7,20 @@ import { Database } from "bun:sqlite";
 import type { BunRequest, Server, ServerWebSocket } from "bun";
 
 import { misreads, type Said, type Thing } from "./delta.ts";
-import { docKey, type OpenDoc, opening, tellOf, type Whole, wholeNews } from "./open-doc.ts";
+import { docKey, opening, type Whole } from "./open-doc.ts";
 import { here, pageRoutes, whileUp } from "./page-routes.ts";
 import { LEASE_LOST, OUT_OF_DATE } from "./runtime/closing.ts";
-import { asTheyAre, openDocs } from "./runtime/delta.ts";
+import { openDocs } from "./runtime/delta.ts";
 import { onStore } from "./runtime/on-store.ts";
 import { gone, pagesOn } from "./runtime/pages.ts";
+import { publishing } from "./runtime/publish.ts";
 import { queryOn } from "./runtime/query.ts";
+import { telling } from "./runtime/tell.ts";
 import { whoComesIn } from "./runtime/who.ts";
 import { NO_LINK } from "./seal.ts";
-import { FencedError, isStoreGone } from "./snapshot.ts";
+import { FencedError } from "./snapshot.ts";
 import { sqliteDocStore, usesAccounts } from "./sqlite.ts";
-import { now, of, type Soon, soon, type Step } from "./step.ts";
+import { now, of, soon, type Step } from "./step.ts";
 import {
   ANYONE,
   type Around,
@@ -32,11 +34,9 @@ import {
   Unchanged,
   validateWrite,
   viewOf,
-  type Watcher,
   type Who,
   type Write,
 } from "./store.ts";
-import { EVERYTHING, type Invalidation, merged, NOTHING } from "./touched.ts";
 
 export { here, secure } from "./page-routes.ts";
 export { ANYONE, type Around, both, No, type PatchOp, type Recorded, Unchanged, viewOf, type Who, type Write };
@@ -90,10 +90,6 @@ export type Hearer = {
 
 /** How many docs one page may have open. */
 export const OPEN = 64;
-/** How many other docs are told of a write before it is answered. More are told after, a view at a time, for a few ms
- * (`TURN`) before whatever else is waiting has its go. */
-const AT_ONCE = 32;
-const TURN = 10;
 const MINUTE = 60_000;
 
 const envFlag = (name: string) => !["0", "false"].includes(process.env[name]?.trim().toLowerCase() ?? "");
@@ -150,7 +146,6 @@ export function catboat(
     4401,
     hasSignIn ? "Sign in to come in." : provider ? "Your session ended." : "That link opens nothing.",
   ] as const;
-  let server: Server<Socket["data"]> | undefined;
   const hearers: Hearer[] = [];
   const stoppers: (() => void | Promise<void>)[] = [];
 
@@ -158,149 +153,13 @@ export function catboat(
   const query = queryOn(on);
   const docs = openDocs(on, query);
   const pages = pagesOn(on, { whose, current, provider, shut: SHUT });
+  const publisher = publishing(on, docs, relay);
+  const teller = telling(on, docs, pages, publisher);
 
   const { partsOf, whole } = query;
-  const { opened, isBehind, mark, askAgain } = docs;
-
-  /** Send what is told to each page that has its doc open. */
-  function publish(told: Told[]) {
-    if (relay) told.forEach(relay);
-    else for (const { who, doc, ...t } of told) server?.publish(docKey(who, doc), JSON.stringify({ doc, ...t }));
-    return told;
-  }
-
-  /** Tell the pages with these docs open what is new in them. If that fails, each doc is put back as it was, still
-   * behind: a page told a thing twice puts it where it stands. */
-  function* deliver(its: OpenDoc[], ask: () => Soon<Told[]> = () => run(askAgain(its))): Step<Told[]> {
-    if (!its.length) return [];
-    const putBack = asTheyAre(its);
-    try {
-      const told = yield* of(ask());
-      // one closed meanwhile and opened again has been sent whole since
-      const isClosed = (o: OpenDoc) => opened.get(docKey(o.who, o.doc)) !== o;
-      const gone = new Set(its.filter(isClosed).map((o) => docKey(o.who, o.doc)));
-      return publish(told.filter((t) => !gone.has(docKey(t.who, t.doc))));
-    } catch (e) {
-      putBack();
-      throw e;
-    }
-  }
-
-  /** What was written to a store in this process and not told yet: by code, or by another connection. */
-  const written = () => local?.touched.take() ?? NOTHING;
-
-  /** Tell every page what was written, whoever wrote it (`writer`, by their page `by`) first. */
-  function* tell(what: Invalidation, { writer, by }: { writer?: Who; by?: Socket } = {}): Step<Told[]> {
-    if (unavailable()) return [];
-    const left = yield* pages.check(what, by);
-    yield* mark(left ? merged(what, written()) : what);
-    const isTheirs = (o: OpenDoc) => writer != null && String(o.who) === String(writer);
-    const late = docs.behind();
-    const others = late.filter((o) => !isTheirs(o));
-    const told = yield* deliver(late.filter(isTheirs));
-    if (sqlite && others.length > AT_ONCE) tellTheRest();
-    else told.push(...(yield* deliver(others)));
-    return told;
-  }
-
-  /** What couldn't be told, to be told again a second later. */
-  let untold: Invalidation | undefined;
-  /** Something failed that is nobody's to catch: a write already kept is answered done whatever telling it meets, and a
-   * timer's error would end the process. */
-  function notTold(e: unknown, what: Invalidation) {
-    // a server stopped with docs still open has nothing more to ask
-    if (isStoreGone(e)) return rest();
-    console.error("what changed couldn't be told:", (e as Error).message);
-    untold = merged(untold ?? NOTHING, what);
-  }
-
-  const orNotTold = (f: () => void) => {
-    try {
-      f();
-    } catch (e) {
-      notTold(e, NOTHING);
-    }
-  };
-
-  let telling: Promise<unknown> = Promise.resolve();
-  let turns = 0;
-  /** On PostgreSQL, what is told is worked out one at a time: nothing else is asked or told of an open doc meanwhile. */
-  function inTurn<T>(f: () => Promise<T>): Promise<T> {
-    turns++;
-    const next = telling.then(f).finally(() => turns--);
-    telling = next.catch(() => {});
-    return next;
-  }
-
-  /** Tell what was written, now on SQLite and in turn on PostgreSQL. It doesn't fail (`notTold`). */
-  function tellAll(what: Invalidation, to?: { writer?: Who; by?: Socket }): Soon<Told[]> {
-    const none = (e: unknown): Told[] => (notTold(e, what), []);
-    if (!sqlite) return inTurn(() => soon(tell(what, to))).catch(none);
-    try {
-      return now(tell(what, to));
-    } catch (e) {
-      return none(e);
-    }
-  }
-  let waiting: Invalidation | undefined;
-  /** The same, for what nobody waits for. On PostgreSQL, what comes in one go is told together. */
-  function tellSoon(what: Invalidation) {
-    if (sqlite) return void tellAll(what);
-    if (!waiting)
-      queueMicrotask(() => {
-        void tellAll(waiting!);
-        waiting = undefined;
-      });
-    waiting = merged(waiting ?? NOTHING, what);
-  }
-  /** Something was written that no watcher is told of: by code, straight to the database. */
-  const changed = () => orNotTold(() => tellSoon(local ? written() : EVERYTHING));
-
-  let resting = true;
-  /** Tell the docs left behind by a write that had many to tell, a view at a time. */
-  function tellTheRest() {
-    if (!resting) return;
-    resting = false;
-    setTimeout(() => {
-      resting = true;
-      const until = performance.now() + TURN;
-      orNotTold(() => {
-        // whoever has gone since changes who is present
-        if (now(pages.check())) now(mark(written()));
-        const late = docs.askable();
-        for (const its of Map.groupBy(late, (o) => o.view).values()) {
-          now(deliver(its));
-          if (performance.now() > until) break;
-        }
-        // until none is: one asked may find its view has other parts now, which leaves more behind
-        if (late.length) tellTheRest();
-      });
-    });
-  }
-
-  const watcher: Watcher = (tables, what) =>
-    tellSoon(what ?? (tables.includes("*") ? EVERYTHING : { ...NOTHING, tables }));
-  const unwatch = docStore.watch(watcher, () => tellSoon(EVERYTHING));
-
-  let ticking: Timer | undefined;
-  let minute = 0;
-  function rest() {
-    clearInterval(ticking);
-    ticking = undefined;
-  }
-  /** While a doc is open: each second, tell what another connection wrote and what couldn't be told; each minute, ask again
-   * what reads the clock. */
-  function tick() {
-    if (!opened.size || unavailable()) return rest();
-    const clock = Date.now() - minute >= MINUTE;
-    if (clock) minute = Date.now();
-    orNotTold(() => {
-      if (!clock && !untold && !local?.touched.others()) return;
-      const what = merged(untold ?? NOTHING, written());
-      untold = undefined;
-      tellSoon({ ...what, clock });
-    });
-  }
+  const { opened, isBehind, mark } = docs;
+  const { deliver } = publisher;
+  const { written, tell, tellAll, tellTheRest, inTurn } = teller;
 
   // Opening, reading and writing a doc
 
@@ -329,11 +188,7 @@ export function catboat(
     const key = docKey(me, doc);
     const [o, top] = opening(me, doc, read, at, opened.get(key));
     opened.set(key, o);
-    if (!ticking) {
-      minute = Date.now();
-      ticking = setInterval(tick, 1000);
-      ticking.unref();
-    }
+    teller.keepTime();
     return { top, rev: read.rev };
   }
 
@@ -369,7 +224,7 @@ export function catboat(
     const read = fill ?? (await soon(whole(me, doc, docs.seen())));
     if (isGone()) return;
     const was = opened.get(key);
-    if (docs.gen() === asked && !(was && (turns || was.rev !== read.rev))) return keep(read, asked);
+    if (docs.gen() === asked && !(was && (teller.isBusy() || was.rev !== read.rev))) return keep(read, asked);
     // something was written as it was read, or another page has the doc open and is being told of it: so it is read again
     // in turn, and that page told what is new. Out of turn, one of the two would be left as it was
     return inTurn(async () => {
@@ -380,7 +235,7 @@ export function catboat(
       if (isGone()) return;
       const was = opened.get(key);
       if (was) {
-        await soon(deliver([was], () => tellOf(was, wholeNews(was, read, !!part?.sort))));
+        await soon(publisher.deliverRead(was, read, !!part?.sort));
       }
       return keep(read, docs.gen());
     });
@@ -423,7 +278,7 @@ export function catboat(
             );
     let out;
     try {
-      out = yield* of(store.write(me, msg, watcher, may));
+      out = yield* of(store.write(me, msg, teller.watcher, may));
     } catch (e) {
       if (e instanceof FencedError || e instanceof RevokedError) throw e;
       throw new Error(refusal(e), { cause: e });
@@ -511,7 +366,7 @@ export function catboat(
    * so, and closed: a browser doesn't say why a socket was refused. */
   const live = (guest: boolean) =>
     whileUp(on, async (req: BunRequest, s: Server<Socket["data"]>) => {
-      server = s;
+      publisher.by(s);
       if (!here(req)) return new Response("not from here", { status: 403 });
       const { me, token, kept, isGuest } = await run(visitor(req, guest));
       const why = token || provider ? SHUT[1] : "You need your link to come in: ask whoever invited you for it.";
@@ -540,9 +395,9 @@ export function catboat(
     /** Hear each page's messages before catboat does, and each page go. */
     hear: (h: Hearer) => void hearers.push(h),
     /** Tell every page what was written straight to the database, not through a doc. */
-    changed,
+    changed: teller.changed,
     /** The same, answered once they are told. */
-    changedAsync: async () => void (await tellAll(local ? written() : EVERYTHING)),
+    changedAsync: teller.changedAsync,
     /** How many open docs are behind what has been written. */
     behind: () => docs.behind().length,
     /** The docs open now, each with how many pages have it and the `rev` they were last told. */
@@ -551,9 +406,7 @@ export function catboat(
     onStop: (f: () => void | Promise<void>) => void stoppers.push(f),
     /** Stop: finish what is being told, then do each of those once. */
     drain: async () => {
-      rest();
-      unwatch();
-      await telling;
+      await teller.stop();
       for (const f of stoppers.splice(0)) await f();
       await store.close?.();
     },
@@ -601,7 +454,7 @@ export function catboat(
       open(ws: Socket) {
         if (unavailable()) return ws.close(...LEASE_LOST);
         if (ws.data.no) return ws.close(SHUT[0], ws.data.no);
-        if (pages.came(ws)) changed();
+        if (pages.came(ws)) teller.changed();
       },
       message(ws: Socket, text: string | Buffer) {
         if (unavailable()) return ws.close(...LEASE_LOST);
@@ -613,7 +466,7 @@ export function catboat(
       close(ws: Socket) {
         for (const h of hearers) h.close(ws);
         close(ws.data.who, ws.data.docs);
-        if (pages.left(ws)) changed();
+        if (pages.left(ws)) teller.changed();
       },
     },
   };
