@@ -51,10 +51,9 @@ test("an app with a doc called cells keeps it: Blank starts without compute, say
   expect(document.getElementById("assemblies-btn")!.hidden).toBe(true);
   await leave();
 
-  // renamed, the next start has compute, and its page has the way to it
-  b.db.run(
-    `update catboat_assembly_code set code = replace(replace(code, 'doc_cells', 'doc_rooms'), '''cells''', '''rooms''')`,
-  );
+  // renamed via migration, the next start has compute, and its page has the way to it
+  b.db.run(`drop view doc_cells;
+    create view doc_rooms (who, doc, kind, key, fields) as select who, 'rooms', 'a-room', 1, json_object('n', 7) from asks;`);
   await stop(b);
   const after = start();
   expect(after.s.read(1, "rooms")).toMatchObject([{ kind: "a-room" }]);

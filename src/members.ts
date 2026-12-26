@@ -7,7 +7,7 @@ import type { Database } from "bun:sqlite";
 import rules from "./members.rules.sql" with { type: "text" };
 import views from "./members.sql" with { type: "text" };
 import tables from "./members.tables.sql" with { type: "text" };
-import { dropViews, has, inOne, making, migrated, migrations } from "./migrations.ts";
+import { dropViews, has, inOne, making, migrations, withoutViews } from "./migrations.ts";
 import { checkLink, plain, SEALED_BUT_NO_KEY, sealedWithAnother, seals } from "./seal.ts";
 import { quote, tokens } from "./sql.ts";
 
@@ -206,30 +206,29 @@ function numbered(db: Database) {
       all[i + 2]!.value === "key",
   );
   if (pk < 0 || (all[pk + 3]?.kind === "word" && all[pk + 3]!.value === "autoincrement")) return;
-  const kept = migrated(db);
-  dropViews(db);
-  const indexes = db
-    .query<{ sql: string }, []>(
-      `select sql from sqlite_master where type = 'index' and tbl_name = 'member' and sql is not null`,
-    )
-    .all();
-  const at = all[pk + 2]!.to;
-  const its = `${sql.slice(sql.indexOf("("), at)} autoincrement${sql.slice(at)}`;
-  // those it is given, and not those it works out from them
-  const columns = db
-    .query<{ name: string }, []>(`select name from pragma_table_info('member')`)
-    .all()
-    .map(({ name }) => quote(name))
-    .join(", ");
-  db.run(`create table catboat_member ${its}`);
-  db.run(`insert into catboat_member (${columns}) select ${columns} from member;
-    drop table member; alter table catboat_member rename to member`);
-  for (const index of indexes) db.run(index.sql);
-  db.run(
-    `update sqlite_sequence set seq = (select max(seq) from sqlite_sequence where name in ('member', 'catboat_link'))
-     where name = 'member'`,
-  );
-  for (const { sql: def } of kept) db.run(def);
+  withoutViews(db, () => {
+    const indexes = db
+      .query<{ sql: string }, []>(
+        `select sql from sqlite_master where type = 'index' and tbl_name = 'member' and sql is not null`,
+      )
+      .all();
+    const at = all[pk + 2]!.to;
+    const its = `${sql.slice(sql.indexOf("("), at)} autoincrement${sql.slice(at)}`;
+    // those it is given, and not those it works out from them
+    const columns = db
+      .query<{ name: string }, []>(`select name from pragma_table_info('member')`)
+      .all()
+      .map(({ name }) => quote(name))
+      .join(", ");
+    db.run(`create table catboat_member ${its}`);
+    db.run(`insert into catboat_member (${columns}) select ${columns} from member;
+      drop table member; alter table catboat_member rename to member`);
+    for (const index of indexes) db.run(index.sql);
+    db.run(
+      `update sqlite_sequence set seq = (select max(seq) from sqlite_sequence where name in ('member', 'catboat_link'))
+       where name = 'member'`,
+    );
+  });
 }
 
 /** Who asks, and for which member: a member for themself, an agent for the member whose link it has. An agent sees and

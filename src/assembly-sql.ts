@@ -9,7 +9,7 @@ import { settle } from "./compute.ts";
 import { type Rows, rowsIn } from "./in-write.ts";
 import { guardAssemblyMigration, has } from "./migrations.ts";
 import { plain, seals } from "./seal.ts";
-import { remade, statements, tokens } from "./sql.ts";
+import { statements, tokens } from "./sql.ts";
 import { viewIn } from "./sqlite.ts";
 import { now, of, type Soon, type Step } from "./step.ts";
 
@@ -80,18 +80,6 @@ type File = { name: string; code: string };
 /** In the order of their names, by their letters as they are: a database's own order may put `a1` before `a-2`. */
 const inOrder = (files: File[]) => files.sort((a, b) => (a.name < b.name ? -1 : 1));
 
-/** What is live of the assemblies' SQL, in the order of its files' names: each `read` alone first, so one that ends in an
- * open quote or comment doesn't take in the next. */
-export function* liveSql(rows: Rows, read: (code: string, name: string) => string): Step<string> {
-  const files = yield* of(
-    rows<File>(`select l.name, c.code from catboat_assembly_live l
-      join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name where l.name like '%.sql'`),
-  );
-  return inOrder(files)
-    .map(({ name, code }) => read(code, name))
-    .join("\n;\n");
-}
-
 /** Make an assembly the app's next version: each of its names goes in place of what is live by it, or is taken away where
  * it has no code, and where that stood is kept, for a revert to put it back. */
 function* makeLive(rows: Rows, assembly: Who): Step<void> {
@@ -135,14 +123,14 @@ export function* makeCopyLive(rows: Rows, assembly: Who): Step<void> {
   yield* makeLive(rows, assembly);
 }
 
-/** An assembly's migrations (`*.migration.sql`): run once in the order of their names, each recorded in
- * `catboat_forward`. They are run without `docs`, which reads each doc one may drop to change its table, and is made
- * again after. Answers what they say. */
+/** An assembly's SQL migrations (`*.sql`): run once in the order of their names, each recorded in `catboat_forward`.
+ * They are run without `docs`, which reads each doc one may drop to change its table or view, and is made again after.
+ * Answers what they say. */
 export function* runSteps(rows: Rows, assembly: Who, run: (file: File) => Soon<unknown>): Step<string[]> {
   const files = yield* of(
     rows<File>(
       `select name, code from catboat_assembly_code
-       where assembly = $1 and name like '%.migration.sql' and code <> ''`,
+       where assembly = $1 and name like '%.sql' and code <> ''`,
       assembly,
     ),
   );
@@ -154,12 +142,12 @@ export function* runSteps(rows: Rows, assembly: Who, run: (file: File) => Soon<u
   return files.map(({ code }) => code);
 }
 
-/** Words for a view, trigger or function that a migration made again by the name of one that a start did, or a trigger
- * placed on a start-made view, which a start drops or overwrites. */
+/** Words for a view, trigger or function that a migration dropped or replaced when catboat owns and remakes it at each
+ * start, or a trigger placed on one. */
 export const madeAtStarts = (name: string, kind: string, onView?: string) =>
   onView
-    ? `${name} is on ${onView}, which is made at every start, so it goes in a file that is run then (*.sql), not in a migration`
-    : `${name} is a ${kind} that is made at every start, so it goes in a file that is run then (*.sql), not in a migration`;
+    ? `${name} can't be placed on ${onView}, which catboat remakes at each start`
+    : `${name} is a ${kind} that catboat remakes at each start and can't be replaced`;
 
 /** What must hold once an assembly is made live, tried or approved: the first member (`first`, as `docs` has them) still
  * sees who's in, the code, and each assembly waiting, so it can be put right. */
@@ -213,11 +201,9 @@ export function* approving(rows: Rows, assembly: Who, run: () => Soon<void>, mak
   return true;
 }
 
-/** What is live of the assemblies' SQL, on SQLite. */
-export const liveOn = (on: Database) => now(liveSql(rowsIn(on), (code, name) => remade(own(code), name)));
-
-/** Run an assembly's migrations, make the docs and rules again (`remake`), and see that what must hold does: that every row
- * points at one that is there, too. What they changed of the cells is worked out with them, as a write's is. */
+/** Run an assembly's SQL migrations, make catboat's own docs and rules again (`remake`), and see that what must hold
+ * does: that every row points at one that is there, too. What they changed of the cells is worked out with them, as a
+ * write's is. */
 export function forward(on: Database, assembly: Who, remake: () => void) {
   guardAssemblyMigration(
     on,
@@ -226,7 +212,7 @@ export function forward(on: Database, assembly: Who, remake: () => void) {
         runSteps(rowsIn(on), assembly, ({ name, code }) => {
           try {
             const text = own(code);
-            on.run(seals(on).sealed ? text : plain(text));
+            if (statements(text).length) on.run(seals(on).sealed ? text : plain(text));
           } catch (e) {
             throw new No(`${name}: ${fit(on, e)}`);
           }

@@ -477,7 +477,9 @@ async function copyFiles(names: string[], from: Store, to: Store, warnings: stri
   return copied;
 }
 
-/** The app's live code, in the order it runs, and the version it is. A draft that waits isn't moved. */
+/** The app's live code, in the order it runs, and the version it is. A draft that waits isn't moved. Migrated views and
+ * triggers (which live in `sqlite_master`, not `catboat_assembly_live`) are exported as `views.sql` when no legacy live
+ * `*.sql` rows exist in `catboat_assembly_live`. */
 function liveCode(db: Database, warnings: string[]) {
   const code = has(db, "catboat_assembly_live")
     ? db
@@ -495,6 +497,22 @@ function liveCode(db: Database, warnings: string[]) {
        from catboat_assembly`,
     )
     .get()!;
+  if (version > 0 && !code.some(({ name }) => name.endsWith(".sql")) && has(db, "catboat_forward", "made")) {
+    const migratedSql = db
+      .query<{ sql: string }, []>(
+        `select sql from sqlite_master
+         where type in ('view', 'trigger')
+           and name not glob 'sqlite_*' and name not glob 'catboat_*'
+           and (type || ' ' || name) not in (
+             select value from catboat_forward, json_each(made) where name = 'what a start makes'
+           )
+         order by type desc, rowid`,
+      )
+      .all()
+      .map(({ sql }) => `${sql};`)
+      .join("\n\n");
+    if (migratedSql) code.push({ name: "views.sql", code: `${migratedSql}\n` });
+  }
   if (waiting) warnings.push(`skipped ${waiting} unapproved waiting draft assembly/assemblies`);
   return { code, version };
 }
@@ -506,10 +524,10 @@ async function exportCode(outDir: string, code: { name: string; code: string }[]
   const isSql = ({ name }: { name: string }) => name.endsWith(".sql");
   for (const file of code) await Bun.write(join(outDir, isSql(file) ? "sqlite-sql" : "", file.name), file.code);
   const names = code.map(({ name }) => name);
-  if (names.length) await Bun.write(join(outDir, "places.json"), `${JSON.stringify(names, null, 2)}\n`);
-  if (tables) await Bun.write(join(outDir, "sqlite-sql", "tables.sql"), `${tables}\n`);
   const sql = names.filter((name) => isSql({ name }));
   const rest = names.filter((name) => !isSql({ name }));
+  if (rest.length) await Bun.write(join(outDir, "places.json"), `${JSON.stringify(rest, null, 2)}\n`);
+  if (tables) await Bun.write(join(outDir, "sqlite-sql", "tables.sql"), `${tables}\n`);
   const start =
     "Unset `BLANK`, and start Blank with `DATABASE_URL`, and `ROOT_TOKEN`, `WRITER_TOKEN` and `LINK_KEY` as they were.";
   const write =

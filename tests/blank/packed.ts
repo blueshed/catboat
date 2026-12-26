@@ -2,16 +2,8 @@
 // Blank. An app is grown by an assembly written for it: this is no way to make one.
 import { Glob } from "bun";
 
-import { module, moduleName, parted } from "../../examples/assemblies/as-code.ts";
+import { module, moduleName } from "../../examples/assemblies/as-code.ts";
 import { stylesheets } from "../../examples/assemblies/carry.ts";
-import { statements } from "../../src/sql.ts";
-
-/** SQL without the view it makes by this `name`. */
-export const without = (sql: string, name: string) =>
-  statements(sql)
-    .filter(({ head }) => head[2] !== name)
-    .map(({ text }) => text)
-    .join("\n");
 
 export function packed(name: string) {
   const at = (path: string) => new URL(`../../examples/${name}/${path}`, import.meta.url).pathname;
@@ -24,13 +16,14 @@ export function packed(name: string) {
     css: () => stylesheets(at(`${name}.css`)),
     /** Its rows, written so that those there already are left as they are. */
     rows: async () => (await text("data.sql")).replace(/^insert into /gm, "insert or ignore into "),
-    /** Its SQL: its tables, run once; its views and triggers (including any role-scoped `doc_instructions`); and its own
-     * words (`<name>.md`). */
+    /** Its SQL (with `drop view if exists` before overridable default views) and its own words (`<name>.md`). */
     sql: async () => {
-      const [tables, all] = parted(await text(`${name}.migration.sql`));
+      const migration = (await text(`${name}.migration.sql`)).replace(
+        /^create view (link|doc_members|approvers)\b/gm,
+        "drop view if exists $1;\ncreate view $1",
+      );
       return {
-        tables,
-        sql: all,
+        sql: migration,
         words: (await text(`${name}.md`)).trim(),
       };
     },

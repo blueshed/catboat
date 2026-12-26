@@ -114,6 +114,7 @@ export async function postgresApp(
     owner,
     channel,
     migrations,
+    beforeMigrate: grown?.promote,
     accounts: !!signIn,
   });
   const store = await openPostgresDocStore(sql, { schema, secret, channel, instance, heartbeatMs });

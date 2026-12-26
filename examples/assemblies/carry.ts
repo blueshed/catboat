@@ -47,7 +47,7 @@ export function kept(file: string) {
       steps: [
         ...new Set([
           ...names(`select c.name from catboat_assembly a join catboat_assembly_code c on c.assembly = a.id
-             where a.approved is not null and c.name glob '*.migration.sql' and c.code <> '' order by a.version, c.name`),
+             where a.approved is not null and c.name glob '*.sql' and c.code <> '' order by a.version, c.name`),
           // and those a store of 0.3.x had in its SQL, which was parted as it was brought forward
           ...names(`select substr(name, instr(name, ': ') + 2, length(name) - instr(name, ': ') - 10) name
              from catboat_forward where name glob 'assembly *: * (tables)' order by name`),
@@ -60,8 +60,8 @@ export function kept(file: string) {
 }
 
 /** Take a store's code out to a folder, a file for each name, and where each stands (`places.json`). Answers the
- * names. A store whose code was made with migrations is refused, and nothing written: carried as one assembly, a
- * migration would run before the SQL that makes the tables it changes. */
+ * names. A store whose code was made with SQL migrations is refused, and nothing written: each ran once on the database
+ * as it stood then. */
 export async function out(file: string, folder: string) {
   const { code, order, steps } = kept(file);
   if (steps.length)

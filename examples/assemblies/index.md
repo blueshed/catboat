@@ -35,8 +35,8 @@ Small enough to read whole, and to copy.
 | [`due/`](due)     | A day each job is due, on the Jobs app that [`src/assemblies.md`](../../src/assemblies.md) gives an agent at Blank's door | A column added to a table with rows in it, and the files of an app that change with it. Have an agent write Jobs in first                  |
 | [`tasks/`](tasks) | Work as a wall of steps, each below what it waits on, beside Lists                                                        | A second app on the first one's page. Write Lists in first (`bun run blank:lists <door>`): on any other page its trial fails, and says why |
 
-A file in a folder takes the place of the one of its name in the app, as `due/` does `jobs.sql` and `a-job.js`. Where you have
-changed one of those, ask your agent to make the change to the file as it is now, and give it the folder to read.
+A live `.js`, `.css`, `.md` or `.needs.json` file in a folder takes the place of the one of its name in the app, as `due/` does `a-job.js`; its `due.sql` migration alters `job` and replaces `doc_jobs` once on approval. Where you have
+changed one of those, ask your agent to make the change to the app as it is now, and give it the folder to read.
 
 ## More patterns
 

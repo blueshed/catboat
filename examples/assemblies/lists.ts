@@ -1,7 +1,7 @@
 // Lists, as one assembly: the app in code (`examples/lists/`), as an app that is grown holds it. It is where Tasks goes
 // (`tasks/`), and shows that an app in code can go into Blank. An app that starts there needs none of this: its assembly
 // is the files themselves, as `board/` is.
-import { drawn, module, moduleName, page, parted } from "./as-code.ts";
+import { drawn, module, moduleName, page } from "./as-code.ts";
 import { stylesheets } from "./carry.ts";
 import { live, propose } from "./door.ts";
 
@@ -11,11 +11,9 @@ const text = (path: string) => Bun.file(at(path)).text();
 /** The assembly, for an app where `now` is live: its words for an agent go beside those told already, and a stylesheet it
  * shares is left as it is there. */
 export async function lists(now: Record<string, string> = {}) {
-  const [migration, sql] = parted(await text("lists.migration.sql"));
   const sheets = await stylesheets(at("lists.css"), now);
   const code: Record<string, string> = {
-    "lists.migration.sql": migration,
-    "lists.sql": sql,
+    "lists.sql": await text("lists.migration.sql"),
     "lists.md": (await text("lists.md")).trim(),
     ...sheets,
   };

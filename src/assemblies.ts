@@ -35,15 +35,15 @@ import {
   type Trying,
 } from "./assembly-preview.ts";
 import { approves, CODE_AT, heard, moduleRoutes } from "./assembly-serve.ts";
-import { approving, computes, findTwice, fit, forward, liveOn, makeCopyLive } from "./assembly-sql.ts";
+import { approving, computes, findTwice, fit, forward, makeCopyLive } from "./assembly-sql.ts";
 import { runTrial, runTrialStdin, type Task } from "./assembly-trial.ts";
 import { type Catboat, catboat, No, type Socket, type Who, type Write } from "./catboat.ts";
 import { attachCompute } from "./compute.ts";
 import { heldPass, pass } from "./files.ts";
 import { type Rows, rowsIn } from "./in-write.ts";
 import type { Instructions, Preview } from "./mcp.ts";
-import { enforceEncrypted, type SQL } from "./members.ts";
-import { dropViews, has, inOne, migrations } from "./migrations.ts";
+import { enforceEncrypted, type Migrations, type SQL } from "./members.ts";
+import { dropViews, has, inOne, migrations, withoutViews } from "./migrations.ts";
 import needs from "./needs.md" with { type: "text" };
 import { examples } from "./needs.ts";
 import { quote } from "./sql.ts";
@@ -181,9 +181,9 @@ function previewsOf(s: Catboat, remake: Remake) {
   return { ...its, lookup };
 }
 
-/** The app's SQL, and the assemblies' around it: their views before, what is live of their SQL after it (in the order
- * of their names), and their rules last. `app()` does this where it is given `assemblies`. A store from before is brought
- * forward first. `timeout` is the most a trial may take, in milliseconds. */
+/** The app's SQL, and the assemblies' around it: their views before, and their rules last. An assembly's `*.sql` files
+ * run once as migrations on approval and stay; a store from before is brought forward first. `app()` does this where it
+ * is given `assemblies`. `timeout` is the most a trial may take, in milliseconds. */
 export function assemblies(db: Database, sql: SQL, { timeout = 5_000 }: { timeout?: number } = {}) {
   preflightRetainedUpgrade(db);
   const step = migrations(db);
@@ -206,40 +206,46 @@ export function assemblies(db: Database, sql: SQL, { timeout = 5_000 }: { timeou
   });
   // a store made before needs were said has a code table whose names can't be one: it is made again, as the tables
   // say it now, and what it held kept
-  const remakeCodeTable = (hasExt: string) => {
+  const remakeCodeTable = (needsUpdate: (def: string) => boolean) => {
     const { sql } = db
       .query<{ sql: string }, []>(`select sql from sqlite_master where name = 'catboat_assembly_code'`)
       .get()!;
-    if (sql.includes(hasExt)) return;
-    dropViews(db);
-    db.run(`alter table catboat_assembly_code rename to catboat_assembly_code_was`);
-    db.run(tables);
-    db.run(`insert into catboat_assembly_code (assembly, name, code, since)
-      select assembly, name, code, since from catboat_assembly_code_was`);
-    db.run(`drop table catboat_assembly_code_was`);
+    if (!needsUpdate(sql)) return;
+    withoutViews(db, () => {
+      db.run(`alter table catboat_assembly_code rename to catboat_assembly_code_was`);
+      db.run(tables);
+      db.run(`insert into catboat_assembly_code (assembly, name, code, since)
+        select assembly, name, code, since from catboat_assembly_code_was`);
+      db.run(`drop table catboat_assembly_code_was`);
+    });
   };
-  step("an assembly says what it needs", () => remakeCodeTable(".needs.json"));
-  step("an assembly holds its words for agents", () => remakeCodeTable(".md"));
+  step("an assembly says what it needs", () => remakeCodeTable((def) => !def.includes(".needs.json")));
+  step("an assembly holds its words for agents", () => remakeCodeTable((def) => !def.includes(".md")));
+  step("an assembly runs its sql once", () => remakeCodeTable((def) => def.includes(".migration.sql")));
 
-  /** What is live of the assemblies' SQL, run at every start; or, while a trial's parts are taken (`tested`), a mark in
-   * its place, which the trial puts what is live by then in. */
-  let liveMark: string | undefined;
-  const live = (on: Database) => liveMark ?? liveOn(on);
+  // A pre-0.5.0 store kept `*.sql` in `catboat_assembly_live` and rebuilt it at every start. Promote those live SQL files
+  // once inside `members()`'s migration transaction so their views and triggers become permanent migrated objects.
+  const liveSqlRows = db
+    .query<{ code: string }, []>(
+      `select c.code from catboat_assembly_live l
+       join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
+       where l.name glob '*.sql' order by l.since, l.name`,
+    )
+    .all();
+  const promoted: Migrations = liveSqlRows.length
+    ? {
+        "assembly sql runs once": [
+          ...liveSqlRows.map(({ code }) => code).filter((c) => c.trim()),
+          `delete from catboat_assembly_live where name glob '*.sql';`,
+        ].join("\n;\n"),
+      }
+    : {};
 
   /** Try an assembly on a copy of the store, as approving it would, and say what it did. */
   async function tested(on: Database, remake: Remake, assembly: Who) {
     const it = copy(on, remake);
     try {
-      // a comment in the place of what is live, which the child replaces
-      const mark = `/*__CATBOAT_LIVE_${crypto.randomUUID()}__*/`;
-      liveMark = mark;
-      let parts: string[];
-      try {
-        parts = remake.parts(it);
-      } finally {
-        liveMark = undefined;
-      }
-      const task: Task = { bytes: it.serialize(), assembly, parts, mark, seal: remake.seal };
+      const task: Task = { bytes: it.serialize(), assembly, parts: remake.parts(it), seal: remake.seal };
       it.close();
       return await runTrial(task, timeout);
     } finally {
@@ -284,8 +290,7 @@ export function assemblies(db: Database, sql: SQL, { timeout = 5_000 }: { timeou
     };
   }
 
-  const composed = (on: Database) =>
-    `${views}\n${typeof sql === "string" ? sql : sql(on)}\n;\n${live(on)}\n;\n${rules}`;
+  const composed = (on: Database) => `${views}\n${typeof sql === "string" ? sql : sql(on)}\n;\n${rules}`;
 
   let look: Preview | undefined;
   return {
@@ -293,6 +298,8 @@ export function assemblies(db: Database, sql: SQL, { timeout = 5_000 }: { timeou
     preview: (agent: Who, id: string) => look?.(agent, id),
     /** The app's SQL with the assemblies' around it, as `members` is given it. */
     sql: composed,
+    /** One-time upgrade migrations for pre-0.5.0 stores that kept `*.sql` in `catboat_assembly_live`. */
+    migrations: promoted,
     /** What an agent is told of assemblies. What it is told of the app is the app's: its `instructions` doc. */
     words,
     /** An assembly written is tested on a copy of the store; one approved is run; and a frame trying one is fed, by

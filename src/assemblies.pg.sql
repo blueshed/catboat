@@ -47,7 +47,7 @@ from (
   from catboat_assembly_code c
   join catboat_assembly d on d.id = c.assembly
   left join catboat_assembly_live l on l.name = c.name
-  where c.code <> '' and c.name not like '%.migration.sql'
+  where c.code <> '' and c.name not like '%.sql'
 ) sub;
 
 -- Create `doc_code` and `doc_assemblies` only if not already created (so a broken assembly overriding them is caught by guards).
@@ -63,7 +63,6 @@ begin
         a.who::text,
         'code'::text,
         case
-          when l.name like '%.sql' then 'a-migration'
           when l.name like '%.js' then 'a-component'
           when l.name like '%.md' then 'a-word'
           else 'a-style'
@@ -73,13 +72,13 @@ begin
           when l.name like '%.js' then jsonb_build_object('code', c.code, 'assembly', l.assembly)
           else jsonb_build_object('code', c.code)
         end,
-        (case when l.name like '%.sql' then '1' when l.name like '%.css' then '2' when l.name like '%.js' then '3' else '3m' end)
-          || ' ' || lpad((case when l.name like '%.sql' then 0 else l.since end)::text, 10, '0')
+        (case when l.name like '%.css' then '2' when l.name like '%.js' then '3' else '3m' end)
+          || ' ' || lpad(l.since::text, 10, '0')
           || ' ' || l.name
       from asks a
       cross join catboat_assembly_live l
       join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
-      where l.name like '%.sql' or l.name like '%.js' or l.name like '%.css' or l.name like '%.md'
+      where l.name like '%.js' or l.name like '%.css' or l.name like '%.md'
       union all
       -- and to a bearer who isn't a member (a customer, by their own link): its web components and styles, not its SQL
       select
@@ -156,6 +155,56 @@ begin
       join pg_class c on c.relkind in ('r', 'p') and not c.relispartition
       join pg_namespace n on n.oid = c.relnamespace and n.nspname = current_schema()
       where c.relname not like 'catboat\_%' escape '\'
+      union all
+      select
+        a.who::text,
+        'code'::text,
+        'a-view'::text,
+        to_jsonb(c.relname::text),
+        jsonb_build_object('sql', 'create view ' || c.relname || ' as ' || pg_get_viewdef(c.oid, true)),
+        '4v ' || c.relname
+      from asks a
+      join pg_class c on c.relkind = 'v'
+      join pg_namespace n on n.oid = c.relnamespace and n.nspname = current_schema()
+      where c.relname not like 'catboat\_%' escape '\'
+        and c.relname not in ('asks', 'member_links', 'members', 'docs')
+        and ('view ' || c.relname) not in (
+          select val from catboat_forward, jsonb_array_elements_text(made::jsonb) as t(val)
+          where name = 'what a start makes' and made is not null
+        )
+      union all
+      select
+        a.who::text,
+        'code'::text,
+        'a-function'::text,
+        to_jsonb((p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')')::text),
+        jsonb_build_object('sql', pg_get_functiondef(p.oid)),
+        '4f ' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')'
+      from asks a
+      join pg_proc p on p.prokind <> 'a'
+      join pg_namespace n on n.oid = p.pronamespace and n.nspname = current_schema()
+      where p.proname not like 'catboat\_%' escape '\'
+        and ('function ' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')') not in (
+          select val from catboat_forward, jsonb_array_elements_text(made::jsonb) as t(val)
+          where name = 'what a start makes' and made is not null
+        )
+      union all
+      select
+        a.who::text,
+        'code'::text,
+        'a-trigger'::text,
+        to_jsonb((t.tgname || ' on ' || c.relname)::text),
+        jsonb_build_object('sql', pg_get_triggerdef(t.oid, true)),
+        '4t ' || t.tgname || ' on ' || c.relname
+      from asks a
+      join pg_trigger t on not t.tgisinternal
+      join pg_class c on c.oid = t.tgrelid
+      join pg_namespace n on n.oid = c.relnamespace and n.nspname = current_schema()
+      where t.tgname not like 'catboat\_%' escape '\'
+        and ('trigger ' || t.tgname || ' on ' || c.relname) not in (
+          select val from catboat_forward, jsonb_array_elements_text(made::jsonb) as t(val)
+          where name = 'what a start makes' and made is not null
+        )
       union all
       select
         a.who::text,

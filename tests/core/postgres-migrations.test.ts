@@ -168,51 +168,48 @@ pgTest(
         return tested;
       };
       expect(await tried({ "loud.sql": view("loud", "'text', t.text", "shouted") })).toStartWith("It runs on a copy");
+      // trying to create an existing view without dropping/replacing fails with Postgres's error
       expect(await tried({ "notes.sql": view("notes", "'text', 'a ' || t.text") })).toBe(
-        'It fails on a copy of the store: relation "doc_notes" already exists',
+        'It fails on a copy of the store: notes.sql: relation "doc_notes" already exists',
       );
-      const changed = "create or replace view shouted as select id, lower(text) as text from note;";
-      expect(await tried({ "a-changed.sql": changed })).toBe(
-        "It fails on a copy of the store: shouted was made by a migration, so it is changed by another (*.migration.sql)",
+      // an assembly migration CAN replace a migrated view (via create or replace view or drop + create)
+      const change = `drop view doc_notes cascade; ${view("notes", "'text', 'a ' || t.text")}`;
+      expect(await tried({ "notes-v2.sql": change })).toStartWith("It runs on a copy");
+      // an assembly migration CANNOT replace or drop non-overridable catboat start-made views, functions or triggers,
+      // or place a trigger on a start-made view
+      expect(await tried({ "bad-code.sql": "drop view doc_code; create view doc_code as select 1 as who;" })).toEndWith(
+        "doc_code is a view that catboat remakes at each start and can't be replaced",
       );
-      // nor does a migration make what is made at every start, or a rule on it: a start drops those
-      const loud = `drop view doc_loud; ${view("loud", "'text', t.text", "shouted")}`;
-      expect(await tried({ "loud.sql": "", "loud.migration.sql": loud })).toEndWith(
-        "doc_loud is a view that is made at every start, so it goes in a file that is run then (*.sql), not in a migration",
-      );
-      const rule = "create trigger hush instead of insert on doc_loud for each row execute function add_note();";
-      expect(await tried({ "hush.migration.sql": rule })).toEndWith(
-        "hush is on doc_loud, which is made at every start, so it goes in a file that is run then (*.sql), not in a migration",
-      );
-      // replacing a start-made trigger or function in a migration is refused too
       expect(
         await tried({
-          "loud.sql": `${view("loud", "'text', t.text", "shouted")}
-            create or replace function loud_fn() returns trigger language plpgsql as $$ begin return new; end $$;
-            create trigger loud_tr instead of insert on doc_loud for each row execute function loud_fn();`,
+          "bad-tr.sql": "create trigger hush instead of insert on doc_code for each row execute function add_note();",
+        }),
+      ).toEndWith("hush can't be placed on doc_code, which catboat remakes at each start");
+      expect(
+        await tried({
+          "bad-fn.sql":
+            "create or replace function catboat_needs_held(code jsonb) returns void language plpgsql as $$ begin return; end $$;",
+        }),
+      ).toEndWith("catboat_needs_held is a function that catboat remakes at each start and can't be replaced");
+      expect(
+        await tried({
+          "bad-drop-tr.sql": "drop trigger catboat_doc_assemblies_i on doc_assemblies;",
+        }),
+      ).toEndWith("catboat_doc_assemblies_i is a trigger that catboat remakes at each start and can't be replaced");
+      // replacing an overridable start-made view (`approvers`) with `create or replace view` promotes it and survives restarts
+      expect(
+        await tried({
+          "approvers.sql": "create or replace view approvers (member) as select id from member where id = 1;",
         }),
       ).toStartWith("It runs on a copy");
-      expect(
-        await tried({
-          "fn.migration.sql":
-            "create or replace function loud_fn() returns trigger language plpgsql as $$ begin return null; end $$;",
-        }),
-      ).toEndWith(
-        "loud_fn is a function that is made at every start, so it goes in a file that is run then (*.sql), not in a migration",
-      );
-      expect(
-        await tried({
-          "tr.migration.sql":
-            "drop trigger loud_tr on doc_loud; create trigger loud_tr instead of insert on doc_loud for each row execute function add_note();",
-        }),
-      ).toEndWith(
-        "loud_tr is a trigger that is made at every start, so it goes in a file that is run then (*.sql), not in a migration",
-      );
-      const change = `drop view doc_notes cascade; ${view("notes", "'text', 'a ' || t.text")}`;
-      expect(await tried({ "notes.migration.sql": change })).toStartWith("It runs on a copy");
       for (let n = 0; n < 2; n++) {
         expect((await its.s.readAsync(1, "notes")).map((t) => t.fields)).toEqual([{ text: "a milk" }]);
         expect((await its.s.readAsync(1, "loud")).map((t) => t.fields)).toEqual([{ text: "MILK" }]);
+        // `doc_code` exposes live migrated views, functions and triggers (including promoted `approvers`)
+        const codeDoc = await its.s.readAsync(1, "code");
+        expect(codeDoc.some((t) => t.kind === "a-view" && t.key === "doc_loud")).toBe(true);
+        expect(codeDoc.some((t) => t.kind === "a-view" && t.key === "approvers")).toBe(true);
+        expect(codeDoc.some((t) => t.kind === "a-function" && String(t.key).startsWith("add_note("))).toBe(true);
         await its.stop();
         its = await postgresApp(sql, once, options);
       }

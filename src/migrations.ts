@@ -27,7 +27,11 @@ export const STARTS = "what a start makes";
 
 /** What is said where a start would change or drop what a migration made. */
 export const changedByAnother = (name: string) =>
-  `${name} was made by a migration, so it is changed by another (*.migration.sql)`;
+  `${name} was made by a migration, so it is changed by another (*.sql)`;
+
+/** Default CatBoat views an assembly migration may take over by dropping and recreating; once taken over, a start
+ * leaves them as migrated views. */
+const OVERRIDABLE = new Set(["view link", "view doc_members", "view approvers", "view auditors"]);
 
 /** A view or a trigger, by its kind and name. */
 const keyOf = ({ type, name }: { type: string; name: string }) => `${type} ${name}`;
@@ -40,32 +44,70 @@ const standing = (on: Database) =>
     )
     .all();
 
-/** What a migration made that stands in `main`. */
-export const migrated = (on: Database) => told(on).migrated ?? [];
+/** What a migration made that stands in `main`, views before triggers. */
+const migrated = (on: Database) =>
+  (told(on).migrated ?? []).sort((a, b) => (a.type === b.type ? a.rowid - b.rowid : a.type === "view" ? -1 : 1));
 
-/** Run an assembly's migration `work`, and refuse where it replaced a view or trigger that a start makes (which the next
- * remake would drop or overwrite) or put a new trigger on a start-made view. A table rename that SQLite rewrites a standing
- * view for keeps its `rowid`; a trailing view held during `work` ensures no dropped `rowid` is reused. */
+/** Run `work` with every view and trigger dropped (so strict table renames don't trip on stale start-made views),
+ * then restore every migrated view and trigger that stood before. */
+export function withoutViews(on: Database, work: () => void) {
+  const kept = migrated(on);
+  dropViews(on);
+  work();
+  for (const { sql } of kept) on.run(sql);
+}
+
+/** Run an assembly's migration `work`, and refuse where it dropped or replaced a non-overridable start-made view or
+ * trigger, or put a new trigger on one. Replacing an overridable default view (`link`, `doc_members`, `approvers`)
+ * promotes it out of `STARTS` so future starts leave it alone. A trailing view held during `work` ensures no dropped
+ * `rowid` is reused. */
 export function guardAssemblyMigration(
   on: Database,
   work: () => void,
   refuse: (name: string, kind: string, onView?: string) => Error,
 ) {
   const { remade = [] } = told(on);
-  const was = new Map(remade.map((it) => [folded(keyOf(it)), it.rowid]));
+  const was = new Map(remade.map((it) => [folded(keyOf(it)), it]));
   on.run(`create view catboat_last as select 1`);
   try {
     work();
   } finally {
     on.run(`drop view if exists catboat_last`);
   }
-  for (const it of standing(on)) {
-    const rowid = was.get(folded(keyOf(it)));
-    if (rowid !== undefined) {
-      if (it.rowid !== rowid) throw refuse(it.name, it.type);
-    } else if (it.type === "trigger" && was.has(folded(`view ${it.tbl_name}`))) {
-      throw refuse(it.name, it.type, it.tbl_name);
+  const now = standing(on);
+  const present = new Set<string>();
+  const promoted = new Set<string>();
+  for (const it of now) {
+    const key = folded(keyOf(it));
+    present.add(key);
+    const had = was.get(key);
+    if (had) {
+      if (it.rowid !== had.rowid) {
+        if (OVERRIDABLE.has(key)) promoted.add(key);
+        else throw refuse(it.name, it.type);
+      }
     }
+  }
+  // Check dropped start-made objects (a trigger dropped as collateral of dropping a promoted view is fine — remake restores it)
+  for (const [key, had] of was) {
+    if (present.has(key)) continue;
+    if (had.type === "trigger" && promoted.has(folded(`view ${had.tbl_name}`))) continue;
+    if (key === "view docs") continue;
+    throw refuse(had.name, had.type);
+  }
+  for (const it of now) {
+    const key = folded(keyOf(it));
+    if (!was.has(key) && it.type === "trigger") {
+      const target = folded(`view ${it.tbl_name}`);
+      if (was.has(target) && !promoted.has(target)) throw refuse(it.name, it.type, it.tbl_name);
+    }
+  }
+  if (promoted.size) {
+    const kept = remade.map(keyOf).filter((k) => !promoted.has(folded(k)));
+    on.run(
+      `insert into catboat_forward (name, made) values (?, ?) on conflict (name) do update set made = excluded.made`,
+      [STARTS, JSON.stringify(kept)],
+    );
   }
 }
 

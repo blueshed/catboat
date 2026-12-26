@@ -13,9 +13,7 @@ beforeAll(() => opened(`${at}/`));
 test("Japan assembly passes trial, approves live on blank, and serves its three seeded decks", async () => {
   await until(() => sockets.at(-1)?.readyState === WebSocket.OPEN, "socket open");
   const { says, code } = await written();
-  expect(Object.keys(code)).toEqual(
-    expect.arrayContaining(["japan.migration.sql", "japan.sql", "home-page.js", "deck-page.js", "japan.css"]),
-  );
+  expect(Object.keys(code)).toEqual(expect.arrayContaining(["japan.sql", "home-page.js", "deck-page.js", "japan.css"]));
   // each script it imports comes with it, the dragging it shares with Calendar too
   const imports = Object.values(code).flatMap((text) => [...text.matchAll(/(?:from |import ?)"\.\/([\w-]+\.js)"/g)]);
   expect(imports.map(([, file]) => file!)).toContain("week-and-month.js");

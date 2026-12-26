@@ -101,8 +101,9 @@ export type AppOptions = Partial<Options> & {
  * last; and then the mark of a store whose people sign in with accounts, and the first member's agent. */
 function surround(db: Database, sql: SQL | Migrations, options: AppOptions) {
   const { root = ROOT, secret, owner, trail, undo, compute: asked, assemblies, agent, signIn, session } = options;
-  const [every, migrations] = typeof sql === "object" ? ["", sql] : [sql, {}];
+  const [every, appMigrations] = typeof sql === "object" ? ["", sql] : [sql, {}];
   const grown = assemblies ? makeAssemblies(db, every) : undefined;
+  const migrations = { ...grown?.migrations, ...appMigrations };
   const { sql: own, compute } = besides(db, grown?.sql ?? every, migrations, asked);
   const audited = trail ? makeTrail(db, own, trail === true ? {} : trail) : undefined;
   const undone = undo ? makeUndo(db, audited?.sql ?? own, undo === true ? {} : undo) : undefined;

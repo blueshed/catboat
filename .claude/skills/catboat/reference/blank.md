@@ -39,8 +39,9 @@ approves one, and never clicks Approve.
 SKILL.md's steps are for an app in this repository. An assembly takes them so:
 
 - **1, the map**: as for any app.
-- **2 and 3, the query and the triggers**: its `.sql`, run at every start, has views and triggers alone. Tables, indexes,
-  `alter table … add column` and first rows go in its `.migration.sql`, run once.
+- **2 and 3, the query and the triggers**: every `.sql` file in an assembly is a run-once migration (recorded in
+  `catboat_forward`), holding tables, indexes, `alter table`, seed rows, views, triggers, and (on PostgreSQL) functions together.
+  Nothing it makes is dropped or rebuilt on approval or server restart; later changes are new `.sql` migrations.
 - **4, the rules**: tried on a copy when it is written (`tested`, `fails`), and walked in Preview. Each person's Preview is a copy
   of their own. So walk a rule between two people once it is approved, in a blank of its own (`BLANK=:memory:`), never in a
   database anyone uses.
@@ -56,14 +57,14 @@ An assembly kept as files is a folder. `examples/assemblies/due/` is one, a day 
 
 | Name | What it is |
 | --- | --- |
-| `due.migration.sql` | a column added to `job`, run once |
-| `jobs.sql` | the app's own file of that name, whole: its view and triggers, with the day in them |
+| `due.sql` | a migration run once: adds `due` to `job`, drops and recreates `doc_jobs` and its triggers with the day in them |
 | `a-job.js` | the app's own web component, whole, with the day to set |
 | `due.css` | where the day stands, at a desk and on a phone |
 | `due.md` | what an agent is told of it, and, in its first sentence, the person who approves it |
 
-- It holds what changes, and nothing else of the app. A file in it takes the place of the live one of its name: where that has
-  been changed since, read it at the endpoint (`read_doc` of `code`) and change that.
+- It holds what changes, and nothing else of the app. A live `.js`, `.css`, `.md` or `.needs.json` file takes the place of the
+  live one of its name: where that has been changed since, read it at the endpoint (`read_doc` of `code`) and change that.
+  `code` also shows the live database schema directly (`a-table`, `a-view`, `a-trigger`, `a-function`).
 - `bun run blank:in <endpoint> <folder> [says]` writes a folder in, as one assembly. Its `.md` goes in by its own name, read by
   `read_instructions` beside what is told already. A stylesheet it imports from beside it (`@import "../../columns.css";`) goes in
   by its own name, where the app has none of that name. Where the Blank is on PostgreSQL, a file in the folder's `postgres/`
@@ -92,8 +93,8 @@ An assembly kept as files is a folder. `examples/assemblies/due/` is one, a day 
 Blank's server is `examples/blank/server.ts`. What makes an app one that grows:
 
 ```ts
-const sql = "create view approvers (member) as select 1;"; // who approves: the first member
-const { s, door } = app(db, sql, {
+const migrations = { blank: "create view if not exists approvers (member) as select 1;" }; // who approves: the first member
+const { s, door } = app(db, migrations, {
   assemblies: true,
   agent: { name: "Writer", token: process.env.WRITER_TOKEN },
   mcp: true,

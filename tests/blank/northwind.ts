@@ -6,17 +6,16 @@ import { packed } from "./packed.ts";
 const { text, js, css, rows, sql, components } = packed("northwind");
 
 export async function written() {
-  const { tables, sql: own, words } = await sql();
+  const { sql: own, words } = await sql();
   const code: Record<string, string> = {
-    "northwind.migration.sql": [
-      tables,
+    "northwind.sql": [
+      own,
       await rows(),
       await text("dates.sql"),
       // the first member is whoever is at the top of the tree: the VP
       `update member set name = (select first || ' ' || last from employee where reports_to is null)
         where id = 1 and name = 'Root';`,
     ].join("\n"),
-    "northwind.sql": own,
     "northwind.md": words,
     "home-page.js": page("home-page", drawn(await text("index.html")), await js("page.ts")),
     "customer-page.js": page("customer-page", drawn(await text("customer.html")), await js("customer.ts")),

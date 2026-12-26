@@ -58,7 +58,7 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
   const first = start(file);
   try {
     sound(first.db);
-    // data tables are preserved intact; retained 0.3.16 assembly SQL is split to views/triggers + migrations
+    // data tables are preserved intact; retained 0.3.16 live *.sql is promoted once out of catboat_assembly_live
     const now = held(first.db);
     expect({
       members: now.members,
@@ -74,7 +74,7 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
       links: was.held.links,
       accounts: was.held.accounts,
       sessions: was.held.sessions,
-      live: was.held.live,
+      live: (was.held.live as { name: string }[]).filter((l) => !l.name.endsWith(".sql")),
       notes: was.held.notes,
       trail: was.held.trail,
       files: was.held.files,
@@ -106,10 +106,12 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
       "a member's number is never given again",
       "a store's sign-in says how long a session lasts",
       "an assembly holds its words for agents",
+      "an assembly runs its sql once",
       "an assembly says what it needs",
       "assemblies use draft, version, tested, and migrations",
       "assembly 1: notes.sql (tables)",
       "assembly 3: notes.sql (tables)",
+      "assembly sql runs once",
       "catboat's assembly tables",
       "catboat's file tables",
       "catboat's member tables",
@@ -179,10 +181,9 @@ test("its assemblies from before: the one waiting waits, and a take-back reaches
     expect(live()).toEqual([
       { name: "a-note.js", assembly: 3, since: 1 },
       { name: "home-page.js", assembly: 1, since: 2 },
-      { name: "notes.sql", assembly: 3, since: 3 },
       { name: "notes.css", assembly: 3, since: 5 },
     ]);
-    // taken back, 3's names are 1's again, each where it stood, and its style goes; its migration's column stays
+    // taken back, 3's live files are 1's again, each where it stood, and its style goes; what its SQL made stays
     s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
     await settled(started.db);
     expect(
@@ -200,24 +201,21 @@ test("its assemblies from before: the one waiting waits, and a take-back reaches
     expect(live()).toEqual([
       { name: "a-note.js", assembly: 5, since: 1 },
       { name: "home-page.js", assembly: 1, since: 2 },
-      { name: "notes.sql", assembly: 5, since: 3 },
     ]);
-    // each name's code in 5 is 1's (with 1's notes.sql already migrated to views/triggers only)
+    // reverted live file's code in 5 is 1's; notes.sql stayed as migrated SQL
     const code = (name: string) =>
       started.db
         .query<{ assembly: number; code: string }, [string]>(
           `select assembly, code from catboat_assembly_code where name = ? and assembly in (1, 5) order by assembly`,
         )
         .all(name);
-    for (const name of ["a-note.js", "notes.sql"]) {
-      const [one, five] = code(name);
-      expect([one?.assembly, five?.assembly]).toEqual([1, 5]);
-      expect(five!.code).toBe(one!.code);
-    }
+    const [one, five] = code("a-note.js");
+    expect([one?.assembly, five?.assembly]).toEqual([1, 5]);
+    expect(five!.code).toBe(one!.code);
     expect(code("notes.sql")[0]!.code).not.toContain("create table");
     expect(s.read(2, "notes").map((t) => t.fields)).toEqual([
       expect.objectContaining({ text: "Shopping", file: `file:${FILE}` }),
-      { text: "Sam's note", file: null, mine: 1 },
+      expect.objectContaining({ text: "Sam's note", file: null, mine: 1 }),
     ]);
     // waiting assembly 4 was split to tags.migration.sql (draft advanced to 2), re-tested automatically, and was
     // written against version 3: stale draft 1 is refused as changed, and draft 2 is refused until tried on version 4
@@ -256,7 +254,6 @@ test("a take-back of what took a name away puts it back as it was, where it stoo
     expect(live(first.db)).toEqual([
       { name: "a-note.js", assembly: 1, since: 1 },
       { name: "home-page.js", assembly: 1, since: 2 },
-      { name: "notes.sql", assembly: 1, since: 3 },
     ]);
     first.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
     await settled(first.db);
@@ -272,7 +269,6 @@ test("a take-back of what took a name away puts it back as it was, where it stoo
     expect(live(first.db)).toEqual([
       { name: "a-note.js", assembly: 1, since: 1 },
       { name: "home-page.js", assembly: 1, since: 2 },
-      { name: "notes.sql", assembly: 1, since: 3 },
       { name: "old.css", assembly: 5, since: 4 },
     ]);
     expect(
@@ -456,6 +452,7 @@ test("a fresh store has every step run on it, each doing nothing there, and star
         ...libraryOwn(before),
         "a member's number is never given again",
         "an assembly holds its words for agents",
+        "an assembly runs its sql once",
         "an assembly says what it needs",
         "assemblies use draft, version, tested, and migrations",
         "catboat's assembly tables",
@@ -667,10 +664,12 @@ test("a store with the tables 0.3.16 made and no record of its steps: each step 
         ...libraryOwn(all),
         "a member's number is never given again",
         "an assembly holds its words for agents",
+        "an assembly runs its sql once",
         "an assembly says what it needs",
         "assemblies use draft, version, tested, and migrations",
         "assembly 1: notes.sql (tables)",
         "assembly 3: notes.sql (tables)",
+        "assembly sql runs once",
         "catboat's assembly tables",
         "catboat's file tables",
         "catboat's member tables",
@@ -773,6 +772,7 @@ test("an assembly approved on a store from before records its migration in catbo
       { name: "assembly 3: done.migration.sql" },
       { name: "assembly 3: notes.sql (tables)" },
       { name: `assembly ${mine.key}: seen.migration.sql` },
+      { name: "assembly sql runs once" },
     ]);
     expect(has(started.db, "brought_forward")).toBe(false);
   } finally {

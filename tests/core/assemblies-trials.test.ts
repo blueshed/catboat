@@ -98,20 +98,22 @@ test("one that fails on a copy says how, and isn't approved until it is written 
     "It fails on a copy of the store: x.migration.sql: error in view rab: no such table: main.rb",
   );
   db.run(`drop view rab; drop table ra; drop table rb`);
-  // live *.sql holds only persistent views and triggers; tables/indexes/DML belong in *.migration.sql
-  expect(await fails({ "x.sql": "create table twice (x)" })).toBe(
-    "It fails on a copy of the store: its SQL: x.sql: only views and triggers run at every start, not `create table`: put tables, indexes and seeds in a run-once migration",
-  );
+  // *.sql runs once as a migration: tables, views, triggers, indexes and seeds all work in one file
+  expect(await fails({ "x.sql": "create table twice (x)" })).toStartWith(RUNS);
   expect(
     await fails({
-      "x.migration.sql": "create table orphan (m integer references member); insert into orphan values (99)",
+      "x.sql": "create table orphan (m integer references member); insert into orphan values (99)",
     }),
   ).toBe("It fails on a copy of the store: it leaves a row pointing at one that isn't there");
-  expect(await fails({ "x.sql": "drop table note" })).toBe(
-    "It fails on a copy of the store: its SQL: x.sql: only views and triggers run at every start, not `drop table`: put tables, indexes and seeds in a run-once migration",
+  expect(await fails({ "x.sql": "drop table nonexistent_note" })).toBe(
+    "It fails on a copy of the store: x.sql: no such table: nonexistent_note",
   );
-  // one that would let nobody in fails on the copy, before anyone can approve it
-  expect(await fails({ "x.sql": "create view link (token, who) as select token, who from member_links;" })).toBe(
+  // one that replaces link without required columns fails on the copy, before anyone can approve it
+  expect(
+    await fails({
+      "x.sql": "drop view if exists link; create view link (token, who) as select token, who from member_links;",
+    }),
+  ).toBe(
     `It fails on a copy of the store: its SQL: "link" does not have the columns catboat expects (token, who, agent)`,
   );
   s.write(AGENT, assembly({ "x.js": "let (" }));
@@ -229,10 +231,7 @@ test("an assembly's SQL reaches no file but the store it is run on, tried or app
     s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code: { [name]: q } } });
     await settled(live);
     const { key, fields } = s.read(1, "assemblies").at(-1)! as { key: number; fields: Record<string, unknown> };
-    expect([q, fields.tested]).toEqual([
-      q,
-      `It fails on a copy of the store: ${name === "x.sql" ? "its SQL" : name}: ${no_(word)}`,
-    ]);
+    expect([q, fields.tested]).toEqual([q, `It fails on a copy of the store: ${name}: ${no_(word)}`]);
     // one tried before this was so is refused as it is approved
     live.run(`update catboat_assembly set tested = 'It runs', fails = 0 where id = ?`, [key]);
     expect(no(() => s.write(1, edit(key, approve(1, fields.version as number))))).toEndWith(no_(word));
@@ -251,7 +250,7 @@ test("an assembly's SQL reaches no file but the store it is run on, tried or app
   });
   await settled(live);
   expect((s.read(1, "assemblies").at(-1)!.fields as { tested: string }).tested).toBe(
-    "It fails on a copy of the store: its SQL: a comment `/*` is never closed by `*/`",
+    "It fails on a copy of the store: a.sql: a comment `/*` is never closed by `*/`",
   );
   s.write(1, edit(s.read(1, "assemblies").at(-1)!.key as number, null));
   // and a comment left open would take in what is run after it, the assemblies' own rules
@@ -262,7 +261,7 @@ test("an assembly's SQL reaches no file but the store it is run on, tried or app
   });
   await settled(live);
   expect((s.read(1, "assemblies").at(-1)!.fields as { tested: string }).tested).toBe(
-    "It fails on a copy of the store: its SQL: a comment `/*` is never closed by `*/`",
+    "It fails on a copy of the store: z.sql: a comment `/*` is never closed by `*/`",
   );
   s.write(1, edit(s.read(1, "assemblies").at(-1)!.key as number, null));
   // and the words are SQL's to use where they begin nothing: a name, a quoted word, a trigger's body
@@ -366,12 +365,10 @@ test("an assembly drops a doc's view, and changes the table it read", async () =
   const jobs = (name: string) => `create view doc_jobs (who, doc, kind, key, fields) as
     select a.who, 'jobs', 'a-job', j.id, json_object('name', j.${name}) from asks a, job j;`;
   await live({
-    "job.migration.sql": "create table job (id integer primary key, name); insert into job (name) values ('paint')",
-    "job.sql": jobs("name"),
+    "job.sql": `create table job (id integer primary key, name); insert into job (name) values ('paint'); ${jobs("name")}`,
   });
   await live({
-    "title.migration.sql": "drop view doc_jobs; alter table job rename column name to title",
-    "job.sql": jobs("title"),
+    "title.sql": `drop view doc_jobs; alter table job rename column name to title; ${jobs("title")}`,
   });
   expect(s.read(1, "jobs")).toEqual([{ kind: "a-job", key: 1, fields: { name: "paint" } }]);
 });

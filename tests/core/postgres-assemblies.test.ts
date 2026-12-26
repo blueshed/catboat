@@ -159,35 +159,7 @@ define("home-page", class extends HTMLElement { connectedCallback() { this.inner
 pgTest(
   "full Blank-on-Postgres loop: MCP authoring, JS+schema trial, Preview + MCP trial join, two-replica DDL approval, module routes, and revert",
   async () => {
-    const { remadePg } = await import("../../src/postgres-assembly-sql.ts");
     const { blankPostgres } = await loadPg();
-
-    // Direct `remadePg` validation checks.
-    expect(
-      remadePg("create view v as select 1; create or replace function f() returns int language sql as $$ select 1 $$;"),
-    ).toContain("create view v");
-    expect(
-      remadePg(
-        "drop trigger if exists t on v; create trigger t instead of insert on v for each row execute function f();",
-      ),
-    ).toContain("drop trigger");
-    expect(() => remadePg("create table x (id int)", "bad.sql")).toThrow(
-      /bad\.sql: only views, functions and triggers/,
-    );
-    // a trigger here has no body, so a column called `begin` begins none, and hides nothing after it
-    expect(() =>
-      remadePg(
-        "create trigger t instead of update on v for each row when (new.begin is distinct from old.begin) execute function f(); create table x (id int)",
-      ),
-    ).toThrow(/create table/);
-    expect(() => remadePg("create temp view v as select 1")).toThrow(/create temp view/);
-    expect(() => remadePg("create or replace table x (id int)")).toThrow(/create or replace/);
-    expect(() => remadePg("create view other.v as select 1")).toThrow(/create view other\.…/);
-    expect(() => remadePg("drop view other.v")).toThrow(/drop view other\.…/);
-    expect(() => remadePg("drop table x")).toThrow(/drop table/);
-    expect(() => remadePg("alter table x add column y int")).toThrow(/alter table/);
-    expect(() => remadePg("insert into x values (1)")).toThrow(/not `insert`/);
-    expect(() => remadePg("123")).toThrow(/not `123`/);
 
     const sql = new SQL(POSTGRES_URL!);
     const schema = freshSchema();
@@ -483,7 +455,7 @@ pgTest(
         expect(String(goneMsg.no)).toContain("another assembly has been approved since");
         wsA.send({ try: asmId, shut: 1 });
 
-        // Revert Assembly 1 via MCP!
+        // Revert Assembly 1 via MCP (reverts live JS/CSS while SQL migrations stay)!
         const revAdd = await mcpCall(door, "add_thing", {
           doc: "assemblies",
           kind: "an-assembly",
@@ -497,10 +469,7 @@ pgTest(
           return found?.fields && (found.fields as { tested: string | null }).tested != null ? found : undefined;
         });
         expect((revTested.fields as { fails: number }).fails).toBe(0);
-        // Dropped `doc_instructions` reports static literal key 'lists' + '1 other' for dynamic key!
-        expect(String((revTested.fields as { tested: string }).tested)).toContain(
-          "instructions no longer says: lists, 1 other.",
-        );
+        expect((revTested.fields as { says: string }).says).toContain("(what its SQL made stays)");
 
         await replicaA.s.writeAsync(1, {
           doc: "assemblies",
@@ -513,6 +482,22 @@ pgTest(
             m.doc === "code" && m.kind === "a-plan" && (m.fields as { version?: number } | undefined)?.version === 2,
         );
         expect((planAfterRevert.fields as { scripts: unknown[] }).scripts).toEqual([]);
+        // Dropping `doc_instructions` via migration reports static literal key 'lists' + '1 other' for dynamic key!
+        const dropInst = await mcpCall(door, "add_thing", {
+          doc: "assemblies",
+          kind: "an-assembly",
+          fields: { says: "Drop instructions", code: { "drop-inst.sql": "drop view doc_instructions;" } },
+        });
+        const dropInstId = (dropInst.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+        const dropInstTested = await until(async () => {
+          const rows = await replicaA!.s.readAsync(1, "assemblies");
+          const found = rows.find((t) => t.key === dropInstId);
+          return found?.fields && (found.fields as { tested: string | null }).tested != null ? found : undefined;
+        });
+        expect((dropInstTested.fields as { fails: number }).fails).toBe(0);
+        expect(String((dropInstTested.fields as { tested: string }).tested)).toContain(
+          "instructions no longer says: lists, 1 other.",
+        );
       } finally {
         await wsA.close();
         await wsB.close();
@@ -695,14 +680,20 @@ pgTest(
     expect(badMigTested.tested).not.toContain("Root");
     expect(badMigTested.tested).toContain("a rule refused it");
 
-    // 3. Failing start-time SQL (`create table` in non-migration `.sql`) + redaction of unwritten single-quoted error + written P0001!
+    // 3. `create table` in `.sql` runs once cleanly, while broken SQL fails; empty `""` for `.sql` is refused!
     const badStart = await mcpCall(door, "add_thing", {
       doc: "assemblies",
       kind: "an-assembly",
-      fields: { says: "Bad start SQL", code: { "bad.sql": "create table nope (id int);" } },
+      fields: { says: "Table in .sql", code: { "ok.sql": "create table nope (id int);" } },
     });
     const badStartId = (badStart.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
-    expect((await waitTested(badStartId)).fails).toBe(1);
+    expect((await waitTested(badStartId)).fails).toBe(0);
+    const emptySql = await mcpCall(door, "add_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: { says: "Empty sql", code: { "bad.sql": "" } },
+    });
+    expect(emptySql.body.result?.isError).toBe(true);
 
     const badSyntax = await mcpCall(door, "add_thing", {
       doc: "assemblies",
@@ -718,37 +709,47 @@ pgTest(
     const badSyntaxTested = await waitTested(badSyntaxId);
     expect(badSyntaxTested.fails).toBe(1);
 
-    // 4. Hiding `doc_assemblies` -> caught by `checkGuardsPg`!
+    // 4. Replacing `doc_assemblies` is refused by catalog guard; nulling `by` is caught by `checkGuards`!
     const hideAsm = await mcpCall(door, "add_thing", {
       doc: "assemblies",
       kind: "an-assembly",
       fields: {
         says: "Hide assemblies",
         code: {
-          "hide.sql": `create view doc_assemblies (who, doc, kind, key, fields, sort) as select '1'::text, 'assemblies'::text, 'an-assembly'::text, 1, '{}'::jsonb, 1 where false;`,
+          "hide.sql": `create or replace view doc_assemblies (who, doc, kind, key, fields, sort) as select '1'::text, 'assemblies'::text, 'an-assembly'::text, 1, '{}'::jsonb, 1 where false;`,
         },
       },
     });
     const hideAsmId = (hideAsm.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
     const hideAsmTested = await waitTested(hideAsmId);
     expect(hideAsmTested.fails).toBe(1);
-    expect(hideAsmTested.tested).toContain("it takes assemblies from the page");
+    expect(hideAsmTested.tested).toContain("doc_assemblies is a view that catboat remakes at each start");
 
-    // 5. Hiding `doc_code` -> caught by `checkGuardsPg`!
+    const hideAsmData = await mcpCall(door, "add_thing", {
+      doc: "assemblies",
+      kind: "an-assembly",
+      fields: { says: "Hide assemblies data", code: { "hidedata.sql": `update catboat_assembly set by = null;` } },
+    });
+    const hideAsmDataId = (hideAsmData.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
+    const hideAsmDataTested = await waitTested(hideAsmDataId);
+    expect(hideAsmDataTested.fails).toBe(1);
+    expect(hideAsmDataTested.tested).toContain("it takes assemblies from the page");
+
+    // 5. Replacing `doc_code` is refused by catalog guard; hiding `doc_members` is caught by `checkGuards`!
     const hideCode = await mcpCall(door, "add_thing", {
       doc: "assemblies",
       kind: "an-assembly",
       fields: {
         says: "Hide code",
         code: {
-          "hidec.sql": `create view doc_code (who, doc, kind, key, fields, sort) as select '1'::text, 'code'::text, 'a-plan'::text, to_jsonb('x'::text), '{}'::jsonb, '1'::text where false;`,
+          "hidec.sql": `drop view doc_code; create view doc_code (who, doc, kind, key, fields, sort) as select '1'::text, 'code'::text, 'a-plan'::text, to_jsonb('x'::text), '{}'::jsonb, '1'::text where false;`,
         },
       },
     });
     const hideCodeId = (hideCode.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
     const hideCodeTested = await waitTested(hideCodeId);
     expect(hideCodeTested.fails).toBe(1);
-    expect(hideCodeTested.tested).toContain("it takes code from the page");
+    expect(hideCodeTested.tested).toContain("doc_code is a view that catboat remakes at each start");
 
     // 6. Duplicate differing rows AND legacy inline `"fields"` mismatch -> caught by `findTwicePg`!
     const dupAsm = await mcpCall(door, "add_thing", {
@@ -938,7 +939,7 @@ pgTest(
         code: {
           "seed.migration.sql": `create table if not exists note (id integer generated by default as identity primary key, body text); insert into note (body) values ('one'), ('two');`,
           "guest.sql": `
-              create view link (token, who, agent) as
+              create or replace view link (token, who, agent) as
               select token, who, agent from member_links
               union all
               select '${sealedGuest}', 'guest/1', 0;
@@ -1140,7 +1141,7 @@ pgTest(
           key: sqlFailId,
           fields: { approve: { draft: 1, version: 0 } },
         }),
-      ).rejects.toThrow(/its SQL:/);
+      ).rejects.toThrow(/tamper\.sql:/);
       expect((await started.s.readAsync(1, "assemblies")).some((t) => t.key === sqlFailId)).toBe(true);
 
       // 4. `untested()` error branch (dropping schema right before a scheduled trial runs) & pending `due` timer cleared on `stop()`.
@@ -1599,12 +1600,20 @@ pgTest(
         writer: WRITER,
         trialSql: trial.trialSql,
       });
-      // simulate pre-.md Postgres store constraint and verify namedAnew upgrades it on restart
+      // simulate pre-0.5.0 Postgres store (older constraint + live `*.sql` row in catboat_assembly_live)
+      // and verify both namedAnew and `promote` upgrade it once on restart
       await started.stop();
       await sql.unsafe(`alter table "${schema}".catboat_assembly_code
         drop constraint "code name must be like a.sql, a.js, a.css, a.md or a.needs.json",
         add constraint "code name must be like a.sql, a.js, a.css or a.needs.json"
           check (name is not null and name ~ '^[a-z][a-z0-9.-]*\\.(css|js|sql|needs\\.json)$')`);
+      await sql.unsafe(`insert into "${schema}".catboat_assembly (says, by, approved, approver, version, against, tested, fails)
+        values ('Legacy live SQL', 1, '2026-01-01T00:00:00Z', 1, 1, 0, 'It runs.', 0)`);
+      await sql.unsafe(`insert into "${schema}".catboat_assembly_code (assembly, name, code)
+        values (1, 'legacy.sql', 'create view doc_legacy (who, doc, kind, key, fields) as select a.who, ''legacy'', ''a-row'', 1, jsonb_build_object(''ok'', 1) from asks a;')`);
+      await sql.unsafe(
+        `insert into "${schema}".catboat_assembly_live (name, assembly, since) values ('legacy.sql', 1, 1)`,
+      );
       started = await blankPostgres(sql, {
         port: 0,
         schema,
@@ -1613,6 +1622,15 @@ pgTest(
         writer: WRITER,
         trialSql: trial.trialSql,
       });
+      expect(await sql.unsafe(`select name from "${schema}".catboat_assembly_live where name like '%.sql'`)).toEqual(
+        [],
+      );
+      expect(await started.s.readAsync(1, "legacy")).toEqual([{ kind: "a-row", key: 1, fields: { ok: 1 } }]);
+      expect((await started.s.readAsync(1, "code")).some((t) => t.kind === "a-view" && t.key === "doc_legacy")).toBe(
+        true,
+      );
+      // reset version to 0 for the rest of the test's approval sequence (leaving promoted doc_legacy intact)
+      await sql.unsafe(`delete from "${schema}".catboat_assembly where id = 1`);
       const door = `${started.server.url.origin}${started.writer}`;
       const waitTested = (id: number) =>
         until(async () => {

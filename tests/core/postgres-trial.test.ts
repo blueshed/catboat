@@ -457,22 +457,26 @@ pgTest(
     const { trialSql } = await trialRole();
     const b = await blankPostgres(sql, { port: 0, schema: fresh(), root: ROOT, trialSql, trail: true });
     try {
-      for (const [view, wants] of [
-        [
-          "link (token, who) as select token, who from member_links",
-          '"link" does not have the columns catboat expects',
-        ],
-        ["auditors (who) as select who from asks", "auditors.member"],
-      ] as const) {
-        await b.s.writeAsync(1, draft({ "a.sql": `create view ${view};` }));
-        const [{ id }] = (await rows<{ id: number }>(
-          `select max(id)::int as id from "${b.store.schema}".catboat_assembly`,
-        )) as [{ id: number }];
-        expect(await tested(b.store.schema, id)).toMatchObject({
-          fails: 1,
-          tested: expect.stringContaining(wants),
-        });
-      }
+      // replacing `auditors` or `link` with wrong columns fails cleanly on Postgres (dependent views require their columns)
+      await b.s.writeAsync(1, draft({ "a.sql": `create or replace view auditors (who) as select who from asks;` }));
+      const [{ id }] = (await rows<{ id: number }>(
+        `select max(id)::int as id from "${b.store.schema}".catboat_assembly`,
+      )) as [{ id: number }];
+      expect(await tested(b.store.schema, id)).toMatchObject({
+        fails: 1,
+        tested: expect.stringContaining("cannot change name of view column"),
+      });
+      await b.s.writeAsync(
+        1,
+        draft({ "b.sql": `create or replace view link (token, who) as select token, who from member_links;` }),
+      );
+      const [{ id: id2 }] = (await rows<{ id: number }>(
+        `select max(id)::int as id from "${b.store.schema}".catboat_assembly`,
+      )) as [{ id: number }];
+      expect(await tested(b.store.schema, id2)).toMatchObject({
+        fails: 1,
+        tested: expect.stringContaining("cannot drop columns from view"),
+      });
     } finally {
       await b.stop();
     }

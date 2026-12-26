@@ -117,13 +117,10 @@ pgTest("an assembly drops a doc's view, and changes the table it read", async ()
     select a.who, 'jobs', 'a-job', j.id, jsonb_build_object('name', j.${name}) from asks a, job j;`;
   try {
     await live(1, {
-      "job.migration.sql": "create table job (id int, name text, old text); insert into job values (1, 'paint')",
-      "job.sql": jobs("name"),
+      "job.sql": `create table job (id int, name text, old text); insert into job values (1, 'paint'); ${jobs("name")}`,
     });
     await live(2, {
-      "title.migration.sql":
-        "drop view doc_jobs; alter table job drop column old; alter table job rename name to title",
-      "job.sql": jobs("title"),
+      "title.sql": `drop view doc_jobs; alter table job drop column old; alter table job rename name to title; ${jobs("title")}`,
     });
     expect(await b.s.readAsync(1, "jobs")).toEqual([{ kind: "a-job", key: 1, fields: { name: "paint" } }]);
   } finally {

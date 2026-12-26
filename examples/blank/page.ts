@@ -78,7 +78,9 @@ trail();
 // be made here (`catboat/assemblies`' words)
 const start = () => {
   const path = document.querySelector("#members > a-link:not([data-ended])")?.getAttribute("data-path");
-  const made = document.querySelector("#code > :is(a-migration, a-component, a-style)");
+  const made = document.querySelector(
+    '#code > :is(a-component, a-style, a-word, a-table:not([key="member"]), a-view:not([key="approvers"]), a-trigger, a-function, a-plan:not([data-version="0"]))',
+  );
   $("start-add").textContent = path ? `claude mcp add --transport http blank ${location.origin}${path}` : "";
   $("start").hidden = !path || made !== null;
 };

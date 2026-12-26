@@ -9,22 +9,22 @@ select assembly, name, coalesce(kept, back, (select coalesce(max(since), 0) from
       (select min(p.key) from json_each(d.places) p where p.value = c.name) given
     from catboat_assembly_code c join catboat_assembly d on d.id = c.assembly
     left join catboat_assembly_live l on l.name = c.name
-    where c.code <> '' and c.name not glob '*.migration.sql');
+    where c.code <> '' and c.name not glob '*.sql');
 
 create view doc_code (who, doc, kind, key, fields, sort) as
 select a.who, 'code', case
-    when l.name glob '*.sql' then 'a-migration' when l.name glob '*.js' then 'a-component'
+    when l.name glob '*.js' then 'a-component'
     when l.name glob '*.md' then 'a-word' else 'a-style' end,
   l.name, iif(l.name glob '*.js', json_object('code', c.code, 'assembly', l.assembly), json_object('code', c.code)),
   printf('%s %010d %s', case
-    when l.name glob '*.sql' then '1' when l.name glob '*.css' then '2'
+    when l.name glob '*.css' then '2'
     when l.name glob '*.js' then '3' else '3m' end,
-    iif(l.name glob '*.sql', 0, l.since), l.name)
+    l.since, l.name)
   from asks a, catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
-  where l.name glob '*.sql' or l.name glob '*.js' or l.name glob '*.css' or l.name glob '*.md'
+  where l.name glob '*.js' or l.name glob '*.css' or l.name glob '*.md'
 union all
 -- and to a bearer who isn't a member (a customer, by their own link): its web components and styles, which draw
--- their page; not its migrations
+-- their page; not its SQL or agent words
 select b.who, 'code', iif(l.name glob '*.js', 'a-component', 'a-style'), l.name,
   iif(l.name glob '*.js', json_object('code', c.code, 'assembly', l.assembly), json_object('code', c.code)),
   printf('%d %010d %s', iif(l.name glob '*.js', 3, 2), l.since, l.name)
@@ -40,6 +40,14 @@ select w.who, 'code', 'a-plan', 'scripts', json_object('scripts', json((select j
 union all
 select a.who, 'code', 'a-table', t.name, json_object('sql', t.sql), '4 ' || t.name
   from asks a join sqlite_master t on t.type = 'table' and t.name not glob 'sqlite_*' and t.name not glob 'catboat_*'
+union all
+select a.who, 'code', 'a-' || s.type, s.name, json_object('sql', s.sql),
+    iif(s.type = 'view', '4v ', '4t ') || s.name
+  from asks a join sqlite_master s on s.type in ('view', 'trigger')
+    and s.name not glob 'sqlite_*' and s.name not glob 'catboat_*'
+    and (s.type || ' ' || s.name) not in (
+      select value from catboat_forward, json_each(made) where name = 'what a start makes'
+    )
 union all
 select a.who, 'code', 'a-change', d.version, json_object('says', d.says), '5'
   from asks a, (select version, says from catboat_assembly

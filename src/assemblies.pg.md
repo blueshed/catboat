@@ -4,7 +4,7 @@ The SQL here is PostgreSQL's. Read `postgres` before you write any: it says how 
 and what stands for each piece of SQLite, which is what `query`, `writes` and `patterns` are written in. The scripts and
 styles are the same.
 
-`jobs.migration.sql`:
+`jobs.sql`:
 
 ```sql
 create table job (
@@ -13,11 +13,7 @@ create table job (
   done integer not null default 0,
   by integer references member on delete set null
 );
-```
 
-`jobs.sql`:
-
-```sql
 create view doc_jobs (who, doc, kind, key, fields) as
 select a.who, 'jobs', 'a-job', j.id, jsonb_build_object('words', j.words, 'done', j.done,
     'by', (select name from member where id = j.by), 'mine', case when j.by = a.member then 1 end)

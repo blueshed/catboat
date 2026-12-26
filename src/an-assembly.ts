@@ -40,7 +40,7 @@ const display = template(
  * from says it does), takes away, and runs once. */
 function account(code: Record<string, string>, replaces: Record<string, string>) {
   const names = Object.keys(code);
-  const once = names.filter((n) => n.endsWith(".migration.sql") && code[n]);
+  const once = names.filter((n) => n.endsWith(".sql") && code[n]);
   const kept = names.filter((n) => code[n] && !once.includes(n));
   // what the assembly says, quoted without the stop it ends with, as the sentence has its own
   const from = (n: string) => (replaces[n] ? `${n}, from “${replaces[n].replace(/[.!?]$/, "")}”` : n);

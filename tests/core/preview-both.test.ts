@@ -127,7 +127,7 @@ onBoth(
         (select distinct fields ->> 'says' from doc_code where kind = 'a-change') from catboat_assembly;`,
       "saw.sql": g.says("saw", ["version", "names", "says"].map((of) => `'${of}', (select ${of} from saw)`).join()),
     });
-    const saw = { version: 2, names: 2, says: "saw.migration.sql, saw.sql" };
+    const saw = { version: 2, names: 1, says: "saw.migration.sql, saw.sql" };
     expect((await g.open(key, "saw")).things![0]!.fields).toEqual(saw);
     await g.approve(key, 1);
     expect((await g.s.readAsync(1, "saw"))[0]!.fields).toEqual(saw);
@@ -158,7 +158,21 @@ onBoth("an assembly that would hide the next one waiting fails its trial, where 
     undefined,
     1,
   );
-  expect(tested).toBe("It fails on a copy of the store: it takes assemblies from the page");
+  expect(tested).toBe(
+    "It fails on a copy of the store: doc_assemblies is a view that catboat remakes at each start and can't be replaced",
+  );
+  // a trigger that nulls `by` on newly inserted waiting assemblies hides the next waiting assembly and is caught by checkNext
+  const { tested: nextTested } = await g.draft(
+    {
+      "hide-next.sql": !g.onApproval("x").includes("plpgsql")
+        ? `create trigger hide_next after insert on catboat_assembly begin update catboat_assembly set by = null where id = new.id; end;`
+        : `create or replace function hide_next() returns trigger language plpgsql as $$ begin update catboat_assembly set by = null where id = new.id; return new; end $$;
+             create trigger hide_next after insert on catboat_assembly for each row execute function hide_next();`,
+    },
+    undefined,
+    1,
+  );
+  expect(nextTested).toBe("It fails on a copy of the store: it takes assemblies from the page");
 });
 
 onBoth("a trial says of a table's rows what it counts, not that none is lost", async (g) => {

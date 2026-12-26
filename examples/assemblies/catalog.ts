@@ -40,34 +40,32 @@ function assemblyFiles(folder: string): Record<string, string> {
   return Object.fromEntries(names.map((name) => [name, join(folder, name)]));
 }
 
-/** Extract table names created or altered in migration SQL, and `doc_*` views in runtime SQL. */
+/** Extract table names created or altered and `doc_*` views created in assembly SQL. */
 function inspectSql(code: Record<string, string>) {
   const tables: string[] = [];
   const alters: string[] = [];
   const docs: string[] = [];
   for (const [name, sql] of Object.entries(code)) {
     if (!name.endsWith(".sql")) continue;
-    const isMig = name.endsWith(".migration.sql");
     for (const { head } of statements(sql)) {
-      if (isMig && head[0] === "create") {
+      if (head[0] === "create") {
         // `create [virtual] table [if not exists] <name>`
-        const i = head[1] === "virtual" ? 2 : 1;
-        if (head[i] === "table") {
-          const tbl = head[i + 1] === "if" ? head[i + 4] : head[i + 1];
+        const ti = head[1] === "virtual" ? 2 : 1;
+        if (head[ti] === "table") {
+          const tbl = head[ti + 1] === "if" ? head[ti + 4] : head[ti + 1];
           if (tbl && !tables.includes(tbl)) tables.push(tbl);
         }
-      } else if (isMig && head[0] === "alter" && head[1] === "table" && head[2]) {
-        if (!alters.includes(head[2])) alters.push(head[2]);
-      } else if (!isMig && head[0] === "create") {
         // `create [or replace] view [if not exists] doc_<name>`
-        const i = head[1] === "or" && head[2] === "replace" ? 3 : 1;
-        if (head[i] === "view") {
-          const view = head[i + 1] === "if" ? head[i + 4] : head[i + 1];
+        const vi = head[1] === "or" && head[2] === "replace" ? 3 : 1;
+        if (head[vi] === "view") {
+          const view = head[vi + 1] === "if" ? head[vi + 4] : head[vi + 1];
           if (view?.startsWith("doc_")) {
             const doc = view.slice(4);
             if (!docs.includes(doc)) docs.push(doc);
           }
         }
+      } else if (head[0] === "alter" && head[1] === "table" && head[2]) {
+        if (!alters.includes(head[2])) alters.push(head[2]);
       }
     }
   }
@@ -118,14 +116,13 @@ const langOf = (name: string) =>
           ? "json"
           : "md";
 
-/** Display order for files inside an example reference: migrations, SQL, needs, words, styles, scripts. */
+/** Display order for files inside an example reference: SQL, needs, words, styles, scripts. */
 function rankOf(name: string) {
-  if (name.endsWith(".migration.sql")) return 0;
-  if (name.endsWith(".sql")) return 1;
-  if (name.endsWith(".needs.json")) return 2;
-  if (name.endsWith(".md")) return 3;
-  if (name.endsWith(".css")) return 4;
-  return 5;
+  if (name.endsWith(".sql")) return 0;
+  if (name.endsWith(".needs.json")) return 1;
+  if (name.endsWith(".md")) return 2;
+  if (name.endsWith(".css")) return 3;
+  return 4;
 }
 
 /** Format one example folder as a self-contained `read_instructions` reference. */
@@ -193,10 +190,10 @@ function formatExample(
     );
 
   const ordered = [
-    ...names.filter((n) => rankOf(n) < 4),
+    ...names.filter((n) => rankOf(n) < 3),
     ...places,
-    ...names.filter((n) => rankOf(n) === 4 && !places.includes(n)),
-    ...names.filter((n) => rankOf(n) === 5),
+    ...names.filter((n) => rankOf(n) === 3 && !places.includes(n)),
+    ...names.filter((n) => rankOf(n) === 4),
   ].sort((a, b) => rankOf(a) - rankOf(b));
 
   const sections = ordered.map((file) => {

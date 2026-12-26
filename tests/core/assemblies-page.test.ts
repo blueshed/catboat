@@ -547,7 +547,7 @@ test("a row says what the assembly needs of each member: its sources, cells and 
   });
   await drawn();
   expect(part(row, "account").textContent).toBe(
-    "Adds all.sql; keys.sql; none.sql; quoted.sql; links.sql; open.sql; steps.sql. Its SQL can read every member's cells, " +
+    "Runs once: all.sql; keys.sql; none.sql; quoted.sql; links.sql; open.sql; steps.sql. Its SQL can read every member's cells, " +
       "shared or not: all.sql, quoted.sql, open.sql. Its SQL can read what members changed, in every doc, and what it was " +
       "before: steps.sql. Its SQL can open members' credentials and sign-in links: keys.sql, links.sql.",
   );

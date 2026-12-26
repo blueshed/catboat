@@ -2,18 +2,14 @@
 // must hold after, are `src/assembly-sql.ts`'s, on either database.
 import type { SQL, TransactionSQL } from "bun";
 
-import { checkGuards, liveSql, madeAtStarts, runSteps, twice } from "./assembly-sql.ts";
+import { checkGuards, madeAtStarts, runSteps, twice } from "./assembly-sql.ts";
 import { No } from "./catboat.ts";
 import { settlePg } from "./postgres-compute.ts";
 import { guardAssemblyMigrationPg } from "./postgres-made.ts";
 import type { PostgresRemake } from "./postgres-members.ts";
-import { ownPg, PG_SQL, qi, rowsPg } from "./postgres-sql.ts";
-import { remade } from "./sql.ts";
+import { ownPg, qi, rowsPg } from "./postgres-sql.ts";
 import { soon } from "./step.ts";
 import { viewOf } from "./store.ts";
-
-/** SQL run at every start, as `remade` holds it on SQLite. */
-export const remadePg = (sql: string, label?: string) => remade(sql, label, PG_SQL);
 
 /** Whether `words` are written in the schema's views and functions, or in an assembly's code, quoted as SQL quotes them;
  * a name (`ident`), as a word of its own too. */
@@ -53,15 +49,6 @@ export async function fitPg(on: SQL, schema: string, e: unknown): Promise<string
   }
   return out;
 }
-
-/** What is live of the assemblies' SQL: it may say no schema of the database's, but its own. */
-export const liveSqlPg = (tx: TransactionSQL, schema: string) =>
-  soon(
-    liveSql(rowsPg(tx), (code, name) => {
-      ownPg(code, [schema]);
-      return remadePg(code, name);
-    }),
-  );
 
 /** What failed of an assembly's own files, by its name. */
 export class StepError extends Error {

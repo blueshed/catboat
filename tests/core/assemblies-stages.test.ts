@@ -194,8 +194,7 @@ test("HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pass/v/:ver
   on.close();
 });
 
-test("revert validation, lost-instructions notice with safe redaction, scoped health, per-file remade, and single-binary trial args", async () => {
-  const { liveOn } = await import("../../src/assembly-sql.ts");
+test("revert validation, lost-instructions notice with safe redaction, scoped health, per-file own(), and single-binary trial args", async () => {
   const { runTrialInMemory, runTrialStdin, trialSpawnArgs } = await import("../../src/assembly-trial.ts");
 
   // 1. Single-binary trial worker args and stdin runner
@@ -225,7 +224,7 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
   };
   const empty = new Database(":memory:");
   empty.run("create table t (n)");
-  const nothing = { bytes: empty.serialize(), assembly: 1, parts: [], mark: "__MARK__" };
+  const nothing = { bytes: empty.serialize(), assembly: 1, parts: [] };
   expect(await worker(nothing)).toMatchObject({ fails: 1 });
   empty.close();
   // given scripts alone, as PostgreSQL's trial gives them, it reads those: what was wrong before isn't the draft's
@@ -312,7 +311,8 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
   t.write(
     1,
     assembly({
-      "instructions.sql": `create view doc_instructions (who, doc, kind, key, fields) as
+      "instructions-v2.sql": `drop view doc_instructions;
+        create view doc_instructions (who, doc, kind, key, fields) as
         select a.who, 'instructions', 'a-word', 'lists', json_object('text', 'Lists') from asks a;`,
     }),
   );
@@ -322,9 +322,7 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
   expect(dropped.fields!.tested).toContain("instructions no longer says: 99, tasks, 1 other.");
   expect(dropped.fields!.tested).not.toContain("top-secret-key");
   // also run runTrialInMemory directly on a serialized copy (same engine as the trial worker) for direct unit verification
-  const mark = "/*__M__*/";
-  const curLive = liveOn(on);
-  const joinedParts = r.parts(on).map((p) => p.replace(curLive, mark));
+  const joinedParts = r.parts(on);
   const trialInProc = async (code: Record<string, string>, seal?: string) => {
     const tmp = Database.deserialize(on.serialize());
     tmp.run(`insert into catboat_assembly (says, by, against) values ('direct', 1, 2)`);
@@ -333,24 +331,25 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
       tmp.run(`insert into catboat_assembly_code (assembly, name, code) values (?, ?, ?)`, [aid, k, v]);
     const copyBytes = tmp.serialize();
     tmp.close();
-    return await runTrialInMemory({ bytes: copyBytes, assembly: aid, parts: joinedParts, mark, seal });
+    return await runTrialInMemory({ bytes: copyBytes, assembly: aid, parts: joinedParts, seal });
   };
   // trial on a DB with no doc_instructions at all (covers the false branch of instructionKeys)
   const plainDb = new Database(":memory:");
   const pw = assemblies(plainDb, "");
   const pr = members(plainDb, pw.sql, { root: "foo" });
   plainDb.run(`insert into catboat_assembly (says, by, against) values ('plain', 1, 0)`);
-  expect(await runTrialInMemory({ bytes: plainDb.serialize(), assembly: 1, parts: pr.parts(plainDb), mark })).toEqual({
+  expect(await runTrialInMemory({ bytes: plainDb.serialize(), assembly: 1, parts: pr.parts(plainDb) })).toEqual({
     words: ran("No table has fewer rows."),
     fails: 0,
   });
   plainDb.close();
   expect(
     await trialInProc({
-      "fresh.migration.sql": `create table fresh (id integer primary key, x); insert into fresh values (1, 'a'); delete from secret_key;`,
-      "instructions.sql": `create view doc_instructions (who, doc, kind, key, fields) as
-        select a.who, 'instructions', 'a-word', 'lists', json_object('text', 'Lists') from asks a;`,
-      "fresh.sql": `create view doc_fresh (who, doc, kind, key, fields) as select 1, 'fresh', 'a-fresh', id, json_object('x', x) from fresh;`,
+      "fresh.sql": `create table fresh (id integer primary key, x); insert into fresh values (1, 'a'); delete from secret_key;
+        drop view doc_instructions;
+        create view doc_instructions (who, doc, kind, key, fields) as
+          select a.who, 'instructions', 'a-word', 'lists', json_object('text', 'Lists') from asks a;
+        create view doc_fresh (who, doc, kind, key, fields) as select 1, 'fresh', 'a-fresh', id, json_object('x', x) from fresh;`,
     }),
   ).toEqual({
     words: expect.stringContaining(
@@ -388,10 +387,18 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
   });
   expect(
     await trialInProc({
+      "bad-link.sql": `drop view link; create view link (token, who) as select token, who from member_links;`,
+    }),
+  ).toEqual({
+    words: `It fails on a copy of the store: its SQL: "link" does not have the columns catboat expects (token, who, agent)`,
+    fails: 1,
+  });
+  expect(
+    await trialInProc({
       "syntax.sql": `create view doc_syntax as select from;`,
     }),
   ).toEqual({
-    words: expect.stringContaining("It fails on a copy of the store: its SQL:"),
+    words: expect.stringContaining("It fails on a copy of the store: syntax.sql:"),
     fails: 1,
   });
   // JS fault validation runs inside runTrialInMemory (isolated trial subprocess), exercising every check branch
@@ -438,11 +445,12 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
   });
   t.write(1, edit(dropped.key as number, null));
   await settled(on);
-  // modifying a built-in doc view (doc_members) includes that view in health
+  // modifying a built-in overridable doc view (doc_members) includes that view in health
   t.write(
     1,
     assembly({
-      "members-extra.sql": `create view doc_members (who, doc, kind, key, fields) as
+      "members-extra.sql": `drop view doc_members;
+        create view doc_members (who, doc, kind, key, fields) as
         select who, doc, kind, key, fields from members;`,
     }),
   );
@@ -453,14 +461,8 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
   t.write(1, edit(mod.key as number, null));
   await settled(on);
 
-  // 4. Per-file remade() refuses non-view/trigger SQL, temp schema qualifiers, and cross-file quote/trigger tricks in
-  // both trial and approval
+  // 4. Per-file own() refuses cross-file quote/trigger tricks in both trial and approval
   for (const [code, fragment] of [
-    [{ "bad.sql": "create index idx on secret_key (k);" }, "not `create index`"],
-    [{ "bad.sql": "insert into secret_key values ('x');" }, "not `insert`"],
-    [{ "bad.sql": "create temp view tv as select 1;" }, "not `create temp view`"],
-    [{ "bad.sql": "create view temp.tv as select 1;" }, "not `create view temp.…`"],
-    [{ "bad.sql": 'create view if not exists "temp".tv as select 1;' }, "not `create view temp.…`"],
     [
       {
         "a.sql": "create view a as select 'abc",
@@ -473,7 +475,7 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
         "a.sql": "create trigger t_split after insert on secret_key begin select 1;",
         "b.sql": "end; insert into secret_key values ('y');",
       },
-      "an assembly doesn't say `end`",
+      "incomplete input",
     ],
   ] as [Record<string, string>, string][]) {
     t.write(1, assembly(code));

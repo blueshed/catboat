@@ -22,7 +22,7 @@ const TRIGGER_MODE: Record<string, string> = { D: "disable", A: "enable always",
 
 /** What stands in `schema`. Catboat's own triggers aren't an app's to make. Non-default trigger firing modes (`D`, `A`, `R`)
  * are kept with the trigger's definition so a copy preserves them. */
-async function standing(tx: TransactionSQL, schema: string) {
+async function standing(tx: TransactionSQL, schema: string, withCatboatTriggers = false) {
   const all = (await tx`
     with here as (select oid from pg_namespace where nspname = ${schema})
     select 'view' as type, c.relname as name, null as on, '' as args, c.oid::int as oid,
@@ -34,7 +34,7 @@ async function standing(tx: TransactionSQL, schema: string) {
     union all
     select 'trigger', t.tgname, c.relname, '', t.oid::int, t.xmin::text, t.tgenabled::text, pg_get_triggerdef(t.oid, true)
     from pg_trigger t join pg_class c on c.oid = t.tgrelid join here on here.oid = c.relnamespace
-    where not t.tgisinternal and t.tgname !~ '^catboat_'
+    where not t.tgisinternal and (${withCatboatTriggers} or t.tgname !~ '^catboat_')
     union all
     select 'function', p.proname, null, format('(%s)', pg_get_function_identity_arguments(p.oid)), p.oid::int, p.xmin::text, null,
       pg_get_functiondef(p.oid)
@@ -91,9 +91,15 @@ export async function viewsPg(tx: TransactionSQL) {
   return new Set(all.map(({ name }) => name));
 }
 
-/** Run an assembly's migration `work` on PostgreSQL, and refuse where it replaced a view, trigger or function that a start
- * makes, or put a new trigger on a start-made view. A table rename touches neither a view's `oid` nor its `_RETURN` rule's
- * `xmin`. */
+/** Default CatBoat views an assembly migration may take over; once replaced, they move out of `STARTS` into migrated. */
+const OVERRIDABLE_PG = new Set(["view link", "view doc_members", "view approvers", "view auditors"]);
+/** Core CatBoat views/functions recreated outside `STARTS` that an assembly migration must never replace or drop. */
+const CORE_PG = (it: Standing) =>
+  it.name.startsWith("catboat_") || (it.type === "view" && ["asks", "member_links", "members"].includes(it.name));
+
+/** Run an assembly's migration `work` on PostgreSQL, and refuse where it dropped or replaced a non-overridable start-made
+ * or core CatBoat view, trigger or function, or put a new trigger on one. Replacing an overridable default view (`link`,
+ * `doc_members`, `approvers`) promotes it out of `STARTS` so future starts leave it alone. */
 export async function guardAssemblyMigrationPg(
   tx: TransactionSQL,
   schema: string,
@@ -101,15 +107,35 @@ export async function guardAssemblyMigrationPg(
   refuse: (name: string, kind: string, onView?: string) => Error,
 ) {
   const { remade = [] } = await told(tx, schema);
-  const was = new Map(remade.map((it) => [it.key, { oid: it.oid, rev: it.rev }]));
+  const beforeAll = await standing(tx, schema, true);
+  const remadeKeys = new Set(remade.map(({ key }) => key));
+  const was = new Map(beforeAll.filter((it) => remadeKeys.has(it.key) || CORE_PG(it)).map((it) => [it.key, it]));
   await work();
-  for (const it of await standing(tx, schema)) {
+  const now = await standing(tx, schema, true);
+  const present = new Set<string>();
+  const promoted = new Set<string>();
+  for (const it of now) {
+    present.add(it.key);
     const had = was.get(it.key);
-    if (had) {
-      if (it.oid !== had.oid || it.rev !== had.rev) throw refuse(it.name, it.type);
-    } else if (it.type === "trigger" && it.on && was.has(`view ${it.on}`)) {
-      throw refuse(it.name, it.type, it.on);
+    if (had && (it.oid !== had.oid || it.rev !== had.rev)) {
+      if (OVERRIDABLE_PG.has(it.key)) promoted.add(it.key);
+      else throw refuse(it.name, it.type);
     }
+  }
+  for (const [key, had] of was) {
+    if (present.has(key) || key === "view docs") continue;
+    if (had.type === "trigger" && had.on && promoted.has(`view ${had.on}`)) continue;
+    throw refuse(had.name, had.type);
+  }
+  for (const it of now) {
+    if (!was.has(it.key) && it.type === "trigger" && it.on) {
+      const target = `view ${it.on}`;
+      if (was.has(target) && !promoted.has(target)) throw refuse(it.name, it.type, it.on);
+    }
+  }
+  if (promoted.size) {
+    const kept = remade.map(({ key }) => key).filter((k) => !promoted.has(k));
+    await keep(tx, kept);
   }
 }
 

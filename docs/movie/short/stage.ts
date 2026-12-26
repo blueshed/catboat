@@ -5,7 +5,6 @@ import { folder } from "catboat/files";
 import { read } from "../../../examples/assemblies/carry.ts";
 import { type Assembly, propose } from "../../../examples/assemblies/door.ts";
 import { lists } from "../../../examples/assemblies/lists.ts";
-import { without } from "../../../tests/blank/packed.ts";
 
 const root = crypto.randomUUID();
 const sam = crypto.randomUUID();
@@ -21,7 +20,7 @@ db.run("insert into member (id, name, inviter) values (2, 'Sam', 1)");
 db.run("insert into catboat_link (token, member) values (encrypt(?), 2)", [sam]);
 
 const shop = await lists();
-shop.code["lists.migration.sql"] += `
+shop.code["lists.sql"] += `
 insert into list values (1, 'Saturday shop', 1);
 insert into share values (1, 2);
 insert into item (list, text) values (1,'Pears'), (1,'Milk'), (1,'Croissants'), (1,'Tomatoes'), (1,'Butter');
@@ -31,10 +30,7 @@ const cues: Record<string, Assembly> = {
   // the film's own (`aisles/`), which says a list's doc with its aisles in place of Lists' view
   aisles: {
     says: "Group our shopping by aisle.",
-    code: {
-      ...(await read(`${import.meta.dir}/aisles`)),
-      "lists.sql": without(shop.code["lists.sql"]!, "doc_list"),
-    },
+    code: await read(`${import.meta.dir}/aisles`),
   },
 };
 

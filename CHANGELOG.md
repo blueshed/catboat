@@ -35,6 +35,10 @@ What changed, and may need something of you:
 - **An app is its migrations**: `app(db, { lists: migration })` runs each once, by its name, and leaves the views and triggers
   it made as they are; a change is another migration. `postgresApp()` takes them too. SQL given as a string is run at every
   start, as before, and may hold tables. Each example is one migration, where it was two files.
+- **Blank assemblies use run-once recorded SQL migrations**: every `*.sql` file in an assembly runs once on approval and is
+  recorded in `catboat_forward` (tables, indexes, seed rows, views, triggers, and functions together — identical to apps in code).
+  Nothing of an app's SQL is dropped or rebuilt on approval or server start. `doc_code` exposes the live schema directly
+  (`a-table`, `a-view`, `a-trigger`, `a-function`). Pre-0.5.0 stores with live `*.sql` files are promoted once on startup.
 - **An app may name a table or a view as it likes**: a name beginning `catboat_` was refused. `link` is still asked for its
   columns (`token`, `who`, `agent`) before a start or an approval, as nobody would get in without them.
 - **Breaking:** a store (`catboat/store`) no longer has `who`, `list`, `read` and `write` of its own. `catboat(store)` answers
@@ -76,6 +80,21 @@ What changed, and may need something of you:
 
 ### Each change
 
+- **Blank assemblies run `*.sql` once as recorded migrations** (`src/assemblies.sql`, `src/assemblies.pg.sql`,
+  `src/assemblies.rules.sql`, `src/assemblies.pg.rules.sql`, `src/assemblies.ts`, `src/assembly-sql.ts`,
+  `src/assembly-trial.ts`, `src/migrations.ts`, `src/postgres-assemblies.ts`, `src/postgres-assembly-sql.ts`,
+  `src/postgres-made.ts`, `src/postgres-migrate.ts`, `src/an-assembly.ts`, `examples/blank/`, `examples/assemblies/`):
+  - Removed the split between `*.migration.sql` and rebuilt-on-every-start `*.sql`. Every `*.sql` file in an assembly runs once
+    on approval in alphabetical order, is recorded in `catboat_forward`, and never enters `catboat_assembly_live`.
+  - `doc_code` exposes live migrated `a-view`, `a-trigger` and (on PostgreSQL) `a-function` items directly from the database
+    catalog alongside `a-table` (for members; hidden from guests).
+  - Assembly migrations may replace overridable default views (`link`, `doc_members`, `approvers`), promoting them out of
+    start-made objects; dropping or replacing non-overridable start-made views, triggers or functions (`asks`, `doc_code`,
+    `doc_assemblies`, `catboat_*`) is refused.
+  - Writing `""` for a `*.sql` file is refused; `{"revert": 1}` reverts live `.js`/`.css`/`.md`/`.needs.json` files while SQL
+    migrations stay. Pre-0.5.0 stores with live `*.sql` files promote them once on startup.
+  - Merged all example assemblies in `examples/assemblies/` into single `*.sql` files and moved Blank's default `approvers` view
+    into a one-time migration.
 - **Assembly Markdown instructions, Blank example catalog, and skills polish** (518, 579):
   - **Assemblies hold words for agents in `*.md` files** (579; `src/assemblies.tables.sql`, `src/assemblies.sql`,
     `src/assemblies.ts`, `src/assemblies.pg.tables.sql`, `src/assemblies.pg.sql`, `src/assemblies.pg.rules.sql`,

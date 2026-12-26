@@ -241,7 +241,7 @@ test("taken back, each name stands where it stood, in Try as once approved; a na
   on.close();
 });
 
-test("an assembly changes a migration's doc by a migration of its own, and not by SQL run at every start", async () => {
+test("an assembly changes a migration's doc by a migration of its own, and cannot replace non-overridable start-made views", async () => {
   const db = database(":memory:");
   const view = (text: string) => `create view doc_items (who, doc, kind, key, fields) as
     select a.who, 'items', 'an-item', i.id, json_object('text', ${text}) from asks a, item i;`;
@@ -261,54 +261,47 @@ test("an assembly changes a migration's doc by a migration of its own, and not b
     s = start();
     return [now, s.read(1, "items").map((t) => (t.fields as { text: string }).text)];
   };
-  // the trial says what to do instead
-  expect((await tried({ "a.sql": `drop view doc_items; ${view("upper(i.text)")}` })).tested).toBe(
-    "It fails on a copy of the store: its SQL: doc_items was made by a migration, so it is changed by another (*.migration.sql)",
-  );
-  // nor does a migration make what is made at every start, or a rule on it: a start drops those
+  // an assembly migration can create a view reading migrated tables and it survives restarts untouched
   const loud = "create view loud as select upper(text) text from item;";
   await approved({ "loud.sql": loud });
-  const own =
-    "loud is a view that is made at every start, so it goes in a file that is run then (*.sql), not in a migration";
-  const rule = "create trigger hush instead of insert on loud begin select 1; end;";
-  expect((await tried({ "loud.sql": "", "a.migration.sql": `drop view loud; ${loud}` })).tested).toEndWith(own);
-  expect((await tried({ "a.migration.sql": rule })).tested).toEndWith(
-    "hush is on loud, which is made at every start, so it goes in a file that is run then (*.sql), not in a migration",
-  );
-  // replacing `doc_members` (whose rowid would otherwise be reused) or a start-made trigger is refused too
-  const replaceMembers = `drop view doc_members;
-    create view doc_members (who, doc, kind, key, fields) as select who, doc, kind, key, json_set(fields, '$.hi', 1) from members;`;
+  // non-overridable start-made views/triggers cannot be replaced, dropped, or have triggers placed on them
+  const badView = "doc_code is a view that catboat remakes at each start and can't be replaced";
+  const badOn = "hush can't be placed on doc_code, which catboat remakes at each start";
+  const badTrigger = "catboat_invite is a trigger that catboat remakes at each start and can't be replaced";
+  const replaceCode = `drop view doc_code;
+    create view doc_code (who, doc, kind, key, fields) as select who, 'code', 'a-plan', 'scripts', '{}' from asks;`;
+  const onCode = "create trigger hush instead of insert on doc_code begin select 1; end;";
   const replaceTrigger = `drop trigger catboat_invite;
     create trigger catboat_invite instead of insert on doc_members begin select raise(abort, 'shut'); end;`;
-  expect((await tried({ "m.migration.sql": replaceMembers })).tested).toEndWith(
-    "doc_members is a view that is made at every start, so it goes in a file that is run then (*.sql), not in a migration",
-  );
-  expect((await tried({ "t.migration.sql": replaceTrigger })).tested).toEndWith(
-    "catboat_invite is a trigger that is made at every start, so it goes in a file that is run then (*.sql), not in a migration",
-  );
+  expect((await tried({ "c.sql": replaceCode })).tested).toEndWith(badView);
+  expect((await tried({ "h.sql": onCode })).tested).toEndWith(badOn);
+  expect((await tried({ "t.sql": replaceTrigger })).tested).toEndWith(badTrigger);
   // approval runs the same migration guard in-process too (defense-in-depth if an assembly were pre-stamped)
   for (const [key, expected] of [
-    [(await tried({ "loud.sql": "", "a.migration.sql": `drop view loud; ${loud}` })).key, own],
-    [
-      (await tried({ "a.migration.sql": rule })).key,
-      "hush is on loud, which is made at every start, so it goes in a file that is run then (*.sql), not in a migration",
-    ],
-    [
-      (await tried({ "t.migration.sql": replaceTrigger })).key,
-      "catboat_invite is a trigger that is made at every start, so it goes in a file that is run then (*.sql), not in a migration",
-    ],
+    [(await tried({ "c.sql": replaceCode })).key, badView],
+    [(await tried({ "d.sql": "drop view doc_code;" })).key, badView],
+    [(await tried({ "h.sql": onCode })).key, badOn],
+    [(await tried({ "t.sql": replaceTrigger })).key, badTrigger],
   ] as const) {
     db.run(`update catboat_assembly set tested = 'It runs', fails = 0 where id = ?`, [key]);
     const row = s.read(1, "assemblies").find((a) => a.key === key)!.fields as { draft: number; version: number };
     expect(no(() => s.write(1, edit(key, approve(row.draft, row.version))))).toBe(expected);
   }
-  // a table renamed is renamed in the migration's doc, whatever the assemblies' SQL says beside it
-  expect(await approved({ "loud.sql": "", "a.migration.sql": "alter table item rename to thing" })).toEqual([
+  // replacing an overridable default view (`doc_members`) promotes it out of STARTS and survives restarts
+  const customMembers = `drop view doc_members;
+    create view doc_members (who, doc, kind, key, fields) as select who, doc, kind, key, json_set(fields, '$.hi', 1) from members;`;
+  const mDraft = await tried({ "m.sql": customMembers });
+  expect(mDraft.tested).toStartWith("It runs on a copy");
+  s.write(1, edit(mDraft.key, approve(mDraft.draft, mDraft.version)));
+  s = start();
+  expect((s.read(1, "members")[0]!.fields as { hi?: number }).hi).toBe(1);
+  // a table renamed is renamed in the migration's doc, and a subsequent migration updates the view cleanly
+  expect(await approved({ "rename.sql": "drop view loud; alter table item rename to thing;" })).toEqual([
     ["milk"],
     ["milk"],
   ]);
   const migration = `drop view doc_items; ${view("i.text || '!'").replace("item i", "thing i")}`;
-  expect(await approved({ "b.migration.sql": migration })).toEqual([["milk!"], ["milk!"]]);
+  expect(await approved({ "b.sql": migration })).toEqual([["milk!"], ["milk!"]]);
 });
 
 test("an assembly may give its names' order, as a folder carried does; else they come in by name", async () => {
@@ -399,7 +392,6 @@ test("a bearer who isn't a member reads the web components and styles, which dra
       "a.css": "p{}",
       "a.js": "1",
       "a.sql": "create view v_a as select 1;",
-      "b.sql": "",
     }),
   );
   await settled(on);
@@ -412,7 +404,8 @@ test("a bearer who isn't a member reads the web components and styles, which dra
       .filter((v) => v.kind !== "a-table" && v.kind !== "a-change")
       .map((v) => v.key);
   expect(names("guest/1")).toEqual(["a.css", "scripts", "a.js", "guest-page.js"]);
-  expect(names(1)).toEqual(["a.sql", "a.css", "scripts", "a.js", "guest-page.js"]);
+  // members also see the live migrated view `v_a` (`a-view`, sorted under '4v ...')
+  expect(names(1)).toEqual(["a.css", "scripts", "a.js", "guest-page.js", "v_a"]);
   // the plan of its scripts is theirs too: each in its place, with the assembly its code is from, and the app's version;
   // and each script says that assembly
   const guest = t.open("guest/1", "code");
@@ -508,33 +501,31 @@ test("a guest link can't add code to, revert, or run the migrations of a waiting
     [
       {
         "hide.sql":
-          "create view doc_members (who, doc, kind, key, fields) as select 1, 'members', 'a-member', 1, '{}' where 0;",
+          "drop view doc_members; create view doc_members (who, doc, kind, key, fields) as select 1, 'members', 'a-member', 1, '{}' where 0;",
       },
       "it takes members from the page",
     ],
     [
       {
-        "known.migration.sql":
+        "known.sql":
           "create table g (x); create trigger g_no before insert on g begin select raise(abort, 'known'); end; insert into g values (1);",
       },
-      "known.migration.sql: known",
+      "known.sql: known",
     ],
     [
       {
-        "secret.migration.sql":
+        "secret.sql":
           "create table g (x); create trigger g_no before insert on g begin select raise(abort, 's' || 'ecret'); end; insert into g values (1);",
       },
-      "secret.migration.sql: a rule refused it, in words its SQL doesn't say",
+      "secret.sql: a rule refused it, in words its SQL doesn't say",
     ],
+    [{ "path1.sql": "select json_extract('{}', 'badpath');" }, "path1.sql: bad JSON path: 'badpath'"],
+    [{ "path2.sql": "select json_extract('{}', 'bad' || 'path');" }, "path2.sql: bad JSON path: '…'"],
+    [{ "open.sql": "create view v as select 1; /*" }, "open.sql: a comment `/*` is never closed by `*/`"],
     [
-      { "path1.migration.sql": "select json_extract('{}', 'badpath');" },
-      "path1.migration.sql: bad JSON path: 'badpath'",
+      { "bad-link.sql": "drop view link; create view link (token, who) as select token, who from member_links;" },
+      `its SQL: view link already exists`,
     ],
-    [
-      { "path2.migration.sql": "select json_extract('{}', 'bad' || 'path');" },
-      "path2.migration.sql: bad JSON path: '…'",
-    ],
-    [{ "open.sql": "create view v as select 1; /*" }, "its SQL: a comment `/*` is never closed by `*/`"],
   ] as [Record<string, string>, string][]) {
     const { key, version: ver } = stamp(code);
     expect(no(() => t.write(1, edit(key, approve(1, ver))))).toBe(want);
@@ -616,15 +607,15 @@ test("a trial that never ends is killed in its child process, Try refuses it, an
       "leak",
     ),
   );
-  // a migration that modifies catboat_assembly_code is seen when remake re-reads live SQL after migrations run
+  // a migration with a barred statement (`pragma`) fails both trial and defense-in-depth Try copy
   t.write(
     1,
     assembly(
       {
         "a.sql": "create view doc_ok (who, doc, kind, key, fields) as select 1, 'ok', 'a-row', 1, '{}';",
-        "b.migration.sql": "update catboat_assembly_code set code = 'pragma user_version = 1;' where name = 'a.sql';",
+        "b.sql": "pragma user_version = 1;",
       },
-      "mutates-code",
+      "barred-sql",
     ),
   );
   await settled(on);

@@ -12,7 +12,7 @@ import type { Catboat, Who, Write } from "./catboat.ts";
 import { hourly } from "./hourly.ts";
 import { added, type Hand, inSqlite, type InWrite, keptOnSqlite } from "./in-write.ts";
 import { type SQL } from "./members.ts";
-import { dropViews, has, migrations } from "./migrations.ts";
+import { has, migrations, withoutViews } from "./migrations.ts";
 import type { PatchOp } from "./patch.ts";
 import { now, of, type Step } from "./step.ts";
 import type { SqliteDocStore } from "./store.ts";
@@ -136,9 +136,10 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
   // rename 0.3.x `trail_entry` to `catboat_trail` before ensuring the current table
   step("catboat's own trail table is catboat_trail", () => {
     if (!has(db, "trail_entry") || has(db, "catboat_trail")) return;
-    dropViews(db);
-    db.run(`drop index if exists trail_entry_doc; drop index if exists trail_entry_who;
-      alter table trail_entry rename to catboat_trail`);
+    withoutViews(db, () => {
+      db.run(`drop index if exists trail_entry_doc; drop index if exists trail_entry_who;
+        alter table trail_entry rename to catboat_trail`);
+    });
   });
   step("catboat's trail table", tables);
   // a store may have the first of them without the second, which came after

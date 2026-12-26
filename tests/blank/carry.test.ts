@@ -48,17 +48,16 @@ async function approve({ s, db }: typeof one) {
 
 test("what is everyone's in a store is taken out to a folder, a file for each name, and nothing else", async () => {
   expect(kept(one.file).code).toEqual({});
-  // a step-free assembly (views, styles, and a script over `member`)
+  // a SQL-free assembly (styles, script, and words)
   one.s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
     fields: {
       says: "A roster of who's in.",
       code: {
-        "roster.sql": `create view doc_roster (who, doc, kind, key, fields) as
-          select a.who, 'roster', 'a-person', m.id, json_object('name', m.name) from asks a, member m;`,
         "roster.css": `a-person { display: block; }`,
         "a-person.js": `export const tag = "a-person";`,
+        "roster.md": `A roster of who's in.`,
       },
     },
   });
@@ -68,8 +67,8 @@ test("what is everyone's in a store is taken out to a folder, a file for each na
   await approve(one);
   const names = await out(one.file, dir);
   expect(names).toEqual(Object.keys(kept(one.file).code));
-  expect(names).toContain("roster.sql");
-  expect(await Bun.file(join(dir, "roster.sql")).text()).toBe(kept(one.file).code["roster.sql"]!);
+  expect(names).toContain("a-person.js");
+  expect(await Bun.file(join(dir, "a-person.js")).text()).toBe(kept(one.file).code["a-person.js"]!);
 });
 
 test("a folder's code is what an assembly may hold: its SQL, scripts and looks", async () => {
@@ -80,13 +79,13 @@ test("a folder's code is what an assembly may hold: its SQL, scripts and looks",
 });
 
 test("written into another store through its door, it is tried there, and is everyone's once approved", async () => {
-  expect(other.s.list(1)).not.toContain("roster");
+  expect(other.s.read(1, "code").some((t) => t.key === "a-person.js")).toBe(false);
   expect(JSON.parse(await carried(other.door, dir))).toMatchObject([{ kind: "an-assembly" }]);
   const { says, tested } = await waiting(other.db);
-  expect(says).toBe(`${dir}, from files`);
+  expect(says).toBe("A roster of who's in.");
   expect(tested).toContain("It runs on a copy of the store");
   await approve(other);
-  expect(other.s.list(1)).toContain("roster");
+  expect(other.s.read(1, "code").some((t) => t.key === "a-person.js")).toBe(true);
   expect(kept(other.file).code).toEqual(kept(one.file).code);
 });
 
@@ -136,11 +135,11 @@ test("where each style and script stands goes with them: written into a fresh st
 test("a store whose code was made with migrations isn't taken out: each ran once, on the tables as they stood", async () => {
   await write(steppedPage.door);
   await approve(steppedPage);
-  // Lists alone already has lists.migration.sql, so blank:out refuses immediately
-  expect(kept(steppedPage.file).steps).toEqual(["lists.migration.sql"]);
+  // Lists alone already has lists.sql, so blank:out refuses immediately
+  expect(kept(steppedPage.file).steps).toEqual(["lists.sql"]);
   const into = `${dir}-stepped-out`;
   await expect(out(steppedPage.file, into)).rejects.toThrow(
-    "its code was made with migrations (lists.migration.sql), each run once on the tables as they stood: it can't be carried as files",
+    "its code was made with migrations (lists.sql), each run once on the tables as they stood: it can't be carried as files",
   );
   // upgraded 0.3.16 step-free store whose approved SQL had `create table if not exists` stripped during upgrade is also
   // non-portable and refused by `blank:out`
@@ -167,9 +166,9 @@ test("a store whose code was made with migrations isn't taken out: each ran once
   expect(existsSync(into)).toBe(false);
   await aisles(steppedPage.door);
   await approve(steppedPage);
-  expect(kept(steppedPage.file).steps).toEqual(["lists.migration.sql", "aisles.migration.sql"]);
+  expect(kept(steppedPage.file).steps).toEqual(["lists.sql", "aisles.sql"]);
   await expect(out(steppedPage.file, into)).rejects.toThrow(
-    "its code was made with migrations (lists.migration.sql, aisles.migration.sql), each run once on the tables as they stood: it can't be carried as files",
+    "its code was made with migrations (lists.sql, aisles.sql), each run once on the tables as they stood: it can't be carried as files",
   );
   expect(existsSync(into)).toBe(false);
 });

@@ -16,7 +16,7 @@ import { type Catboat, No, type Socket, type Who } from "./catboat.ts";
 import { hourly } from "./hourly.ts";
 import type { Instructions, Preview } from "./mcp.ts";
 import { doings, previewingPg, type Serving } from "./postgres-assembly-preview.ts";
-import { fitPg, forwardPg, liveSqlPg, StepError } from "./postgres-assembly-sql.ts";
+import { fitPg, forwardPg, StepError } from "./postgres-assembly-sql.ts";
 import { testAssemblyPg } from "./postgres-assembly-trial.ts";
 import { evalAppSql, type PgAppSql } from "./postgres-extras.ts";
 import type { PostgresRemake } from "./postgres-members.ts";
@@ -133,12 +133,27 @@ export function postgresAssemblies(
 ) {
   checkIdent(schema, "schema");
 
+  const promote = async (tx: TransactionSQL) => {
+    const [{ exists }] = (await tx`select to_regclass('catboat_assembly_live') is not null as exists`) as [
+      { exists: boolean },
+    ];
+    if (!exists) return;
+    const rows = (await tx`
+      select c.code from catboat_assembly_live l
+      join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
+      where l.name like '%.sql' order by l.since, l.name
+    `) as { code: string }[];
+    if (!rows.length) return;
+    for (const { code } of rows) if (code.trim()) await tx.unsafe(code);
+    await tx`delete from catboat_assembly_live where name like '%.sql'`;
+    await tx`insert into catboat_forward (name) values ('assembly sql runs once') on conflict do nothing`;
+  };
+
   const composed = async (tx: TransactionSQL) => {
     await tx.unsafe(assembliesTablesSql);
     await tx.unsafe(`alter table catboat_assembly add column if not exists trying_until bigint`);
     await namedAnew(tx);
-    const live = await liveSqlPg(tx, schema);
-    return [await evalAppSql(appSql, tx), live, assembliesViewsSql, assembliesRulesSql]
+    return [await evalAppSql(appSql, tx), assembliesViewsSql, assembliesRulesSql]
       .filter((part) => part.trim())
       .join("\n;\n");
   };
@@ -148,6 +163,7 @@ export function postgresAssemblies(
   return {
     preview: ((agent, id) => join?.(agent, id)) as Preview,
     sql: composed,
+    promote,
     words: pgWords,
 
     /** `compute` is whether the app has it: a trial, a Preview and what an approval changes of the cells are given it. */

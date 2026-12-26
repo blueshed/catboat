@@ -55,6 +55,8 @@ export type PostgresMembersOptions = {
   channel?: string;
   /** The app's migrations, each run once, by its name: what they make is made once, and stays. */
   migrations?: Migrations;
+  /** Optional one-time hook run inside `migrate(tx)` before `migrations` (used to promote legacy live assembly SQL). */
+  beforeMigrate?: (tx: TransactionSQL) => Promise<void>;
   /** Whether its people sign in with accounts (default: `false`): where they have, a start without is refused. */
   accounts?: boolean;
 };
@@ -101,6 +103,7 @@ export async function postgresMembers(
     owner = "Root",
     channel = `catboat_${schema}`,
     migrations = {},
+    beforeMigrate,
     accounts = false,
   }: PostgresMembersOptions,
 ): Promise<PostgresRemake> {
@@ -163,6 +166,7 @@ export async function postgresMembers(
    * may be the app's own. */
   const migrate = async (tx: TransactionSQL) => {
     await beginAgain(tx, schema);
+    await beforeMigrate?.(tx);
     for (const [name, text] of Object.entries(migrations)) {
       const [ran] = (await tx`select 1 from catboat_forward where name = ${name}`) as unknown[];
       if (ran) continue;

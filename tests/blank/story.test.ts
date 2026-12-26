@@ -60,9 +60,7 @@ test("the page is blank: nothing of lists is in it, and a refusal is said", asyn
   expect(s.list(1)).toEqual(["code", "members"]);
   void $<CatboatDoc>("#assemblies").write("an-assembly", null, { code: { Lists: "" } });
   await until(() => $("#no").textContent, "the refusal");
-  expect($("#no").textContent).toBe(
-    "code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css, lists.md or lists.needs.json",
-  );
+  expect($("#no").textContent).toBe("code is named as lists.sql, an-item.js, lists.css, lists.md or lists.needs.json");
   // nothing approved: the first member is shown the command that gives Claude the writer's door, to copy
   await until(() => !$("#start").hidden, "the way in");
   expect($("#start-add").textContent).toBe(`claude mcp add --transport http blank ${door}`);
@@ -92,7 +90,6 @@ test("the page is blank: nothing of lists is in it, and a refusal is said", asyn
 test("lists is written through the door in one call, and is on nobody's page until it is approved", async () => {
   const { says, code } = await lists();
   expect(Object.keys(code)).toEqual([
-    "lists.migration.sql",
     "lists.sql",
     "lists.md",
     "examples.css",
@@ -132,7 +129,7 @@ test("lists is written through the door in one call, and is on nobody's page unt
   // first the pass its frame reads a file by, then the copy's code
   expect(tried.slice(0, 2)).toMatchObject([
     { try: 1, pass: expect.any(String) },
-    { try: 1, doc: "code", kind: "a-migration" },
+    { try: 1, doc: "code", kind: "a-style" },
   ]);
   removeEventListener("try", hear);
   expect(part($("an-assembly"), "tested").textContent).toStartWith(
@@ -147,7 +144,8 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   // invited from the corner, before the page has anything else
   type(part<HTMLInputElement>($("#shell-members"), "invite"), "Sam");
   await until(() => all("#members > a-member").length === 2, "Sam");
-  const theirs = (me: number) => mine(me, "code").filter((v) => !["a-table", "a-change", "a-plan"].includes(v.kind));
+  const theirs = (me: number) =>
+    mine(me, "code").filter((v) => !["a-table", "a-view", "a-trigger", "a-change", "a-plan"].includes(v.kind));
   expect([theirs(2), mine(2, "assemblies").length, mine(2, "trail")]).toEqual([[], 1, []]);
   // Sam may not approve it, and isn't offered it; nor may the agent that wrote it
   expect([mine(2, "assemblies")[0]!.fields!.approves, mine(1, "assemblies")[0]!.fields!.approves]).toEqual([0, 1]);
@@ -169,7 +167,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   await until(() => !$("#assemblies > an-assembly") && $("#new-list"), "the assembly, approved, and drawn");
   // and the way in is gone: the page is lists'
   expect($("#start").hidden).toBe(true);
-  expect(theirs(2).length).toBe(10);
+  expect(theirs(2).length).toBe(9);
   // and what it says it does is said on the page, as a notice, at its top
   const says = db.query<{ says: string }, []>(`select says from catboat_assembly where id = 1`).get()!.says;
   expect($("#said").textContent).toBe(says);

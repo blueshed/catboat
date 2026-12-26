@@ -49,23 +49,23 @@ begin
       raise exception 'nothing has been approved to revert' using errcode = 'P0001';
     end if;
     if not exists (
-      select 1 from catboat_assembly_code where assembly = last_id and name not like '%.migration.sql'
+      select 1 from catboat_assembly_code where assembly = last_id and name not like '%.sql'
     ) then
-      raise exception 'the last assembly approved had only migrations, and what they made of the tables stays' using errcode = 'P0001';
+      raise exception 'the last assembly approved had only SQL migrations, and what they made stays' using errcode = 'P0001';
     end if;
     has_mig := exists (
-      select 1 from catboat_assembly_code where assembly = last_id and name like '%.migration.sql'
+      select 1 from catboat_assembly_code where assembly = last_id and name like '%.sql'
     );
     insert into catboat_assembly (says, by, via, against)
     values (
       'Reverts: ' || coalesce(last_says, 'an assembly')
-        || case when has_mig then ' (what its migrations made of the tables stays)' else '' end,
+        || case when has_mig then ' (what its SQL made stays)' else '' end,
       actor_member,
       agent_name,
       (select coalesce(max(version), 0) from catboat_assembly)
     )
     returning id into new_id;
-    -- each name the last held, with the code it had before that, or taken away where it had none
+    -- each live file the last held, with the code it had before that, or taken away where it had none
     insert into catboat_assembly_code (assembly, name, code, since)
     select new_id, c.name, coalesce(
         (
@@ -79,7 +79,7 @@ begin
         ''
       ), c.since
     from catboat_assembly l
-    join catboat_assembly_code c on c.assembly = l.id and c.name not like '%.migration.sql'
+    join catboat_assembly_code c on c.assembly = l.id and c.name not like '%.sql'
     where l.id = last_id;
     return new;
   end if;
@@ -104,7 +104,12 @@ begin
     select 1 from jsonb_object_keys(new.fields -> 'code') as k
     where k !~ '^[a-z][a-z0-9.-]*\.(css|js|sql|md|needs\.json)$'
   ) then
-    raise exception 'code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css, lists.md or lists.needs.json' using errcode = 'P0001';
+    raise exception 'code is named as lists.sql, an-item.js, lists.css, lists.md or lists.needs.json' using errcode = 'P0001';
+  end if;
+  if exists (
+    select 1 from jsonb_each_text(new.fields -> 'code') where key like '%.sql' and coalesce(value, '') = ''
+  ) then
+    raise exception 'SQL runs once and isn''t taken away with "": write a migration to change or drop what it made' using errcode = 'P0001';
   end if;
   perform catboat_needs_held(new.fields -> 'code');
 
@@ -219,7 +224,12 @@ begin
       select 1 from jsonb_object_keys(new.fields -> 'code') as k
       where k !~ '^[a-z][a-z0-9.-]*\.(css|js|sql|md|needs\.json)$'
     ) then
-      raise exception 'code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css, lists.md or lists.needs.json' using errcode = 'P0001';
+      raise exception 'code is named as lists.sql, an-item.js, lists.css, lists.md or lists.needs.json' using errcode = 'P0001';
+    end if;
+    if exists (
+      select 1 from jsonb_each_text(new.fields -> 'code') where key like '%.sql' and coalesce(value, '') = ''
+    ) then
+      raise exception 'SQL runs once and isn''t taken away with "": write a migration to change or drop what it made' using errcode = 'P0001';
     end if;
     perform catboat_needs_held(new.fields -> 'code');
   end if;

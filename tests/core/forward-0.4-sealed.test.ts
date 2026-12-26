@@ -270,7 +270,7 @@ button[disabled] { opacity: 0.4; }
         .query<{ name: string }, []>(`select name from catboat_assembly_live order by name`)
         .all()
         .map((r) => r.name),
-    ).toEqual(["app-page.js", "instructions.sql", "items.css", "items.sql", "old-item.js", "x-item.js"]);
+    ).toEqual(["app-page.js", "items.css", "old-item.js", "x-item.js"]);
 
     srv.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
     await settled(srv.db);
@@ -299,7 +299,7 @@ button[disabled] { opacity: 0.4; }
         .query<{ name: string }, []>(`select name from catboat_assembly_live order by name`)
         .all()
         .map((r) => r.name),
-    ).toEqual(["app-page.js", "instructions.sql", "items.css", "items.sql", "old-item.js", "x-item.js"]);
+    ).toEqual(["app-page.js", "items.css", "old-item.js", "x-item.js"]);
   } finally {
     await again.server.stop(true);
     again.db.close();

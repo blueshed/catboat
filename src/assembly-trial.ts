@@ -4,21 +4,21 @@ import { deserialize, serialize } from "bun:jsc";
 import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 
-import { checkNext, computes, findTwice, fit, forward, liveOn, makeCopyLive } from "./assembly-sql.ts";
+import { checkNext, computes, findTwice, fit, forward, makeCopyLive } from "./assembly-sql.ts";
 import { BROWSER_SOURCES, PUBLIC_MODULES } from "./browser-modules.ts";
 import { No, type Who } from "./catboat.ts";
 import { rowsIn } from "./in-write.ts";
 import { enforceEncrypted, makeAgain } from "./members.ts";
 import { heldNeeds, workedOut } from "./needs.ts";
 import { COMPUTE_MODULES } from "./public-modules.ts";
-import { plain, seals } from "./seal.ts";
+import { seals } from "./seal.ts";
 import { columns, quote } from "./sql.ts";
 import { now } from "./step.ts";
 import { health } from "./touched.ts";
 
-/** A copy of the store, and the draft to try there: `parts` make its docs and rules again, with `mark` where the SQL
- * of what is live goes, sealed with `seal` where the store's links are. */
-export type Task = { bytes: Uint8Array; assembly: Who; parts: string[]; mark: string; seal?: string };
+/** A copy of the store, and the draft to try there: `parts` make its docs and rules again, sealed with `seal` where the
+ * store's links are. */
+export type Task = { bytes: Uint8Array; assembly: Who; parts: string[]; seal?: string };
 /** The code that is live, and what a draft would leave live, to be read where its SQL is tried elsewhere
  * (`catboat/postgres`). */
 export type Scripts = { live: Map<string, string>; next: Map<string, string>; compute: boolean };
@@ -267,14 +267,9 @@ const holds = (on: Database): Holds => {
 };
 
 /** Make the copy's docs and rules again, as a start does. */
-function remake(on: Database, { parts, mark, seal }: Task) {
+function remake(on: Database, { parts }: Task) {
   try {
-    const live = liveOn(on);
-    const sql = seal ? live : plain(live);
-    makeAgain(
-      on,
-      parts.map((part) => part.replaceAll(mark, () => sql)),
-    );
+    makeAgain(on, parts);
   } catch (e) {
     throw new No(`its SQL: ${fit(on, e)}`);
   }

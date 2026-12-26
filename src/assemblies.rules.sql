@@ -5,6 +5,8 @@ when new.doc = 'assemblies' and new.kind = 'an-assembly' and json_type(new.field
   and exists (select 1 from asks where who = new.who) begin
   select raise(abort, 'an assembly holds its code by name: {"lists.sql": "…"}')
     where json_type(new.fields, '$.code') is not 'object' or not exists (select 1 from json_each(new.fields, '$.code'));
+  select raise(abort, 'SQL runs once and isn''t taken away with "": write a migration to change or drop what it made')
+    where exists (select 1 from json_each(new.fields, '$.code') where key glob '*.sql' and coalesce(value, '') = '');
   select raise(abort, 'an assembly has no needs file here, as lists.needs.json: compute is off, so no member has cells to set up')
     where not exists (select 1 from sqlite_master where name = 'catboat_cell_added')
       and exists (select 1 from json_each(new.fields, '$.code') where key glob '*.needs.json' and value <> '');
@@ -28,6 +30,9 @@ when old.kind = 'an-assembly' and json_type(new.fields, '$.approve') is null
   select raise(abort, 'an assembly holds its code by name: {"lists.sql": "…"}')
     where new.fields -> 'code' is not old.fields -> 'code'
       and (json_type(new.fields, '$.code') is not 'object' or not exists (select 1 from json_each(new.fields, '$.code')));
+  select raise(abort, 'SQL runs once and isn''t taken away with "": write a migration to change or drop what it made')
+    where new.fields -> 'code' is not old.fields -> 'code'
+      and exists (select 1 from json_each(new.fields, '$.code') where key glob '*.sql' and coalesce(value, '') = '');
   select raise(abort, 'an assembly has no needs file here, as lists.needs.json: compute is off, so no member has cells to set up')
     where not exists (select 1 from sqlite_master where name = 'catboat_cell_added')
       and exists (select 1 from json_each(new.fields, '$.code') where key glob '*.needs.json' and value <> '')
@@ -94,12 +99,12 @@ when new.doc = 'assemblies' and new.kind = 'an-assembly' and json_type(new.field
     where json_type(new.fields, '$.revert') is not 'integer' or new.fields ->> 'revert' <> 1
       or json_type(new.fields, '$.code') is not null;
   select raise(abort, 'nothing has been approved to revert') where not exists (select 1 from catboat_assembly where version is not null);
-  select raise(abort, 'the last assembly approved had only migrations, and what they made of the tables stays')
-    where not exists (select 1 from catboat_assembly_code where name not glob '*.migration.sql'
+  select raise(abort, 'the last assembly approved had only SQL migrations, and what they made stays')
+    where not exists (select 1 from catboat_assembly_code where name not glob '*.sql'
       and assembly = (select id from catboat_assembly where version = (select max(version) from catboat_assembly)));
   insert into catboat_assembly (says, by, via, against)
     select 'Reverts: ' || coalesce(l.says, 'an assembly') ||
-        iif(exists (select 1 from catboat_assembly_code where assembly = l.id and name glob '*.migration.sql'), ' (what its migrations made of the tables stays)', ''),
+        iif(exists (select 1 from catboat_assembly_code where assembly = l.id and name glob '*.sql'), ' (what its SQL made stays)', ''),
       a.member, (select name from catboat_agent_name where who = new.who),
       (select coalesce(max(version), 0) from catboat_assembly)
     from asks a, (select id, says from catboat_assembly where version = (select max(version) from catboat_assembly)) l
@@ -109,7 +114,7 @@ when new.doc = 'assemblies' and new.kind = 'an-assembly' and json_type(new.field
     select (select max(id) from catboat_assembly), c.name, coalesce((select p.code from catboat_assembly_code p
         join catboat_assembly d on d.id = p.assembly
         where p.name = c.name and d.version < l.version order by d.version desc limit 1), ''), c.since
-    from catboat_assembly l join catboat_assembly_code c on c.assembly = l.id and c.name not glob '*.migration.sql'
+    from catboat_assembly l join catboat_assembly_code c on c.assembly = l.id and c.name not glob '*.sql'
     where l.version = (select max(version) from catboat_assembly);
 end;
 

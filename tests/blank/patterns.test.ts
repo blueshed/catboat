@@ -39,8 +39,12 @@ beforeAll(async () => {
 });
 
 test("each stands beside the others, and what an agent is told has the words of all eight", async () => {
-  const names = db.query<{ name: string }, []>(`select name from catboat_assembly_live`).all();
-  for (const name of PATTERNS) expect(names.map((l) => l.name)).toContain(`${name}.sql`);
+  const ran = db
+    .query<{ name: string }, []>(`select name from catboat_forward where name glob 'assembly *: *.sql'`)
+    .all()
+    .map((r) => r.name);
+  for (const name of PATTERNS) expect(ran.some((r) => r.endsWith(`: ${name}.sql`))).toBe(true);
+  expect(db.query(`select 1 from catboat_assembly_live where name glob '*.sql'`).get()).toBeNull();
   const now = await live(door);
   expect(Object.keys(now).filter((name) => name.endsWith(".md"))).toEqual(PATTERNS.map((name) => `${name}.md`));
   const told = await callTool(door, "read_instructions", {});

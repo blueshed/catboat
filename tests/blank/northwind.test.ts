@@ -7,6 +7,7 @@ import { beforeAll, expect, spyOn, test } from "bun:test";
 
 import type { CatboatDoc } from "catboat/doc";
 
+import { propose } from "../../examples/assemblies/door.ts";
 import { approve, part, sockets, until } from "../dom.ts";
 import { write, written } from "./northwind.ts";
 import { opened, started } from "./started.ts";
@@ -26,10 +27,8 @@ test("a page is named as an element is: another address is no page", async () =>
 test("Northwind is written through the door in one call, its scripts importing from each other, and tried", async () => {
   await until(() => sockets.at(-1)?.readyState === WebSocket.OPEN, "the page's socket");
   const { says, code } = await written();
-  // its rows are a step, once; two pages, each a web component; a script imports from another by name
-  expect(Object.keys(code)).toEqual(
-    expect.arrayContaining(["northwind.migration.sql", "northwind.sql", "home-page.js", "customer-page.js"]),
-  );
+  // one SQL migration; two pages, each a web component; a script imports from another by name
+  expect(Object.keys(code)).toEqual(expect.arrayContaining(["northwind.sql", "home-page.js", "customer-page.js"]));
   expect(Object.keys(code).filter((name) => !/\.(sql|css|js|md)$/.test(name))).toEqual([]);
   expect(code["an-order.js"]).toContain(`import { day, money, stands, to } from "./fields.js";`);
   // a page's imports stay at the top, as a web component's are
@@ -64,10 +63,19 @@ test("approved, the page is Northwind's: the orders, and an order opened beside 
   reload.mockRestore();
 });
 
-test("written again, a fix, its migration finds its tables and rows there and leaves them, its line included", async () => {
-  expect((await tried(await write(door))).tested).toStartWith(
-    "It runs on a copy of the store, and a start after it. No table has fewer rows.\n",
-  );
+test("a follow-up fix leaves existing tables and rows untouched, its line included", async () => {
+  expect(
+    (
+      await tried(
+        await propose(door, {
+          says: "Small visual tweak on Northwind.",
+          code: {
+            "customer.css": `:root:has(customer-page) {\n  body { --page: 48rem; }\n  #shell-members { display: none; }\n}`,
+          },
+        }),
+      )
+    ).tested,
+  ).toStartWith("It runs on a copy of the store, and a start after it. No table has fewer rows.\n");
   expect(db.query(`select qty from order_line where ord = 11074 and product = 16`).get()).toEqual({ qty: 40 });
 });
 

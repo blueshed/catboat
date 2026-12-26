@@ -387,10 +387,15 @@ test("retained-code upgrade sets aside un-carriable live/waiting code, ignores h
     );
     expect(a4.find((r) => r.name === "tags.sql")!.code).toContain("create view doc_tags");
     expect(a4.find((r) => r.name === "tags.sql")!.code).not.toContain("create table");
-    // skill.sql -> instructions.sql in live, code, and places; done.step.sql -> done.migration.sql in places
+    // skill.sql -> instructions.sql in code and places, and promoted out of live
     expect(
-      up.db.query(`select name from catboat_assembly_live where name in ('skill.sql', 'instructions.sql')`).all(),
+      up.db
+        .query(
+          `select name from catboat_assembly_code where assembly = 3 and name in ('skill.sql', 'instructions.sql')`,
+        )
+        .all(),
     ).toEqual([{ name: "instructions.sql" }]);
+    expect(up.db.query(`select 1 from catboat_assembly_live where name glob '*.sql'`).get()).toBeNull();
     expect(up.db.query(`select places from catboat_assembly where id = 3`).get()).toEqual({
       places: '["instructions.sql","done.migration.sql","notes.sql"]',
     });
@@ -468,9 +473,10 @@ test("retained-code upgrade sets aside un-carriable live/waiting code, ignores h
     rep.s.websocket.message(ws, JSON.stringify({ try: 4, shut: 1 }));
     rep.s.write(1, { doc: "assemblies", kind: "an-assembly", key: 4, fields: { approve: { draft: 2, version: 3 } } });
     expect(has(rep.db, "extra_tbl")).toBe(true);
-    expect(rep.db.query(`select 1 from sqlite_master where type = 'view' and name = 'doc_extra'`).get()).toBeNull();
+    // under run-once SQL migrations, promoted `doc_extra` stays and `extra.sql` never re-enters `catboat_assembly_live`
+    expect(rep.db.query(`select 1 from sqlite_master where type = 'view' and name = 'doc_extra'`).get()).not.toBeNull();
     expect(rep.db.query(`select 1 from catboat_assembly_live where name = 'extra.sql'`).get()).toBeNull();
-    // revert assembly 4 -> old live extra.sql (doc_extra) is restored!
+    // revert assembly 4 -> reverts live files (`a-note.js`) while SQL stays
     rep.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
     await settled(rep.db);
     const rev = rep.s.read(1, "assemblies").at(-1)!;

@@ -1,28 +1,5 @@
-// An app in code (`examples/lists/`), as an assembly holds it: its one migration parted into what is run once and what is
-// made again at every start, each script a module without its types, and each page a web component.
-
-import { statements, tokens, unmade } from "../../src/sql.ts";
-
-/** An app's SQL, parted: what is run once (its tables, indexes and first rows), and the views and triggers made again at
- * every start. A table or an index that is there already is left as it is: taking an assembly back leaves its tables. */
-export function parted(sql: string): [string, string] {
-  const all = statements(sql);
-  const once = all.filter(({ head }) => unmade(head) !== undefined);
-  return [
-    once.map(({ text }) => ifNew(text)).join("\n"),
-    all
-      .filter((statement) => !once.includes(statement))
-      .map(({ text }) => text)
-      .join("\n\n"),
-  ];
-}
-
-/** A statement that makes a table or an index, made to leave one that is there; any other, as it is. */
-function ifNew(text: string) {
-  const [first, ...rest] = tokens(text);
-  const kind = rest.find(({ value }) => value === "table" || value === "index");
-  return first?.value === "create" && kind ? `${text.slice(0, kind.to)} if not exists${text.slice(kind.to)}` : text;
-}
+// An app in code (`examples/lists/`), as an assembly holds it: each script a module without its types, and each page a
+// web component.
 
 /** The name an assembly gives a script of the app's (`components/a-list.ts`): `a-list.js`, as it has no folders. */
 export const moduleName = (path: string) => path.slice(path.lastIndexOf("/") + 1).replace(/\.ts$/, ".js");

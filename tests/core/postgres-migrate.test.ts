@@ -186,7 +186,7 @@ pgTest(
       expect(res.trail).toBeGreaterThan(0);
       expect(res.tables).toEqual([{ name: "note", rows: 2 }]);
       expect(res.exported.code).toEqual(["a-note.js", "notes.css", "notes.md"]);
-      expect(res.exported.sql).toEqual(["notes.sql"]);
+      expect(res.exported.sql).toEqual(["views.sql"]);
       expect(res.exported.outDir).toBe(outDir);
       expect(res.warnings).toEqual([]);
 
@@ -194,17 +194,12 @@ pgTest(
       expect(await Bun.file(join(outDir, "a-note.js")).text()).toBe(`export const kind = "a-note";`);
       expect(await Bun.file(join(outDir, "notes.css")).text()).toBe(`a-note { display: block; }`);
       expect(await Bun.file(join(outDir, "notes.md")).text()).toBe(`Notes with attachments.`);
-      expect(await Bun.file(join(outDir, "sqlite-sql", "notes.sql")).text()).toContain("json_object");
+      expect(await Bun.file(join(outDir, "sqlite-sql", "views.sql")).text()).toContain("json_object");
       expect((await Bun.file(join(outDir, "sqlite-sql", "tables.sql")).text()).toLowerCase()).toContain(
         "create table note",
       );
       expect(await Bun.file(join(outDir, "MIGRATE.md")).text()).toContain("Write each file of `sqlite-sql/`");
-      expect(await Bun.file(join(outDir, "places.json")).json()).toEqual([
-        "a-note.js",
-        "notes.css",
-        "notes.md",
-        "notes.sql",
-      ]);
+      expect(await Bun.file(join(outDir, "places.json")).json()).toEqual(["a-note.js", "notes.css", "notes.md"]);
 
       // Verify translated named check constraints are active on PostgreSQL!
       await expect(sql.unsafe(`insert into "${schema}".note (owner, title) values (1, '   ')`)).rejects.toThrow(

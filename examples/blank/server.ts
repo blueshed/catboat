@@ -10,9 +10,10 @@ import type { ObjectStore, SnapshotOptions } from "catboat/snapshot";
 import { withExamples } from "../assemblies/catalog.ts";
 import page from "./index.html";
 
-// The blank page's own SQL: who's in, and the assemblies, and nothing more. What else is said, and what a write
-// means, is written into it by them. And this app's rule for them: the first member approves.
-export const sql = `create view approvers (member) as select 1;`;
+// The blank page's own migration: who's in, and the assemblies, and nothing more. What else is said, and what a write
+// means, is written into it by them. And this app's rule for them: the first member approves (unless a later assembly
+// replaces `approvers`).
+export const migrations = { blank: `create view if not exists approvers (member) as select 1;` };
 
 export type BlankOptions = {
   port?: number;
@@ -103,7 +104,7 @@ export function serveBlank(s: Catboat, port: number, compute: boolean) {
 export function blank(file = process.env.BLANK ?? `${defaultDir()}/blank.sqlite`, options: BlankOptions = {}) {
   const { port, given } = settled(options);
   const db = database(file);
-  const { s, compute, door } = app(db, sql, given);
+  const { s, compute, door } = app(db, migrations, given);
   const server = serveBlank(s, port, compute);
   return { db, server, s, writer: door! };
 }
@@ -113,7 +114,7 @@ export function blank(file = process.env.BLANK ?? `${defaultDir()}/blank.sqlite`
 export async function blankSnapshot(objects: ObjectStore, options: BlankSnapshotOptions = {}) {
   const { port, given } = settled(options);
   const { snapshot, signals } = options;
-  const { s, compute, door, ...its } = await snapshotApp(objects, sql, { ...given, snapshot, signals });
+  const { s, compute, door, ...its } = await snapshotApp(objects, migrations, { ...given, snapshot, signals });
   const server = serveBlank(s, port, compute);
   s.onStop(() => server.stop());
   return { server, s, writer: door!, store: its.store, snapshot: its.snapshot, stop: its.stop };

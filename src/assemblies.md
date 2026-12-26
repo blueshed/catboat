@@ -23,7 +23,7 @@ database, a person sees it in Preview, and it becomes live when they approve it.
 
 Jobs in a shared house. Anyone adds one or ticks it. Only who added a job takes it away.
 
-`jobs.migration.sql`, run once, when it is approved:
+`jobs.sql`, run once, when it is approved — the table, the doc `jobs`, and what a write to it means:
 
 ```sql
 create table job (
@@ -32,11 +32,7 @@ create table job (
   done integer not null default 0,
   by integer references member on delete set null
 );
-```
 
-`jobs.sql`, the doc `jobs` and what a write to it means:
-
-```sql
 create view doc_jobs (who, doc, kind, key, fields) as
 select a.who, 'jobs', 'a-job', j.id, json_object('words', j.words, 'done', j.done,
     'by', (select name from member where id = j.by), 'mine', iif(j.by = a.member, 1, null))
@@ -122,16 +118,17 @@ a-job:not([data-mine="1"])::part(drop) {
 ```
 
 It is written with `add_thing`:
-`{"doc": "assemblies", "kind": "an-assembly", "fields": {"says": "Jobs for the house: …", "code": {"jobs.migration.sql": "…", "jobs.sql": "…"}}}`.
+`{"doc": "assemblies", "kind": "an-assembly", "fields": {"says": "Jobs for the house: …", "code": {"jobs.sql": "…", "a-job.js": "…"}}}`.
 
 ## The files
 
 A name is lower-case letters, digits, dots and hyphens, starting with a letter. Its ending says what it is.
 
-- `*.migration.sql` runs once, when it is approved, on the rows there are then: tables, indexes, `alter table`, first
-  rows. What it makes stays, and another `*.migration.sql` changes it. So does what the app's own migrations made.
-- `*.sql` holds views and triggers, nothing else. All of these are dropped and made again at each start and each approval, so
-  one left out is gone. Tables are never dropped. It can't change a view that a migration made.
+- `*.sql` is a migration: it runs once when approved (in alphabetical order), and is recorded in `catboat_forward`. Tables,
+  indexes, `alter table`, seed rows, views, triggers, and (on PostgreSQL) functions all go in `*.sql` and stay across
+  restarts. To change or drop them later, write another `*.sql` (`drop view if exists doc_jobs; create view …`). `code`
+  shows live `a-table`, `a-view`, `a-trigger` (and `a-function` on PostgreSQL) definitions. A migration may replace `link`,
+  `doc_members` or `approvers`, not catboat's other start-made views or triggers.
 - `*.js` is a browser module. It imports from `catboat/thing`, `catboat/route`, `catboat/said`, `catboat/patch`,
   `catboat/qr`, compute's own elements (`needs` says which), and from its siblings by name (`./fields.js`). `a-job.js` defines the element that draws each `a-job`.
   `home-page.js` defines the page at `/`, and `chat-page.js` one at `/chat`. With no `home-page.js`,
@@ -148,11 +145,13 @@ app that keeps one: give yours other names. `catboat_` begins the names of its o
 
 ## Changing one, and what is live
 
-- The live app is the last approved of each file. An assembly holds only the files it adds or changes, and `""` for a
-  file takes that one away.
+- The live app holds the last approved `.js`, `.css`, `.md` and `.needs.json` files, plus what approved `*.sql` migrations
+  made. An assembly holds only what it adds or changes; `""` removes a live `.js`/`.css`/`.md`/`.needs.json` file (`""` for
+  `*.sql` is refused — write a migration to change or drop what it made).
 - To mend a waiting assembly, edit it: `code` with the files that changed, or `says`. In `code`, `null` drops a file from
   the assembly. It is tried again. `remove_thing` takes away one of yours.
-- To go back, add `{"revert": 1}`. That assembly puts back what was live before the last approval. Tables stay as they are.
+- To go back, add `{"revert": 1}`. It puts back the live `.js`/`.css`/`.md`/`.needs.json` files from before the last
+  approval; what its SQL made stays.
 - `assemblies` shows everyone's that wait: `says`, `by`, `via` (the agent), `mine`, `code`, `draft` (how many times it has been
   written), and `changed`, the files approved since it was written: read those again before you go on. Its other fields are
   for the page that approves it.

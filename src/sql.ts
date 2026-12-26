@@ -242,17 +242,3 @@ export function unmade(head: string[], { remade, home }: Dialect = SQLITE) {
       .join(" ");
   return !schema || schema === home ? undefined : `${verb} ${kind} ${schema}.…`;
 }
-
-/** SQL run at every start, as it is given: refused where it does anything but make and drop views and triggers (on
- * PostgreSQL, functions too), which would be done again each time. What is wrong within them is the database's to say. */
-export function remade(sql: string, label?: string, dialect = SQLITE) {
-  for (const { head } of statements(sql, dialect)) {
-    const what = unmade(head, dialect);
-    if (what === undefined) continue;
-    const kinds = new Intl.ListFormat("en-GB").format(dialect.remade.map((kind) => `${kind}s`));
-    throw new Error(
-      `${label ? `${label}: ` : ""}only ${kinds} run at every start, not \`${what}\`: put tables, indexes and seeds in a run-once migration`,
-    );
-  }
-  return sql;
-}

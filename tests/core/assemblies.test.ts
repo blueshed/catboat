@@ -74,12 +74,16 @@ test("an assembly holds its code by name, each named for what it is: a migration
   for (const body of [{}, { code: "x" }, { code: {} }])
     expect(no(() => s.write(1, { doc: "assemblies", kind: "an-assembly", fields: body }))).toBe(held);
   expect(no(() => s.write(1, edit(1, { code: [1] })))).toBe(held);
-  const named = "code is named as lists.sql, aisles.migration.sql, an-item.js, lists.css, lists.md or lists.needs.json";
+  const named = "code is named as lists.sql, an-item.js, lists.css, lists.md or lists.needs.json";
   for (const name of ["Page.css", "page", ".js", "a b.css", "x.json", "page.html", "README.md"]) {
     expect(no(() => s.write(1, assembly({ [name]: "x" })))).toBe(named);
     expect(no(() => s.write(1, edit(1, { code: { [name]: "x" } })))).toBe(named);
   }
   expect(no(() => s.write(1, assembly({ "page.html": "" })))).toBe(named);
+  // SQL runs once and isn't taken away with ""
+  const noEmptySql = 'SQL runs once and isn\'t taken away with "": write a migration to change or drop what it made';
+  expect(no(() => s.write(1, assembly({ "a.sql": "" })))).toBe(noEmptySql);
+  expect(no(() => s.write(1, edit(1, { code: { "a.sql": "" } })))).toBe(noEmptySql);
 });
 
 test("approving is a person's, of the draft shown; then every page has it", async () => {
@@ -114,7 +118,7 @@ test("approving is a person's, of the draft shown; then every page has it", asyn
   db.run(`update catboat_assembly set approved = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') where id = 1`);
 });
 
-test("its migrations come first, then its styles, and what is run last", async () => {
+test("its styles come first, then its scripts, and its SQL lives in the database schema", async () => {
   s.write(
     1,
     assembly({
@@ -122,19 +126,22 @@ test("its migrations come first, then its styles, and what is run last", async (
       "lists.css": "a{}",
       "a.js": "2",
       "b.sql": "create view v_b as select 1;",
-      "a.sql": "",
     }),
   );
   await settled();
   expect(no(() => s.write(1, edit(last().key, approve(1, last().version))))).toBeUndefined();
-  // each kind in the order its names came in, page.css a version before lists.css; within a version, by name
-  expect(page(1)).toEqual(["b.sql", "page.css", "lists.css", "a.js", "an-item.js"]);
-  // a name given '' takes it away, when it is everyone's too
-  s.write(1, assembly({ "b.sql": "", "lists.css": "" }));
+  // live files by kind & approval order; b.sql ran once and does not enter catboat_assembly_live
+  expect(page(1)).toEqual(["page.css", "lists.css", "a.js", "an-item.js"]);
+  expect(db.query(`select 1 from catboat_assembly_live where name = 'b.sql'`).get()).toBeNull();
+  // `doc_code` exposes the live migrated view directly as `a-view`
+  expect(read(1, "code").some((t) => t.key === "v_b" && String(t.sql).includes("v_b"))).toBe(true);
+  // a live file given '' takes it away; dropping a view is a migration
+  s.write(1, assembly({ "drop-b.sql": "drop view if exists v_b;", "lists.css": "" }));
   await settled();
   s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
   expect(page(2)).toEqual(["page.css", "a.js", "an-item.js"]);
+  expect(read(1, "code").some((t) => t.key === "v_b")).toBe(false);
 });
 
 test("an assembly on an app of migrations reads what they made, and changes it by a migration of its own", async () => {
@@ -159,14 +166,14 @@ test("an assembly on an app of migrations reads what they made, and changes it b
     select who, 'loud', 'a-shout', id, json_object('title', title) from asks, shouted;`;
   expect(await tried({ "loud.sql": loud })).toMatchObject({ fails: 0, approved: undefined });
   expect(s.read(1, "loud").map((t) => t.fields)).toEqual([{ title: "MILK" }]);
-  // SQL run at every start doesn't say again what a migration made
+  // creating a view that already exists fails by filename
   expect(await tried({ "items.sql": view("'a ' || title") })).toMatchObject({
-    tested: "It fails on a copy of the store: its SQL: view doc_items already exists",
+    tested: "It fails on a copy of the store: items.sql: view doc_items already exists",
     fails: 1,
     approved: "it failed on a copy of the store: it is written again first",
   });
-  // a change to it is another migration, and stays
-  expect(await tried({ "items.migration.sql": `drop view doc_items; ${view("'a ' || title")}` })).toMatchObject({
+  // a change to it is another migration, and stays across restarts
+  expect(await tried({ "items-v2.sql": `drop view doc_items; ${view("'a ' || title")}` })).toMatchObject({
     fails: 0,
     approved: undefined,
   });
@@ -185,9 +192,9 @@ test("an assembly's migration: its migrations run once when it is approved, and 
   expect(db.query(`select 1 from sqlite_master where name = 'note'`).get()).toBeNull();
   s.write(1, edit(notes.key, approve(1, notes.version)));
   await settled();
-  expect(db.query(`select name from catboat_forward where name like 'assembly%'`).all()).toEqual([
-    { name: `assembly ${notes.key}: notes.migration.sql` },
-  ]);
+  expect(db.query(`select name from catboat_forward where name like 'assembly%'`).all()).toContainEqual({
+    name: `assembly ${notes.key}: notes.migration.sql`,
+  });
 
   const said = `drop view if exists doc_notes;
     create view doc_notes (who, doc, kind, key, fields) as
@@ -257,15 +264,23 @@ test("an assembly tried can't say a link: every token in the copy is the copy's 
   db.run(`drop table guest`);
 });
 
-test("an assembly that hides the assemblies waiting is refused", async () => {
+test("an assembly that replaces or hides assemblies or code is refused", async () => {
+  // dropping or replacing non-overridable start-made views is refused immediately by catalog identity
   const hide = `drop view if exists doc_assemblies;
     create view doc_assemblies (who, doc, kind, key, fields) as select 1, 'assemblies', 'an-assembly', 1, '{}' where 0;`;
   s.write(1, assembly({ "hide.sql": hide }));
   await settled();
-  const { key: id, tested } = last();
-  s.write(1, edit(id, null));
+  expect(last().tested).toBe(
+    "It fails on a copy of the store: doc_assemblies is a view that catboat remakes at each start and can't be replaced",
+  );
+  s.write(1, edit(last().key, null));
   await settled();
-  expect(tested).toBe("It fails on a copy of the store: it takes assemblies from the page");
+  // hiding waiting assemblies via data mutation (nulling `by`) is still caught by checkGuards
+  s.write(1, assembly({ "hide-data.sql": "update catboat_assembly set by = null;" }));
+  await settled();
+  expect(last().tested).toBe("It fails on a copy of the store: it takes assemblies from the page");
+  s.write(1, edit(last().key, null));
+  await settled();
 });
 
 test("an assembly is tried after its write is answered, and what it did is told as any change is", async () => {
@@ -368,16 +383,37 @@ test("approve and write again aren't one write; an assembly written again still 
   await settled();
 });
 
-test("an assembly that takes the code from the page fails on the copy", async () => {
-  // who's in can't be taken: its view is made again after any assembly's migration, with its rules
+test("an assembly that takes code or members from the page fails on the copy", async () => {
+  // dropping doc_code is refused by catalog guard
+  s.write(1, assembly({ "oops.sql": "drop view if exists doc_code" }));
+  await settled();
+  expect(last().tested).toBe(
+    "It fails on a copy of the store: doc_code is a view that catboat remakes at each start and can't be replaced",
+  );
+  s.write(1, edit(last().key, null));
+  await settled();
+  // overriding doc_members with an empty view is caught by checkGuards
   s.write(
     1,
     assembly({
-      "oops.sql": "drop view if exists doc_code",
+      "empty-members.sql":
+        "drop view doc_members; create view doc_members (who, doc, kind, key, fields) as select 1, 'members', 'a-member', 1, '{}' where 0;",
     }),
   );
   await settled();
-  expect(last().tested).toStartWith("It fails on a copy of the store: it takes code from the page");
+  expect(last().tested).toBe("It fails on a copy of the store: it takes members from the page");
+  s.write(1, edit(last().key, null));
+  await settled();
+  // deleting member 1 cleanly (leaving doc_members populated for who=1) leaves `code` empty and is caught by checkGuards
+  s.write(
+    1,
+    assembly({
+      "no-root.sql":
+        "drop view doc_members; create view doc_members (who, doc, kind, key, fields) as select 1, 'members', 'a-member', 1, '{}'; delete from catboat_link where member = 1; delete from catboat_assembly_seen where member = 1; update catboat_assembly set by = 2 where by = 1; update catboat_assembly set approver = 2 where approver = 1; update member set inviter = null where inviter = 1; delete from member where id = 1;",
+    }),
+  );
+  await settled();
+  expect(last().tested).toBe("It fails on a copy of the store: it takes code from the page");
   s.write(1, edit(last().key, null));
   await settled();
 });
@@ -424,21 +460,21 @@ test("the last assembly approved is taken back by an assembly that puts back wha
   s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
   expect(page(2)).toEqual(before);
-  // one with migrations: what they made of the tables stays
-  s.write(1, assembly({ "t.migration.sql": "create table t (x)" }));
+  // one with SQL migrations: what they made stays
+  s.write(1, assembly({ "t.sql": "create table t (x)" }));
   await settled();
   s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
   expect(no(() => s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } }))).toBe(
-    "the last assembly approved had only migrations, and what they made of the tables stays",
+    "the last assembly approved had only SQL migrations, and what they made stays",
   );
-  s.write(1, assembly({ "t2.migration.sql": "create table t2 (x)", "t2.css": "t{}" }));
+  s.write(1, assembly({ "t2.sql": "create table t2 (x)", "t2.css": "t{}" }));
   await settled();
   s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
   s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
   await settled();
-  expect(last().says).toBe("Reverts: an assembly (what its migrations made of the tables stays)");
+  expect(last().says).toBe("Reverts: an assembly (what its SQL made stays)");
   s.write(1, edit(last().key, null));
   await settled();
 });
@@ -532,14 +568,7 @@ test("blank's door keeps assemblies.md inline, lists its references by name, and
 
 test("the whole app an agent is shown is one: it passes its trial, and does what is said of it", async () => {
   const code = shown(assemblies.words.instructions);
-  expect(Object.keys(code)).toEqual([
-    "jobs.migration.sql",
-    "jobs.sql",
-    "jobs.md",
-    "a-job.js",
-    "home-page.js",
-    "jobs.css",
-  ]);
+  expect(Object.keys(code)).toEqual(["jobs.sql", "jobs.md", "a-job.js", "home-page.js", "jobs.css"]);
   const { s, read, last, settled } = makeAssemblyStore();
   s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
   s.write(1, assembly(code));
@@ -691,23 +720,19 @@ test("a doc that says a thing twice, differently, fails on the copy, and is said
   fresh.close();
 });
 
-test("an assembly taken back takes its docs, and their rules, with it", async () => {
-  const said = `create view doc_jots (who, doc, kind, key, fields) as select a.who, 'jots', 'a-jot', j.id, json_object('text', j.text)
+test("a follow-up migration drops a doc and its rules cleanly", async () => {
+  const said = `create table if not exists jot (id integer primary key, text);
+    create view doc_jots (who, doc, kind, key, fields) as select a.who, 'jots', 'a-jot', j.id, json_object('text', j.text)
       from asks a, jot j;
     create trigger add_jot instead of insert on doc_jots begin insert into jot (text) values (new.fields ->> 'text'); end;`;
-  s.write(
-    1,
-    assembly({
-      "jots.migration.sql": `create table if not exists jot (id integer primary key, text);`,
-      "jots.sql": said,
-    }),
-  );
+  s.write(1, assembly({ "jots.sql": said }));
   await settled();
   s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
   s.write(1, { doc: "jots", kind: "a-jot", fields: { text: "one" } });
   await settled();
-  s.write(1, assembly({ "jots.sql": "" }));
+  // dropping the doc is an explicit migration; writing "" for a .sql file is refused
+  s.write(1, assembly({ "drop-jots.sql": "drop view doc_jots;" }));
   await settled();
   s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
@@ -715,7 +740,7 @@ test("an assembly taken back takes its docs, and their rules, with it", async ()
   expect(no(() => s.write(1, { doc: "jots", kind: "a-jot", fields: { text: "two" } }))).toBe("nothing changed");
 });
 
-test("an assembly taken back leaves none of its views or triggers, and every row it kept", async () => {
+test("a follow-up migration drops views and triggers while keeping the table and rows; restarts never rebuild them", async () => {
   const objects = () =>
     db
       .query<{ name: string }, []>(
@@ -723,28 +748,30 @@ test("an assembly taken back leaves none of its views or triggers, and every row
       )
       .all()
       .map((o) => o.name);
-  // a table, a view that is no doc's, and a trigger on a table that isn't its own
-  const said = `drop view if exists scrapped;
+  const said = `create table if not exists scrap (id integer primary key, who, text);
     create view scrapped (who, n) as select who, count(*) from scrap group by who;
-    drop trigger if exists scrap_member_leaves;
     create trigger scrap_member_leaves before delete on member begin delete from scrap where who = old.id; end;`;
-  s.write(
-    1,
-    assembly({
-      "scraps.migration.sql": `create table if not exists scrap (id integer primary key, who, text);`,
-      "scraps.sql": said,
-    }),
-  );
+  s.write(1, assembly({ "scraps.sql": said }));
   await settled();
   s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
   db.run(`insert into scrap (who, text) values (1, 'kept')`);
   expect(objects().sort()).toEqual(["scrap", "scrap_member_leaves", "scrapped"]);
-  s.write(1, assembly({ "scraps.sql": "" }));
+  // schema rowids stay identical across a server restart (views and triggers are never dropped/recreated)
+  const rowids = () =>
+    db
+      .query<{ rowid: number; name: string }, []>(
+        `select rowid, name from sqlite_master where name in ('scrapped', 'scrap_member_leaves') order by name`,
+      )
+      .all();
+  const beforeRestart = rowids();
+  members(db, a.sql, { root: "foo" });
+  expect(rowids()).toEqual(beforeRestart);
+  // a migration drops the view and trigger while keeping the table and rows
+  s.write(1, assembly({ "drop-scraps.sql": "drop view scrapped; drop trigger scrap_member_leaves;" }));
   await settled();
   s.write(1, edit(last().key, approve(1, last().version)));
   await settled();
-  // its view and its trigger are gone, as nothing says them; its table, and what it holds, stay
   expect(objects()).toEqual(["scrap"]);
   expect(db.query(`select text from scrap`).all()).toEqual([{ text: "kept" }]);
 });

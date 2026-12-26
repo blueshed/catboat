@@ -1558,10 +1558,9 @@ test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) a
   bare.close();
 });
 
-test("an assembly's `.sql` holds views and triggers alone, since it is run at every start; its tables and rows are its migration's", async () => {
-  const { remade, statements } = await import("../../src/sql.ts");
+test("SQL statements() parses views, triggers, unclosed comments/quotes, and viewsLeft tracks drops/renames", async () => {
+  const { statements, unmade } = await import("../../src/sql.ts");
 
-  // valid every-start SQL: persistent views, triggers with DML/raise/case..end/comments, drops, final trigger without `;`
   const valid = `
     -- comment only statement;
     drop view if exists doc_demo;
@@ -1576,16 +1575,16 @@ test("an assembly's `.sql` holds views and triggers alone, since it is run at ev
     end;
     create trigger demo_final after insert on demo begin select 1; end
   `;
-  expect(remade(valid)).toBe(valid);
-  expect(remade("")).toBe("");
+  expect(statements(valid).every(({ head }) => unmade(head) === undefined)).toBe(true);
+  expect(statements("")).toEqual([]);
   // a temp trigger's body is its own, as any trigger's
   for (const temp of ["", "temp ", "temporary "])
     expect(
       statements(`create ${temp}trigger tr after insert on t begin select 1; select 2; end; select 3`).length,
     ).toBe(2);
-  expect(remade("  ; -- just comments\n /* block */ ; ")).toContain("block");
+  expect(statements("  ; -- just comments\n /* block */ ; ")).toEqual([]);
 
-  // disallowed top-level statements (including temp views/triggers: review 053, finding 3)
+  // unmade() identifies non-view/non-trigger statements (still used by 0.3.x upgrade carry)
   for (const [sql, bad] of [
     ["create table t (id integer primary key);", "create table"],
     ["create temp table t (id);", "create temp table"],
@@ -1622,20 +1621,22 @@ test("an assembly's `.sql` holds views and triggers alone, since it is run at ev
     ["create trigger ok after insert on t begin insert into t values (1); end; insert into t values (2);", "insert"],
     ["create trigger broken; create table evil (x);", "create table"],
   ] as const) {
-    expect(() => remade(sql, "app.sql"), sql).toThrow(
-      `app.sql: only views and triggers run at every start, not \`${bad}\`: put tables, indexes and seeds in a run-once migration`,
-    );
+    const found = statements(sql)
+      .map(({ head }) => unmade(head))
+      .find((w) => w !== undefined);
+    expect(found, sql).toBe(bad);
   }
-  // main-qualified views and triggers are allowed and remade cleanly
-  expect(remade('create view main.ok as select 1; create view if not exists "main".ok2 as select 2;')).toContain(
-    "main.ok",
-  );
+  expect(
+    statements('create view main.ok as select 1; create view if not exists "main".ok2 as select 2;').every(
+      ({ head }) => unmade(head) === undefined,
+    ),
+  ).toBe(true);
   // unclosed quotes, bracketed identifiers, and block comments are refused
-  expect(() => remade("create view v as select 1; /* unclosed")).toThrow("a comment `/*` is never closed by `*/`");
-  expect(() => remade("create view v as select 'abc")).toThrow("a quoted token `'` is never closed");
-  expect(() => remade('create view "unclosed as select 1')).toThrow('a quoted token `"` is never closed');
-  expect(() => remade("create view `unclosed as select 1")).toThrow("a quoted token ``` is never closed");
-  expect(() => remade("create view [unclosed as select 1")).toThrow("an identifier `[` is never closed by `]`");
+  expect(() => statements("create view v as select 1; /* unclosed")).toThrow("a comment `/*` is never closed by `*/`");
+  expect(() => statements("create view v as select 'abc")).toThrow("a quoted token `'` is never closed");
+  expect(() => statements('create view "unclosed as select 1')).toThrow('a quoted token `"` is never closed');
+  expect(() => statements("create view `unclosed as select 1")).toThrow("a quoted token ``` is never closed");
+  expect(() => statements("create view [unclosed as select 1")).toThrow("an identifier `[` is never closed by `]`");
 
   // viewsLeft follows multi-view drops, renames, dollar-quoted strings, and dialect identifier casing
   const { past, tokens, viewsLeft } = await import("../../src/sql.ts");
@@ -1763,7 +1764,7 @@ test("a start drops what the last one made, and never touches what a migration d
   const say = "drop view shouted; create view shouted as select lower(text) text from note";
   const every = (sql: string) => members(db, sql, { root: "foo", secret: "", migrations: { notes } });
   every("create view loud as select text || '!' text from shouted");
-  expect(() => every(say)).toThrow("shouted was made by a migration, so it is changed by another (*.migration.sql)");
+  expect(() => every(say)).toThrow("shouted was made by a migration, so it is changed by another (*.sql)");
   expect(() => every("drop trigger kept")).toThrow("kept was made by a migration");
   expect(place()).toEqual(was);
   db.close();
