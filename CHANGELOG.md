@@ -46,6 +46,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
   one is tried on (`src/assembly-copy.ts`) and what an agent is told of them (`src/assembly-words.ts`).
 - The MCP endpoint's tools, the message it is sent and the images it shows with a doc are said in files of their own, in
   `src/mcp/`.
+- Todo 576 is closed, as it is no longer so: a trial is given its SQL as a list. Four open todos (555, 581, 585, 587) name the
+  files their code is in now.
 - Two faults of the tests' own, which failed now and then under load: a page left waits for its sockets to have closed, so
   none tries again in the next test (`tests/dom.ts`), and a trial's role on PostgreSQL is dropped once no trial still going
   has a copy of its own (`tests/pg.ts`).
