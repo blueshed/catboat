@@ -4,21 +4,10 @@ import { randomBytes } from "node:crypto";
 
 import type { SQL } from "bun";
 
+import { CLEARED } from "./own.ts";
 import { copyMadePg, migratedPg } from "./postgres-made.ts";
 import { checkIdent, qi } from "./postgres-sql.ts";
 import { sealer } from "./seal.ts";
-
-const TRIAL_CLEARED = new Set([
-  "catboat_trail",
-  "catboat_undo",
-  "catboat_session",
-  "catboat_account",
-  "catboat_auth",
-  "catboat_pass",
-  "catboat_preview",
-  "catboat_present_instance",
-  "catboat_compute_lead",
-]);
 
 const TRIAL_NAME_RE = /^trial_(bg|pv)_([0-9a-z]+)_[0-9a-f]{12}$/;
 
@@ -110,7 +99,7 @@ export async function cloneTrialSchema(
         );
         createdSeqs.add(seq);
       }
-      if (!TRIAL_CLEARED.has(name)) {
+      if (!CLEARED.includes(name)) {
         // Copy non-generated columns explicitly so tables with `GENERATED ALWAYS AS (...) STORED` copy cleanly.
         const copyCols = (await tx`
           select a.attname as col

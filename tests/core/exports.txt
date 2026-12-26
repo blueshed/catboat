@@ -1,0 +1,1732 @@
+# catboat
+
+ANYONE: const ANYONE = "anyone";
+
+Around: type Around = (me: Who, write: Write, run: () => void, db: Database) => void;
+
+Catboat: type Catboat = ReturnType<typeof catboat>;
+
+CatboatOptions: type CatboatOptions = {
+    guestLinks?: boolean;
+    publicFiles?: boolean;
+    unavailable?: () => boolean;
+};
+
+Hearer: type Hearer = {
+    message: (ws: Socket, m: Record<string, unknown>, me: Who) => boolean | Promise<boolean>;
+    close: (ws: Socket) => void;
+};
+
+No: class No extends Error {
+}
+
+OPEN: const OPEN = 64;
+
+PatchOp: type PatchOp = {
+    op: "add" | "replace" | "test";
+    path: string;
+    value: unknown;
+} | {
+    op: "remove";
+    path: string;
+} | {
+    op: "move" | "copy";
+    from: string;
+    path: string;
+};
+
+Provider: type Provider = {
+    cookie: string;
+    who(session: string): Who | null;
+    whoAsync?(session: string, tx?: unknown): Promise<Who | null>;
+    out?(session: string): void | Promise<void>;
+    touch?(session: string): void | Promise<void>;
+    routes?: Record<string, (req: BunRequest) => Response | Promise<Response>>;
+};
+
+Recorded: type Recorded = (me: Who, write: Write, db: Database) => void | (() => void);
+
+Socket: type Socket = ServerWebSocket<{
+    link: string;
+    who: Who;
+    docs: string[];
+    no?: string;
+    guest?: boolean;
+    next?: string;
+}>;
+
+Told: type Told = Said & {
+    who: Who;
+    doc: string;
+};
+
+USES_ACCOUNTS: const USES_ACCOUNTS = "This store uses accounts (AUTH): refusing to start in link mode";
+
+Unchanged: class Unchanged extends Error {
+    constructor();
+}
+
+Who: type Who = string | number;
+
+Write: type Write = {
+    doc: string;
+    kind: string;
+    key?: string | number | null;
+    fields?: object | null;
+    patch?: PatchOp[];
+};
+
+both: const both: (v: string | number) => [string | number, string];
+
+catboat: function catboat(source: Database | DocStore, secret?: string, provider?: Provider, relay?: (change: Told) => void, options?: CatboatOptions): {
+    around: (f: Around) => void;
+    recorded: (f: Recorded) => void;
+    hear: (h: Hearer) => undefined;
+    changed: () => void;
+    changedAsync: () => Promise<undefined>;
+    behind: () => number;
+    heard: () => {
+        who: Who;
+        doc: string;
+        n: number;
+        rev: string;
+    }[];
+    onStop: (f: () => void | Promise<void>) => undefined;
+    drain: () => Promise<void>;
+    readonly db: Database;
+    store: DocStore;
+    unavailable: () => boolean;
+    closeAll: (code?: number, reason?: string) => void;
+    who: (link: string | null | undefined, agent?: boolean) => Who | null;
+    whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+    whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+    current: (ws: Socket) => Who | null;
+    guest: () => boolean;
+    publicFiles: () => boolean;
+    list: (me: Who) => string[];
+    listAsync: (me: Who) => Promise<string[]>;
+    holdsAsync: (me: Who, doc: string, value: string) => Promise<boolean>;
+    calledAsync: (me: Who, doc: string, value: string) => Promise<string | null>;
+    hasViewAsync: (doc: string) => Promise<boolean>;
+    hasAssembliesForAsync: (me: Who) => Promise<boolean>;
+    read: (me: Who, doc: string) => Held[];
+    readAsync: (me: Who, doc: string) => Promise<Held[]>;
+    open: (me: Who, doc: string) => Held[];
+    openAsync: (me: Who, doc: string) => Promise<Held[]>;
+    close: (me: Who, docs: string[]) => void;
+    write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
+    writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+    page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
+        fresh?: boolean | undefined;
+        guest?: boolean | undefined;
+        without?: string | undefined;
+    }) => Record<string, ((req: BunRequest<string>, s: Server<{
+        link: string;
+        who: Who;
+        docs: string[];
+        no?: string;
+        guest?: boolean;
+        next?: string;
+    }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
+    routes: {
+        "/_ready": () => Promise<Response>;
+        "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
+        "/out": (req: BunRequest<"/out">) => Promise<Response>;
+        "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
+    };
+    websocket: {
+        open(ws: Socket): void;
+        message(ws: Socket, text: string | Buffer): void;
+        close(ws: Socket): void;
+    };
+};
+
+here: const here: (req: Request) => boolean;
+
+refuseLinkModeOnAccountStore: function refuseLinkModeOnAccountStore(db: Database, hasProvider: boolean): void;
+
+secure: const secure: (req: Request) => boolean;
+
+viewOf: const viewOf: (doc: string) => string;
+
+# catboat/app
+
+AppOptions: type AppOptions = Partial<Options> & {
+    signIn?: SignIn;
+    trail?: boolean | TrailOptions;
+    undo?: boolean | UndoOptions;
+    files?: Store | ({
+        store: Store;
+    } & FilesOptions);
+    mcp?: false | Briefing;
+    compute?: boolean | ComputeOptions;
+    assemblies?: boolean;
+    agent?: Agent;
+    guestLinks?: boolean;
+    publicFiles?: boolean;
+    session?: SessionOptions;
+};
+
+ROOT: const ROOT: string;
+
+SECRET: const SECRET: string;
+
+SnapshotAppOptions: type SnapshotAppOptions = AppOptions & {
+    snapshot?: SnapshotOptions;
+    prepare?: (db: Database) => void;
+    signals?: boolean;
+};
+
+app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
+    s: {
+        around: (f: Around) => void;
+        recorded: (f: Recorded) => void;
+        hear: (h: Hearer) => undefined;
+        changed: () => void;
+        changedAsync: () => Promise<undefined>;
+        behind: () => number;
+        heard: () => {
+            who: Who;
+            doc: string;
+            n: number;
+            rev: string;
+        }[];
+        onStop: (f: () => void | Promise<void>) => undefined;
+        drain: () => Promise<void>;
+        readonly db: Database;
+        store: DocStore;
+        unavailable: () => boolean;
+        closeAll: (code?: number, reason?: string) => void;
+        who: (link: string | null | undefined, agent?: boolean) => Who | null;
+        whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+        current: (ws: Socket) => Who | null;
+        guest: () => boolean;
+        publicFiles: () => boolean;
+        list: (me: Who) => string[];
+        listAsync: (me: Who) => Promise<string[]>;
+        holdsAsync: (me: Who, doc: string, value: string) => Promise<boolean>;
+        calledAsync: (me: Who, doc: string, value: string) => Promise<string | null>;
+        hasViewAsync: (doc: string) => Promise<boolean>;
+        hasAssembliesForAsync: (me: Who) => Promise<boolean>;
+        read: (me: Who, doc: string) => Held[];
+        readAsync: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string) => Held[];
+        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        close: (me: Who, docs: string[]) => void;
+        write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
+        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
+            fresh?: boolean | undefined;
+            guest?: boolean | undefined;
+            without?: string | undefined;
+        }) => Record<string, ((req: BunRequest<string>, s: Server<{
+            link: string;
+            who: Who;
+            docs: string[];
+            no?: string;
+            guest?: boolean;
+            next?: string;
+        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
+        routes: {
+            "/_ready": () => Promise<Response>;
+            "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
+            "/out": (req: BunRequest<"/out">) => Promise<Response>;
+            "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
+        };
+        websocket: {
+            open(ws: Socket): void;
+            message(ws: Socket, text: string | Buffer): void;
+            close(ws: Socket): void;
+        };
+    };
+    remake: ((on: Database) => void) & {
+        ready: (on: Database) => undefined;
+        parts: (on: Database) => string[];
+        seal: `${string}-${string}-${string}-${string}-${string}` | undefined;
+    };
+    compute: boolean;
+    door?: string | undefined;
+    trail?: {
+        sql: (on: Database) => string;
+        serve(s: Catboat): void;
+    } | undefined;
+    undo?: {
+        sql: (on: Database) => string;
+        serve: (s: Catboat) => void;
+    } | undefined;
+};
+
+chosen: function chosen(name?: string, settings?: Record<string, string | undefined>): SignIn | undefined;
+
+database: function database(file: string): Database;
+
+dev: const dev: boolean;
+
+snapshotApp: function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, options?: SnapshotAppOptions): Promise<{
+    remake: ((on: Database) => void) & {
+        ready: (on: Database) => undefined;
+        parts: (on: Database) => string[];
+        seal: `${string}-${string}-${string}-${string}-${string}` | undefined;
+    };
+    compute: boolean;
+    door?: string | undefined;
+    trail?: {
+        sql: (on: Database) => string;
+        serve(s: Catboat): void;
+    } | undefined;
+    undo?: {
+        sql: (on: Database) => string;
+        serve: (s: Catboat) => void;
+    } | undefined;
+    s: {
+        around: (f: Around) => void;
+        recorded: (f: Recorded) => void;
+        hear: (h: Hearer) => undefined;
+        changed: () => void;
+        changedAsync: () => Promise<undefined>;
+        behind: () => number;
+        heard: () => {
+            who: Who;
+            doc: string;
+            n: number;
+            rev: string;
+        }[];
+        onStop: (f: () => void | Promise<void>) => undefined;
+        drain: () => Promise<void>;
+        readonly db: Database;
+        store: DocStore;
+        unavailable: () => boolean;
+        closeAll: (code?: number, reason?: string) => void;
+        who: (link: string | null | undefined, agent?: boolean) => Who | null;
+        whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+        current: (ws: Socket) => Who | null;
+        guest: () => boolean;
+        publicFiles: () => boolean;
+        list: (me: Who) => string[];
+        listAsync: (me: Who) => Promise<string[]>;
+        holdsAsync: (me: Who, doc: string, value: string) => Promise<boolean>;
+        calledAsync: (me: Who, doc: string, value: string) => Promise<string | null>;
+        hasViewAsync: (doc: string) => Promise<boolean>;
+        hasAssembliesForAsync: (me: Who) => Promise<boolean>;
+        read: (me: Who, doc: string) => Held[];
+        readAsync: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string) => Held[];
+        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        close: (me: Who, docs: string[]) => void;
+        write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
+        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
+            fresh?: boolean | undefined;
+            guest?: boolean | undefined;
+            without?: string | undefined;
+        }) => Record<string, ((req: BunRequest<string>, s: Server<{
+            link: string;
+            who: Who;
+            docs: string[];
+            no?: string;
+            guest?: boolean;
+            next?: string;
+        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
+        routes: {
+            "/_ready": () => Promise<Response>;
+            "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
+            "/out": (req: BunRequest<"/out">) => Promise<Response>;
+            "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
+        };
+        websocket: {
+            open(ws: Socket): void;
+            message(ws: Socket, text: string | Buffer): void;
+            close(ws: Socket): void;
+        };
+    };
+    store: SqliteDocStore;
+    snapshot: SnapshotStore;
+    stop: () => Promise<void>;
+}>;
+
+# catboat/mcp
+
+Briefing: type Briefing = true | Instructions | ((compute: boolean) => Instructions);
+
+Instructions: type Instructions = string | {
+    instructions: string;
+    named: Record<string, string>;
+};
+
+Preview: type Preview = (agent: Who, id: string) => Trial | undefined | Promise<Trial | undefined>;
+
+briefing: function briefing(told: Briefing, keeps: boolean): Instructions;
+
+mcp: function mcp(s: Catboat, instructions?: Instructions, file?: (me: Who, at: string, link: string) => object | Promise<object>, store?: Store, preview?: Preview, openWorld?: boolean): (req: BunRequest<"/mcp/:token">) => Promise<Response>;
+
+# catboat/compute
+
+Asking: type Asking = {
+    member: number;
+    agent: number;
+};
+
+ComputeOptions: type ComputeOptions = {
+    timers?: Timers;
+    net?: Net;
+};
+
+FUNCTIONS: const FUNCTIONS: Record<string, HostFunction>;
+
+Ground: type Ground = {
+    db: () => Database;
+    mutate: (work: (on: Database) => void) => Promise<unknown>;
+    watch: (hear: (tables: string[]) => void) => () => void;
+    fenced: () => boolean;
+    bags?: {
+        been: (member: number, id: string) => Json[];
+        kept: (on: Database, member: number, id: string) => void;
+    };
+    read: (who: string, doc: string) => Read | Promise<Read>;
+};
+
+absolute: function absolute(formula: string, owner: number): string;
+
+attachCompute: function attachCompute(s: Catboat, first?: (db: Database) => void): void;
+
+besides: function besides(db: Database, sql: SQL, once: Migrations, asked: boolean | ComputeOptions | undefined): {
+    sql: SQL;
+    compute: undefined;
+} | {
+    sql: (on: Database) => string;
+    compute: ComputeOptions;
+};
+
+compute: function compute(s: Catboat, options?: ComputeOptions): {
+    stop: () => void;
+};
+
+computeSql: const computeSql: (sql: SQL) => (on: Database) => string;
+
+computeTables: function computeTables(db: Database): void;
+
+credentialWritten: function credentialWritten(db: Database, asks: Asking | undefined, me: Who, write: Write): void;
+
+keepReads: function keepReads(db: Database, member: number, path: string): void;
+
+lookup: function lookup(db: Database, owner: number, at: string, ref: string, kept?: Map<string, Map<number, Near[]>>, told?: (member: number, cell: Near) => void): Json;
+
+mayStart: function mayStart(views: Set<string>, holds: boolean): boolean;
+
+readsOf: function readsOf(doc: string, parts: {
+    reads: ReadonlySet<string> | null;
+    clock: boolean;
+}[]): {
+    reads: Set<string> | undefined;
+    cells: boolean;
+};
+
+resolve: function resolve(owner: number, at: string, ref: string): {
+    member: number | "*";
+    path: string;
+} | undefined;
+
+rowOf: const rowOf: (db: Database, member: number, path: string) => Row | null;
+
+runSources: function runSources(ground: Ground, { timers, net }?: ComputeOptions): {
+    stop: () => void;
+    stopped: boolean;
+};
+
+settle: function settle(db: Database, bySql?: boolean): Set<string>;
+
+# catboat/members
+
+Agent: type Agent = {
+    name: string;
+    token?: string;
+};
+
+Migrations: type Migrations = Record<string, string>;
+
+Options: type Options = {
+    secret?: string;
+    root: string;
+    owner?: object;
+    migrations?: Migrations;
+};
+
+Parts: type Parts = Iterable<string>;
+
+SQL: type SQL = string | (((on: Database) => string) & {
+    migrations?: Migrations;
+});
+
+agentDoor: function agentDoor(db: Database, { name, token }: Agent): string;
+
+checkKeys: function checkKeys(on: Database, { root, secret }: Pick<Options, "root" | "secret">): boolean;
+
+docs: function docs(on: Database): void;
+
+enforceEncrypted: function enforceEncrypted(on: Database): void;
+
+makeAgain: const makeAgain: (on: Database, parts: Parts) => void;
+
+members: function members(db: Database, sql: SQL, { secret, root, owner, migrations: once }: Options): ((on: Database) => void) & {
+    ready: (on: Database) => undefined;
+    parts: (on: Database) => string[];
+    seal: `${string}-${string}-${string}-${string}-${string}` | undefined;
+};
+
+# catboat/seal
+
+NO_LINK: const NO_LINK = "\"link\" does not have the columns catboat expects (token, who, agent)";
+
+SEALED_BUT_NO_KEY: const SEALED_BUT_NO_KEY = "This store's links are sealed: say LINK_KEY, the secret they were sealed with.";
+
+checkLink: function checkLink(db: Database): void;
+
+linkOpens: function linkOpens(db: Database): boolean;
+
+plain: function plain(sql: string): string;
+
+sealedWithAnother: const sealedWithAnother: (lost: number) => string;
+
+sealer: function sealer(secret?: string): {
+    secret: string;
+    seal: (link: string | null) => string | null;
+    unseal: (link: string | null) => string | null;
+    sealed: boolean;
+};
+
+seals: function seals(db: Database, secret?: string): {
+    secret: string;
+    seal: Seal;
+    unseal: Seal;
+    sealed: boolean;
+};
+
+untold: function untold(db: Database): void;
+
+# catboat/snapshot
+
+AbortedError: class AbortedError extends Error {
+    constructor(message?: string);
+}
+
+ConflictError: class ConflictError extends Error {
+    constructor(message?: string);
+}
+
+FencedError: class FencedError extends Error {
+    constructor(message?: string);
+}
+
+GcsCredentials: type GcsCredentials = {
+    type: "authorized_user";
+    client_id: string;
+    client_secret: string;
+    refresh_token: string;
+} | {
+    type: "service_account";
+    client_email: string;
+    private_key: string;
+    token_uri?: string;
+};
+
+GcsOptions: type GcsOptions = {
+    bucket: string;
+    prefix?: string;
+    getToken?: () => Promise<string>;
+    credentials?: string | GcsCredentials | null;
+    endpoint?: string;
+    timeoutMs?: number;
+    fetch?: typeof globalThis.fetch;
+};
+
+ObjectMeta: type ObjectMeta = {
+    generation: string;
+    opId?: string;
+};
+
+ObjectStore: interface ObjectStore {
+    head(key: string): Promise<ObjectMeta | null>;
+    get(key: string): Promise<(ObjectMeta & {
+        bytes: Uint8Array;
+    }) | null>;
+    put(key: string, bytes: Uint8Array, opts: {
+        ifGenerationMatch: string;
+        contentType?: string;
+        opId?: string;
+    }): Promise<ObjectMeta>;
+    delete(key: string, ifGenerationMatch: string): Promise<void>;
+}
+
+RejectedError: class RejectedError extends Error {
+    readonly status: number;
+    constructor(message: string, status: number);
+}
+
+SnapshotOptions: type SnapshotOptions = {
+    storeKey?: string;
+    leaseKey?: string;
+    owner?: string;
+    leaseTtlMs?: number;
+    renewEveryMs?: number;
+    leaseMarginMs?: number;
+    maxRetries?: number;
+    retryDelayMs?: number;
+    onFence?: (reason: Error) => void;
+    now?: () => number;
+    sleep?: (ms: number) => Promise<void>;
+    configure?: (db: Database) => void;
+    revision?: string;
+    handoffTimeoutMs?: number;
+    handoffPollMs?: number;
+};
+
+SnapshotStore: type SnapshotStore = {
+    readonly db: Database;
+    readonly fenced: boolean;
+    commit<T>(mutate: (db: Database) => T): Promise<T>;
+    release(): Promise<void>;
+};
+
+gcsFileStore: function gcsFileStore(opts: GcsOptions): Store;
+
+gcsObjectStore: function gcsObjectStore(opts: GcsOptions): ObjectStore;
+
+isStoreGone: const isStoreGone: (e: unknown) => boolean;
+
+openSnapshotStore: function openSnapshotStore(objects: ObjectStore, opts?: SnapshotOptions): Promise<SnapshotStore>;
+
+# catboat/postgres
+
+PostgresAppOptions: type PostgresAppOptions = Partial<Omit<PostgresMembersOptions, "migrations">> & {
+    channel?: string;
+    instance?: string;
+    heartbeatMs?: number;
+    signIn?: SignIn;
+    session?: SessionOptions;
+    trail?: boolean | TrailOptions;
+    undo?: boolean | UndoOptions;
+    files?: {
+        store: Store;
+    } & FilesOptions;
+    mcp?: false | Briefing;
+    compute?: boolean | ComputeOptions;
+    assemblies?: boolean | PostgresAssembliesOptions;
+    agent?: Agent;
+    guestLinks?: boolean;
+    publicFiles?: boolean;
+};
+
+PostgresAssembliesOptions: type PostgresAssembliesOptions = {
+    timeout?: number;
+    previewMinutes?: number;
+    trialSql?: SQL;
+};
+
+PostgresDocStore: interface PostgresDocStore extends DocStore {
+    readonly sql: SQL;
+    readonly schema: string;
+    readonly channel: string;
+    readonly instance: string;
+    mutate<T>(work: (tx: TransactionSQL) => Promise<T>, options?: {
+        ddl?: boolean;
+        lock?: boolean;
+    }): Promise<T>;
+    ensureTriggers(tx?: SQL): Promise<void>;
+    around(f: PgAround): void;
+    recorded(f: PgRecorded): void;
+    applyInTx(tx: TransactionSQL, me: Who, msg: Write, options?: {
+        withHooks?: boolean;
+        skipAround?: PgAround;
+        skipRecorder?: PgRecorded;
+    }): Promise<boolean>;
+    health(only?: ReadonlySet<string>): Promise<string>;
+    close(): Promise<void>;
+}
+
+PostgresDocStoreOptions: type PostgresDocStoreOptions = {
+    schema?: string;
+    secret?: string;
+    channel?: string;
+    instance?: string;
+    heartbeatMs?: number;
+    listen?: boolean;
+    timeoutMs?: number;
+    joins?: boolean;
+};
+
+PostgresMembersOptions: type PostgresMembersOptions = {
+    schema?: string;
+    root: string;
+    secret?: string;
+    owner?: string;
+    channel?: string;
+    migrations?: Migrations;
+    beforeMigrate?: (tx: TransactionSQL) => Promise<void>;
+    accounts?: boolean;
+};
+
+SqliteToPostgresOptions: type SqliteToPostgresOptions = {
+    schema?: string;
+    outDir?: string;
+    filesFrom?: Store;
+    filesTo?: Store;
+};
+
+SqliteToPostgresResult: type SqliteToPostgresResult = {
+    schema: string;
+    members: number;
+    links: number;
+    accounts: number;
+    sessions: number;
+    files: number;
+    filesCopied: number;
+    trail: number;
+    cells: number;
+    credentials: number;
+    tables: {
+        name: string;
+        rows: number;
+    }[];
+    exported: {
+        code: string[];
+        sql: string[];
+        outDir?: string;
+    };
+    warnings: string[];
+};
+
+openPostgresDocStore: function openPostgresDocStore(sql: SQL, { schema, secret, channel, instance, heartbeatMs, listen, timeoutMs, joins, }?: PostgresDocStoreOptions): Promise<PostgresDocStore>;
+
+postgresApp: function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, { schema, root, secret, owner, channel, instance, heartbeatMs, signIn, session, trail: trailOpt, undo: undoOpt, files: filesOpt, mcp, compute: computeOpt, assemblies: grows, agent, guestLinks, publicFiles, }: PostgresAppOptions): Promise<{
+    s: {
+        around: (f: Around) => void;
+        recorded: (f: Recorded) => void;
+        hear: (h: Hearer) => undefined;
+        changed: () => void;
+        changedAsync: () => Promise<undefined>;
+        behind: () => number;
+        heard: () => {
+            who: Who;
+            doc: string;
+            n: number;
+            rev: string;
+        }[];
+        onStop: (f: () => void | Promise<void>) => undefined;
+        drain: () => Promise<void>;
+        readonly db: Database;
+        store: DocStore;
+        unavailable: () => boolean;
+        closeAll: (code?: number, reason?: string) => void;
+        who: (link: string | null | undefined, agent?: boolean) => Who | null;
+        whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+        current: (ws: Socket) => Who | null;
+        guest: () => boolean;
+        publicFiles: () => boolean;
+        list: (me: Who) => string[];
+        listAsync: (me: Who) => Promise<string[]>;
+        holdsAsync: (me: Who, doc: string, value: string) => Promise<boolean>;
+        calledAsync: (me: Who, doc: string, value: string) => Promise<string | null>;
+        hasViewAsync: (doc: string) => Promise<boolean>;
+        hasAssembliesForAsync: (me: Who) => Promise<boolean>;
+        read: (me: Who, doc: string) => Held[];
+        readAsync: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string) => Held[];
+        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        close: (me: Who, docs: string[]) => void;
+        write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
+        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
+            fresh?: boolean | undefined;
+            guest?: boolean | undefined;
+            without?: string | undefined;
+        }) => Record<string, ((req: BunRequest<string>, s: Server<{
+            link: string;
+            who: Who;
+            docs: string[];
+            no?: string;
+            guest?: boolean;
+            next?: string;
+        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
+        routes: {
+            "/_ready": () => Promise<Response>;
+            "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
+            "/out": (req: BunRequest<"/out">) => Promise<Response>;
+            "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
+        };
+        websocket: {
+            open(ws: Socket): void;
+            message(ws: Socket, text: string | Buffer): void;
+            close(ws: Socket): void;
+        };
+    };
+    store: PostgresDocStore;
+    remake: PostgresRemake;
+    stop: () => Promise<void>;
+    compute: boolean;
+    door?: string | undefined;
+    trail?: {
+        sql: (tx: TransactionSQL) => Promise<string>;
+        serve(s: Catboat, store: PostgresDocStore): void;
+    } | undefined;
+    undo?: {
+        sql: (tx: TransactionSQL) => Promise<string>;
+        serve: (s: Catboat, store: PostgresDocStore) => void;
+    } | undefined;
+}>;
+
+postgresAssemblies: function postgresAssemblies(sql: SQL, appSql: PgAppSql, { schema, secret, timeout, previewMinutes, trialSql, }: PostgresAssembliesOptions & {
+    schema: string;
+    secret: string;
+}): {
+    preview: Preview;
+    sql: (tx: TransactionSQL) => Promise<string>;
+    promote: (tx: TransactionSQL) => Promise<void>;
+    words: {
+        instructions: string;
+        named: {
+            postgres: string;
+        };
+    };
+    serve(s: Catboat, store: PostgresDocStore, remake: PostgresRemake, compute?: boolean): {
+        "/_catboat/:name": (req: BunRequest<"/_catboat/:name">) => Promise<Response>;
+        "/code/v/:version/:name": (req: BunRequest<"/code/v/:version/:name">) => Promise<Response>;
+        "/code/p/:pass/v/:version/:name": (req: BunRequest<"/code/p/:pass/v/:version/:name">) => Promise<Response>;
+        "/code/try/:pass/:name": (req: BunRequest<"/code/try/:pass/:name">) => Promise<Response>;
+    };
+};
+
+postgresFileTables: function postgresFileTables(tx: TransactionSQL): Promise<void>;
+
+postgresFiles: function postgresFiles(s: Catboat, store: PostgresDocStore, blobStore: Store, options?: FilesOptions): {
+    "/file/:name": (req: BunRequest<"/file/:name">) => Promise<Response>;
+};
+
+postgresMembers: function postgresMembers(sql: SQL, appSql: PgAppSql, { schema, root, secret, owner, channel, migrations, beforeMigrate, accounts, }: PostgresMembersOptions): Promise<PostgresRemake>;
+
+postgresTrail: function postgresTrail(appSql?: PgAppSql, options?: TrailOptions): {
+    sql: (tx: TransactionSQL) => Promise<string>;
+    serve(s: Catboat, store: PostgresDocStore): void;
+};
+
+postgresUndo: const postgresUndo: (appSql?: PgAppSql, options?: UndoOptions) => {
+    sql: (tx: TransactionSQL) => Promise<string>;
+    serve: (s: Catboat, store: PostgresDocStore) => void;
+};
+
+sqliteToPostgres: function sqliteToPostgres(sqlitePath: string, sql: SQL, { schema, outDir, filesFrom, filesTo }?: SqliteToPostgresOptions): Promise<SqliteToPostgresResult>;
+
+# catboat/store
+
+DocStore: interface DocStore {
+    readonly auth: AuthStore;
+    watch(onChanged: Watcher, onResubscribe?: () => void): () => void;
+}
+
+LocalDocStore: interface LocalDocStore extends SqliteDocStore {
+    readonly touched: Touched;
+}
+
+SqliteDocStore: interface SqliteDocStore extends DocStore {
+    readonly db: Database;
+    readonly fenced?: boolean;
+    mutate<T>(work: (db: Database) => T): Promise<T>;
+    around(f: Around): void;
+    recorded(f: Recorded): void;
+}
+
+SqliteDocStoreOptions: type SqliteDocStoreOptions = {
+    secret?: string;
+};
+
+applyWithHooks: function applyWithHooks(store: SqliteDocStore, db: Database, me: Who, msg: Write, skipAround?: Around, skipRecorder?: Recorded): number;
+
+applyWrite: function applyWrite(db: Database, view: string, me: Who, { doc, kind, key, fields, patch }: Write): number;
+
+markAccountsIn: function markAccountsIn(db: Database, now: number, maxAgeMs?: number, idleMs?: number): void;
+
+snapshotDocStore: function snapshotDocStore(snapshot: SnapshotStore, { secret }?: SqliteDocStoreOptions): SqliteDocStore;
+
+sqliteDocStore: function sqliteDocStore(db: Database, { secret }?: SqliteDocStoreOptions): LocalDocStore;
+
+usesAccounts: const usesAccounts: (db: Database) => boolean;
+
+viewIn: function viewIn(db: Database, doc: string): string | null;
+
+# catboat/migrations
+
+OVERRIDABLE: const OVERRIDABLE: Set<string>;
+
+STARTS: const STARTS = "what a start makes";
+
+changedByAnother: const changedByAnother: (name: string) => string;
+
+dropViews: function dropViews(on: Database, some?: {
+    type: string;
+    name: string;
+}[]): void;
+
+guardAssemblyMigration: function guardAssemblyMigration(on: Database, work: () => void, refuse: (name: string, kind: string, onView?: string) => Error): void;
+
+has: const has: (db: Database, table: string, column?: string) => boolean;
+
+hasRun: const hasRun: (db: Database, name: string) => boolean;
+
+inOne: function inOne(on: Database, work: () => void): void;
+
+left: function left(db: Database, once: Migrations): string[];
+
+making: function making(on: Database, work: () => void): void;
+
+migrations: function migrations(db: Database): (name: string, how: string | (() => void)) => void;
+
+record: const record: (db: Database, name: string) => undefined;
+
+withoutViews: function withoutViews(on: Database, work: () => void): void;
+
+# catboat/files
+
+FileStore: type FileStore = {
+    write: <T>(work: (t: InWrite) => Step<T>) => Promise<T>;
+    read: <T>(work: (t: InWrite) => Step<T>) => Soon<T>;
+    held: string;
+    alone: (sweep: () => Promise<void>) => Promise<void>;
+    bearer: (pass: string) => Soon<Bearer | undefined>;
+};
+
+FilesOptions: type FilesOptions = {
+    max?: number;
+    guest?: boolean;
+    publicFiles?: boolean;
+    unheld?: number;
+    after?: number;
+};
+
+Store: type Store = {
+    file(name: string): Kept;
+};
+
+addresses: const addresses: (at: string, { pass, until }: {
+    pass: string;
+    until: number;
+}) => {
+    keep: string;
+    read: string;
+    until: string;
+};
+
+fileRoutes: function fileRoutes(s: Catboat, store: Store, { max, guest, publicFiles, unheld, after }: FilesOptions, its: FileStore): {
+    "/file/:name": (req: BunRequest<"/file/:name">) => Promise<Response>;
+};
+
+fileTables: function fileTables(db: Database): void;
+
+files: function files(s: Catboat, store: Store, options?: FilesOptions): {
+    "/file/:name": (req: BunRequest<"/file/:name">) => Promise<Response>;
+};
+
+folder: const folder: (path: string) => Store;
+
+heldPass: function heldPass(s: Catboat, token: string, ...scopes: PassScope[]): Given | undefined;
+
+openKept: function openKept(store: Store, key: string): Promise<Kept | null>;
+
+pass: function pass(s: Catboat, who: Who, holds: () => boolean, minutes?: number, copy?: Catboat, scope?: PassScope): {
+    pass: string;
+    until: number;
+};
+
+paths: const paths: (s: Catboat, minutes?: number) => (me: Who, at: string, link: string) => {
+    keep: string;
+    read: string;
+    until: string;
+};
+
+readBounded: function readBounded(stream: ReadableStream<Uint8Array>, max: number): Promise<Buffer | null>;
+
+# catboat/patch
+
+PatchError: class PatchError extends Error {
+}
+
+PatchOp: type PatchOp = {
+    op: "add" | "replace" | "test";
+    path: string;
+    value: unknown;
+} | {
+    op: "remove";
+    path: string;
+} | {
+    op: "move" | "copy";
+    from: string;
+    path: string;
+};
+
+applyPatch: function applyPatch(doc: Record<string, unknown>, ops: PatchOp[]): Record<string, unknown>;
+
+checkDepth: function checkDepth(v: unknown, depth?: number, Err?: new (m: string) => Error): void;
+
+deepEqual: function deepEqual(a: unknown, b: unknown): boolean;
+
+diffPatch: function diffPatch(before: Record<string, unknown>, after: Record<string, unknown>): PatchOp[];
+
+escapePointer: const escapePointer: (segment: string) => string;
+
+guardedPatch: function guardedPatch(before: Record<string, unknown>, after: Record<string, unknown>): PatchOp[];
+
+parsePointer: function parsePointer(path: string): string[];
+
+validatePatch: function validatePatch(ops: unknown): PatchOp[];
+
+# catboat/google
+
+GoogleOptions: type GoogleOptions = {
+    clientId: string;
+    clientSecret: string;
+    redirectUri?: string;
+    hd?: string;
+    fetch?: (input: string, init?: RequestInit) => Promise<Response>;
+};
+
+default: function _default(settings?: Record<string, string | undefined>): SignIn;
+
+google: function google(options: GoogleOptions): SignIn;
+
+# catboat/sign-in
+
+Account: type Account = {
+    issuer: string;
+    subject: string;
+};
+
+SessionOptions: type SessionOptions = {
+    hours?: number;
+    days?: number;
+    idleMinutes?: number;
+};
+
+SignIn: type SignIn = {
+    routes(signedIn: (req: BunRequest, account: Account) => Response | Promise<Response>): Record<string, Route>;
+};
+
+sessionLimits: function sessionLimits({ days, hours, idleMinutes }?: SessionOptions): {
+    maxAgeMs: number;
+    idleMs: number;
+};
+
+sessions: function sessions(store: DocStore, signIn: SignIn, opts?: SessionOptions): Provider;
+
+signedInBy: function signedInBy(store: Pick<DocStore, "auth">, signIn: SignIn, opts?: SessionOptions): Provider;
+
+# catboat/doc
+
+Asked: type Asked = CustomEvent<Fields | PatchOp[] | null> & {
+    answered?: Promise<string>;
+};
+
+CatboatDoc: class CatboatDoc extends HTMLElement {
+    #private;
+    static observedAttributes: string[];
+    readonly states: CustomStateSet;
+    get doc(): string;
+    constructor();
+    connectedCallback(): void;
+    disconnectedCallback(): void;
+    attributeChangedCallback(_name: string, was: string | null, now: string | null): void;
+    open(): Promise<void>;
+    write(kind: string, key?: string | number | null, fields?: Fields | null, by?: Element): Promise<string>;
+    add(kind: string, fields: Fields, by?: Element): Promise<string>;
+    patch(kind: string, key: string | number, patch: PatchOp[], by?: Element): Promise<string>;
+    undo(by?: Element): Promise<string>;
+    redo(by?: Element): Promise<string>;
+    say(m: object): Promise<boolean>;
+    keep(file: Blob, name?: string): Promise<string | undefined>;
+    href(file: string): string;
+    hear({ kind, key, fields, some, holds, held, after, things, rev, no }: Message): void;
+}
+
+# catboat/route
+
+Beside: type Beside = Record<string, {
+    list: string;
+    row: string;
+}>;
+
+RouteOptions: type RouteOptions = {
+    places: {
+        here: HTMLElement;
+        list?: HTMLElement;
+    };
+    home: string;
+    beside?: Beside;
+    opened?: (doc: string) => void;
+};
+
+mark: function mark(): void;
+
+route: function route({ places, home, beside, opened }: RouteOptions): void;
+
+# catboat/qr
+
+matrix: function matrix(text: string): {
+    size: number;
+    modules: Uint8Array;
+};
+
+qr: function qr(text: string, label?: string): string;
+
+qrDialog: function qrDialog(hint?: string): string;
+
+showQr: function showQr(root: ParentNode, href: string, title: string, label: string): void;
+
+# catboat/thing
+
+AGENT: const AGENT = "<path d=\"M12 8V4H8\"/><rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\"/><path d=\"M2 14h2\"/><path d=\"M20 14h2\"/><path d=\"M15 13v2\"/><path d=\"M9 13v2\"/>";
+
+CLIP: const CLIP = "<path d=\"m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551\"/>";
+
+COPY: const COPY = "<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\"/><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"/>";
+
+CREDENTIAL: const CREDENTIAL = "<path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\"/><circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>";
+
+EditOptions: type EditOptions = {
+    field: HTMLInputElement;
+    name: string;
+    read: (words: string) => string | number | null | undefined;
+    shown?: (value: string) => string;
+};
+
+FORMULA: const FORMULA = "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\"/><path d=\"M9 17c2 0 2.8-1 2.8-2.8V10c0-2 1-3.3 3.2-3\"/><path d=\"M9 11.2h5.7\"/>";
+
+NEEDS: const NEEDS = "<path d=\"m3 17 2 2 4-4\"/><path d=\"m3 7 2 2 4-4\"/><path d=\"M13 6h8\"/><path d=\"M13 12h8\"/><path d=\"M13 18h8\"/>";
+
+PERSON: const PERSON = "<path d=\"M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2\"/><circle cx=\"12\" cy=\"7\" r=\"4\"/>";
+
+Thing: abstract class Thing extends HTMLElement {
+    #private;
+    protected readonly root: ShadowRoot;
+    constructor(display: HTMLTemplateElement);
+    connectedCallback(): void;
+    disconnectedCallback(): void;
+    protected changed(_name: string, _was: string | null, _now: string | null): void;
+    protected render(): void;
+    protected fillIn(field: Field, value: string): void;
+    protected field(name: string): string | null;
+    protected yes(field: string): boolean;
+    protected number(field: string): number | null;
+    protected $<T extends HTMLElement = HTMLElement>(part: string): T;
+    protected get doc(): CatboatDoc;
+    protected write(fields: Record<string, unknown> | null, submit?: Event): Promise<string>;
+    protected patch(ops: PatchOp[]): Promise<string>;
+    protected ask(trigger: Element, write: Record<string, unknown> | null, label?: () => string): void;
+    protected twice(trigger: HTMLElement, write: Record<string, unknown> | null, sure?: string): void;
+    protected copy(name?: string | null): void;
+    protected setName(field: HTMLInputElement, name?: string, blank?: boolean): void;
+    protected counts(field: HTMLInputElement, name: string): void;
+    protected edits({ field, name, read, shown }: EditOptions): void;
+    protected nameOf(field: HTMLInputElement, mine: boolean, name?: string): void;
+}
+
+adds: function adds(form: HTMLFormElement, add: (says: Record<string, string>) => Promise<string>): void;
+
+asks: const asks: (question: string, sure: string) => string;
+
+define: const define: (name: string, kind: CustomElementConstructor) => void;
+
+drop: const drop: (label: string, sure?: string) => string;
+
+file: const file: (accept?: string) => string;
+
+icon: const icon: (inside: string, part: string, label?: string) => string;
+
+sent: function sent(answer: Promise<string>, ...fields: Field[]): Promise<void>;
+
+template: const template: (html: string) => HTMLTemplateElement & {
+    innerHTML: string;
+};
+
+text: const text: (from: FormData | HTMLFormElement, name: string) => string;
+
+# catboat/said
+
+notice: function notice(words: string): void;
+
+say: function say(words: string): void;
+
+# catboat/a-link
+
+ALink: class ALink extends Thing {
+    constructor();
+    render(): void;
+}
+
+# catboat/a-member
+
+AMember: class AMember extends Thing {
+    constructor();
+    protected changed(name: string, was: string | null, now: string | null): void;
+    render(): void;
+}
+
+# catboat/the-members
+
+TheMembers: class TheMembers extends HTMLElement {
+    #private;
+    static observedAttributes: string[];
+    constructor();
+    connectedCallback(): void;
+    disconnectedCallback(): void;
+    attributeChangedCallback(): void;
+}
+
+# catboat/assemblies
+
+Remake: type Remake = ((on: Database) => void) & {
+    ready: (on: Database) => void;
+    parts: (on: Database) => string[];
+    seal?: string;
+};
+
+assemblies: function assemblies(db: Database, sql: SQL, { timeout }?: {
+    timeout?: number;
+}): {
+    preview: (agent: Who, id: string) => Promise<{
+        t: Catboat;
+        refuses: (name: string, doc: string) => boolean;
+    } | undefined> | {
+        t: Catboat;
+        refuses: (name: string, doc: string) => boolean;
+    } | undefined;
+    sql: ((on: Database) => string) & {
+        migrations: Migrations;
+    };
+    migrations: Migrations;
+    words: {
+        instructions: string;
+        named: {
+            [k: string]: string;
+        };
+    };
+    serve(s: Catboat, remake: Remake): {
+        "/_catboat/:name": (req: BunRequest<"/_catboat/:name">) => Promise<Response>;
+        "/code/v/:version/:name": (req: BunRequest<"/code/v/:version/:name">) => Promise<Response>;
+        "/code/p/:pass/v/:version/:name": (req: BunRequest<"/code/p/:pass/v/:version/:name">) => Promise<Response>;
+        "/code/try/:pass/:name": (req: BunRequest<"/code/try/:pass/:name">) => Promise<Response>;
+    };
+};
+
+preflightRetainedUpgrade: function preflightRetainedUpgrade(db: Database): void;
+
+served: function served(reference: string, name?: string): string;
+
+told: function told(words: Exclude<Instructions, string>, compute: boolean): Instructions;
+
+# catboat/code
+
+Part: class Part extends HTMLElement {
+    #private;
+    static observedAttributes: string[];
+    connectedCallback(): void;
+    attributeChangedCallback(): void;
+    draw(): void;
+}
+
+order: const order: () => string[];
+
+page: function page(): string | undefined;
+
+pagesIn: const pagesIn: (names: string[]) => string[];
+
+planGeneration: const planGeneration: () => number;
+
+ready: const ready: () => Promise<void>;
+
+resetCode: function resetCode(): void;
+
+# catboat/an-assembly
+
+AnAssembly: class AnAssembly extends Thing {
+    #private;
+    constructor();
+    protected changed(name: string, was: string | null, now: string | null): undefined;
+    render(): void;
+    disconnectedCallback(): void;
+    show(): void;
+    draw(): void;
+    hide(): void;
+}
+
+# catboat/trail
+
+TrailOptions: type TrailOptions = {
+    maxFields?: number;
+    redact?: (w: Write) => object | null | undefined;
+    keep?: {
+        rows?: number;
+        days?: number;
+    };
+    limit?: number;
+};
+
+doing: const doing: (w: Write) => "add" | "edit" | "remove";
+
+limitOf: function limitOf({ limit }: TrailOptions): number;
+
+trail: function trail(db: Database, sql?: SQL, options?: TrailOptions): {
+    sql: (on: Database) => string;
+    serve(s: Catboat): void;
+};
+
+trailing: const trailing: (options: TrailOptions) => (t: InWrite, me: Who, w: Write) => Step<void | (() => Step<void>)>;
+
+trimming: function trimming(s: Catboat, { keep }: TrailOptions, commit: (work: (t: InWrite) => Step<void>) => Promise<unknown>): void;
+
+# catboat/a-write
+
+AWrite: class AWrite extends Thing {
+    constructor();
+    render(): void;
+}
+
+# catboat/undo
+
+UndoOptions: type UndoOptions = {
+    max?: number;
+    skip?: Iterable<string>;
+};
+
+UndoStore: type UndoStore = {
+    gone: (t: InWrite, doc: string, steps: UndoStep[]) => Soon<UndoStep[]>;
+    drop: (ids: number[]) => void;
+};
+
+attachUndo: function attachUndo(s: Catboat, options?: UndoOptions): void;
+
+undo: function undo(db: Database, sql?: SQL, options?: UndoOptions): {
+    sql: (on: Database) => string;
+    serve: (s: Catboat) => void;
+};
+
+undoBy: function undoBy(s: Catboat, { max, skip }: UndoOptions): {
+    max: number;
+    skip: Set<string>;
+};
+
+undoOptionsOf: const undoOptionsOf: (s: Catboat) => {
+    max: number;
+    skip: Set<string>;
+} | undefined;
+
+undoing: function undoing(store: UndoStore, { max, skip }: ReturnType<typeof undoBy>): {
+    around: (t: InWrite, me: Who, w: Write, run: () => Soon<void>, again: Again) => Step<void>;
+    keeping: (t: InWrite, me: Who, w: Write) => Step<void | (() => Step<void>)>;
+};
+
+# catboat/the-undo
+
+TheUndo: class TheUndo extends Thing {
+    #private;
+    constructor();
+    connectedCallback(): void;
+    disconnectedCallback(): void;
+    render(): void;
+}
+
+# catboat/the-credentials
+
+TheCredentials: class TheCredentials extends HTMLElement {
+    #private;
+    constructor();
+    show(): void;
+    give(asked: CredentialAsked): void;
+}
+
+# catboat/the-cell
+
+Cards: abstract class Cards extends HTMLElement {
+    #private;
+    protected doc?: CatboatDoc;
+    constructor(html: string);
+    protected $<T extends HTMLElement = HTMLElement>(id: string): T;
+    protected opened(name: string, changed: () => void): CatboatDoc & {
+        hidden: boolean;
+    };
+    protected told(doc: CatboatDoc): Cell[];
+    protected clear(): void;
+    protected abstract empty(none: boolean): void;
+    protected list(cells: Cell[]): void;
+    protected editing(cell?: Cell, named?: string): void;
+}
+
+Cell: type Cell = {
+    key: string;
+    name: string;
+    by?: string;
+    at?: string;
+    fed?: string;
+    value: unknown;
+    formula?: string;
+    type?: string;
+    error?: string;
+    trouble?: string;
+    shared: unknown[];
+    with?: string;
+};
+
+TheCell: class TheCell extends Cards {
+    #private;
+    static readonly observedAttributes: string[];
+    constructor();
+    connectedCallback(): void;
+    disconnectedCallback(): void;
+    attributeChangedCallback(): void;
+    protected empty(none: boolean): void;
+}
+
+# catboat/the-cells
+
+TheCells: class TheCells extends Cards {
+    #private;
+    constructor();
+    show(): void;
+    protected empty(none: boolean): void;
+}
+
+# catboat/the-needs
+
+CredentialAsked: type CredentialAsked = {
+    name: string;
+    host: string;
+    header?: string;
+    query?: string;
+    posts?: boolean;
+};
+
+TheNeeds: class TheNeeds extends HTMLElement {
+    #private;
+    constructor();
+    show(): void;
+}
+
+# catboat/blank
+
+BlankOptions: type BlankOptions = {
+    port?: number;
+    root?: string;
+    secret?: string;
+    store?: Store;
+    writer?: string;
+    trail?: boolean;
+    undo?: boolean;
+    max?: number;
+    signIn?: SignIn;
+    compute?: AppOptions["compute"];
+};
+
+BlankSnapshotOptions: type BlankSnapshotOptions = BlankOptions & {
+    snapshot?: SnapshotOptions;
+    signals?: boolean;
+};
+
+blank: function blank(file?: string, options?: BlankOptions): {
+    db: Database;
+    server: Server<{
+        link: string;
+        who: Who;
+        docs: string[];
+        no?: string;
+        guest?: boolean;
+        next?: string;
+    }>;
+    s: {
+        around: (f: Around) => void;
+        recorded: (f: Recorded) => void;
+        hear: (h: Hearer) => undefined;
+        changed: () => void;
+        changedAsync: () => Promise<undefined>;
+        behind: () => number;
+        heard: () => {
+            who: Who;
+            doc: string;
+            n: number;
+            rev: string;
+        }[];
+        onStop: (f: () => void | Promise<void>) => undefined;
+        drain: () => Promise<void>;
+        readonly db: Database;
+        store: DocStore;
+        unavailable: () => boolean;
+        closeAll: (code?: number, reason?: string) => void;
+        who: (link: string | null | undefined, agent?: boolean) => Who | null;
+        whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+        current: (ws: Socket) => Who | null;
+        guest: () => boolean;
+        publicFiles: () => boolean;
+        list: (me: Who) => string[];
+        listAsync: (me: Who) => Promise<string[]>;
+        holdsAsync: (me: Who, doc: string, value: string) => Promise<boolean>;
+        calledAsync: (me: Who, doc: string, value: string) => Promise<string | null>;
+        hasViewAsync: (doc: string) => Promise<boolean>;
+        hasAssembliesForAsync: (me: Who) => Promise<boolean>;
+        read: (me: Who, doc: string) => Held[];
+        readAsync: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string) => Held[];
+        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        close: (me: Who, docs: string[]) => void;
+        write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
+        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
+            fresh?: boolean | undefined;
+            guest?: boolean | undefined;
+            without?: string | undefined;
+        }) => Record<string, ((req: BunRequest<string>, s: Server<{
+            link: string;
+            who: Who;
+            docs: string[];
+            no?: string;
+            guest?: boolean;
+            next?: string;
+        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
+        routes: {
+            "/_ready": () => Promise<Response>;
+            "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
+            "/out": (req: BunRequest<"/out">) => Promise<Response>;
+            "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
+        };
+        websocket: {
+            open(ws: Socket): void;
+            message(ws: Socket, text: string | Buffer): void;
+            close(ws: Socket): void;
+        };
+    };
+    writer: string;
+};
+
+blankSnapshot: function blankSnapshot(objects: ObjectStore, options?: BlankSnapshotOptions): Promise<{
+    server: Server<{
+        link: string;
+        who: Who;
+        docs: string[];
+        no?: string;
+        guest?: boolean;
+        next?: string;
+    }>;
+    s: {
+        around: (f: Around) => void;
+        recorded: (f: Recorded) => void;
+        hear: (h: Hearer) => undefined;
+        changed: () => void;
+        changedAsync: () => Promise<undefined>;
+        behind: () => number;
+        heard: () => {
+            who: Who;
+            doc: string;
+            n: number;
+            rev: string;
+        }[];
+        onStop: (f: () => void | Promise<void>) => undefined;
+        drain: () => Promise<void>;
+        readonly db: Database;
+        store: DocStore;
+        unavailable: () => boolean;
+        closeAll: (code?: number, reason?: string) => void;
+        who: (link: string | null | undefined, agent?: boolean) => Who | null;
+        whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+        current: (ws: Socket) => Who | null;
+        guest: () => boolean;
+        publicFiles: () => boolean;
+        list: (me: Who) => string[];
+        listAsync: (me: Who) => Promise<string[]>;
+        holdsAsync: (me: Who, doc: string, value: string) => Promise<boolean>;
+        calledAsync: (me: Who, doc: string, value: string) => Promise<string | null>;
+        hasViewAsync: (doc: string) => Promise<boolean>;
+        hasAssembliesForAsync: (me: Who) => Promise<boolean>;
+        read: (me: Who, doc: string) => Held[];
+        readAsync: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string) => Held[];
+        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        close: (me: Who, docs: string[]) => void;
+        write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
+        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
+            fresh?: boolean | undefined;
+            guest?: boolean | undefined;
+            without?: string | undefined;
+        }) => Record<string, ((req: BunRequest<string>, s: Server<{
+            link: string;
+            who: Who;
+            docs: string[];
+            no?: string;
+            guest?: boolean;
+            next?: string;
+        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
+        routes: {
+            "/_ready": () => Promise<Response>;
+            "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
+            "/out": (req: BunRequest<"/out">) => Promise<Response>;
+            "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
+        };
+        websocket: {
+            open(ws: Socket): void;
+            message(ws: Socket, text: string | Buffer): void;
+            close(ws: Socket): void;
+        };
+    };
+    writer: string;
+    store: SqliteDocStore;
+    snapshot: SnapshotStore;
+    stop: () => Promise<void>;
+}>;
+
+defaultDir: const defaultDir: (dir?: string) => string;
+
+defaultStore: const defaultStore: (env?: Record<string, string | undefined>, dir?: string) => Store;
+
+migrations: const migrations: {
+    blank: string;
+};
+
+serveBlank: function serveBlank(s: Catboat, port: number, compute: boolean): Server<{
+    link: string;
+    who: Who;
+    docs: string[];
+    no?: string;
+    guest?: boolean;
+    next?: string;
+}>;
+
+settled: function settled({ port, root, secret, store, writer, trail, undo, max, signIn, compute, }: BlankOptions): {
+    port: number;
+    given: {
+        root: string | undefined;
+        secret: string | undefined;
+        signIn: SignIn | undefined;
+        trail: false | {
+            keep: {
+                rows: number;
+                days: number;
+            };
+        };
+        undo: boolean;
+        files: {
+            store: Store;
+            max: number | undefined;
+        };
+        mcp: (hasCompute: boolean) => Instructions;
+        compute: boolean | ComputeOptions;
+        assemblies: boolean;
+        agent: {
+            name: string;
+            token: string | undefined;
+        };
+    };
+};
+
+# catboat/blank/postgres
+
+BlankPostgresOptions: type BlankPostgresOptions = BlankOptions & Omit<PostgresAppOptions, keyof BlankOptions | "agent" | "assemblies" | "files" | "mcp"> & PostgresAssembliesOptions;
+
+blankPostgres: function blankPostgres(sql: SQL, options?: BlankPostgresOptions): Promise<{
+    s: {
+        around: (f: Around) => void;
+        recorded: (f: Recorded) => void;
+        hear: (h: Hearer) => undefined;
+        changed: () => void;
+        changedAsync: () => Promise<undefined>;
+        behind: () => number;
+        heard: () => {
+            who: Who;
+            doc: string;
+            n: number;
+            rev: string;
+        }[];
+        onStop: (f: () => void | Promise<void>) => undefined;
+        drain: () => Promise<void>;
+        readonly db: Database;
+        store: DocStore;
+        unavailable: () => boolean;
+        closeAll: (code?: number, reason?: string) => void;
+        who: (link: string | null | undefined, agent?: boolean) => Who | null;
+        whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+        current: (ws: Socket) => Who | null;
+        guest: () => boolean;
+        publicFiles: () => boolean;
+        list: (me: Who) => string[];
+        listAsync: (me: Who) => Promise<string[]>;
+        holdsAsync: (me: Who, doc: string, value: string) => Promise<boolean>;
+        calledAsync: (me: Who, doc: string, value: string) => Promise<string | null>;
+        hasViewAsync: (doc: string) => Promise<boolean>;
+        hasAssembliesForAsync: (me: Who) => Promise<boolean>;
+        read: (me: Who, doc: string) => Held[];
+        readAsync: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string) => Held[];
+        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        close: (me: Who, docs: string[]) => void;
+        write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
+        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
+            fresh?: boolean | undefined;
+            guest?: boolean | undefined;
+            without?: string | undefined;
+        }) => Record<string, ((req: BunRequest<string>, s: Server<{
+            link: string;
+            who: Who;
+            docs: string[];
+            no?: string;
+            guest?: boolean;
+            next?: string;
+        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
+        routes: {
+            "/_ready": () => Promise<Response>;
+            "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
+            "/out": (req: BunRequest<"/out">) => Promise<Response>;
+            "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
+        };
+        websocket: {
+            open(ws: Socket): void;
+            message(ws: Socket, text: string | Buffer): void;
+            close(ws: Socket): void;
+        };
+    };
+    store: PostgresDocStore;
+    remake: PostgresRemake;
+    stop: () => Promise<void>;
+    compute: boolean;
+    trail?: {
+        sql: (tx: TransactionSQL) => Promise<string>;
+        serve(s: Catboat, store: PostgresDocStore): void;
+    } | undefined;
+    undo?: {
+        sql: (tx: TransactionSQL) => Promise<string>;
+        serve: (s: Catboat, store: PostgresDocStore) => void;
+    } | undefined;
+    server: Server<{
+        link: string;
+        who: Who;
+        docs: string[];
+        no?: string;
+        guest?: boolean;
+        next?: string;
+    }>;
+    writer: string;
+}>;
+
+migrations: const migrations: {
+    blank: string;
+};
+
+# catboat/blank/start
+
+start: function start(dir?: string): Promise<Server<{
+    link: string;
+    who: Who;
+    docs: string[];
+    no?: string;
+    guest?: boolean;
+    next?: string;
+}>>;

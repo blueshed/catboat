@@ -12,7 +12,8 @@ import { members } from "catboat/members";
 
 import sql from "../../examples/lists/lists.migration.sql" with { type: "text" };
 import { hash, name, rev } from "../../src/delta.ts";
-import { health, touched } from "../../src/touched.ts";
+import { touched } from "../../src/touched.ts";
+import { health } from "../../src/view-health.ts";
 
 function start() {
   const db = new Database(":memory:");

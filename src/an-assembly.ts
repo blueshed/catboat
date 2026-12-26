@@ -1,18 +1,10 @@
-// An assembly waiting, drawn: one row, for the page of an app grown from blank (`catboat/assemblies`). Preview opens
-// the page as it would be with the assembly, in an opaque-origin `<iframe sandbox="allow-scripts allow-forms">` with a
-// strict Content Security Policy: its scripts and library modules come only from this server's `/_catboat/` and
-// `/code/` routes, by an import map said by its hash; a worker starts only from a Blob of the frame's own making;
-// stylesheets load by `<link>`; images and media only from `/file/` or `data:`; and requests and forms go nowhere.
-// It is held by a document of catboat's own that lets it be sent nowhere, and a draft that tries to navigate closes
-// Preview (`confined`). What a frame can still reach is in docs/deferred.md, P. The frame's socket is relayed through
-// this page (`src/frame.ts`), and a copy of the store in memory answers it.
+import { account } from "./assembly-says.ts";
+// An assembly waiting, drawn: one row, for the page of an app grown from blank (`catboat/assemblies`). Preview opens the page
+// as it would be with the assembly, in a frame that can reach nothing (`preview-page.ts`): its socket is relayed through this
+// page (`src/frame.ts`), and a copy of the store in memory answers it. A draft that tries to navigate closes Preview.
 import type { CatboatDoc } from "./catboat-doc.ts";
 import { pagesIn } from "./code.ts";
-import { PUBLIC_MODULES } from "./public-modules.ts";
-import { RUNS } from "./series.ts";
-import { sha256Base64 } from "./sha256.ts";
-import { sourceSays } from "./source-says.ts";
-import { uncommented } from "./sql.ts";
+import { previewPage } from "./preview-page.ts";
 import { COPY, define, drop, icon, template, Thing } from "./thing.ts";
 
 const display = template(
@@ -35,123 +27,6 @@ const display = template(
     `<button part="does close" autofocus>Close</button><small part="trying-account"></small></form>` +
     `<iframe part="page" sandbox="allow-scripts allow-forms" title="The page, with this assembly"></iframe></dialog>`,
 );
-
-/** What an assembly does to what is live, in words: each name it adds, replaces (and what the assembly it is
- * from says it does), takes away, and runs once. */
-function account(code: Record<string, string>, replaces: Record<string, string>) {
-  const names = Object.keys(code);
-  const once = names.filter((n) => n.endsWith(".sql") && code[n]);
-  const kept = names.filter((n) => code[n] && !once.includes(n));
-  // what the assembly says, quoted without the stop it ends with, as the sentence has its own
-  const from = (n: string) => (replaces[n] ? `${n}, from “${replaces[n].replace(/[.!?]$/, "")}”` : n);
-  return (
-    [
-      ["Adds", kept.filter((n) => !(n in replaces))],
-      ["Replaces", kept.filter((n) => n in replaces).map(from)],
-      ["Takes away", names.filter((n) => !code[n]).map(from)],
-      ["Runs once:", once],
-    ] as [string, string[]][]
-  )
-    .filter(([, them]) => them.length)
-    .map(([does, them]) => `${does} ${them.join("; ")}.`)
-    .concat(pagesIn(kept).map((at) => (at === "/" ? "" : `Its page is at ${at}.`)))
-    .concat(needs(code), reaches(code))
-    .filter(Boolean)
-    .join(" ")
-    .trim();
-}
-
-/** What its SQL reaches past what each member is shown, in words, for whoever approves it to weigh: every member's cells,
- * shared or not; what each has changed, in every doc; and what is kept sealed, a credential or a sign-in link, which SQL that runs in the store can open. */
-function reaches(code: Record<string, string>) {
-  const naming = (what: RegExp) =>
-    Object.keys(code).filter((n) => n.endsWith(".sql") && what.test(uncommented(code[n]!)));
-  return (
-    [
-      ["Its SQL can read every member's cells, shared or not", naming(/\b(catboat_cell|doc_cells)\b/i)],
-      ["Its SQL can read what members changed, in every doc, and what it was before", naming(/\bcatboat_undo\b/i)],
-      [
-        "Its SQL can open members' credentials and sign-in links",
-        naming(/\b(decrypt|catboat_compute_credential|catboat_link)\b/i),
-      ],
-    ] as [string, string[]][]
-  )
-    .filter(([, them]) => them.length)
-    .map(([does, them]) => `${does}: ${them.join(", ")}.`);
-}
-
-/** What its needs files ask of each member's compute, in words: its sources, each with what it does (where it reaches,
- * and with which credential), its cells, and its credentials, each with where it goes and whether to post, those a member
- * may do without said so; or nothing. One that isn't JSON is said by its trial (`src/needs.ts`). */
-function needs(code: Record<string, string>) {
-  const named: Record<"sources" | "cells" | "credentials", string[]> = { sources: [], cells: [], credentials: [] };
-  const say = (to: string[], name: string, need: unknown, does = "") => {
-    const more = [does, (need as { optional?: unknown } | null)?.optional === true ? "optional" : ""].filter(Boolean);
-    to.push(more.length ? `${name} (${more.join("; ")})` : name);
-  };
-  for (const [name, text] of Object.entries(code))
-    if (name.endsWith(".needs.json") && text)
-      try {
-        const { cells = {}, credentials = {} } = JSON.parse(text) as Record<string, Record<string, unknown>>;
-        for (const [cell, need] of Object.entries(cells))
-          if (cell.startsWith("sources/"))
-            say(
-              named.sources,
-              cell.slice("sources/".length),
-              need,
-              sourceSays((need as { json?: unknown })?.json, "their"),
-            );
-          else say(named.cells, cell, need);
-        for (const [credential, need] of Object.entries(credentials)) {
-          const { host, posts } = need as { host?: string; posts?: boolean };
-          say(named.credentials, credential, need, `for ${host}${posts ? ", to post with" : ""}`);
-        }
-      } catch {
-        // its trial says why it can't be read
-      }
-  const said = Object.entries(named)
-    .filter(([, them]) => them.length)
-    .map(([what, them]) => `${what} ${them.join(", ")}`);
-  return said.length ? `Needs of each member: ${said.join("; ")}.` : "";
-}
-
-const escapeAttr = (s: string) => s.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
-
-/** This page's stylesheets, as links by their whole addresses, for the preview frame to load as it does. */
-const stylesheetLinks = () =>
-  [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href]')]
-    .map((el) => new URL(el.getAttribute("href")!, location.href).href)
-    .map((href) => `<link rel="stylesheet" href="${escapeAttr(href)}">`)
-    .join("");
-
-/** The preview frame's import map (whole addresses, as `srcdoc` has an opaque origin), and its hash, so `script-src`
- * needs neither `'unsafe-inline'` nor `'unsafe-eval'`. */
-function importMapFor(origin: string) {
-  const json = JSON.stringify({
-    imports: Object.fromEntries(PUBLIC_MODULES.map((m) => [`catboat/${m}`, `${origin}/_catboat/${m}.js`])),
-  });
-  return { json, hash: sha256Base64(json) };
-}
-
-/** The document around the previewed page. Where a frame may be sent is said by the policy of the page holding it,
- * never by its own: so the previewed page is held by this one, whose `frame-src 'none'` stops a draft carrying what it
- * reads out in an address (`location = "https://…?" + words`, a link, a refresh). It isn't the app's page that says so,
- * because an app may hold other sites' frames. It passes messages between the page and Preview. When a draft tries to go
- * to another address, which the policy says, or leaves its page, which the page says (`left`, `src/frame.ts`), it goes
- * too, and Preview hears that as its frame's second `load`. The held frame's own `load` doesn't say it: WebKit fires
- * one for a move within the page as well. */
-const confined = (page: string) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark">` +
-  `<meta http-equiv="Content-Security-Policy" content="frame-src 'none'">` +
-  `<style>html, body, iframe { display: block; block-size: 100%; inline-size: 100%; margin: 0; border: 0 }</style><script>` +
-  `const go = () => location.replace("about:blank");` +
-  `addEventListener("securitypolicyviolation", go);` +
-  `addEventListener("message", ({ source, data }) => {` +
-  `if (source === parent) frames[0]?.postMessage(data, "*");` +
-  `else if (data?.left) go();` +
-  `else if (source === frames[0]) parent.postMessage(data, "*"); });` +
-  `</script></head><body><iframe sandbox="allow-scripts allow-forms" title="The page, with this assembly" ` +
-  `srcdoc="${escapeAttr(page)}"></iframe></body></html>`;
 
 /** How long the preview frame has to boot, and then to say that it ran before Preview is offered again. */
 const START_MS = 10_000;
@@ -461,29 +336,7 @@ export class AnAssembly extends Thing {
     // the page chosen, or, where it draws none, this one
     const at = this.#at.value || location.pathname;
     const draw = `${++drawSeq}-${Math.random().toString(36).slice(2, 10)}`;
-    const origin = location.origin;
-    const { json, hash } = importMapFor(origin);
-    const csp = [
-      `default-src 'none'`,
-      // and a code cell's runner (`series`): its frame, written in, takes this policy as well as its own
-      `script-src ${origin}/_catboat/ ${origin}/code/ 'sha256-${hash}' '${RUNS}'`,
-      // a web component's worker: the frame's origin is its own, so one is started from a Blob alone
-      `worker-src blob:`,
-      `style-src ${origin} 'unsafe-inline'`,
-      `img-src ${origin}/file/ data:`,
-      `media-src ${origin}/file/ data:`,
-      `connect-src 'none'`,
-      `form-action 'none'`,
-    ].join("; ");
-    const page = confined(
-      `<!doctype html><html lang="en" data-page="${encodeURI(at)}" data-origin="${escapeAttr(origin)}" data-draw="${draw}">` +
-        `<head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escapeAttr(csp)}">` +
-        `${stylesheetLinks()}<script type="importmap">${json}</script></head><body>` +
-        `<catboat-doc id="code" doc="code"></catboat-doc>` +
-        `<header class="shell"><catboat-doc id="undo" doc="undo"></catboat-doc><the-members id="shell-members" as="avatar"><catboat-doc id="members" doc="members"></catboat-doc></the-members></header>` +
-        `<script type="module" src="${escapeAttr(origin)}/_catboat/frame.js"></script></body></html>`,
-    );
-    this.#refill(page);
+    this.#refill(previewPage(at, draw));
     this.#shown = { draft: this.number("draft") ?? 1, version: this.#now(), page: at, draw };
     this.#says("Running it…");
     this.#startTimer = setTimeout(() => {

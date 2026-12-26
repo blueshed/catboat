@@ -11,174 +11,16 @@
 // it wherever it is shared. A code cell's code is run only to draw what it yields, apart from the page
 // (`src/series.ts`). `Cards` draws and turns them, for one card here and for every cell in Compute (`src/the-cells.ts`).
 import type { CatboatDoc } from "./catboat-doc.ts";
+import { frontCard } from "./cell-card.ts";
+import { AS, type As, asOf, type Cell, isSource, kept, kepts, wayOf } from "./cell-kinds.ts";
+import { BACK, CSS } from "./cell-look.ts";
 import { type Edits, shownAs } from "./edits.ts";
-import { openIn, PANEL_CSS, partOf, say } from "./panel.ts";
+import { openIn, partOf, say } from "./panel.ts";
 import { deepEqual } from "./patch.ts";
-import { series } from "./series.ts";
-import "./shows.ts";
-import type { Shows, Way } from "./shows.ts";
 import { sourceSays } from "./source-says.ts";
 import { define } from "./thing.ts";
 
-/** What each of them is drawn with, after its own HTML: the look, the back, and the dialog it asks in. */
-const CSS = `${PANEL_CSS}
-#cells { gap: 0.75rem; }
-#cells > li { display: block; padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: 0.75rem; }
-/* its type beneath its name, each the width there is beside Edit, however long the name */
-.front header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 0.5rem; }
-.front header b { overflow-wrap: anywhere; }
-.front header small { grid-row: 2; font-size: 0.75rem; opacity: 0.75; }
-.front header button { grid-area: 1 / 2 / span 2; }
-.front code { display: block; margin-block-start: 0.25rem; font-size: 0.85rem; overflow-wrap: anywhere; }
-.front output { display: block; margin-block-start: 0.5rem; overflow-wrap: anywhere; }
-.front .late { display: block; margin-block-start: 0.5rem; font-size: 0.85rem; overflow-wrap: anywhere; }
-.front [data-does="run"] { margin-block-start: 0.5rem; }
-.front .with, .front .fed { display: block; margin-block-start: 0.5rem; font-size: 0.8rem; opacity: 0.75; }
-show-number, show-money { display: block; font-size: 1.6rem; font-weight: 600; }
-show-text { display: block; white-space: pre-wrap; }
-show-markdown { display: block; }
-/* words of a cell's own: their lists and headings are the browser's, not the panel's rows and title */
-#cells show-markdown :is(ul, ol, li, p, h2) { all: revert; }
-#cells show-markdown > :first-child { margin-block-start: 0; }
-#cells show-markdown > :last-child { margin-block-end: 0; }
-show-tree { display: block; font-family: ui-monospace, monospace; font-size: 0.85rem; }
-show-tree details { margin-inline-start: 1rem; }
-show-tree summary { margin-inline-start: -1rem; cursor: pointer; }
-show-tree b { font-weight: normal; opacity: 0.75; }
-show-line { display: block; }
-show-line svg { display: block; inline-size: 100%; block-size: 5rem; }
-show-line polyline { fill: none; stroke: var(--blue); stroke-width: 2; vector-effect: non-scaling-stroke; }
-show-line small { font-size: 0.8rem; opacity: 0.75; }
-/* the back turns in each time it is put on a card: an element put in the page again starts its animation again */
-#cells #edit { animation: turn 0.3s ease-out; }
-@keyframes turn { from { transform: perspective(60rem) rotateY(-90deg); } }
-@media (prefers-reduced-motion: reduce) { #cells #edit { animation: none; } }
-/* the type and the way, each chosen as one of its buttons: each in sight, one press away */
-#as, #ways { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-#ways button { text-transform: capitalize; }
-#as [aria-pressed="true"], #ways [aria-pressed="true"] { color: Canvas; background: var(--blue); border-color: transparent; }
-#remove-this { margin-inline-end: auto; }
-/* on a phone, its three answers in one row, and its type in one beside Edit */
-@media (max-width: 30rem) { #edit .answers button, .front header button { padding-inline: 0.5rem; } }
-/* JSON, a formula and code in a fixed width, as written; a code cell's code shown over its lines */
-.fixed, .front code.code { font-family: ui-monospace, monospace; }
-.front code.code { white-space: pre-wrap; }
-edit-source { display: grid; gap: 0.25rem; }
-edit-source .when { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
-#writing textarea:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
-`;
-const BACK = `<div id="kept" hidden>
-  <form id="edit" aria-labelledby="editing-title">
-    <h2 id="editing-title">Add a cell</h2>
-    <label for="name">Name <small id="name-hint" hidden>(kept under sources/)</small></label><input id="name" required pattern=".*[^ ].*" title="a name, not only spaces" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="price" />
-    <label id="as-is">Type</label><div id="as" role="group" aria-labelledby="as-is"><button type="button" data-as="text">Text</button><button type="button" data-as="number">Number</button><button type="button" data-as="markdown">Markdown</button><button type="button" data-as="json">JSON</button><button type="button" data-as="formula">Formula</button><button type="button" data-as="code">Code</button><button type="button" data-as="source">Source</button></div>
-    <label for="what"><span id="what-is">Value</span> <small id="what-hint"></small></label><div id="writing"></div>
-    <label id="ways-is">Shows as</label><div id="ways" role="group" aria-labelledby="ways-is"></div>
-    <div id="money" hidden><label for="currency">Currency <small>(its three letters, as EUR)</small></label><input id="currency" pattern="[A-Za-z]{3}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="EUR" /></div>
-    <label class="check"><input id="everyone" type="checkbox" /> Shared with everyone</label>
-    <p id="editing-said" role="status"></p>
-    <div class="answers"><button type="button" id="remove-this">Remove</button><button type="button" id="edit-up">Cancel</button><button class="does">Save</button></div>
-  </form>
-</div>
-<dialog id="removing" aria-labelledby="removing-title">
-  <form id="remove">
-    <h2 id="removing-title">Remove <span id="removed"></span>?</h2>
-    <p id="removing-said"></p>
-    <div class="answers"><button type="button" id="keep">Keep it</button><button class="sure">Remove</button></div>
-  </form>
-</dialog>
-<dialog id="asking" aria-labelledby="asking-title">
-  <form id="ask">
-    <h2 id="asking-title">Ask again now?</h2>
-    <p id="asking-said"></p>
-    <div class="answers"><button type="button" id="not-now">Not now</button><button class="does">Ask again</button></div>
-  </form>
-</dialog>`;
-
-/** A cell, as a doc of cells says it: the `key` it has there, its name, its value (none while it has none), its formula,
- * its media type, why it couldn't be worked out or isn't up to date, who it is shared with, and their names, and when it
- * was last set; whose it is, where it is another member's (`by`); and, a source, when the cell it feeds was (`fed`). */
-export type Cell = {
-  key: string;
-  name: string;
-  by?: string;
-  at?: string;
-  fed?: string;
-  value: unknown;
-  formula?: string;
-  type?: string;
-  error?: string;
-  trouble?: string;
-  shared: unknown[];
-  with?: string;
-};
-/** What a cell can be, chosen before it is written (`edit-<type>` writes it): its media type, how its field is
- * labelled, and the ways it may show, the first its own. */
-const AS = {
-  text: { media: "text/plain", is: "Value", hint: "(words, kept as written)", ways: ["text", "markdown"] },
-  number: {
-    media: "application/json",
-    is: "Value",
-    hint: "(a number, as 60 or 2.5)",
-    ways: ["number", "money", "text"],
-  },
-  markdown: { media: "text/markdown", is: "Value", hint: "(markdown, kept as written)", ways: ["markdown", "text"] },
-  json: { media: "application/json", is: "Value", hint: "(JSON)", ways: ["tree", "line", "text"] },
-  formula: {
-    media: "application/json",
-    is: "Formula",
-    hint: "(a function of other cells, called with them)",
-    ways: ["number", "money", "text", "markdown", "tree", "line"],
-  },
-  code: {
-    media: "text/javascript",
-    is: "Code",
-    hint: "(a generator's body: what it yields is drawn, here alone)",
-    ways: ["line", "tree"],
-  },
-  // a source shows as what it does, in words, whatever its type says
-  source: { media: "application/json", is: "What it does", hint: "", ways: [] },
-} satisfies Record<string, { media: string; is: string; hint: string; ways: Way[] }>;
-type As = keyof typeof AS;
-
-/** A cell's media type, read: what its value is, the way it shows, and that way's options. */
-function kept(type = "") {
-  const [media = "", ...parameters] = type.split(";").map((p) => p.trim());
-  const options: Record<string, string> = {};
-  for (const p of parameters) options[p.slice(0, p.indexOf("="))] = p.slice(p.indexOf("=") + 1);
-  const { shows, ...rest } = options;
-  return { media, shows, options: rest };
-}
-
-/** Whether a cell of this name is a source: one by its name, straight under `sources/`. */
-const isSource = (name: string) => /^sources\/[^/]+$/.test(name);
-
-/** What a member keeps of a cell, to tell whether it was changed: its formula or its value, its type, and who may read
- * it. A formula's value isn't: it changes as what it reads does. */
-const kepts = ({ formula, value, type, shared }: Cell) =>
-  JSON.stringify([formula ?? null, formula == null && value, type, shared]);
-
-/** A cell's type, as it is kept: a formula, a source by its name, markdown or code by its media type, or what its value
- * is. An entry no source is said by is JSON, to be put right as it is written. */
-function asOf({ name, formula, type, value }: Cell): As {
-  if (formula != null) return "formula";
-  if (isSource(name) && sourceSays(value, "your")) return "source";
-  const { media } = kept(type);
-  if (media === "text/markdown") return "markdown";
-  if (media === "text/javascript") return "code";
-  return typeof value === "string" ? "text" : typeof value === "number" ? "number" : "json";
-}
-
-/** The way a cell shows: the one it keeps, or its type's own, or, for a formula that keeps none, markdown where it says
- * it is, or what its value is. */
-function wayOf(cell: Cell): string {
-  const { media, shows } = kept(cell.type);
-  if (shows) return shows;
-  const as = asOf(cell);
-  if (as !== "formula") return AS[as].ways[0] ?? "";
-  if (media === "text/markdown") return "markdown";
-  return typeof cell.value === "number" ? "number" : typeof cell.value === "string" ? "text" : "tree";
-}
+export type { Cell } from "./cell-kinds.ts";
 
 /** Cards of cells, in `#cells`, a list of its own HTML: each a cell's front, one of them at a time turned to its back. */
 export abstract class Cards extends HTMLElement {
@@ -339,7 +181,7 @@ export abstract class Cards extends HTMLElement {
     const said = JSON.stringify(cell);
     const had = this.#cards.get(cell.key);
     if (had?.said === said) return had.li;
-    const li = this.#card(cell);
+    const li = frontCard(cell, (li, run) => this.#runs.set(li, run));
     this.#cards.set(cell.key, { said, li });
     return li;
   }
@@ -363,77 +205,6 @@ export abstract class Cards extends HTMLElement {
     // a card moved loses the keys: what had them has them again
     if (focused && !focused.matches(":focus")) focused.focus();
     this.#stop();
-  }
-
-  /** One cell's card, its front: its name, type and way, its formula, its value drawn that way or why it has none, who
-   * it is shared with, and its Edit; another member's says whose, and how a formula names it, and has none. */
-  #card(cell: Cell) {
-    const li = document.createElement("li");
-    li.dataset.name = cell.key;
-    const front = document.createElement("div");
-    front.className = "front";
-    front.innerHTML = `<header><b></b><small></small><button type="button" data-does="edit">Edit</button></header><code hidden></code><output></output><small class="late" data-fails="1" hidden></small><small class="fed" hidden></small><small class="with" hidden></small><button type="button" data-does="run" hidden>Run now</button>`;
-    const [name, types, edit] = front.querySelector("header")!.children as unknown as [
-      HTMLElement,
-      HTMLElement,
-      HTMLButtonElement,
-    ];
-    const run = front.querySelector<HTMLButtonElement>('[data-does="run"]')!;
-    const way = wayOf(cell);
-    const as = asOf(cell);
-    const theirs = cell.by !== undefined;
-    const { kind } = (as === "source" ? cell.value : {}) as { kind?: string };
-    name.textContent = cell.name;
-    types.textContent = as === "source" ? `source, ${kind}` : `${as}, shown as ${way}`;
-    for (const [button, does] of [
-      [run, "Run"],
-      [edit, "Edit"],
-    ] as const) {
-      button.dataset.name = cell.key;
-      button.setAttribute("aria-label", `${does} ${cell.name}${does === "Run" ? " now" : ""}`);
-    }
-    edit.hidden = theirs;
-    // the others are kept up as they change, or as the clock does
-    run.hidden = theirs || (kind !== "fetch" && kind !== "post");
-    const code = front.querySelector("code")!;
-    const coded = as === "code";
-    if (cell.formula != null) Object.assign(code, { hidden: false, textContent: `= ${cell.formula}` });
-    if (theirs && cell.key !== cell.name) Object.assign(code, { hidden: false, textContent: `{${cell.key}}` });
-    if (coded) Object.assign(code, { hidden: false, textContent: shownAs(cell.value), className: "code" });
-    const now = front.querySelector("output")!;
-    const fails = (why: string) => say(now, why, true);
-    const draw = (value: unknown) => {
-      const shown = document.createElement(customElements.get(`show-${way}`) ? `show-${way}` : "show-tree") as Shows;
-      shown.options = kept(cell.type).options;
-      shown.value = value;
-      now.replaceChildren(shown);
-    };
-    const small = (part: string, textContent: string) =>
-      Object.assign(front.querySelector<HTMLElement>(`.${part}`)!, { hidden: false, textContent });
-    // with no value to show, why is shown in its place; with one, it is the last it had, and says so
-    const late = cell.error ?? cell.trouble;
-    if (late != null && cell.value === undefined) fails(late);
-    else if (cell.value === undefined) now.textContent = "nothing yet";
-    // code is drawn as what it yields, worked out apart from the page, here alone
-    else if (coded && typeof cell.value !== "string") fails("code is words, and this cell holds something else");
-    else if (coded) {
-      now.textContent = "running…";
-      // stopped once its card is drawn again or goes, or the panel closes
-      const run = new AbortController();
-      this.#runs.set(li, run);
-      series(cell.value as string, run.signal).then(draw, (e: Error) => fails(e.message));
-    } else if (as === "source") now.textContent = sourceSays(cell.value, theirs ? "their" : "your");
-    else draw(cell.value);
-    if (late != null && cell.value !== undefined)
-      // what a source's cell holds is what it is to do, which doesn't age: it says why it can't
-      small("late", cell.name.startsWith("sources/") ? late : `Not up to date: ${late}`);
-    if (cell.fed)
-      small("fed", `${(cell.value as { into: string }).into.slice(2)} last set ${new Date(cell.fed).toLocaleString()}`);
-    const who = cell.shared.includes("*") ? "everyone" : cell.with;
-    if (theirs) small("with", `${cell.by || "a member"}'s, shared with you`);
-    else if (who) small("with", `shared with ${who}`);
-    li.append(front);
-    return li;
   }
 
   /** Run a source at once: what it brings is heard as it comes. */

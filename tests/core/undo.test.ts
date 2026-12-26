@@ -13,7 +13,7 @@ import { attachUndo, undo } from "catboat/undo";
 
 import { write as writeLists } from "../../examples/assemblies/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
-import { health } from "../../src/touched.ts";
+import { health } from "../../src/view-health.ts";
 import { browser, drawn, enter, leave, part, sockets, until } from "../dom.ts";
 
 const UNDO = { doc: "undo", kind: "the-undo", fields: { step: "undo" } };

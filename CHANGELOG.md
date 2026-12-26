@@ -6,6 +6,53 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- A test holds what an app can import: each name of each of `package.json`'s `exports`, and how it is declared, is kept in
+  `tests/core/exports.txt`, and one that goes or is declared another way fails the gate. `bun run exports` writes the file
+  again (`tests/core/exports.ts`). Before, renaming `isStoreGone` passed every test on SQLite and the type check.
+- `catboat()` was one function of 731 lines that did every step of the runtime loop on the server. It now puts together the
+  files of `src/runtime/`, each a step, given what it asks by name and tried alone in `tests/core/runtime/` (551). An app
+  calls what it did, and is answered as it was.
+- `openPostgresDocStore()` was one function of 850 lines. It now puts together the files of `src/postgres/`: a transaction,
+  the views, asking them, the write, who a link is, who is present, the accounts, and what is told between servers, which
+  has tests that need no database (`tests/core/postgres/`). What it asks PostgreSQL is what it asked (583, in part).
+- A store kept in a bucket is in files of its own, in `src/snapshot/`: which process has it (`lease.ts`), a bucket
+  (`objects.ts`), and Google's (`google.ts`). `src/snapshot.ts` is left with the store and its commits (568). The lease is
+  tried without a store (`tests/core/snapshot-lease.test.ts`). `catboat/snapshot` gives the names it gave.
+- A pass, by which a file, a draft's code or a trial's copy is read for a few minutes, is in a module of its own
+  (`src/pass.ts`), beside PostgreSQL's (564). `catboat/files` gives the names it gave.
+- What a trial says of a view's cost is out of the core, in `src/view-health.ts` (556), and what a view reads, from its SQL,
+  is in `src/view-parts.ts`, tried alone.
+- Compute is in files of its own, in `src/compute/`: what a formula reads (`cells.ts`), the formulas a write reaches
+  (`settle.ts`), a credential as it is given, and running the members' sources, which was one function of 256 lines
+  (`run.ts`). `catboat/compute` gives the names it gave, and `tests/core/compute-steps.test.ts` tries the parts alone.
+- A member's sources are a file for each kind, in `src/sources/`, and `sources()`, a function of 327 lines, runs them (570).
+- What of catboat's own docs and tables goes no further is said once, in `src/own.ts`: the trail, undo and a copy of the
+  store each kept a list of their own (554). A test fails where `src/` makes a doc or a table that isn't said there.
+- What an assembly does, in words, is in a file of its own (`src/assembly-says.ts`), and so is the page Preview draws it in,
+  with the policy that shuts it in (`src/preview-page.ts`). `an-assembly` draws the same row and the same Preview.
+- A cell's card is in files of its own: what a cell is and how it shows (`src/cell-kinds.ts`, with tests of its own), its
+  front (`src/cell-card.ts`) and its look (`src/cell-look.ts`). `catboat/the-cell` turns them over, as it did.
+- The stores on SQLite are put together from files of their own, in `src/sqlite/`, as PostgreSQL's is: the query, the write,
+  the accounts, and what else catboat asks of a store. `catboat/store` gives the names it gave.
+- The move of a SQLite store to PostgreSQL is four steps, each a function: the store is read, its files are copied, all of
+  it is written in one transaction, and what was moved is told. Its parts, and those of compute there, have files of their
+  own, in `src/postgres-migrate/` and `src/postgres-compute/`.
+- A test of the harbour on PostgreSQL failed about one run in thirty, on a busy machine: happy-dom's window took the timers
+  of the server in the same process with it as a page was left, and that server never looked at its sources again. What
+  has no wait is Bun's own timer now, in the tests' page (`tests/dom.ts`). No app was touched by it.
+- Undo is in parts, in `src/undo/`: the rules a step is taken by, which ask no database and have tests of their own; the steps
+  as they are kept; how one is kept with a write; and how one is taken.
+- Assemblies on SQLite have files of their own for their tables as each version left them (`src/assembly-tables.ts`), the copy
+  one is tried on (`src/assembly-copy.ts`) and what an agent is told of them (`src/assembly-words.ts`).
+- The MCP endpoint's tools, the message it is sent and the images it shows with a doc are said in files of their own, in
+  `src/mcp/`.
+- Todo 576 is closed, as it is no longer so: a trial is given its SQL as a list. Four open todos (555, 581, 585, 587) name the
+  files their code is in now.
+- The tests of what PostgreSQL's servers tell each other try a store that doesn't listen too, so the gate holds every line
+  where there is no PostgreSQL.
+- Two faults of the tests' own, which failed now and then under load: a page left waits for its sockets to have closed, so
+  none tries again in the next test (`tests/dom.ts`), and a trial's role on PostgreSQL is dropped once no trial still going
+  has a copy of its own (`tests/pg.ts`).
 - **The proposal to track which columns a doc reads is archived as withdrawn (`docs/archive/column-dependencies.md`):**
   its trigger made valid SQLite writes fail, and it showed no general gain in speed. The checks by table stay.
 

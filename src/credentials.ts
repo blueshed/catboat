@@ -11,7 +11,7 @@ import { BlockList, isIP } from "node:net";
 
 import { readBounded } from "./files.ts";
 import type { Json } from "./shinko/formula.ts";
-import type { Sent } from "./sources.ts";
+import type { Sent } from "./sources/kept.ts";
 
 /** What a fetch reaches the web with: the platform's, or a test's. */
 export type Net = {

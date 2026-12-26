@@ -7,8 +7,9 @@ import { changedViews, failed, type Holds, type Outcome, ran, runTrial, type Scr
 import { No, type Who } from "./catboat.ts";
 import { type App, findTwicePg, fitPg, forwardPg } from "./postgres-assembly-sql.ts";
 import { qi, rowsPg } from "./postgres-sql.ts";
-import { openPostgresDocStore, reading, settings } from "./postgres-store.ts";
+import { openPostgresDocStore } from "./postgres-store.ts";
 import { cloneTrialSchema, dropTrialSchema, makeTrialSchemaName } from "./postgres-trial.ts";
+import { reading, settings } from "./postgres/transaction.ts";
 import { soon } from "./step.ts";
 
 /** What a trial's schema holds that its words are about. */

@@ -6,7 +6,7 @@ import { attrs, element, split } from "./attrs.ts";
 import type { Provider, Socket } from "./catboat.ts";
 import type { Thing } from "./delta.ts";
 import type { Whole } from "./open-doc.ts";
-import { FencedError } from "./snapshot.ts";
+import { FencedError } from "./snapshot/fenced.ts";
 import type { Soon, Step } from "./step.ts";
 import type { Who } from "./store.ts";
 

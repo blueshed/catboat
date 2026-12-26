@@ -8,131 +8,13 @@ import { type Catboat, secure, Unchanged, type Who, type Write } from "./catboat
 import compute from "./compute.md" with { type: "text" };
 import { pair, type Thing } from "./delta.ts";
 import skill from "./door.md" with { type: "text" };
-import { openKept, readBounded, type Store } from "./files.ts";
+import type { Store } from "./files.ts";
+import { imagesIn } from "./mcp/images.ts";
+import { CACHED, COMPLETE, faultIn, LEGACY, type Message, MODERN, VERSIONS } from "./mcp/message.ts";
+import { DOC_TOOLS, FILE_PATH, WRITE_TOOLS } from "./mcp/tools.ts";
 import { whileUp } from "./page-routes.ts";
-import { FencedError } from "./snapshot.ts";
+import { FencedError } from "./snapshot/fenced.ts";
 import { RevokedError } from "./store.ts";
-
-/** The version whose every request says it, and those before it, which say it once, in `initialize`. */
-const MODERN = "2026-07-28";
-const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-const VERSIONS = [MODERN, ...LEGACY];
-const PROTO_META = "io.modelcontextprotocol/protocolVersion";
-/** What `MODERN` says of an answer that is the whole of it, and of one an agent may keep a while. */
-const COMPLETE = { resultType: "complete" };
-const CACHED = { ...COMPLETE, ttlMs: 300_000, cacheScope: "private" };
-
-/** The images `read_doc` shows: how large each may be, and all of them, and how many are looked for. */
-const MAX_IMAGE_BYTES = 1024 * 1024;
-const MAX_IMAGE_TOTAL_BYTES = 2 * 1024 * 1024;
-const MAX_IMAGES = 8;
-const IMAGE_FILE = /^file:([0-9a-f]{64}\.(?:png|jpe?g|gif|webp|avif))$/;
-
-const doc = { type: "string", description: "the doc's name, as list_docs gives it" };
-const kind = { type: "string", description: "the kind of thing, as read_doc shows it" };
-const key = { type: ["integer", "string"], description: "the thing's key, as read_doc shows it" };
-const fields = { type: "object", description: "the thing's fields" };
-const patch = {
-  type: "array",
-  description:
-    "RFC 6902 JSON Patch ops (add, remove, replace, move, copy, test; max 256 ops, depth 32, 1 MiB copy limit) applied to the thing's own stored fields (held children are { kind, key } references; edit them by their own kind and key)",
-  items: {
-    type: "object",
-    properties: {
-      op: { type: "string", enum: ["add", "remove", "replace", "move", "copy", "test"] },
-      path: { type: "string", description: "RFC 6901 JSON Pointer" },
-      value: { description: "required for add, replace, and test" },
-      from: { type: "string", description: "RFC 6901 JSON Pointer source for move and copy" },
-    },
-    required: ["op", "path"],
-  },
-};
-
-/** What a tool does, as MCP hints it: read tools never reach past the app; write tools may when compute is on. */
-const CLOSED = { openWorldHint: false };
-const READ_ONLY = { readOnlyHint: true, ...CLOSED };
-const WRITE_TOOLS = new Set(["add_thing", "edit_thing", "remove_thing"]);
-
-/** A tool: what it takes, all of it but what is `optional`, and what it answers. */
-const tool = (
-  name: string,
-  description: string,
-  takes: object,
-  answers: object,
-  annotations: object,
-  optional: string[] = [],
-  schemaExtra: object = {},
-) => ({
-  name,
-  description,
-  inputSchema: {
-    type: "object",
-    properties: takes,
-    required: Object.keys(takes).filter((f) => !optional.includes(f)),
-    ...schemaExtra,
-  },
-  outputSchema: { type: "object", properties: answers, required: Object.keys(answers) },
-  annotations,
-});
-
-const string = { type: "string" };
-const thingsWith = (fields: string | string[]) => ({
-  things: {
-    type: "array",
-    items: {
-      type: "object",
-      properties: { kind: string, key: { type: ["integer", "string"] }, fields: { type: fields } },
-    },
-  },
-});
-/** What a write answers: a thing that has gone has `null` for its fields. */
-const CHANGED = thingsWith(["object", "null"]);
-
-const DOC_TOOLS = [
-  tool(
-    "read_instructions",
-    "How this MCP endpoint is used, and what this app is. Read it before a first write; a name its list gives reads that reference.",
-    { name: { type: "string", description: "a name its first answer lists; leave it out for the first answer" } },
-    { text: string },
-    READ_ONLY,
-    ["name"],
-  ),
-  tool("list_docs", "The docs you can read.", {}, { docs: { type: "array", items: string } }, READ_ONLY),
-  tool(
-    "read_doc",
-    "A doc as you see it: its things, each a kind, a key and its fields.",
-    { doc },
-    thingsWith("object"),
-    READ_ONLY,
-  ),
-  tool("add_thing", "Add a thing to a doc. Answers what changed there.", { doc, kind, fields }, CHANGED, CLOSED),
-  tool(
-    "edit_thing",
-    "Change some of a thing's fields or apply RFC 6902 patch ops (pass exactly one of fields or patch). Answers what changed there.",
-    { doc, kind, key, fields, patch },
-    CHANGED,
-    CLOSED,
-    ["fields", "patch"],
-    {
-      oneOf: [
-        { required: ["fields"], not: { required: ["patch"] } },
-        { required: ["patch"], not: { required: ["fields"] } },
-      ],
-    },
-  ),
-  tool("remove_thing", "Take a thing out of a doc. Answers what changed there.", { doc, kind, key }, CHANGED, {
-    destructiveHint: true,
-    ...CLOSED,
-  }),
-];
-
-const FILE_PATH = tool(
-  "file_path",
-  "Where to keep a file and read one, for a few minutes. PUT a file's bytes to `keep` (NAME is its name, as photo.jpg): the answer is its name as kept (`file:<sha256>.<ext>`), to write into a thing's field. GET `read` (NAME as returned by `keep`; DOC the doc that holds it).",
-  {},
-  { keep: string, read: string, until: string },
-  READ_ONLY,
-);
 
 /** What a server tells every agent: words, said in `read_instructions`'s first answer; or words and references, each
  * read by its name (blank's `query`), listed there by its first `#` heading. */
@@ -150,66 +32,10 @@ export function briefing(told: Briefing, keeps: boolean): Instructions {
   return { instructions, named: { ...named, compute } };
 }
 
-/** The images a doc's things hold, for an agent to see with the doc: those that can be read, within bounds. */
-async function imagesIn(things: Thing[], store: Store) {
-  const keys = new Set<string>();
-  for (const [t] of every(things))
-    for (const v of Object.values(t.fields ?? {})) {
-      const key = typeof v === "string" && IMAGE_FILE.exec(v)?.[1];
-      if (key) keys.add(key);
-    }
-  const images: { type: "image"; data: string; mimeType: string }[] = [];
-  let left = MAX_IMAGE_TOTAL_BYTES;
-  for (const key of [...keys].slice(0, MAX_IMAGES)) {
-    const bytes = await openKept(store, key)
-      .then((file) => file && readBounded(file.stream() as ReadableStream<Uint8Array>, Math.min(MAX_IMAGE_BYTES, left)))
-      .catch(() => null);
-    if (!bytes) continue;
-    left -= bytes.byteLength;
-    images.push({ type: "image", data: bytes.toString("base64"), mimeType: Bun.file(key).type });
-  }
-  return images;
-}
-
 /** A member's Preview: its copy of the app, and what is not done there. */
 type Trial = { t: Catboat; refuses: (name: string, doc: string) => boolean };
 /** The Preview that an agent's member has open by this id (a tool's `trial`), if they have. */
 export type Preview = (agent: Who, id: string) => Trial | undefined | Promise<Trial | undefined>;
-
-/** A message, as JSON-RPC has it. */
-type Message = {
-  id?: unknown;
-  method?: string;
-  params?: {
-    _meta?: Record<string, unknown>;
-    protocolVersion?: string;
-    name?: string;
-    arguments?: Record<string, unknown>;
-  };
-};
-
-/** What is wrong with the version, method and tool a request says, in its headers and in its message: `MODERN` wants each
- * in both. */
-function faultIn(headers: Headers, m: Message): { code: number; message: string; data?: object } | undefined {
-  const mismatch = (message: string) => ({ code: -32020, message: `HeaderMismatch: ${message}` });
-  const version = headers.get("mcp-protocol-version");
-  const inMeta = m.params?._meta?.[PROTO_META] as string | undefined;
-  if (version && inMeta && version !== inMeta) return mismatch("MCP-Protocol-Version differs from params._meta");
-  const requested = inMeta ?? version;
-  if (requested && !VERSIONS.includes(requested))
-    return { code: -32022, message: "Unsupported protocol version", data: { supported: VERSIONS, requested } };
-  if (m.id === undefined) return;
-  const method = headers.get("mcp-method");
-  const name = m.method === "tools/call" ? headers.get("mcp-name") : undefined;
-  if (requested === MODERN) {
-    if (!version) return mismatch("missing MCP-Protocol-Version header");
-    if (!inMeta) return { code: -32602, message: `missing params._meta["${PROTO_META}"]` };
-    if (!method) return mismatch("missing Mcp-Method header");
-    if (name === null) return mismatch("missing Mcp-Name header");
-  }
-  if (method && method !== m.method) return mismatch("Mcp-Method differs from body method");
-  if (name && name !== m.params?.name) return mismatch("Mcp-Name differs from tool name");
-}
 
 /** Why a write did nothing, from what the doc holds for the agent, who can't see a page: so they know what to do next. */
 async function whyNothing(on: Catboat, me: Who, name: string, { doc, kind, key }: Write, things: Thing[]) {

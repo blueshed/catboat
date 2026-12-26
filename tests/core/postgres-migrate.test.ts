@@ -317,7 +317,7 @@ pgTest(
 );
 
 pgTest("a check's pattern and trim are said as PostgreSQL says them, and its other words are left", async () => {
-  const { extractNamedChecks, globToRegex } = await import("../../src/postgres-migrate.ts");
+  const { extractNamedChecks, globToRegex } = await import("../../src/postgres-migrate/said.ts");
   expect(globToRegex("file:*?.txt[0-9][a\\b]+(x)")).toBe("^file:.*.\\.txt[0-9][a\\\\b]\\+\\(x\\)$");
   const expr = (check: string) =>
     extractNamedChecks(`create table t (a text constraint "a's check" check (${check}))`).map((c) => c.expr);

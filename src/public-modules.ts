@@ -1,5 +1,5 @@
 // The `catboat/*` modules a page and an assembly may import: served under `/_catboat/` (`browser-modules.ts`),
-// allowed in an assembly's code (`assembly-trial.ts`), and mapped in Preview's frame (`an-assembly.ts`). One list, so
+// allowed in an assembly's code (`assembly-trial.ts`), and mapped in Preview's frame (`preview-page.ts`). One list, so
 // what is allowed and mapped are the same, and served, but for compute's where an app has none; blank's own page's
 // (`SHELL_MODULES`) are served beside them.
 

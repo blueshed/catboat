@@ -9,7 +9,7 @@ import { app, database } from "catboat/app";
 import { assemblies } from "catboat/assemblies";
 import { trail } from "catboat/trail";
 
-import { health } from "../../src/touched.ts";
+import { health } from "../../src/view-health.ts";
 import { until } from "../until.ts";
 
 const APP_TABLES = `

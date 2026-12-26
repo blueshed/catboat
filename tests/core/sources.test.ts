@@ -4,20 +4,12 @@
 import { expect, onTestFinished, spyOn, test } from "bun:test";
 
 import type { Json } from "../../src/shinko/formula.ts";
-import {
-  type Cells,
-  type Day,
-  DEEPEST,
-  type LastPost,
-  LONGEST,
-  MAX_SOURCES,
-  PATH,
-  POSTS_A_DAY,
-  type Reach,
-  sources,
-  TIMERS,
-  type Timers,
-} from "../../src/sources.ts";
+import { sources } from "../../src/sources.ts";
+import type { Cells, Day, LastPost, Reach } from "../../src/sources/kept.ts";
+import { POSTS_A_DAY } from "../../src/sources/post.ts";
+import { DEEPEST } from "../../src/sources/run.ts";
+import { MAX_SOURCES, PATH } from "../../src/sources/said.ts";
+import { LONGEST, TIMERS, type Timers } from "../../src/sources/timers.ts";
 import { until } from "../until.ts";
 
 /** A clock that stands still until moved, and what waits on it, run in the order it comes due. */
@@ -1071,7 +1063,7 @@ test("a source asked to run runs at once, once: a post asks the same again, and 
 });
 
 test("a wait keeps no process going whose server has stopped", async () => {
-  const from = JSON.stringify(`${import.meta.dir}/../../src/sources.ts`);
+  const from = JSON.stringify(`${import.meta.dir}/../../src/sources/timers.ts`);
   const p = Bun.spawn([process.execPath, "-e", `(await import(${from})).TIMERS.after(60_000, () => {})`], {
     timeout: 4000,
   });
