@@ -1,7 +1,6 @@
 // A copy of a SQLite store to try an assembly on; and each assembly written, tried there off the server's thread.
 import { Database } from "bun:sqlite";
 
-import { CLEARED } from "../../own.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { has, inOne } from "../../store/sqlite/migrations.ts";
 import { quote } from "../../store/sqlite/sql.ts";
@@ -11,6 +10,7 @@ import { now } from "../../store/step.ts";
 import { type SqliteDocStore, type Who } from "../../store/store.ts";
 import { logged, No } from "../../store/write.ts";
 import { fit, forward, makeCopyLive } from "../sql.ts";
+import { CLEARED } from "./own-tables.ts";
 import { runTrial, type Task } from "./trial.ts";
 
 /** What makes a store's docs and rules again, on it or on a copy of it: `members` gives it. `ready` readies a

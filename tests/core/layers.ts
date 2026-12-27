@@ -9,10 +9,29 @@ import { Glob } from "bun";
 const ROOT = join(import.meta.dir, "../..");
 
 /** The layers, each standing on those before it, and the folders of `src/` that are its. A file is of the layer that names
- * the folder nearest to it, and a test in `tests/core/` of the layer of the folder it is named for. */
+ * the folder nearest to it, and a test in `tests/core/` of the layer of the folder it is named for: one in `tests/core/`
+ * itself is about the whole repository, and is of none. */
 export const LAYERS: Record<string, string[]> = {
   core: ["store", "runtime"],
-  rest: ["", "store/postgres", "store/snapshot"],
+  snapshot: ["store/snapshot"],
+  people: ["features/people"],
+  files: ["features/files"],
+  history: ["features/history"],
+  compute: ["features/compute"],
+  door: ["features/door"],
+  building: ["building"],
+  app: ["app"],
+  postgres: [
+    "store/postgres",
+    "features/people/members/postgres",
+    "features/files/postgres",
+    "features/history/trail/postgres",
+    "features/history/undo/postgres",
+    "features/compute/postgres",
+    "building/postgres",
+    "app/postgres",
+    "app/to-postgres",
+  ],
 };
 
 /** The layer of a file, by its path from the repository's root; undefined where it is of none. */
@@ -22,12 +41,24 @@ export function layerOf(path: string): string | undefined {
   let nearest: { layer: string; folder: string } | undefined;
   for (const [layer, folders] of Object.entries(LAYERS))
     for (const folder of folders)
-      if ((folder === "" || within.startsWith(`${folder}/`)) && !(nearest && nearest.folder.length > folder.length))
+      if (within.startsWith(`${folder}/`) && !(nearest && nearest.folder.length > folder.length))
         nearest = { layer, folder };
   return nearest?.layer;
 }
 
-const files = (glob: string) => [...new Glob(glob).scanSync(ROOT)].sort();
+/** What every layer has: what runs its tests, stores of older versions, and the documents its door serves. */
+const SHARED = [
+  "*.{json,toml}",
+  "tests/*.ts",
+  "tests/{before,tls}/*",
+  "src/*.d.ts",
+  ".claude/skills/**/*.md",
+  "docs/artwork/*",
+];
+/** What `app` has besides: the examples, each an app, but never an example's own store. */
+const APPS = ["examples/**/*.{css,html,js,json,md,sql,svg,ts}"];
+
+const files = (glob: string) => [...new Glob(glob).scanSync({ cwd: ROOT, dot: true })].sort();
 /** Every file of `src/` and of its tests. */
 export const layered = () => [...files("src/**/*"), ...files("tests/core/**/*")];
 
@@ -37,7 +68,7 @@ async function alone(layer: string) {
   const below = new Set(names.slice(0, names.indexOf(layer) + 1));
   const dir = mkdtempSync(join(tmpdir(), `catboat-${layer}-`));
   try {
-    const shared = [...files("tests/*.ts"), ...files("src/*.d.ts"), "package.json", "tsconfig.json", "bunfig.toml"];
+    const shared = (below.has("app") ? [...SHARED, ...APPS] : SHARED).flatMap(files);
     const its = layered().filter((path) => below.has(layerOf(path)!));
     for (const path of [...shared, ...its]) cpSync(join(ROOT, path), join(dir, path));
     symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"));
@@ -54,7 +85,8 @@ async function alone(layer: string) {
 
 if (import.meta.main) {
   const asked = process.argv.slice(2);
-  for (const layer of asked.length ? asked : Object.keys(LAYERS)) {
+  // nothing is above the last, so the whole suite is its run
+  for (const layer of asked.length ? asked : Object.keys(LAYERS).slice(0, -1)) {
     console.log(`\n${layer}, on its own`);
     if (!(await alone(layer))) process.exit(1);
   }

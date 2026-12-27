@@ -85,7 +85,7 @@ create table if not exists catboat_compute_log (
 );
 create index if not exists catboat_compute_log_seq on catboat_compute_log (seq);
 
--- Whatever changes one does so in turn with every other write (`lockSchema`, `src/app/postgres.ts`), so the next `seq` is the
+-- Whatever changes one does so in turn with every other write (`lockSchema`, `src/app/postgres/postgres.ts`), so the next `seq` is the
 -- last committed, and a server that asks for what came after misses none. Each table copied has both triggers
 -- (`computeTablesPg`).
 create or replace function catboat_compute_turn() returns trigger language plpgsql as $$

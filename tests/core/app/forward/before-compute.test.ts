@@ -8,12 +8,12 @@ import { tmpdir } from "node:os";
 import { app, database } from "catboat/app";
 
 import { cafe } from "../../../../examples/cafe/server.ts";
-import { sound } from "../../building/forward-0.4-harness.ts";
+import { sound } from "./forward-0.4-harness.ts";
 
 const dir = mkdtempSync(`${tmpdir()}/catboat-before-compute-`);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-const DUMP = await Bun.file(new URL("../../before/cafe-0.4.5.sql", import.meta.url)).text();
+const DUMP = await Bun.file(new URL("../../../before/cafe-0.4.5.sql", import.meta.url)).text();
 /** The café's store as 0.4.5 left it, in a file of its own. */
 function restored(name: string) {
   const file = `${dir}/${name}.sqlite`;

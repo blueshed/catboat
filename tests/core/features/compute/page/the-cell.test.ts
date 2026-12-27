@@ -4,14 +4,12 @@
 // once when asked; and of what others share, each after the member's own, with how a formula names it.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
-import { app, database } from "catboat/app";
-
 import { browser, enter, leave, until } from "../../../../dom.ts";
+import { computing } from "../computing.ts";
 
-const db = database(":memory:");
 /** What the net was asked, and what it answers. */
 const net = { asked: [] as string[], status: 200 };
-const { s } = app(db, "", {
+const { db, s } = computing("", {
   root: "alice",
   compute: {
     net: {

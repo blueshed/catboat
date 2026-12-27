@@ -11,10 +11,10 @@ import { write } from "../../../write.ts";
 
 const PG_URL = process.env.POSTGRES_URL ?? "";
 
-// Only load `src/app/postgres.ts` when `POSTGRES_URL` is configured so `bun run verify` without a live Postgres
+// Only load `src/app/postgres/postgres.ts` when `POSTGRES_URL` is configured so `bun run verify` without a live Postgres
 // daemon keeps 100% coverage of every loaded module, while `POSTGRES_URL=... bun run verify` exercises and covers
-// every line and function of `src/app/postgres.ts` against real PostgreSQL.
-const loadPg = () => import("../../../../src/app/postgres.ts");
+// every line and function of `src/app/postgres/postgres.ts` against real PostgreSQL.
+const loadPg = () => import("../../../../src/app/postgres/postgres.ts");
 
 const LISTS_TABLES_SQL = `
   create table if not exists list (

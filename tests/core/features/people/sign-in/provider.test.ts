@@ -1,18 +1,11 @@
 // The same lists, by a link and by a provider that can stop recognising one browser at a time.
 import { Database } from "bun:sqlite";
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 
 import { ANYONE, catboat, type Provider, secure, type Who } from "catboat";
-import { chosen } from "catboat/app";
-import { files, fileTables, folder } from "catboat/files";
-import { mcp } from "catboat/mcp";
 import { members } from "catboat/members";
-import { sessions } from "catboat/sign-in";
-import { sqliteDocStore } from "catboat/store";
 
-import sql from "../../../../../examples/lists/lists.migration.sql" with { type: "text" };
+import { LISTS } from "../household.ts";
 
 const stops: (() => unknown)[] = [];
 afterEach(async () => {
@@ -21,8 +14,7 @@ afterEach(async () => {
 
 function start(links = false, over: Partial<Provider> = {}) {
   const db = new Database(":memory:");
-  fileTables(db);
-  members(db, "", { migrations: { lists: sql }, root: "first", secret: "a key" });
+  members(db, "", { migrations: LISTS, root: "first", secret: "a key" });
   db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1);
     insert into catboat_link (token, member, label) values (encrypt('second'), 2, null), (encrypt('helper'), 2, 'Helper');
     insert into list (id, name, maker) values (1, 'Shared', 1), (2, 'Private', 1);
@@ -60,7 +52,6 @@ function start(links = false, over: Partial<Provider> = {}) {
     },
   };
   const s = links ? catboat(db) : catboat(db, undefined, { ...provider, ...over });
-  const dir = `${tmpdir()}/catboat-provider-${crypto.randomUUID()}`;
   const shell = () => new Response('<catboat-doc doc="lists"></catboat-doc>');
   const server = Bun.serve({
     port: 0,
@@ -68,15 +59,12 @@ function start(links = false, over: Partial<Provider> = {}) {
       ...s.routes,
       ...s.page("/", shell),
       ...s.page("/carry", shell, { guest: true }),
-      ...files(s, folder(dir)),
-      "/mcp/:token": mcp(s),
     },
     websocket: s.websocket,
   });
   stops.push(async () => {
     await server.stop(true);
     db.close();
-    rmSync(dir, { recursive: true, force: true });
   });
   // a browser with a session says it by the provider's own cookie, with a link by `link`; `null` is a browser with none
   const headers = (session: string | null): Record<string, string> =>
@@ -136,7 +124,7 @@ test("the same member by link and by provider sees the same lists and writes by 
   expect(await tryAs(false, "desk")).toEqual(byLink);
 });
 
-test("a refused browser gets no data even with a real link, and the door still asks for an agent's link", async () => {
+test("a refused browser gets no data even with a real link, and an agent still comes by a link of its own", async () => {
   const { s, accepted, visit, page } = start();
   accepted.set("public", ANYONE);
   expect(s.who("public")).toBeNull();
@@ -148,27 +136,7 @@ test("a refused browser gets no data even with a real link, and the door still a
   expect(await (await visit(null, "/carry?link=desk")).text()).not.toContain("rev=");
   expect(await (await page("second"))()).toEqual(shut);
   expect(await (await page(null, "/_live/carry?link=desk"))()).toEqual(shut);
-  const ping = (link: string) => visit("desk", `/mcp/${link}`, { method: "POST", body: '{"id":1,"method":"ping"}' });
-  expect((await ping("helper")).status).toBe(200);
-  expect((await ping("desk")).status).toBe(404);
-});
-
-test("the provider is asked when keeping a file and each time it is read", async () => {
-  const { s, accepted, visit } = start();
-  const put = { method: "PUT", body: "recipe" };
-  expect((await visit("second", "/file/milk.txt", put)).status).toBe(401);
-  const kept = await visit("desk", "/file/milk.txt", put);
-  expect(kept.status).toBe(201);
-  const file = await kept.text();
-  s.write(2, { ...add, fields: { ...add.fields, file } });
-  const path = `/file/${file}?doc=list/1`;
-  expect(await (await visit("desk", path)).text()).toBe("recipe");
-  accepted.delete("desk");
-  expect((await visit("desk", path)).status).toBe(401);
-  // what is in an address is no one's: a session there opens nothing, and a link there changes nothing
-  accepted.set("desk", 2);
-  expect((await visit(null, path + "&link=desk")).status).toBe(401);
-  expect((await visit("phone", path + "&link=nobody")).status).toBe(200);
+  expect([s.who("helper", true), s.who("desk", true)]).toEqual(["agent/3", null]);
 });
 
 test("a message from a browser the provider has stopped accepting writes nothing", async () => {
@@ -180,7 +148,7 @@ test("a message from a browser the provider has stopped accepting writes nothing
   expect(s.read(2, "list/1")).toEqual(before.things);
 });
 
-test("a provider error gives a browser no link or filled docs and leaves the door alone", async () => {
+test("a provider error gives a browser no link or filled docs and leaves an agent's alone", async () => {
   const { s, accepted, visit, page } = start();
   const logged = errors();
   accepted.set("", 2);
@@ -191,7 +159,7 @@ test("a provider error gives a browser no link or filled docs and leaves the doo
   expect(home.status).toBe(200);
   expect(await home.text()).not.toContain("rev=");
   expect(await (await page("second"))()).toEqual(shut);
-  expect((await visit("second", "/mcp/helper", { method: "POST", body: '{"id":1,"method":"ping"}' })).status).toBe(200);
+  expect(s.who("helper", true)).toBe("agent/3");
   expect(logged.mock.calls).toEqual(Array(2).fill(["the browser sign-in provider failed"]));
 });
 
@@ -393,52 +361,4 @@ test("a request is secure by its own https, or by the proxy's, which can't take 
   expect(made("http://here/", "https,http")).toBe(true);
   expect(made("http://here/")).toBe(false);
   expect(made("http://here/", "http")).toBe(false);
-});
-
-test("AUTH=./examples/auth/dev.ts runs as a SignIn plugin end-to-end", async () => {
-  const db = new Database(":memory:");
-  members(db, "", { migrations: { lists: sql }, root: "first", secret: "a key" });
-  const signIn = chosen("./examples/auth/dev.ts", {})!;
-  const store = sqliteDocStore(db, { secret: "a key" });
-  const provider = sessions(store, signIn);
-  const s = catboat(store, "a key", provider);
-  const app = Bun.serve({ port: 0, routes: { ...s.routes, ...(provider.routes ?? {}) }, websocket: s.websocket });
-  stops.push(() => app.stop(true));
-  const at = `http://localhost:${app.port}`;
-
-  const formRes = await fetch(`${at}/sign-in`);
-  expect([formRes.status, await formRes.text()]).toEqual([200, expect.stringContaining('name="subject"')]);
-
-  // cross-origin POST refused; blank / non-string subject refused by signedIn
-  const blank = new FormData();
-  blank.set("subject", "   ");
-  expect(
-    (await fetch(`${at}/sign-in`, { method: "POST", headers: { origin: "https://evil.example" }, body: blank })).status,
-  ).toBe(403);
-  expect((await fetch(`${at}/sign-in`, { method: "POST", body: blank })).status).toBe(403);
-  const fileOnly = new FormData();
-  fileOnly.set("subject", new File(["x"], "x.txt", { type: "text/plain" }));
-  expect((await fetch(`${at}/sign-in`, { method: "POST", body: fileOnly })).status).toBe(403);
-
-  // invite cookie + valid POST binds the account and starts a session
-  const invite = await fetch(`${at}/in/first`, { redirect: "manual" });
-  const invitedCookie = invite.headers
-    .getSetCookie()
-    .find((c) => c.startsWith("invited="))!
-    .split(";")[0]!;
-  const body = new FormData();
-  body.set("subject", "alice");
-  const post = await fetch(`${at}/sign-in`, {
-    method: "POST",
-    headers: { cookie: invitedCookie },
-    body,
-    redirect: "manual",
-  });
-  expect(post.status).toBe(302);
-  const session = post.headers
-    .getSetCookie()
-    .find((c) => c.startsWith("session="))!
-    .split(";")[0]!
-    .slice(8);
-  expect(provider.who(session)).toBe(1);
 });

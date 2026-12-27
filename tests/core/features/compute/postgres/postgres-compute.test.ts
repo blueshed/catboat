@@ -19,7 +19,7 @@ import { until, untilMoved } from "../../../../until.ts";
 const POSTGRES_URL = process.env.POSTGRES_URL;
 const pgTest = POSTGRES_URL ? test : test.skip;
 const sql = POSTGRES_URL ? new SQL(POSTGRES_URL) : (undefined as unknown as SQL);
-const loadPg = () => import("../../../../../src/app/postgres.ts");
+const loadPg = () => import("../../../../../src/app/postgres/postgres.ts");
 
 const schemas: string[] = [];
 const fresh = () => {

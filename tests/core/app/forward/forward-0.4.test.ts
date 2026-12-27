@@ -15,7 +15,7 @@ import { fileTables } from "catboat/files";
 import { has, migrations } from "catboat/migrations";
 import type { SignIn } from "catboat/sign-in";
 
-import { spread } from "../../dom.ts";
+import { spread } from "../../../dom.ts";
 import {
   createForwardHarness,
   FILE,
@@ -532,7 +532,7 @@ const record = (db: Database) => ({
 });
 
 test("a café as 0.4.2 left it starts with what it held, and so does one a start of 0.4.3 to 0.4.5 left half way", async () => {
-  const dump = await Bun.file(new URL("../before/cafe-0.4.2.sql", import.meta.url)).text();
+  const dump = await Bun.file(new URL("../../../before/cafe-0.4.2.sql", import.meta.url)).text();
   const rows = (db: Database) =>
     ["dish", "orders", "order_line", "member", "catboat_link"].map((t) => db.query(`select * from ${t}`).all());
   for (const half of [false, true]) {
@@ -1023,8 +1023,8 @@ test("fresh store and upgraded 0.3.16 store match across schema metadata and con
   }
 });
 
-// Synthetic test secret used to generate tests/core/before/*-0.3.16-sealed.sql (never a real key).
-const SEALED_0316_DUMP = await Bun.file(new URL("../before/store-0.3.16-sealed.sql", import.meta.url)).text();
+// Synthetic test secret used to generate tests/before/*-0.3.16-sealed.sql (never a real key).
+const SEALED_0316_DUMP = await Bun.file(new URL("../../../before/store-0.3.16-sealed.sql", import.meta.url)).text();
 const SEALED_0316_SECRET = "test-0316-secret";
 
 test("an authentic v0.3.16 sealed Blank store refuses the wrong secret keeping ciphertexts intact, upgrades under legacy_alter_table = off, and keeps decrypted links working", async () => {

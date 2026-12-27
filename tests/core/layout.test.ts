@@ -1,14 +1,17 @@
 // How the code is laid out, held to: a layer asks nothing of one that stands on it, and a folder is small enough to be read
 // at once. `layers.ts` says what the layers are, and runs each without those above it.
 import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
 import { layered, layerOf, LAYERS } from "./layers.ts";
 
 const ROOT = join(import.meta.dir, "../..");
-const code = layered().filter((path) => path.endsWith(".ts"));
+const code = layered().filter((path) => path.endsWith(".ts") && layerOf(path));
 const order = Object.keys(LAYERS);
-const place = (path: string) => order.indexOf(layerOf(path)!);
+/** Where a file stands among the layers: an example, which is an app, with `app`, and what opens PostgreSQL for a test with it. */
+const place = (path: string) =>
+  order.indexOf(path.startsWith("examples/") ? "app" : path === "tests/pg.ts" ? "postgres" : layerOf(path)!);
 
 /** The files of the repository a file imports, whatever it takes from each: a type, too, is known only where it is said. */
 async function importsOf(path: string) {
@@ -26,7 +29,7 @@ test("no layer asks anything of one that stands on it, nor do its tests", async 
   const wrong: string[] = [];
   for (const path of code)
     for (const asked of await importsOf(path))
-      if (layerOf(asked) && place(asked) > place(path)) wrong.push(`${path} imports ${asked}`);
+      if (place(asked) > place(path) && existsSync(join(ROOT, asked))) wrong.push(`${path} imports ${asked}`);
   expect(wrong).toEqual([]);
 });
 

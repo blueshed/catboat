@@ -4,14 +4,19 @@ import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import type { CatboatDoc } from "catboat/doc";
-import { folder } from "catboat/files";
+import { files, folder } from "catboat/files";
 
-import { lists } from "../../../../examples/lists/server.ts";
 import { browser, enter, leave, until } from "../../../dom.ts";
+import { holding } from "./held.ts";
 
 const dir = `${tmpdir()}/catboat-kept-${process.pid}`;
-const { db, server } = lists(":memory:", 0, "foo", "a key", folder(dir));
-db.run(`insert into list (id, name, maker) values (1, 'Food', 1)`);
+const { db, s } = holding({ secret: "a key" });
+const carried = s.page("/carry", () => new Response("a guest's page"), { guest: true });
+const server = Bun.serve({
+  port: 0,
+  routes: { ...s.routes, ...files(s, folder(dir)), ...carried },
+  websocket: s.websocket,
+});
 db.run(`insert into item (list, text) values (1, 'milk')`);
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 const said = () => $("#no").textContent;
@@ -63,4 +68,13 @@ test("a document keeps a file for a thing to hold, and says where it's read from
   globalThis.fetch = real;
   expect(said()).toBe("a file isn't kept while an assembly is tried");
   $("#no").textContent = "";
+});
+
+test("a page that carries a link keeps its files by it", async () => {
+  browser.link = "";
+  history.replaceState(null, "", "/carry?link=foo");
+  document.body.innerHTML = `<catboat-doc doc="list/1" guest></catboat-doc>`;
+  const name = await $<CatboatDoc>("catboat-doc").keep(new File(["a note"], "note.txt"));
+  expect(name).toMatch(/^file:[0-9a-f]{64}\.txt$/);
+  expect(db.query(`select who from catboat_file where name = ?`).get(name!)).toEqual({ who: 1 });
 });

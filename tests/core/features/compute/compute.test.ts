@@ -3,7 +3,6 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, expect, spyOn, test } from "bun:test";
 
-import { app, database } from "catboat/app";
 import { compute, FUNCTIONS, lookup } from "catboat/compute";
 import { FencedError } from "catboat/snapshot";
 
@@ -11,6 +10,8 @@ import { MAX_VALUE, type Net } from "../../../../src/features/compute/sources/cr
 import type { Timers } from "../../../../src/features/compute/sources/timers.ts";
 import type { SqliteDocStore } from "../../../../src/store/store.ts";
 import { until, untilMoved } from "../../../until.ts";
+import { household, storeAt } from "../people/household.ts";
+import { computing } from "./computing.ts";
 
 const stops: (() => unknown)[] = [];
 afterEach(async () => {
@@ -19,11 +20,11 @@ afterEach(async () => {
 
 /** An app with compute on `db`: Alice is member 1 (link `alice`), Brenda member 2 (link `brenda`). */
 function start(
-  db: Database = database(":memory:"),
-  options: { timers?: Timers; net?: Net; mcp?: boolean; secret?: string; undo?: boolean; trail?: boolean } = {},
+  db: Database = storeAt(),
+  options: { timers?: Timers; net?: Net; secret?: string; undo?: boolean; trail?: boolean } = {},
 ) {
   const { timers, net, ...rest } = options;
-  const { s } = app(db, "", { root: "alice", compute: { timers, net }, ...rest });
+  const { s } = computing("", { db, root: "alice", compute: { timers, net }, ...rest });
   db.run(`insert or ignore into member (id, name, inviter) values (2, 'Brenda', 1);
     insert or ignore into catboat_link (token, member) values (encrypt('brenda'), 2)`);
   stops.push(() => s.drain());
@@ -341,7 +342,7 @@ test("formulas that read each other round about stop and say so; and one write m
 });
 
 test("what a member keeps is in the store, and there again after a restart", () => {
-  const db = database(":memory:");
+  const db = storeAt();
   const first = start(db);
   add(first.s, 1, { name: "invites", json: '["Dan","Eve"]' });
   add(first.s, 1, { name: "count", formula: "{~/invites}.length" });
@@ -350,14 +351,14 @@ test("what a member keeps is in the store, and there again after a restart", () 
 });
 
 test("an app with a doc of its own that compute has too is refused before its store is changed, and starts once it's renamed", () => {
-  const db = database(":memory:");
+  const db = storeAt();
   db.run(`create table note (id integer primary key, words text)`);
   const view = (name: string) =>
     `create view if not exists "doc_${name}" (who, doc, kind, key, fields) as select a.who, '${name}', 'a-note', n.id,
       json_object('words', n.words) from asks a, note n`;
   const made = () => db.query(`select name from sqlite_master where name glob 'catboat_*' order by name`).all();
   const before = made();
-  expect(() => app(db, view("cells"), { root: "alice", compute: true })).toThrow(
+  expect(() => computing(view("cells"), { db: db, root: "alice" })).toThrow(
     "the app has a doc of its own called cells, which compute has too, so compute wasn't started: the store opens as " +
       "before on the catboat it ran on. Rename the app's doc (its view doc_cells) there, or start it with compute off",
   );
@@ -370,72 +371,28 @@ test("an app with a doc of its own that compute has too is refused before its st
     `create view if not exists"doc_cells"as select 1`,
     "create view main.doc_cells(who)as select 1",
   ])
-    expect(() => app(db, said, { root: "alice", compute: true })).toThrow("called cells");
+    expect(() => computing(said, { db: db, root: "alice" })).toThrow("called cells");
   expect(made()).toEqual(before);
   const spoken = `-- create view doc_cells as\n${view("notes")}; ${view("cells2")}; create view of_it as select 'create view doc_cells'`;
-  const notes = database(":memory:");
+  const notes = storeAt();
   notes.run(`create table note (id, words)`);
-  const other = app(notes, spoken, { root: "alice", compute: true });
+  const other = computing(spoken, { db: notes, root: "alice" });
   stops.push(() => other.s.drain());
   expect(other.s.read(1, "cells")).toEqual([]);
   // made by a migration, it clashes too, until another migration drops it
   const once = { notes: "create table note (id, words); " + view("cells") };
-  expect(() => app(database(":memory:"), once, { root: "alice", compute: true })).toThrow("called cells");
+  expect(() => computing(once, { root: "alice" })).toThrow("called cells");
   const renamed = { ...once, renamed: "drop view doc_cells; " + view("sheet") };
-  const sheet = app(database(":memory:"), renamed, { root: "alice", compute: true });
+  const sheet = computing(renamed, { root: "alice" });
   stops.push(() => sheet.s.drain());
   expect(sheet.s.read(1, "cells")).toEqual([]);
   // as SQL run against the store, a function: credentials clashes too; needs only beside assemblies
-  expect(() => app(db, () => view("Credentials"), { compute: true })).toThrow("called credentials");
-  const { s } = app(db, view("needs"), { root: "alice", compute: true });
+  expect(() => computing(() => view("Credentials"), { db })).toThrow("called credentials");
+  const { s } = computing(view("needs"), { db: db, root: "alice" });
   stops.push(() => s.drain());
   expect(s.read(1, "needs")).toEqual([]);
   // with compute off, the app is as it was
-  expect(app(db, view("cells"), { root: "alice" }).s.read(1, "cells")).toEqual([]);
-});
-
-test("beside assemblies, compute is left off an app with a doc of its own that compute has too, and the log says why", () => {
-  const db = database(":memory:");
-  const view = (name: string) =>
-    `create view doc_${name} (who, doc, kind, key, fields) as select who, '${name}', 'a-room', 1, json_object() from asks`;
-  const warned = spyOn(console, "warn").mockImplementation(() => {});
-  const off = app(db, view("cells"), { root: "alice", compute: true, assemblies: true });
-  expect(warned.mock.calls).toEqual([
-    [
-      "Compute is off: the app has a doc of its own called cells, which compute has too. Rename the app's doc (its view doc_cells), and the next start has compute.",
-    ],
-  ]);
-  const needs = app(database(":memory:"), view("needs"), { root: "alice", compute: true, assemblies: true });
-  warned.mockRestore();
-  expect([off.compute, needs.compute]).toEqual([false, false]);
-  expect(off.s.read(1, "cells")).toMatchObject([{ kind: "a-room" }]);
-  expect(db.query(`select name from sqlite_master where name glob 'catboat_c*'`).all()).toEqual([]);
-  // with none, it is on
-  const on = app(db, view("rooms"), { root: "alice", compute: true, assemblies: true });
-  stops.push(() => on.s.drain());
-  expect([on.compute, on.s.read(1, "cells")]).toEqual([true, []]);
-});
-
-test("beside assemblies, compute goes by what the app's migrations have left the store with, whichever are said", () => {
-  const db = database(":memory:");
-  const view = (name: string) =>
-    `create view doc_${name} (who, doc, kind, key, fields) as select who, '${name}', 'a-room', 1, json_object() from asks`;
-  const rooms = view("cells");
-  const renamed = `drop view doc_cells; ${view("rooms")}`;
-  const warned = spyOn(console, "warn").mockImplementation(() => {});
-  const started = ([{}, { rooms }, {}, { rooms, renamed }, { rooms }, {}] as Record<string, string>[]).map((once) => {
-    const { s, compute } = app(db, once, { root: "alice", compute: true, assemblies: true });
-    stops.push(() => s.drain());
-    return [compute, s.read(1, "cells").length, s.read(1, "rooms").length];
-  });
-  warned.mockRestore();
-  expect(started.slice(1)).toEqual([
-    [false, 1, 0],
-    [false, 1, 0],
-    [true, 0, 1],
-    [true, 0, 1],
-    [true, 0, 1],
-  ]);
+  expect(household(view("cells"), { db, root: "alice" }).s.read(1, "cells")).toEqual([]);
 });
 
 test("a member taken away takes their compute, and what was shared with them", () => {
@@ -451,7 +408,7 @@ test("a member taken away takes their compute, and what was shared with them", (
 });
 
 test("where a source or a formula fails, what is worked out from it keeps its last value and says it isn't up to date, and where that began", async () => {
-  const db = database(":memory:");
+  const db = storeAt();
   const { timers, tick } = ticking();
   let answer: () => Response = () => Response.json({ wind: 12 });
   const net: Net = {
@@ -574,7 +531,7 @@ test("one source more than run is refused as it is added; a cell says who it is 
 });
 
 test("the trail keeps that a cell was written, what it is called and who it is shared with, never what it holds", () => {
-  const { s } = start(database(":memory:"), { trail: true });
+  const { s } = start(storeAt(), { trail: true });
   add(s, 2, { name: "salary", json: "31000" });
   add(s, 2, { name: "raise", formula: "{~/salary} * 1.1" });
   edit(s, 2, "salary", { json: "32000", shared: [1] });
@@ -584,7 +541,7 @@ test("the trail keeps that a cell was written, what it is called and who it is s
 });
 
 test("a member's sources run from when the server starts, with no page open, and stop with it", async () => {
-  const db = database(":memory:");
+  const db = storeAt();
   add(start(db).s, 1, {
     name: "sources/morning",
     json: JSON.stringify({ kind: "cron", at: "0 9 * * *", into: "~/morning" }),
@@ -636,7 +593,7 @@ test("what a source set as compute stopped isn't written after it", async () => 
     now: () => (++reads === 2 && stopping(), new Date("2026-12-21T09:00:00Z")),
     after: () => () => undefined,
   };
-  const { s, db } = start(database(":memory:"), { timers });
+  const { s, db } = start(storeAt(), { timers });
   db.run(`insert into catboat_cell (member, path, value, shared) values
     (1, 'sources/a', '{"kind":"cron","every":1000,"into":"~/a"}', '[]'),
     (1, 'sources/b', '{"kind":"cron","every":1000,"into":"~/b"}', '[]')`);
@@ -655,7 +612,7 @@ test("what sources set together is one commit, and one refused among them is ref
     lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
     fetch: () => new Promise((answer) => answers.push(answer)),
   };
-  const { s } = start(database(":memory:"), {
+  const { s } = start(storeAt(), {
     net,
     timers: { now: () => new Date(at), after: (_, run) => (due.add(run), () => void due.delete(run)) },
   });
@@ -733,7 +690,7 @@ test("a bag and a doc source keep up with what changes many times very quickly, 
 });
 
 test("what a source answers once it, or its member, is taken away sets nothing; and what it sets keeps the way it shows", async () => {
-  const db = database(":memory:");
+  const db = storeAt();
   const answers: ((answer: Response) => void)[] = [];
   const net: Net = {
     lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
@@ -784,7 +741,7 @@ test("what a source answers once it, or its member, is taken away sets nothing; 
 });
 
 test("a fetch started again waits on its own last set, and fetches at once where its cell was set since", async () => {
-  const db = database(":memory:");
+  const db = storeAt();
   let asked = 0;
   const net: Net = {
     lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
@@ -852,7 +809,7 @@ test("why a post may not be sent goes as its entry is changed to one that may; w
 });
 
 test("a member's sources post with one credential at most a hundred times a day, however many sources there are", async () => {
-  const db = database(":memory:");
+  const db = storeAt();
   let answered = 0;
   const net: Net = {
     lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
@@ -914,7 +871,7 @@ test("a source taken away and added again while its post is out, a member's only
     lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
     fetch: () => new Promise((ok) => void out.push(ok)),
   };
-  const { s } = start(database(":memory:"), { timers, net });
+  const { s } = start(storeAt(), { timers, net });
   write(s, 1, {
     doc: "credentials",
     kind: "a-credential",
@@ -952,7 +909,7 @@ function posting() {
     lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
     fetch: (_url, init) => new Promise((answer) => void out.push({ body: String(init.body), answer })),
   };
-  const { s, db } = start(database(":memory:"), { timers, net });
+  const { s, db } = start(storeAt(), { timers, net });
   const begin = (who: number, ask: string, host = "a.example") => {
     write(s, who, {
       doc: "credentials",
@@ -1076,41 +1033,6 @@ test("sources past the most a member runs that feed one cell say so once, not in
   ]);
 });
 
-test("an agent at the door reads and writes its member's cells as docs, and gives no credential", async () => {
-  const db = database(":memory:");
-  const { s } = start(db, { mcp: true });
-  db.run(`insert into catboat_link (token, member, label) values (encrypt('alices-agent'), 1, 'claude')`);
-  const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
-  stops.push(() => server.stop(true));
-  const call = async (name: string, args: object) => {
-    const { result } = await (
-      await fetch(`http://localhost:${server.port}/mcp/alices-agent`, {
-        method: "POST",
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-      })
-    ).json();
-    return result.isError ? { no: result.content[0].text } : result.structuredContent;
-  };
-  expect(
-    await call("add_thing", { doc: "cells", kind: "a-cell", fields: { name: "guests", json: "3", shared: [] } }),
-  ).not.toHaveProperty("no");
-  await call("add_thing", {
-    doc: "cells",
-    kind: "a-cell",
-    fields: { name: "total", formula: "{~/guests} * 2", shared: [] },
-  });
-  expect(cells(s, 1).total).toBe(6);
-  expect(JSON.stringify(await call("read_doc", { doc: "cells" }))).toContain('"json":"6"');
-  expect(
-    await call("add_thing", {
-      doc: "credentials",
-      kind: "a-credential",
-      fields: { name: "k", host: "example.com", header: "X-Key", value: "test-not-a-real-key" },
-    }),
-  ).toEqual({ no: "a credential is given at your own page, never by an agent" });
-  expect((await call("list_docs", {})).docs).toContain("cells");
-});
-
 test("a credential changed while its check is out is checked again, not told the last one's answer", async () => {
   const held: { header: string; answer: (r: Response) => void }[] = [];
   const net: Net = {
@@ -1120,7 +1042,7 @@ test("a credential changed while its check is out is checked again, not told the
         held.push({ header: Object.keys(init.headers).find((h) => h.startsWith("X-"))!, answer }),
       ),
   };
-  const { s } = start(database(":memory:"), { net });
+  const { s } = start(storeAt(), { net });
   const url = "https://finnhub.io/api/v1/quote";
   const credential = (key: string | null, fields: object) =>
     write(s, 1, { doc: "credentials", kind: "a-credential", key, fields });
@@ -1148,7 +1070,7 @@ test("a credential changed while its check is out is checked again, not told the
 });
 
 test("a member keeps a credential at their page, a fetch of theirs takes it to its host unseen, and it is checked", async () => {
-  const db = database(":memory:");
+  const db = storeAt();
   const asked: { url: string; headers: Record<string, string> }[] = [];
   let status = 200;
   const net: Net = {
@@ -1269,7 +1191,7 @@ test("a member keeps a credential at their page, a fetch of theirs takes it to i
 });
 
 test("a credential's value is said nowhere again: not in undo, nor the trail; and no patch or agent moves it", async () => {
-  const db = database(":memory:");
+  const db = storeAt();
   const { s } = start(db, { secret: "the store's secret", undo: true, trail: true });
   db.run(`insert into catboat_link (token, member, label) values (encrypt('alices-agent'), 1, 'claude')`);
   const agent = `agent/${db.query<{ id: number }, []>(`select id from catboat_link where label = 'claude'`).get()!.id}`;
@@ -1400,7 +1322,7 @@ test("the cells below a path are read as an object of the reader's own, whatever
 });
 
 test("a member's cells are undone and redone as they were, and another's cell of the same name spends none of it", () => {
-  const { s } = start(database(":memory:"), { undo: true });
+  const { s } = start(storeAt(), { undo: true });
   const step = (who: number, which: "undo" | "redo") =>
     write(s, who, { doc: "undo", kind: "the-undo", fields: { step: which } });
   const fields = (who: number, key: string) =>
@@ -1448,7 +1370,7 @@ test("a member's cells are undone and redone as they were, and another's cell of
 });
 
 test("a doc source reads the doc as an agent of its member may, and again when a write changes it", async () => {
-  const db = database(":memory:");
+  const db = storeAt();
   const { s } = start(db);
   db.run(`insert or ignore into member (id, name, inviter) values (3, 'Cara', 2);
     insert or ignore into catboat_link (token, member) values (encrypt('caras-own'), 3)`);
@@ -1635,7 +1557,7 @@ test("a fenced store's compute stops as it next writes or fetches, idle or not: 
     lookup: () => Promise.resolve([{ address: "93.184.215.14" }]),
     fetch: () => new Promise(() => {}),
   };
-  const { s, db } = start(database(":memory:"), {
+  const { s, db } = start(storeAt(), {
     timers: { now: () => new Date(), after: () => () => undefined },
     net: never,
   });
@@ -1679,7 +1601,7 @@ test("a formula reading an answer never yet had carries its source's trouble, an
     lookup: async () => [{ address: "93.184.216.34", family: 4 }],
     fetch: () => new Promise((ok) => answers.push(ok)),
   };
-  const { s } = start(database(":memory:"), { timers, net });
+  const { s } = start(storeAt(), { timers, net });
   const troubleOf = (key: string) =>
     (s.read(1, "cells").find((c) => c.key === key)?.fields as { trouble?: string | null } | undefined)?.trouble ?? null;
   s.write(1, {

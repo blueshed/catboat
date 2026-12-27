@@ -339,7 +339,7 @@ function store(tag: string, more = "", owner = 1) {
 }
 
 pgTest("a move keeps each value as SQLite has it, says what it changed, and stops at what it can't keep", async () => {
-  const { sqliteToPostgres } = await import("../../../../src/app/postgres.ts");
+  const { sqliteToPostgres } = await import("../../../../src/app/postgres/postgres.ts");
   const sql = new SQL(POSTGRES_URL!);
   let n = 0;
   const schema = () => {
@@ -399,7 +399,7 @@ pgTest("a move keeps each value as SQLite has it, says what it changed, and stop
 pgTest(
   "a move says the app's code is left behind where no folder is said, and writes in none it isn't given",
   async () => {
-    const { sqliteToPostgres } = await import("../../../../src/app/postgres.ts");
+    const { sqliteToPostgres } = await import("../../../../src/app/postgres/postgres.ts");
     const sql = new SQL(POSTGRES_URL!);
     const live = (name: string) => `
     create table catboat_assembly_code (assembly integer, name, code);
@@ -426,7 +426,7 @@ pgTest(
 pgTest(
   "sqliteToPostgres handles all SQLite types, defaults, FKs, FTS5/warnings, non-empty target refusal, and CLI subprocess",
   async () => {
-    const { sqliteToPostgres } = await import("../../../../src/app/postgres.ts");
+    const { sqliteToPostgres } = await import("../../../../src/app/postgres/postgres.ts");
 
     const sql = new SQL(POSTGRES_URL!);
     try {
@@ -624,7 +624,7 @@ pgTest(
 );
 
 pgTest("the number of a member taken away before a move is given to nobody after it", async () => {
-  const { sqliteToPostgres, postgresApp } = await import("../../../../src/app/postgres.ts");
+  const { sqliteToPostgres, postgresApp } = await import("../../../../src/app/postgres/postgres.ts");
   const sql = new SQL(POSTGRES_URL!);
   const schema = `cb_mig_${process.pid}_${Date.now()}_gone`;
   createdSchemas.push(schema);

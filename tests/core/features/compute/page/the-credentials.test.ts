@@ -4,12 +4,10 @@
 // nothing here: each is refused before it would.
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
-import { app, database } from "catboat/app";
-
 import { browser, enter, leave, sockets, until } from "../../../../dom.ts";
+import { computing } from "../computing.ts";
 
-const db = database(":memory:");
-const { s } = app(db, "", { root: "alice", compute: true });
+const { s } = computing("", { root: "alice" });
 const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
 const KEY = "test-not-a-real-key";
 

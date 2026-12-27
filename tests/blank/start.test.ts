@@ -46,7 +46,7 @@ test("with no settings, its store is beside its own main.ts, and it says the fir
 test("a start that is refused leaves the store as it was: without its own LINK_KEY, a ROOT_TOKEN, or its sign-in", async () => {
   const file = `${dir}/before.sqlite`;
   using db = new Database(file);
-  db.run(await Bun.file(new URL("../core/before/store-0.3.16-sealed.sql", import.meta.url)).text());
+  db.run(await Bun.file(new URL("../before/store-0.3.16-sealed.sql", import.meta.url)).text());
   // as one from 0.4.3 whose people sign in with accounts is marked
   const marked = `create table catboat_auth (mode primary key, at integer not null) without rowid;
     insert into catboat_auth values ('accounts', 1)`;

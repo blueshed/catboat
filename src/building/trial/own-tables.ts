@@ -1,22 +1,5 @@
-// What catboat's own docs and tables hold that goes no further, said once for each: what the trail leaves out, what undo
-// passes over, and what a copy of the store hasn't. A doc or a table added to catboat is added here, and a test
-// (`tests/core/own.test.ts`) says so where it isn't.
-
-/** Each of catboat's own docs: the fields whose values are nobody else's (`hidden`), and whether a change of it is a step
- * that can be undone. */
-export const OWN_DOCS: Record<string, { hidden?: string[]; undone: boolean }> = {
-  assemblies: { undone: false },
-  // what a member's cell holds is theirs to share
-  cells: { hidden: ["json", "formula"], undone: true },
-  code: { undone: false },
-  // a value is said nowhere again; and undone, it would be kept again, in words, in what undoes it
-  credentials: { hidden: ["value"], undone: false },
-  members: { undone: false },
-  // a need set up is the cells it made, each taken away as any other
-  needs: { undone: false },
-  trail: { undone: false },
-  undo: { undone: false },
-};
+// What of catboat's own tables a copy of the store hasn't. A table added to catboat is added here, and a test
+// (`tests/core/app/own.test.ts`) says so where it isn't.
 
 /** Each of catboat's own tables, and whether its rows are in a copy of the store, which a draft's SQL may read: who did
  * what, how people sign in, and what is a server's own aren't. What a copy has of a link or a credential's value is its

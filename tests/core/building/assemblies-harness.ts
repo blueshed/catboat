@@ -7,6 +7,7 @@ import { assemblies } from "catboat/assemblies";
 import { computeSql, computeTables } from "catboat/compute";
 import { members } from "catboat/members";
 
+import type { Migrations } from "../../../src/store/store.ts";
 import { until } from "../../until.ts";
 
 export const assembly = (code: Record<string, string>, says?: string) => ({
@@ -61,6 +62,15 @@ export const settled = async (on: Database) => {
     "each assembly waiting, tried",
   );
 };
+
+/** An app of these migrations that grows by assemblies, started on `db`, again at each call. */
+export function growing(db: Database, once: Migrations) {
+  const a = assemblies(db, "");
+  const remake = members(db, a.sql, { root: "foo", migrations: { ...a.migrations, ...once } });
+  const s = catboat(db);
+  a.serve(s, remake);
+  return s;
+}
 
 /** A fresh in-memory assemblies store with root `foo`, with compute where asked, plus convenience readers. */
 export function makeAssemblyStore(sql = "", compute = false) {

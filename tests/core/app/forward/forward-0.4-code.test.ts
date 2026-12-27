@@ -6,12 +6,12 @@ import { folder } from "catboat/files";
 import { has } from "catboat/migrations";
 import { seals } from "catboat/seal";
 
-import { blank } from "../../../examples/blank/server.ts";
-import { cafe } from "../../../examples/cafe/server.ts";
-import { japan } from "../../../examples/japan/server.ts";
-import { lists } from "../../../examples/lists/server.ts";
-import { northwind } from "../../../examples/northwind/server.ts";
-import { browser, enter, leave, part, spread, until } from "../../dom.ts";
+import { blank } from "../../../../examples/blank/server.ts";
+import { cafe } from "../../../../examples/cafe/server.ts";
+import { japan } from "../../../../examples/japan/server.ts";
+import { lists } from "../../../../examples/lists/server.ts";
+import { northwind } from "../../../../examples/northwind/server.ts";
+import { browser, enter, leave, part, spread, until } from "../../../dom.ts";
 import { createForwardHarness, history, refused, SECRET, settled, sound } from "./forward-0.4-harness.ts";
 
 const { dir, restore, start } = await createForwardHarness("catboat-forward-0.4-code-");
@@ -573,14 +573,14 @@ test("retained 0.3.16 Notes JS/CSS carries forward live, and un-carriable pre-0.
     expect(home).not.toContain(`import { typed }`);
 
     // Open live page in happy-dom via blank()'s HTML and native ES module routes
-    const html = await Bun.file(new URL("../../../examples/blank/index.html", import.meta.url)).text();
+    const html = await Bun.file(new URL("../../../../examples/blank/index.html", import.meta.url)).text();
     browser.link = "foo";
     enter(`${base}/`);
     try {
       const { resetCode } = await import("catboat/code");
       resetCode();
       document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.lastIndexOf("<script"));
-      await import("../../../examples/blank/page.ts");
+      await import("../../../../examples/blank/page.ts");
       await until(() => document.querySelectorAll("a-note").length === 2, "two 0.3.16 notes rendered");
       const texts = () => [...document.querySelectorAll("a-note")].map((el) => part(el, "text").textContent);
       expect(texts()).toEqual(["Shopping", "Sam's note"]);

@@ -135,3 +135,42 @@ test("Blank's commands, short of an argument, say what they need", () => {
     expect(proc.stderr.toString()).toContain(expected);
   }
 });
+
+test("what a query inside a query makes is said to be JSON where another's JSON holds it", async () => {
+  // SQLite needn't carry what a value is out of a subquery: 3.54.0 (macOS's) does and 3.54.1 (Linux's) doesn't, so a
+  // list said without json(…) is a list on one and its text on the other
+  const bare: string[] = [];
+  for (const dir of ["src", "examples"])
+    for (const file of new Bun.Glob("**/*.sql").scanSync({
+      cwd: new URL(`../../${dir}`, import.meta.url).pathname,
+    }))
+      for (const [said] of (await Bun.file(new URL(`../../${dir}/${file}`, import.meta.url)).text()).matchAll(
+        /'\w+',\s*\(select json_\w+/g,
+      ))
+        bare.push(`${dir}/${file}: ${said}`);
+  expect(bare).toEqual([]);
+});
+
+test("catboat runs on Bun alone: no runtime dependency, and only Bun's types and happy-dom to develop it", async () => {
+  const pkg = await Bun.file(new URL("../../package.json", import.meta.url)).json();
+  expect(pkg.dependencies).toBeUndefined();
+  expect(Object.keys(pkg.devDependencies).sort()).toEqual(["@happy-dom/global-registrator", "@types/bun"]);
+});
+
+test("every `bun run` a README tells a visitor to try is a script", async () => {
+  const pkg = await Bun.file(new URL("../../package.json", import.meta.url)).json();
+  for (const page of ["README.md", "examples/README.md", "examples/lists/README.md"]) {
+    const text = await Bun.file(new URL(`../../${page}`, import.meta.url)).text();
+    const named = [...text.matchAll(/bun run ([\w:-]+)/g)].map((m) => m[1]!);
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.filter((n) => !(n in pkg.scripts))).toEqual([]);
+  }
+});
+
+test("no file of src/ or examples/ uses a Bun macro, which Bun refuses to run for an app that has catboat in node_modules", async () => {
+  const noMacros = new Bun.Transpiler({ loader: "ts", macro: false as never });
+  for (const file of new Glob("{src,examples}/**/*.{ts,js}").scanSync(ROOT)) {
+    const text = await Bun.file(`${ROOT}${file}`).text();
+    expect(() => noMacros.transformSync(text), `${file} uses a Bun macro`).not.toThrow();
+  }
+});

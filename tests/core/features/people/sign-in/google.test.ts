@@ -3,14 +3,12 @@ import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { createHash, createHmac } from "node:crypto";
 
 import { catboat } from "catboat";
-import { chosen, database } from "catboat/app";
-import { fileTables } from "catboat/files";
 import { google, type GoogleOptions } from "catboat/google";
 import { members } from "catboat/members";
 import { sessions } from "catboat/sign-in";
 import { sqliteDocStore } from "catboat/store";
 
-import sql from "../../../../../examples/lists/lists.migration.sql" with { type: "text" };
+import { LISTS, storeAt } from "../household.ts";
 
 const stops: (() => unknown)[] = [];
 afterEach(async () => {
@@ -75,9 +73,8 @@ function setup(
     return Response.json({ id_token: await signJwt(theirs.signWith, claims, theirs.header) });
   }
 
-  const db = database(":memory:");
-  fileTables(db);
-  members(db, "", { migrations: { lists: sql }, root: "first", secret: "a key" });
+  const db = storeAt();
+  members(db, "", { migrations: LISTS, root: "first", secret: "a key" });
   const signIn = google({ clientId: "client-1", clientSecret: "secret-1", fetch: standIn, ...options });
   const store = sqliteDocStore(db, { secret: "a key" });
   const s = catboat(store, "a key", sessions(store, signIn));
@@ -262,20 +259,4 @@ test("a sign-in Google doesn't answer as it should ends in words", async () => {
   expect([await t.signs(), await t.signs(), t.theirs.jwksCalls]).toEqual([302, 302, 1]);
   setSystemTime(Date.now() + 6 * 60_000);
   expect([await t.signs(), t.theirs.jwksCalls]).toEqual([302, 2]);
-});
-
-test("AUTH=catboat/google takes its settings, and stops the start on those it can't use", () => {
-  const settings = { GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "sec" };
-  for (const missing of [{}, { GOOGLE_CLIENT_ID: "id" }])
-    expect(() => chosen("catboat/google", missing)).toThrow(
-      "catboat/google requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET",
-    );
-  for (const [uri, why] of [
-    ["not-a-url", "GOOGLE_REDIRECT_URI must be an absolute http(s) URL ending in /auth/google/callback"],
-    ["https://app.example/wrong", "GOOGLE_REDIRECT_URI must use http(s) and path /auth/google/callback"],
-    ["ftp://app.example/auth/google/callback", "GOOGLE_REDIRECT_URI must use http(s) and path /auth/google/callback"],
-  ] as const)
-    expect(() => chosen("catboat/google", { ...settings, GOOGLE_REDIRECT_URI: uri })).toThrow(why);
-  const routes = chosen("catboat/google", settings)!.routes(() => new Response());
-  expect(Object.keys(routes)).toEqual(["/sign-in", "/auth/google/callback"]);
 });

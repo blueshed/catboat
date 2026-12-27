@@ -3,7 +3,7 @@
 // (`catboat/the-credentials`, `catboat/the-cells`, `catboat/the-needs`), with none yet; a credential given there is kept
 // by the server and told without its value, and one the app needs is asked for in Credentials. What each element does
 // is its own test's (`tests/core/features/compute/page/the-credentials.test.ts`, `tests/core/features/compute/page/the-cells.test.ts`,
-// `tests/core/features/compute/page/the-needs.test.ts`).
+// `tests/core/building/compute/the-needs.test.ts`).
 import { beforeAll, expect, test } from "bun:test";
 
 import { until } from "../dom.ts";

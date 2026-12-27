@@ -15,10 +15,14 @@ What each version of catboat changes, newest first; how a line is written is [CL
   writes to them and tells what changed (`src/runtime/loop.ts`). Who someone is it asks of an `Auth`, a dozen questions said in
   one type (`src/runtime/who/auth.ts`), and the one it has unless it is given another lets everyone through as one `who`.
   Sign-in links and a provider's sessions are two others, which `catboat()` chooses between, as it did.
-- `bun run layers core` runs the core's tests on a copy of the repository that holds nothing above it, and the gate runs it.
-  `tests/core/layout.test.ts` fails where a file asks something of a layer above its own, and where a folder of `src/` holds
-  more than six files or five folders. So the core's tests moved onto the core: their lists, links and members were
-  `examples/lists`' and `catboat/members`' before. None went. Those that try more than the core are with what they try.
+- `src/` is ten layers, each standing on those before it: the core, a store kept as a snapshot, people, files, history,
+  compute, the door, building, an app, and PostgreSQL (`tests/core/layers.ts`). `bun run layers` runs each layer's tests on
+  a copy of the repository that holds nothing above it, and the gate runs it. `tests/core/layout.test.ts` fails where a file
+  asks something of a layer above its own, and where a folder of `src/` holds more than six files or five folders.
+- The tests in `tests/core/` are with the layer they try, and start no more than it: the core's with lists of their own in place
+  of `examples/lists`, a feature's with that feature alone (`household.ts`, `holding`, `keeping`, `computing`, `growing`) in
+  place of `app()` or blank. `catboat.test.ts`, 43 tests of everything, is parted among them. No test went. The stores of
+  older versions are in `tests/before/`, and a certificate for tests in `tests/tls/`.
 - A write, and why one is refused, is in a file of its own (`src/store/write.ts`), apart from what a store is.
 - A test holds what an app can import: each name of each of `package.json`'s `exports`, and how it is declared, is kept in
   `tests/core/exports.txt`, and one that goes or is declared another way fails the gate. `bun run exports` writes the file
@@ -40,8 +44,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
   (`settle.ts`), a credential as it is given, and running the members' sources, which was one function of 256 lines
   (`run.ts`). `catboat/compute` gives the names it gave, and `tests/core/features/compute/compute-steps.test.ts` tries the parts alone.
 - A member's sources are a file for each kind, in `src/features/compute/sources/kinds/`, and `sources()`, a function of 327 lines, runs them (570).
-- What of catboat's own docs and tables goes no further is said once, in `src/own.ts`: the trail, undo and a copy of the
-  store each kept a list of their own (554). A test fails where `src/` makes a doc or a table that isn't said there.
+- What of catboat's own docs and tables goes no further is said once, in `src/features/history/own-docs.ts` and
+  `src/building/trial/own-tables.ts`: the trail, undo and a copy of the store each kept a list of their own (554). A test fails where `src/` makes a doc or a table that isn't said there.
 - What an assembly does, in words, is in a file of its own (`src/building/page/says.ts`), and so is the page Preview draws it in,
   with the policy that shuts it in (`src/building/page/preview-page.ts`). `an-assembly` draws the same row and the same Preview.
 - A cell's card is in files of its own: what a cell is and how it shows (`src/features/compute/page/card/cell-kinds.ts`, with tests of its own), its

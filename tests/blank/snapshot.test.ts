@@ -219,7 +219,7 @@ test("blankSnapshot supports default options and auto-generated writer link acro
 
 test("a Blank from 0.3.16 kept in a bucket starts, with compute or without", async () => {
   const old = new Database(":memory:");
-  old.run(await Bun.file(new URL("../core/before/store-0.3.16.sql", import.meta.url)).text());
+  old.run(await Bun.file(new URL("../before/store-0.3.16.sql", import.meta.url)).text());
   // its people come in by their links
   old.run(`delete from member_account`);
   for (const compute of [false, true]) {

@@ -5,12 +5,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { catboat, Unchanged } from "catboat";
-import { app, database } from "catboat/app";
-import { assemblies } from "catboat/assemblies";
 import { trail } from "catboat/trail";
 
 import { health } from "../../../../../src/store/sqlite/read/view-health.ts";
 import { until } from "../../../../until.ts";
+import { household, storeAt } from "../../people/household.ts";
+import { keeping } from "../keeping.ts";
+import { entries } from "./entries.ts";
 
 const APP_TABLES = `
 create table if not exists note (
@@ -45,27 +46,11 @@ when old.kind = 'a-note' begin
 end;
 `;
 
-type Entry = {
-  id: number;
-  at: string;
-  who: string;
-  by: number | null;
-  by_name: string | null;
-  via: string | null;
-  op: string;
-  doc: string;
-  kind: string;
-  key: string | number | null;
-  fields: string | null;
-};
-
-const entries = (db: Database) => db.query<Entry, []>(`select * from catboat_trail order by id`).all();
-
 test("records add, edit, remove across human, agent link, agent member and guest; snapshots survive removal", () => {
   const db = new Database(":memory:");
   db.run(APP_TABLES);
   const t = trail(db, APP_SQL);
-  const { s } = app(db, t.sql, { root: "foo" });
+  const { s } = household(t.sql, { db });
   t.serve(s);
 
   // invite Alice (human), Bot (agent member), and make an agent link for Root
@@ -142,7 +127,7 @@ test("an add whose thing is hidden from the writer, or makes two things of that 
     end;
   `;
   const t = trail(db, sql);
-  const { s } = app(db, t.sql, { root: "foo" });
+  const { s } = household(t.sql, { db });
   t.serve(s);
 
   // visible single add -> keeps its key
@@ -181,55 +166,6 @@ test("works without members (bare catboat with its own link view)", () => {
   db.close();
 });
 
-test("atomic with assemblies approval and rollback; summarizes assembly code blobs", async () => {
-  const db = new Database(":memory:");
-  const a = assemblies(db, `create view approvers (member) as select 1;`);
-  const t = trail(db, a.sql);
-  const { s, remake } = app(db, t.sql, { root: "foo" });
-  a.serve(s, remake);
-  t.serve(s);
-
-  // write an assembly with a large code object
-  s.write(1, {
-    doc: "assemblies",
-    kind: "an-assembly",
-    fields: {
-      says: "Add jots",
-      code: {
-        "jots.migration.sql": `create table if not exists jot (id integer primary key, body);`,
-        "a-jot.js": `export const x = 1;`,
-      },
-    },
-  });
-  const written = entries(db).at(-1)!;
-  expect(JSON.parse(written.fields!)).toEqual({ says: "Add jots", code: ["jots.migration.sql", "a-jot.js"] });
-
-  // mark it tested and approve it: approval is logged inside made()'s transaction
-  const id = db.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
-  db.run(`update catboat_assembly set tested = 'It runs.', fails = 0 where id = ?`, [id]);
-  s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approve: { draft: 1, version: 0 } } });
-  expect(entries(db).at(-1)!.fields).toBe('{"approve":{"draft":1,"version":0}}');
-
-  // an approval whose migration fails rolls back both the approval and the trail entry
-  s.write(1, {
-    doc: "assemblies",
-    kind: "an-assembly",
-    fields: {
-      says: "Bad migration",
-      code: { "bad.migration.sql": `insert into nonexistent_table values (1);` },
-    },
-  });
-  const badId = db.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
-  db.run(`update catboat_assembly set tested = 'It runs.', fails = 0 where id = ?`, [badId]);
-  const countBefore = entries(db).length;
-  expect(() =>
-    s.write(1, { doc: "assemblies", kind: "an-assembly", key: badId, fields: { approve: { draft: 1, version: 1 } } }),
-  ).toThrow("bad.migration.sql: no such table: nonexistent_table");
-  expect(entries(db).length).toBe(countBefore);
-  await Bun.sleep(5);
-  db.close();
-});
-
 test("maxFields truncation, custom redact, limit, custom auditors, and retention sweep", () => {
   expect(() => trail(new Database(":memory:"), "", { limit: 0 })).toThrow("trail limit is a whole number above zero");
 
@@ -251,7 +187,7 @@ test("maxFields truncation, custom redact, limit, custom auditors, and retention
       },
     },
   );
-  const { s } = app(db, t.sql, { root: "foo" });
+  const { s } = household(t.sql, { db });
   t.serve(s);
 
   // second human member is now an auditor too
@@ -282,24 +218,8 @@ test("maxFields truncation, custom redact, limit, custom auditors, and retention
   // one is past 30 days: the next start takes it, and of the rest keeps the last 3
   db.run(`update catboat_trail set at = '2020-01-01T00:00:00Z' where id = ?`, [all[3]!.id]);
   s.write(1, { doc: "notes", kind: "a-note", fields: { text: "fresh" } });
-  t.serve(app(db, t.sql, { root: "foo" }).s);
+  t.serve(household(t.sql, { db }).s);
   expect(entries(db).map((e) => e.fields)).toEqual([all[1]!.fields, null, '{"text":"fresh"}']);
-  db.close();
-});
-
-test("a cell written by a patch, as undo writes one, is kept by how many changes it was, never what it holds", async () => {
-  const db = database(":memory:");
-  const { s } = app(db, "", { root: "foo", compute: true, trail: true, undo: true });
-  s.write(1, { doc: "cells", kind: "a-cell", fields: { name: "pin", json: "4321", shared: [] } });
-  s.write(1, { doc: "cells", kind: "a-cell", key: "pin", fields: { json: "8765" } });
-  s.write(1, { doc: "undo", kind: "the-undo", fields: { step: "undo" } });
-  expect(s.read(1, "cells").find((t) => t.key === "pin")!.fields!.json).toBe("4321");
-  expect(entries(db).map((e) => [e.op, JSON.parse(e.fields!)])).toEqual([
-    ["add", { name: "pin", shared: [] }],
-    ["edit", {}],
-    ["edit", { ops: expect.any(Number) }],
-  ]);
-  await s.drain();
   db.close();
 });
 
@@ -311,10 +231,10 @@ test("a sweep that finds the store locked says so, and is tried again in an hour
     return { unref: () => {} };
   }) as never);
   const logged = spyOn(console, "error").mockImplementation(() => {});
-  const db = database(`${dir}/trail.sqlite`);
+  const db = storeAt(`${dir}/trail.sqlite`);
   db.run("pragma busy_timeout = 0");
   try {
-    const { s } = app(db, "", { root: "foo", trail: { keep: { rows: 1 } } });
+    const { s } = keeping("", { db, trail: { keep: { rows: 1 } } });
     for (const name of ["Sam", "Ann"]) s.write(1, { doc: "members", kind: "a-member", fields: { name } });
     const rows = () => db.query<{ n: number }, []>("select count(*) n from catboat_trail").get()!.n;
     const other = new Database(`${dir}/trail.sqlite`);

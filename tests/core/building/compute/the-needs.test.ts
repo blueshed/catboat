@@ -5,15 +5,16 @@
 // credential rather than setting it up. Nothing here fetches: the one fetch source is only ever read from another's.
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
-import { app, database } from "catboat/app";
 import { assemblies } from "catboat/assemblies";
 
-import { browser, enter, leave, until } from "../../../../dom.ts";
-import { approve, assembly, edit, settled } from "../../../building/assemblies-harness.ts";
+import { browser, enter, leave, until } from "../../../dom.ts";
+import { computing } from "../../features/compute/computing.ts";
+import { storeAt } from "../../features/people/household.ts";
+import { approve, assembly, edit, settled } from "../assemblies-harness.ts";
 
-const db = database(":memory:");
+const db = storeAt();
 const a = assemblies(db, "");
-const { s, remake } = app(db, a.sql, { root: "alice", compute: true });
+const { s, remake } = computing(a.sql, { db, root: "alice" });
 const routes = a.serve(s, remake);
 const server = Bun.serve({ port: 0, routes: { ...routes, ...s.routes }, websocket: s.websocket });
 

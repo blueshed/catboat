@@ -1,325 +1,19 @@
 // `catboat/undo` & `catboat/the-undo`: each member's steps, taken back and put again by patches that say what they expect.
 import { Database } from "bun:sqlite";
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
 
 import { No, Unchanged } from "catboat";
-import { app, snapshotApp } from "catboat/app";
-import type { CatboatDoc } from "catboat/doc";
-import { folder } from "catboat/files";
-import { ConflictError, type ObjectMeta, type ObjectStore } from "catboat/snapshot";
 import { attachUndo, undo } from "catboat/undo";
 
-import { write as writeLists } from "../../../../../examples/assemblies/lists.ts";
-import { blank } from "../../../../../examples/blank/server.ts";
-import { health } from "../../../../../src/store/sqlite/read/view-health.ts";
-import { browser, drawn, enter, leave, part, sockets, until } from "../../../../dom.ts";
-
-const UNDO = { doc: "undo", kind: "the-undo", fields: { step: "undo" } };
-const REDO = { doc: "undo", kind: "the-undo", fields: { step: "redo" } };
-
-const PRIORITY_TABLES = `
-create table list (id integer primary key, name text not null);
-create table share (list integer not null references list, member integer not null references member, primary key (list, member));
-create table item (
-  id integer primary key,
-  list integer not null references list,
-  text text not null constraint "an item needs words" check (trim(text) <> ''),
-  done integer not null default 0 check (done in (0, 1)),
-  priority text not null default 'Normal' constraint "priority is High, Normal or Low" check (priority in ('High', 'Normal', 'Low'))
-);`;
-
-const PRIORITY_SQL = `
-create view sees (who, list) as
-  select a.member, l.id from asks a join list l on l.id = 1
-  union
-  select member, list from share;
-
-create view doc_list (who, doc, kind, key, fields, sort) as
-  select a.who, 'list/' || i.list, 'an-item', i.id,
-    json_object('text', i.text, 'done', i.done, 'priority', i.priority),
-    case i.priority when 'High' then 1 when 'Normal' then 2 else 3 end * 100000 + i.id
-  from asks a join sees s on s.who = a.member join item i on i.list = s.list;
-
-create trigger add_item instead of insert on doc_list when new.kind = 'an-item' begin
-  insert into item (list, text, done, priority)
-  select cast(substr(new.doc, instr(new.doc, '/') + 1) as integer),
-    trim(new.fields ->> 'text'),
-    coalesce(new.fields ->> 'done', 0),
-    coalesce(new.fields ->> 'priority', 'Normal')
-  where exists (select 1 from sees where who = (select member from asks where who = new.who)
-    and list = cast(substr(new.doc, instr(new.doc, '/') + 1) as integer));
-end;
-
-create trigger edit_item instead of update on doc_list when new.kind = 'an-item' begin
-  update item set
-    text = case when json_type(new.fields, '$.text') is null then text else trim(new.fields ->> 'text') end,
-    done = case when json_type(new.fields, '$.done') is null then done else new.fields ->> 'done' end,
-    priority = case when json_type(new.fields, '$.priority') is null then priority else new.fields ->> 'priority' end
-  where id = old.key and (
-    text is not case when json_type(new.fields, '$.text') is null then text else trim(new.fields ->> 'text') end
-    or done is not case when json_type(new.fields, '$.done') is null then done else new.fields ->> 'done' end
-    or priority is not case when json_type(new.fields, '$.priority') is null then priority else new.fields ->> 'priority' end
-  );
-end;
-
-create trigger drop_item instead of delete on doc_list when old.kind = 'an-item' begin
-  delete from item where id = old.key;
-end;`;
-
-type WsMsg = {
-  doc?: string;
-  kind?: string;
-  key?: number | string;
-  fields?: Record<string, unknown> | null;
-  after?: unknown;
-  rev?: string;
-  things?: unknown[];
-  done?: number;
-  no?: string;
-};
-
-function memoryObjectStore(): ObjectStore {
-  const data = new Map<string, { bytes: Uint8Array; generation: string; opId?: string }>();
-  let gen = 0;
-  return {
-    head(key) {
-      const cur = data.get(key);
-      return Promise.resolve(cur ? { generation: cur.generation, opId: cur.opId } : null);
-    },
-    get(key) {
-      const cur = data.get(key);
-      return Promise.resolve(
-        cur ? { generation: cur.generation, opId: cur.opId, bytes: new Uint8Array(cur.bytes) } : null,
-      );
-    },
-    put(key, bytes, opts): Promise<ObjectMeta> {
-      const cur = data.get(key);
-      if (opts.ifGenerationMatch !== (cur?.generation ?? "0")) return Promise.reject(new ConflictError());
-      const next = { bytes: new Uint8Array(bytes), generation: String(++gen), opId: opts.opId };
-      data.set(key, next);
-      return Promise.resolve({ generation: next.generation, opId: next.opId });
-    },
-    delete(key, ifGenerationMatch) {
-      const cur = data.get(key);
-      if (!cur) return Promise.resolve();
-      if (cur.generation !== ifGenerationMatch) return Promise.reject(new ConflictError());
-      data.delete(key);
-      return Promise.resolve();
-    },
-  };
-}
-
-const openWs = (url: string, cookie: string) =>
-  new Promise<{ ws: WebSocket; msgs: WsMsg[]; next: (count?: number) => Promise<WsMsg[]> }>((resolve, reject) => {
-    const msgs: WsMsg[] = [];
-    const waiters: (() => void)[] = [];
-    // @ts-expect-error Bun's WebSocket takes headers
-    const ws = new WebSocket(url, { headers: { cookie } });
-    ws.onmessage = (e) => {
-      msgs.push(JSON.parse(String(e.data)) as WsMsg);
-      while (waiters.length) waiters.shift()!();
-    };
-    ws.onerror = () => reject(new Error("ws error"));
-    ws.onopen = () =>
-      resolve({
-        ws,
-        msgs,
-        async next(count = 1) {
-          const out: WsMsg[] = [];
-          while (out.length < count) {
-            while (!msgs.length) await new Promise<void>((r) => waiters.push(r));
-            out.push(msgs.shift()!);
-          }
-          return out;
-        },
-      });
-  });
-
-const dirs: string[] = [];
-const tempDir = (name: string) => {
-  const d = mkdtempSync(`${tmpdir()}/${name}-`);
-  dirs.push(d);
-  return d;
-};
-afterAll(() => {
-  for (const d of dirs) rmSync(d, { recursive: true, force: true });
-});
-
-test("CB-03 Acceptance Test 08: Ann undoes and redoes Tea while Bo raises Milk through MCP (targeted WS deltas)", async () => {
-  const db = new Database(":memory:");
-  db.run(PRIORITY_TABLES);
-  const { s } = app(db, PRIORITY_SQL, { root: "ann-tok", undo: true, mcp: "Priority lists." });
-  const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
-  const at = `http://localhost:${server.port}`;
-  const wsAt = `ws://localhost:${server.port}/live`;
-
-  try {
-    // Seed members (Ann = 1, Bo = 2) + Bo's agent link, and Shopping (Coffee, Milk, Bread, Tea) + Holiday (Tickets)
-    s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bo" } });
-    const bo = db.query<{ id: number }, []>(`select id from member where name = 'Bo'`).get()!.id;
-    const boLink = db
-      .query<{ token: string }, [number]>(`select token from catboat_link where member = ? and label is null`)
-      .get(bo)!.token;
-    s.write(bo, { doc: "members", kind: "a-link", fields: { name: "BoMCP" } });
-    const boAgentPath = s.read(bo, "members").find((t) => t.kind === "a-link")!.fields!.path as string;
-
-    db.run(`insert into list (id, name) values (1, 'Shopping'), (2, 'Holiday')`);
-    db.run(`insert into share (list, member) values (1, 1), (1, ?), (2, 1)`, [bo]);
-    db.run(
-      `insert into item (id, list, text, done, priority) values
-        (1, 1, 'Coffee', 0, 'Normal'),
-        (2, 1, 'Milk', 0, 'Normal'),
-        (3, 1, 'Bread', 0, 'Normal'),
-        (4, 1, 'Tea', 0, 'Normal'),
-        (5, 2, 'Tickets', 0, 'Normal')`,
-    );
-
-    // Ann and Bo open live Shopping pages and Ann opens her undo doc
-    const ann = await openWs(wsAt, "link=ann-tok");
-    const boWs = await openWs(wsAt, `link=${boLink}`);
-    ann.ws.send(JSON.stringify({ open: "list/1" }));
-    boWs.ws.send(JSON.stringify({ open: "list/1" }));
-    await ann.next(1);
-    await boWs.next(1);
-    expect(s.list(1)).not.toContain("undo");
-
-    // Ann raises Tea to High (key 4)
-    ann.ws.send(JSON.stringify({ doc: "list/1", kind: "an-item", key: 4, fields: { priority: "High" }, mark: 1 }));
-    const annAfterTea = await ann.next(2);
-    expect(annAfterTea.some((m) => m.done === 1)).toBe(true);
-    const annTeaDelta = annAfterTea.find((m) => m.doc === "list/1")!;
-    expect(annTeaDelta).toMatchObject({
-      doc: "list/1",
-      kind: "an-item",
-      key: 4,
-      fields: { priority: "High" },
-      some: 1,
-      after: null,
-    });
-    await boWs.next(1);
-    expect(s.list(1)).toContain("undo");
-    expect(s.list(bo)).not.toContain("undo");
-
-    // Bo raises Milk (key 2) to High through MCP
-    const mcpRes = await fetch(`${at}${boAgentPath}`, {
-      method: "POST",
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "edit_thing",
-          arguments: { doc: "list/1", kind: "an-item", key: 2, fields: { priority: "High" } },
-        },
-      }),
-    });
-    expect(((await mcpRes.json()) as { result: { isError?: boolean } }).result.isError).toBeUndefined();
-    const [annMilk] = await ann.next(1);
-    const [boMilk] = await boWs.next(1);
-    expect(annMilk).toMatchObject({
-      doc: "list/1",
-      kind: "an-item",
-      key: 2,
-      fields: { priority: "High" },
-      some: 1,
-      after: null,
-    });
-    expect(boMilk).toMatchObject({
-      doc: "list/1",
-      kind: "an-item",
-      key: 2,
-      fields: { priority: "High" },
-      some: 1,
-      after: null,
-    });
-
-    // Ann undoes her last edit (Tea High -> Normal): ONLY 1 targeted delta on list/1 for each page
-    ann.ws.send(JSON.stringify({ doc: "undo", kind: "the-undo", fields: { step: "undo" }, mark: 2 }));
-    const annUndoMsgs = await ann.next(2);
-    const boUndoMsgs = await boWs.next(1);
-    expect(annUndoMsgs.some((m) => m.done === 2)).toBe(true);
-    const annTeaBack = annUndoMsgs.filter((m) => m.doc === "list/1");
-    expect(annTeaBack).toHaveLength(1);
-    expect(annTeaBack[0]).toMatchObject({
-      kind: "an-item",
-      key: 4,
-      fields: { priority: "Normal" },
-      some: 1,
-      after: ["an-item", 3],
-    });
-    expect(boUndoMsgs[0]).toMatchObject({
-      doc: "list/1",
-      kind: "an-item",
-      key: 4,
-      fields: { priority: "Normal" },
-      some: 1,
-      after: ["an-item", 3],
-    });
-    expect(s.read(1, "list/1").map((t) => t.fields!.text)).toEqual(["Milk", "Coffee", "Bread", "Tea"]);
-
-    // Ann redoes her edit (Tea Normal -> High, placed AFTER Milk because Milk's key is 2 < 4)
-    ann.ws.send(JSON.stringify({ doc: "undo", kind: "the-undo", fields: { step: "redo" }, mark: 3 }));
-    const annRedoMsgs = await ann.next(2);
-    const boRedoMsgs = await boWs.next(1);
-    expect(annRedoMsgs.some((m) => m.done === 3)).toBe(true);
-    const annTeaAgain = annRedoMsgs.filter((m) => m.doc === "list/1");
-    expect(annTeaAgain).toHaveLength(1);
-    expect(annTeaAgain[0]).toMatchObject({
-      kind: "an-item",
-      key: 4,
-      fields: { priority: "High" },
-      some: 1,
-      after: ["an-item", 2],
-    });
-    expect(boRedoMsgs[0]).toMatchObject({
-      doc: "list/1",
-      kind: "an-item",
-      key: 4,
-      fields: { priority: "High" },
-      some: 1,
-      after: ["an-item", 2],
-    });
-    expect(s.read(1, "list/1").map((t) => t.fields!.text)).toEqual(["Milk", "Tea", "Coffee", "Bread"]);
-    expect(s.read(bo, "list/1").map((t) => t.fields!.text)).toEqual(["Milk", "Tea", "Coffee", "Bread"]);
-
-    // Non-conflicting concurrent edit on SAME item: Bo ticks Tea done=1; Ann undoes priority High->Normal
-    s.write(bo, { doc: "list/1", kind: "an-item", key: 4, fields: { done: 1 } });
-    s.write(1, { doc: "undo", kind: "the-undo", key: 1, fields: { step: "undo" } });
-    expect(s.read(1, "list/1").find((t) => t.key === 4)?.fields).toEqual({ text: "Tea", done: 1, priority: "Normal" });
-
-    // Conflicting concurrent edit on SAME field: Bo sets Tea priority Low; Ann's redo refuses and is spent
-    s.write(bo, { doc: "list/1", kind: "an-item", key: 4, fields: { priority: "Low" } });
-    expect(() => s.write(1, { doc: "undo", kind: "the-undo", fields: { step: "redo" } })).toThrow(
-      "that can't be redone any more",
-    );
-    expect(s.read(1, "list/1").find((t) => t.key === 4)?.fields?.priority).toBe("Low");
-    expect(s.read(1, "undo")).toEqual([]);
-
-    // doc_undo query plan seeks index catboat_undo_who without full table scan
-    expect(health(db, new Set(["doc_undo"]))).toContain("doc_undo: one part, no sort.");
-    // and each table is sought: what is asked of one member is no slower for how many there are
-    const plan = db
-      .query<{ detail: string }, []>(`explain query plan select * from doc_undo where who in (1, '1') and doc = 'undo'`)
-      .all()
-      .map((r) => r.detail);
-    expect(plan.filter((d) => /^SCAN (?!a$|json_each |CONSTANT ROW)|AUTOMATIC|MATERIALIZE/.test(d))).toEqual([]);
-    expect(plan.filter((d) => /^SEARCH catboat_undo /.test(d))[0]).toContain("catboat_undo_who (who=? AND undone=?)");
-
-    ann.ws.close();
-    boWs.ws.close();
-  } finally {
-    await server.stop(true);
-    db.close();
-  }
-});
+import { household } from "../../people/household.ts";
+import { keeping } from "../keeping.ts";
+import { PRIORITY_SQL, PRIORITY_TABLES, REDO, UNDO } from "./priorities.ts";
 
 test("add -> edit -> remove -> undo x3 -> redo x3 with key reassignment, done restoration, and redo tail clearing", () => {
   const db = new Database(":memory:");
   db.run(PRIORITY_TABLES);
   db.run(`insert into list (id, name) values (1, 'Shop')`);
-  const { s } = app(db, PRIORITY_SQL, { root: "foo", undo: { max: 3 } });
+  const { s } = keeping(PRIORITY_SQL, { db, root: "foo", undo: { max: 3 } });
 
   // Add, edit (sets done=1), remove
   s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "Eggs" } });
@@ -420,7 +114,7 @@ test("an edit by patch is undone by the fields it names, a move's from among the
   const db = new Database(":memory:");
   db.run(PRIORITY_TABLES);
   db.run(`insert into list (id, name) values (1, 'Shop')`);
-  const { s } = app(db, PRIORITY_SQL, { root: "foo", undo: true });
+  const { s } = keeping(PRIORITY_SQL, { db, root: "foo", undo: true });
   s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "Eggs", priority: "High" } });
   const key = s.read(1, "list/1")[0]!.key as number;
   const fields = () => s.read(1, "list/1")[0]!.fields;
@@ -440,9 +134,7 @@ test("an edit by patch is undone by the fields it names, a move's from among the
 });
 
 test("validation, skipped docs, irreversible writes, savepoint fallback, and edge branches", async () => {
-  expect(() => app(new Database(":memory:"), "", { undo: { max: 0 } })).toThrow(
-    "undo max is a whole number above zero",
-  );
+  expect(() => keeping("", { undo: { max: 0 } })).toThrow("undo max is a whole number above zero");
 
   const db = new Database(":memory:");
   db.run(`
@@ -488,7 +180,7 @@ test("validation, skipped docs, irreversible writes, savepoint fallback, and edg
     end;
   `;
   const u = undo(db, sqlFn);
-  const { s } = app(db, u.sql, { root: "foo" });
+  const { s } = household(u.sql, { db });
   u.serve(s);
 
   expect(() => attachUndo(s, { max: -1 })).toThrow("undo max is a whole number above zero");
@@ -581,244 +273,6 @@ test("validation, skipped docs, irreversible writes, savepoint fallback, and edg
   db.close();
 });
 
-test("snapshotApp({ undo: true, trail: true }) persists undo ledger and rolls back conflicts without upload", async () => {
-  const objects = memoryObjectStore();
-  const started = await snapshotApp(objects, PRIORITY_SQL, {
-    root: "foo",
-    undo: true,
-    trail: true,
-    signals: false,
-    prepare: (db) => {
-      db.run(PRIORITY_TABLES);
-      db.run(`insert into list (id, name) values (1, 'Shop')`);
-    },
-  });
-  try {
-    await started.s.writeAsync(1, { doc: "list/1", kind: "an-item", fields: { text: "Tea" } });
-    const id = started.s.read(1, "list/1")[0]!.key as number;
-    await started.s.writeAsync(1, { doc: "list/1", kind: "an-item", key: id, fields: { priority: "High" } });
-    expect(started.s.read(1, "undo")[0]?.fields).toEqual({
-      undo: 2,
-      redo: 0,
-      last: "list/1",
-      next: null,
-      lastBy: null,
-      nextBy: null,
-      lastId: expect.any(Number),
-      nextId: null,
-    });
-    await started.s.writeAsync(1, UNDO);
-    expect(started.s.read(1, "list/1")[0]?.fields?.priority).toBe("Normal");
-    await started.s.writeAsync(1, REDO);
-    expect(started.s.read(1, "list/1")[0]?.fields?.priority).toBe("High");
-    // Conflict rolls back the target, deletes the spent undo step, and skips writing a trail row
-    const trailBefore = started.s.db.query<{ n: number }, []>(`select count(*) n from catboat_trail`).get()!.n;
-    started.s.db.run(`update item set priority = 'Low' where id = ?`, [id]);
-    await expect(started.s.writeAsync(1, UNDO)).rejects.toThrow("that can't be undone any more");
-    expect(started.s.db.query<{ n: number }, []>(`select count(*) n from catboat_trail`).get()!.n).toBe(trailBefore);
-    await until(() => started.s.read(1, "undo")[0]?.fields?.undo === 1, "the step is dropped");
-    expect(started.s.read(1, "undo")[0]?.fields).toEqual({
-      undo: 1,
-      redo: 0,
-      last: "list/1",
-      next: null,
-      lastBy: null,
-      nextBy: null,
-      lastId: expect.any(Number),
-      nextId: null,
-    });
-  } finally {
-    await started.stop();
-  }
-
-  // Reopen snapshot and verify spent step stayed deleted
-  const reopened = await snapshotApp(objects, PRIORITY_SQL, { root: "foo", undo: true, trail: true, signals: false });
-  try {
-    expect(reopened.s.read(1, "undo")[0]?.fields).toEqual({
-      undo: 1,
-      redo: 0,
-      last: "list/1",
-      next: null,
-      lastBy: null,
-      nextBy: null,
-      lastId: expect.any(Number),
-      nextId: null,
-    });
-  } finally {
-    await reopened.stop();
-  }
-});
-
-test("Blank Preview clears live undo history and runs independent undo/redo inside the copy", async () => {
-  const dir = tempDir("catboat-blank-undo");
-  const { db, server, s, writer } = blank(`${dir}.sqlite`, { port: 0, root: "foo", store: folder(dir) });
-  const door = `http://localhost:${server.port}${writer}`;
-  enter(`http://localhost:${server.port}/`);
-  try {
-    const html = await Bun.file(new URL("../../../../../examples/blank/index.html", import.meta.url)).text();
-    document.body.innerHTML = html.slice(html.indexOf("<body>") + 6, html.lastIndexOf("<script"));
-    browser.link = "foo";
-    // the Undo and Redo this tests are the library's own, defined here first: the page's, loaded from the server,
-    // find them so, as they find an app's
-    await import("catboat/doc");
-    await import("catboat/the-undo");
-    await import("../../../../../examples/blank/page.ts");
-    await until(() => sockets.at(-1)?.readyState === WebSocket.OPEN, "socket open");
-
-    await writeLists(door);
-    await until(
-      () => db.query<{ tested: string | null }, []>(`select tested from catboat_assembly where id = 1`).get()?.tested,
-      "assembly tested",
-    );
-    const asmId = db.query<{ id: number }, []>(`select id from catboat_assembly where id = 1`).get()!.id;
-    s.write(1, { doc: "assemblies", kind: "an-assembly", key: asmId, fields: { approve: { draft: 1, version: 0 } } });
-    // Create a live list (un-reversible: a-list has no delete trigger) and item so live catboat_undo has 1 row
-    s.write(1, { doc: "lists", kind: "a-list", fields: { name: "Live" } });
-    s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "Milk" } });
-    const liveUndoCount = db.query<{ n: number }, []>(`select count(*) n from catboat_undo`).get()!.n;
-    expect(liveUndoCount).toBe(1);
-    const liveItems = () => s.read(1, "list/1").filter((t) => t.kind === "an-item");
-
-    // Propose a second trivial assembly to preview
-    s.write(1, {
-      doc: "assemblies",
-      kind: "an-assembly",
-      fields: { says: "Note", code: { "note.css": "body { --note: 1; }" } },
-    });
-    await until(
-      () => db.query<{ tested: string | null }, []>(`select tested from catboat_assembly where id = 2`).get()?.tested,
-      "assembly 2 tested",
-    );
-    const tried: Record<string, unknown>[] = [];
-    const hear = (e: Event) => tried.push((e as CustomEvent<Record<string, unknown>>).detail);
-    addEventListener("try", hear);
-    const asmDoc = document.querySelector<CatboatDoc>("#assemblies")!;
-    expect(await asmDoc.say({ try: 2, open: "undo" })).toBe(true);
-    await until(() => tried.some((m) => m.doc === "undo" && m.opened === 1), "preview undo opened");
-    expect(tried.filter((m) => m.doc === "undo" && m.kind === "the-undo")).toEqual([]);
-
-    // Add, undo, and redo an item inside preview; live catboat_undo and live list/1 stay untouched
-    await asmDoc.say({ try: 2, doc: "list/1", kind: "an-item", fields: { text: "Trial" }, mark: 11 });
-    await until(() => tried.some((m) => m.done === 11), "trial item added");
-    await asmDoc.say({ try: 2, doc: "undo", kind: "the-undo", fields: { step: "undo" }, mark: 12 });
-    await until(() => tried.some((m) => m.done === 12), "trial undo done");
-    await asmDoc.say({ try: 2, doc: "undo", kind: "the-undo", fields: { step: "redo" }, mark: 13 });
-    await until(() => tried.some((m) => m.done === 13), "trial redo done");
-    expect(db.query<{ n: number }, []>(`select count(*) n from catboat_undo`).get()!.n).toBe(liveUndoCount);
-    expect(liveItems().map((t) => t.fields!.text)).toEqual(["Milk"]);
-    removeEventListener("try", hear);
-
-    // Exercise <the-undo> & <catboat-doc>.undo()/redo() in the live DOM
-    const undoDoc = document.querySelector<CatboatDoc>("#undo")!;
-    await until(() => undoDoc.querySelector("the-undo"), "the-undo rendered");
-    const el = undoDoc.querySelector<HTMLElement>("the-undo")!;
-    await drawn();
-    const undoBtn = part<HTMLButtonElement>(el, "undo");
-    const redoBtn = part<HTMLButtonElement>(el, "redo");
-    expect([el.hidden, undoBtn.disabled, redoBtn.disabled]).toEqual([false, false, true]);
-
-    // Editable target, altKey, defaultPrevented, Meta+Y, and disabled Redo are ignored
-    const input = document.body.appendChild(document.createElement("input"));
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, composed: true }));
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, altKey: true }));
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true }));
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "y", metaKey: true }));
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "y", ctrlKey: true })); // redo disabled
-    const prevented = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, cancelable: true });
-    prevented.preventDefault();
-    window.dispatchEvent(prevented);
-    await Bun.sleep(20);
-    expect(liveItems().map((t) => t.fields!.text)).toEqual(["Milk"]);
-    input.remove();
-
-    // Ctrl+Z triggers undo
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, cancelable: true }));
-    await until(() => liveItems().length === 0, "undone by Ctrl+Z");
-    await until(() => !redoBtn.disabled, "redo enabled");
-
-    // Ctrl+Shift+Z triggers redo
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Z", ctrlKey: true, shiftKey: true, cancelable: true }));
-    await until(() => liveItems().length === 1, "redone by Ctrl+Shift+Z");
-    await until(() => !undoBtn.disabled, "undo enabled");
-
-    // Click undo & redo buttons and direct doc.undo() / doc.redo()
-    undoBtn.click();
-    await until(() => liveItems().length === 0, "undone by button");
-    await until(() => !redoBtn.disabled, "redo enabled");
-    redoBtn.click();
-    await until(() => liveItems().length === 1, "redone by button");
-    expect(await undoDoc.undo()).toBe("");
-    expect(liveItems().length).toBe(0);
-    await until(() => !redoBtn.disabled, "redo enabled for Ctrl+Y");
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "y", ctrlKey: true, cancelable: true }));
-    await until(() => liveItems().length === 1, "redone by Ctrl+Y");
-    expect(await undoDoc.undo()).toBe("");
-    expect(liveItems().length).toBe(0);
-    expect(await undoDoc.redo()).toBe("");
-    expect(liveItems().length).toBe(1);
-    await until(() => !undoBtn.disabled, "undo enabled for checkbox");
-
-    // Checkbox and <select> are non-text controls so Ctrl+Z still triggers undo; text <input> blocks it.
-    const checkbox = document.body.appendChild(document.createElement("input"));
-    checkbox.type = "checkbox";
-    checkbox.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, composed: true, cancelable: true }),
-    );
-    await until(() => liveItems().length === 0, "undone from checkbox");
-    checkbox.remove();
-    await until(() => !redoBtn.disabled, "redo enabled");
-    const select = document.body.appendChild(document.createElement("select"));
-    select.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "Z",
-        ctrlKey: true,
-        shiftKey: true,
-        bubbles: true,
-        composed: true,
-        cancelable: true,
-      }),
-    );
-    await until(() => liveItems().length === 1, "redone from select");
-    select.remove();
-    await until(() => !undoBtn.disabled, "undo enabled");
-
-    // Shortcuts stay silent while doc is inert or a modal dialog is open (simulate :modal since happy-dom returns false).
-    undoDoc.inert = true;
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, cancelable: true }));
-    undoDoc.inert = false;
-    const dlg = document.body.appendChild(document.createElement("dialog"));
-    dlg.showModal();
-    dlg.matches = ((sel: string): boolean => sel === ":modal") as typeof dlg.matches;
-    dlg.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, composed: true }));
-    dlg.close();
-    dlg.remove();
-    await Bun.sleep(20);
-    expect(liveItems().length).toBe(1);
-
-    // Each button says whose change is next, where it is an agent's.
-    const steps = { undo: 2, redo: 1, last: "list/1", next: "list/1" };
-    undoDoc.hear({ doc: "undo", kind: "the-undo", key: "1", fields: { ...steps, lastBy: "Tide", nextBy: null } });
-    await drawn();
-    expect([undoBtn.textContent, undoBtn.title, redoBtn.textContent, redoBtn.title]).toEqual([
-      "Undo Tide's",
-      "Undo Tide's change",
-      "Redo",
-      "",
-    ]);
-    undoDoc.hear({ doc: "undo", kind: "the-undo", key: "1", fields: { ...steps, lastBy: null, nextBy: "Tide" } });
-    await drawn();
-    expect([undoBtn.textContent, redoBtn.textContent]).toEqual(["Undo", "Redo Tide's"]);
-
-    // Clearing the row via doc_undo removal delta removes <the-undo>.
-    undoDoc.hear({ doc: "undo", kind: "the-undo", key: "1", fields: null });
-    expect(undoDoc.querySelector("the-undo")).toBeNull();
-  } finally {
-    await leave();
-    await server.stop(true);
-    db.close();
-  }
-});
-
 test("review mends: absence precondition on add ops, bounded key reassignment, merged DEFAULT_SKIP, and savepoint rollback", () => {
   const db = new Database(":memory:");
   db.run(`
@@ -849,7 +303,7 @@ test("review mends: absence precondition on add ops, bounded key reassignment, m
       delete from item where id = old.key;
     end;
   `;
-  const { s } = app(db, sql, { root: "ann", undo: { max: 10, skip: ["scratch"] } });
+  const { s } = keeping(sql, { db, root: "ann", undo: { max: 10, skip: ["scratch"] } });
 
   // DEFAULT_SKIP is merged with custom skip (members stays skipped).
   s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bo" } });
@@ -956,7 +410,7 @@ test("hooks & trail on replay, cross-member remove spending, member/agent cleanu
       delete from generic where id = old.key and old.kind = 'a-gen';
     end;
   `;
-  const { s } = app(db, sql, { root: "ann", trail: true, undo: true });
+  const { s } = keeping(sql, { db, root: "ann", trail: true, undo: true });
   const aroundCalls: string[] = [];
   s.around((_me, w, run) => {
     aroundCalls.push(`${w.doc}:${w.kind}`);
@@ -1073,7 +527,7 @@ test("replayed remove spends others, wrong-kind insert refused, store error spen
       delete from list where id = old.key;
     end;
   `;
-  const { s } = app(db, sql, { root: "ann", undo: true });
+  const { s } = keeping(sql, { db, root: "ann", undo: true });
   s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bo" } });
   s.write(1, { doc: "members", kind: "a-member", fields: { name: "Cy" } });
 
@@ -1148,149 +602,6 @@ test("replayed remove spends others, wrong-kind insert refused, store error spen
   db.close();
 });
 
-/** Blank with compute, two agents' links made by its owner, and what each says of a cell and of undo. */
-function withAgents() {
-  const { s, db, server } = blank(":memory:", { port: 0, root: "foo", compute: true });
-  const link = (name: string) => {
-    s.write(1, { doc: "members", kind: "a-link", fields: { name } });
-    return s.read(1, "members").findLast((t) => t.kind === "a-link")!.key as number;
-  };
-  const [tide, wind] = [link("Tide"), link("Wind")];
-  const put = (who: number | string, name: string, value: unknown) =>
-    s.write(who, {
-      doc: "cells",
-      kind: "a-cell",
-      ...(s.read(1, "cells").some((c) => c.key === name)
-        ? { key: name, fields: { json: JSON.stringify(value) } }
-        : { fields: { name, json: JSON.stringify(value), shared: [] } }),
-    });
-  const rm = (who: number | string, name: string) =>
-    s.write(who, { doc: "cells", kind: "a-cell", key: name, fields: null });
-  const step = (who: number | string, fields: object) => {
-    try {
-      s.write(who, { doc: "undo", kind: "the-undo", fields: { ...fields } });
-      return "";
-    } catch (e) {
-      return (e as Error).message;
-    }
-  };
-  return {
-    s,
-    db,
-    server,
-    link: { tide, wind },
-    tide: `agent/${tide}`,
-    wind: `agent/${wind}`,
-    put,
-    rm,
-    // asked for as a page shows the step: by its id
-    undo: (who: number | string, id?: number) => step(who, { step: "undo", id }),
-    redo: (who: number | string, id?: number) => step(who, { step: "redo", id }),
-    value: (name: string) => s.read(1, "cells").find((c) => c.key === name)?.fields?.json,
-    history: (who: number | string) => s.read(who, "undo")[0]?.fields as Record<string, any> | undefined,
-  };
-}
-
-test("a member takes back what their agents did, told whose it is; an agent steps through its own alone", async () => {
-  const { server, tide, put, undo, redo, value, history } = withAgents();
-  put(1, "guests", 4);
-  put(tide, "guests", 12);
-  put(1, "cost", 10);
-  // the last is the member's own; the one before it Tide's, and said so
-  expect(history(1)).toMatchObject({ undo: 3, lastBy: null });
-  expect(history(tide)).toMatchObject({ undo: 1, lastBy: null });
-  const mine = history(1)!.lastId;
-  expect(undo(1, mine)).toBe("");
-  expect(history(1)).toMatchObject({ undo: 2, redo: 1, last: "cells", lastBy: "Tide", nextBy: null, nextId: mine });
-  // asked for as the step a page showed, one that has come first since isn't taken in its place
-  expect(undo(1, mine)).toBe("a change of Tide's comes first now: press Undo again if you mean it");
-  const tides = history(1)!.lastId;
-  expect([value("guests"), undo(1, tides), value("guests")]).toEqual(["12", "", "4"]);
-  expect(redo(1, mine)).toBe("a change of Tide's comes first now: press Redo again if you mean it");
-  expect([redo(1, tides), value("guests"), undo(1, tides)]).toEqual(["", "12", ""]);
-  // Tide sees that its change was taken back; and has nothing of the member's to undo
-  expect(history(tide)).toMatchObject({ undo: 0, redo: 1 });
-  expect(undo(tide)).toBe("nothing to undo");
-  expect(undo(1, tides)).toBe("a change of your own comes first now: press Undo again if you mean it");
-  // the member writes: what they could redo, Tide's too, is over
-  put(1, "guests", 5);
-  expect([history(1)?.redo, history(tide)]).toEqual([0, undefined]);
-  // an agent writes: what its member could redo is kept
-  expect(undo(1)).toBe("");
-  put(tide, "crew", 3);
-  expect(history(1)).toMatchObject({ redo: 1, lastBy: "Tide" });
-  // one's own, written again in another tab, is no more the one this tab showed
-  const shown = history(1)!.lastId;
-  put(1, "crew", 4);
-  expect(undo(1, shown)).toBe("a change of your own comes first now: press Undo again if you mean it");
-  await server.stop(true);
-});
-
-test("a cell taken away by an agent, or changed by one and then taken away, comes back as it was, step by step", async () => {
-  const { server, tide, wind, put, rm, undo, value, history } = withAgents();
-  put(1, "guests", 4);
-  put(1, "guests", 5);
-  rm(tide, "guests");
-  expect(value("guests")).toBeUndefined();
-  expect([undo(1), value("guests"), undo(1), value("guests")]).toEqual(["", "5", "", "4"]);
-  // Wind changes it and the member takes it away: only the member can step back past that, so Wind's step is theirs
-  put(wind, "guests", 6);
-  rm(1, "guests");
-  expect([history(wind), history(1)?.undo, undo(wind)]).toEqual([undefined, 3, "nothing to undo"]);
-  expect([undo(1), value("guests"), undo(1), value("guests")]).toEqual(["", "6", "", "4"]);
-  expect([undo(1), value("guests")]).toEqual(["", undefined]);
-  await server.stop(true);
-});
-
-test("what an agent did can be taken back once its link is gone, by its name", async () => {
-  const { s, server, link, tide, put, undo, value, history } = withAgents();
-  put(1, "guests", 4);
-  put(tide, "guests", 12);
-  s.write(1, { doc: "members", kind: "a-link", key: link.tide, fields: null });
-  expect(history(1)).toMatchObject({ undo: 2, lastBy: "Tide" });
-  expect([undo(1), value("guests")]).toEqual(["", "4"]);
-  // a link that was never there takes nothing with it
-  expect(() => s.write(1, { doc: "members", kind: "a-link", key: 99, fields: null })).toThrow();
-  expect(history(1)).toMatchObject({ undo: 1, redo: 1 });
-  await server.stop(true);
-});
-
-test("a link or a member taken away by SQL, not through members, gives or takes their steps as through it", async () => {
-  const { db, server, link, tide, wind, put, history } = withAgents();
-  put(tide, "guests", 12);
-  put(wind, "crew", 3);
-  db.run(`delete from catboat_link where id = ?`, [link.tide]);
-  expect(history(1)).toMatchObject({ undo: 2, lastBy: "Wind" });
-  db.run(`delete from catboat_link where id = ?`, [link.wind]);
-  db.run(`insert into member (id, name, inviter) values (7, 'Cara', 1)`);
-  db.run(`insert into catboat_undo (who, doc, kind, key, op) values ('7', 'cells', 'a-cell', 'x', 'add')`);
-  db.run(`delete from member where id = 7`);
-  expect(db.query(`select who, by from catboat_undo order by id`).all()).toEqual([
-    { who: "1", by: "Tide" },
-    { who: "1", by: "Wind" },
-  ]);
-  await server.stop(true);
-});
-
-test("a cell added is undone though it was changed and changed back since; one changed by another isn't", async () => {
-  const { s, db, server, put, undo, value } = withAgents();
-  put(1, "guests", 4);
-  await Bun.sleep(5);
-  put(1, "guests", 12);
-  await Bun.sleep(5);
-  // the time it was set is another now, and is no reason to refuse
-  expect([undo(1), value("guests"), undo(1), value("guests")]).toEqual(["", "4", "", undefined]);
-  // a formula's answer changes with what it reads, and is no reason either
-  put(1, "guests", 4);
-  s.write(1, { doc: "cells", kind: "a-cell", fields: { name: "seats", formula: "{~/guests} * 2", shared: [] } });
-  db.run(`update catboat_cell set value = '10' where path = 'seats'`);
-  expect([value("seats"), undo(1), value("seats")]).toEqual(["10", "", undefined]);
-  // a value set by something undo keeps no step of, as a source does, isn't taken away
-  db.run(`update catboat_cell set value = '9' where path = 'guests'`);
-  expect([undo(1), value("guests")]).toEqual(["that can't be undone any more", "9"]);
-  await server.stop(true);
-});
-
 test("a store from before steps kept an agent's name is brought forward, its steps as they were", () => {
   const db = new Database(":memory:");
   const sql = `create view doc_n (who, doc, kind, key, fields) as select who, 'n', 'a-n', 1, '{}' from asks;`;
@@ -1298,7 +609,7 @@ test("a store from before steps kept an agent's name is brought forward, its ste
     at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), who text not null, doc text not null,
     kind text not null, key, op text not null, undo_data text, redo_data text, undone integer not null default 0)`);
   db.run(`insert into catboat_undo (who, doc, kind, key, op, undo_data) values ('1', 'n', 'a-n', 1, 'add', '{}')`);
-  const { s } = app(db, sql, { root: "ann", undo: true });
+  const { s } = keeping(sql, { db, root: "ann", undo: true });
   expect(s.read(1, "undo")[0]?.fields).toMatchObject({ undo: 1, last: "n", lastBy: null });
   db.close();
 });

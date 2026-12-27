@@ -2,13 +2,13 @@
 // can't be read, and what is kept of an approval that is refused. Without `POSTGRES_URL` it runs on SQLite alone.
 import { expect, test } from "bun:test";
 
-import { app, database } from "../../../src/app/app.ts";
-import type { SignIn } from "../../../src/features/people/sign-in/sign-in.ts";
-import type { Catboat } from "../../../src/runtime/loop.ts";
-import type { Who } from "../../../src/store/store.ts";
-import { loadPg, onPostgres, pgTest, POSTGRES_URL } from "../../pg.ts";
-import { until } from "../../until.ts";
-import { makeAssemblyStore } from "../building/assemblies-harness.ts";
+import { app, database } from "../../../../src/app/app.ts";
+import type { SignIn } from "../../../../src/features/people/sign-in/sign-in.ts";
+import type { Catboat } from "../../../../src/runtime/loop.ts";
+import type { Who } from "../../../../src/store/store.ts";
+import { loadPg, onPostgres, pgTest, POSTGRES_URL } from "../../../pg.ts";
+import { until } from "../../../until.ts";
+import { makeAssemblyStore } from "../../building/assemblies-harness.ts";
 
 const { sql, fresh } = onPostgres();
 const ROOT = "root-both";
@@ -263,15 +263,15 @@ pgTest("a page asking as the database is lost is closed, to come back", async ()
 test("an app given neither its root nor its secret takes them from ROOT_TOKEN and LINK_KEY, on each store", async () => {
   const schema = fresh();
   const starts = {
-    lite: `const { app, database } = await import("./src/app/app.ts"); const db = database(":memory:"); app(db, "");
+    lite: `const { app, database } = await import("catboat/app"); const db = database(":memory:"); app(db, "");
       const kept = db.query("select token from catboat_link").all();`,
-    pg: `const { postgresApp } = await import("./src/app/postgres.ts"); const sql = new Bun.SQL(process.env.POSTGRES_URL);
+    pg: `const { postgresApp } = await import("catboat/postgres"); const sql = new Bun.SQL(process.env.POSTGRES_URL);
       const { stop } = await postgresApp(sql, "", { schema: "${schema}" });
       const kept = await sql.unsafe('select token from "${schema}".catboat_link'); await stop(); await sql.close();`,
   };
   for (const how of POSTGRES_URL ? (["lite", "pg"] as const) : (["lite"] as const)) {
     const started = Bun.spawn(["bun", "-e", `${starts[how]} console.log(JSON.stringify(kept.map((k) => k.token)))`], {
-      cwd: `${import.meta.dir}/../../..`,
+      cwd: `${import.meta.dir}/../../../..`,
       env: { ...process.env, ROOT_TOKEN: "root-said", LINK_KEY: "key-said" },
     });
     const [token] = JSON.parse(await new Response(started.stdout).text()) as string[];

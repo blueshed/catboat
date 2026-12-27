@@ -11,7 +11,7 @@ import { members } from "catboat/members";
 import { undo } from "catboat/undo";
 
 import { spread } from "../../../dom.ts";
-import { approve, assembly, edit, settled } from "../../building/assemblies-harness.ts";
+import { approve, assembly, edit, settled } from "../assemblies-harness.ts";
 
 test("what an assembly's migration changes of the cells is worked out with it, in Preview and approved; and a copy holds no credential's value", async () => {
   const on = new Database(":memory:");

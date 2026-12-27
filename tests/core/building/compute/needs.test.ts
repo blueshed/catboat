@@ -9,7 +9,7 @@ import { members } from "catboat/members";
 
 import { heldNeeds, needed, toSetUp, workedOut } from "../../../../src/features/compute/needs/needs.ts";
 import { MAX_VALUE } from "../../../../src/features/compute/sources/credentials/credentials.ts";
-import { approve, assembly, edit, makeAssemblyStore } from "../../building/assemblies-harness.ts";
+import { approve, assembly, edit, makeAssemblyStore } from "../assemblies-harness.ts";
 
 const WEATHER = { kind: "fetch", url: "https://api.example.com/wind", every: 600_000, into: "~/harbour/weather" };
 const HARBOUR = {

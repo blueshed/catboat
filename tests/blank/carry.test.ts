@@ -145,7 +145,7 @@ test("a store whose code was made with migrations isn't taken out: each ran once
   // non-portable and refused by `blank:out`
   const upgraded = `${dir}-upgraded.sqlite`;
   const pre = new Database(upgraded);
-  pre.run(await Bun.file(`${import.meta.dir}/../core/before/store-0.3.16.sql`).text());
+  pre.run(await Bun.file(`${import.meta.dir}/../before/store-0.3.16.sql`).text());
   // its people come in by their links; and without assembly 3's done.step.sql it has NO *.migration.sql files at all, only
   // stripped approved tables
   pre.run(`delete from member_account;

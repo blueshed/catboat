@@ -5,13 +5,11 @@
 // changes around it.
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
-import { app, database } from "catboat/app";
-
 import type { SqliteDocStore } from "../../../../../src/store/store.ts";
 import { browser, enter, leave, sockets, until } from "../../../../dom.ts";
+import { computing } from "../computing.ts";
 
-const db = database(":memory:");
-const { s } = app(db, "", { root: "alice", compute: true });
+const { db, s } = computing("", { root: "alice" });
 const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
 
 type Shown = HTMLElement & { show(): void };

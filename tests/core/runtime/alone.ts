@@ -12,7 +12,7 @@ import type { Who } from "../../../src/store/store.ts";
 export function alone(db: Database, sql: string, { people = 1, ...options }: LoopOptions & { people?: number } = {}) {
   db.run(`create table if not exists member (id integer primary key, name text)`);
   for (let id = 1; id <= people; id++) db.run(`insert or ignore into member values (?, ?)`, [id, `p${id}`]);
-  db.run(sql);
+  if (sql) db.run(sql);
   return loop(sqliteDocStore(db), options);
 }
 

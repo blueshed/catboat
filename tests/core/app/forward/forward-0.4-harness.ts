@@ -12,10 +12,10 @@ import { has } from "catboat/migrations";
 import { seals } from "catboat/seal";
 import type { SignIn } from "catboat/sign-in";
 
-import { quote } from "../../../src/store/sqlite/sql.ts";
-import { until } from "../../until.ts";
+import { quote } from "../../../../src/store/sqlite/sql.ts";
+import { until } from "../../../until.ts";
 
-export const DUMP = await Bun.file(new URL("../before/store-0.3.16.sql", import.meta.url)).text();
+export const DUMP = await Bun.file(new URL("../../../before/store-0.3.16.sql", import.meta.url)).text();
 /** The file a note holds in the store from before, and its bytes, kept where blank keeps them. */
 export const FILE = "b9d1f6402d74f2f000a8ef3e74864b0740ca4a3d5d963704a17e4fc644c69929.txt";
 export const SECRET = "the secret this test's links are sealed with";

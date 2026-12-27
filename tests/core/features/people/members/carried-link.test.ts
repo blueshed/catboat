@@ -2,27 +2,22 @@
 // a normal page ignores `?link=` and uses the browser's cookie alone; a carried page fills and opens its own
 // socket for `?link=` first and the cookie with none, and serves with `referrer-policy: no-referrer`.
 import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterAll, expect, test } from "bun:test";
 
 import { catboat } from "catboat";
 import type { CatboatDoc } from "catboat/doc";
-import { files, fileTables, folder } from "catboat/files";
 import { members } from "catboat/members";
 
-import sql from "../../../../../examples/lists/lists.migration.sql" with { type: "text" };
 import { browser, enter, leave, states, until } from "../../../../dom.ts";
+import { LISTS } from "../household.ts";
 
 const db = new Database(":memory:");
 db.run(`pragma foreign_keys = on`);
-fileTables(db);
-members(db, "", { migrations: { lists: sql }, secret: "a key", root: "foo" });
+members(db, "", { migrations: LISTS, secret: "a key", root: "foo" });
 db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
 db.run(`insert into catboat_link (token, member) values (encrypt('sam-token'), 2)`);
 db.run(`insert into list (id, name, maker) values (1, 'Root list', 1), (2, 'Sam list', 2)`);
 const s = catboat(db, "a key");
-const dir = `${tmpdir()}/catboat-carried-${process.pid}`;
 const shell = () =>
   new Response(`<catboat-doc id="lists" doc="lists"></catboat-doc><catboat-doc id="later"></catboat-doc>`, {
     headers: { "content-type": "text/html; charset=utf-8" },
@@ -33,7 +28,6 @@ const server = Bun.serve({
     ...s.page("/", shell, { fresh: true }),
     ...s.page("/carry", shell, { fresh: true, guest: true }),
     ...s.routes,
-    ...files(s, folder(dir)),
   },
   websocket: s.websocket,
 });
@@ -47,12 +41,10 @@ const rootCarried = Bun.serve({
 });
 const at = `http://localhost:${server.port}`;
 
-beforeAll(() => {});
 afterAll(async () => {
   await leave();
   await server.stop(true);
   await rootCarried.stop(true);
-  rmSync(dir, { recursive: true, force: true });
 });
 
 test("what a page has for something the app hasn't is left out of it, and the rest is as it was", async () => {
@@ -91,7 +83,7 @@ test("a page whose shell isn't given once asks for it again, and doesn't keep it
 });
 
 test("a page is filled on a server with a certificate of its own, whatever name that is for", async () => {
-  const named = (kind: string) => Bun.file(new URL(`../../../tls/test-only.${kind}`, import.meta.url));
+  const named = (kind: string) => Bun.file(new URL(`../../../../tls/test-only.${kind}`, import.meta.url));
   const secure = Bun.serve({
     port: 0,
     tls: { cert: named("pem"), key: named("key") },
@@ -190,16 +182,13 @@ test("a normal page ignores ?link=, while a carried page uses ?link= alone with 
   expect(document.querySelector("#lists > a-list")!.getAttribute("data-name")).toBe("Sam list");
   expect([...states.get(document.querySelector("#lists")!)!]).toEqual(["in"]);
 
-  // its files go by the link it carries too: kept as Sam, and read from an address that says so
+  // its files are read from an address that says the link too
   const lists = document.querySelector<CatboatDoc>("#lists")!;
-  browser.link = "";
-  const name = await lists.keep(new File(["a note"], "note.txt"));
-  expect(name).toMatch(/^file:[0-9a-f]{64}\.txt$/);
-  expect(lists.href(name!)).toBe(`/file/${name!}?doc=lists&link=sam-token`);
+  expect(lists.href("file:a")).toBe("/file/file:a?doc=lists&link=sam-token");
   // and a doc a web component puts in the page later, without saying so itself, carries it as the page does
   const later = document.createElement("catboat-doc") as CatboatDoc;
   later.setAttribute("doc", "lists");
   document.body.append(later);
-  expect(later.href(name!)).toBe(`/file/${name!}?doc=lists&link=sam-token`);
+  expect(later.href("file:a")).toBe("/file/file:a?doc=lists&link=sam-token");
   later.remove();
 });

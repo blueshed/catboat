@@ -6,7 +6,6 @@
 // `src/features/history/undo/steps/keep.ts`, and how one is taken in `src/features/history/undo/steps/take.ts`. What it asks of PostgreSQL is in `postgres-extras.ts`.
 import type { Database } from "bun:sqlite";
 
-import { OWN_DOCS } from "../../../own.ts";
 import type { Catboat } from "../../../runtime/loop.ts";
 import { type InWrite } from "../../../store/in-write.ts";
 import { has, migrations } from "../../../store/sqlite/migrations.ts";
@@ -15,6 +14,7 @@ import { applyWithHooks } from "../../../store/sqlite/write/write.ts";
 import { now, of, type Soon } from "../../../store/step.ts";
 import { type Around, isLocalDocStore, type SQL, type SqliteDocStore, type Who } from "../../../store/store.ts";
 import { type Write } from "../../../store/write.ts";
+import { OWN_DOCS } from "../own-docs.ts";
 import { keeping } from "./steps/keep.ts";
 import type { UndoStore } from "./steps/spend.ts";
 import { type Again, around } from "./steps/take.ts";
