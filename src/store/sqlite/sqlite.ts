@@ -2,10 +2,11 @@
 // their views (`read/`) and written by their triggers (`write/`). What it is asked is `StoreHooks` (`src/store/store.ts`).
 import { Database } from "bun:sqlite";
 
-import { seals } from "../seal.ts";
-import { type LocalDocStore, registerHooks, RevokedError, type StoreHooks } from "../store.ts";
-import { sqliteAuth } from "./auth.ts";
+import { type LocalDocStore, registerHooks, type StoreHooks } from "../store.ts";
+import { RevokedError } from "../write.ts";
 import { asksOf } from "./hooks.ts";
+import { sqliteAuth } from "./who/auth.ts";
+import { seals } from "./who/seal.ts";
 import { touched } from "./write/touched.ts";
 import { watchers } from "./write/watchers.ts";
 import { executeWork, executeWrite, type Hooks, markPresent, storeHooks } from "./write/write.ts";

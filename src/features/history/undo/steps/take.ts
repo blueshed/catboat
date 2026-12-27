@@ -1,7 +1,8 @@
 // Taking a step: the next back, or forward, done through the app's own docs as its member, and marked.
 import { added, type InWrite } from "../../../../store/in-write.ts";
 import { of, type Soon, type Step } from "../../../../store/step.ts";
-import { isAppRefusal, isPassing, No, type Who, type Write } from "../../../../store/store.ts";
+import { type Who } from "../../../../store/store.ts";
+import { isAppRefusal, isPassing, No, type Write } from "../../../../store/write.ts";
 import { follow, kin, next, settle } from "./kept.ts";
 import { spendRemoved, type UndoStore } from "./spend.ts";
 import {

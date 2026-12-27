@@ -8,15 +8,16 @@
 //   t.serve(s);
 import type { Database } from "bun:sqlite";
 
+import { OWN_DOCS } from "../../../own.ts";
 import { hourly } from "../../../runtime/hourly.ts";
 import type { Catboat } from "../../../runtime/loop.ts";
 import { added, type Hand, type InWrite } from "../../../store/in-write.ts";
-import { OWN_DOCS } from "../../../store/own.ts";
 import type { PatchOp } from "../../../store/patch.ts";
 import { has, migrations, withoutViews } from "../../../store/sqlite/migrations.ts";
 import { inSqlite, keptOnSqlite } from "../../../store/sqlite/write/in-write.ts";
 import { now, of, type Step } from "../../../store/step.ts";
-import { type SQL, type SqliteDocStore, type Who, type Write } from "../../../store/store.ts";
+import { type SQL, type SqliteDocStore, type Who } from "../../../store/store.ts";
+import { type Write } from "../../../store/write.ts";
 import rules from "./trail.rules.sql" with { type: "text" };
 import tables from "./trail.sql" with { type: "text" };
 

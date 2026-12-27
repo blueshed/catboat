@@ -9,9 +9,9 @@ import { members } from "catboat/members";
 import { has, migrations } from "catboat/migrations";
 import { seals } from "catboat/seal";
 
-import { lists } from "../../../examples/lists/server.ts";
-import { enter, leave } from "../../dom.ts";
-import { until } from "../../until.ts";
+import { lists } from "../../../../examples/lists/server.ts";
+import { enter, leave } from "../../../dom.ts";
+import { until } from "../../../until.ts";
 
 type Said = {
   doc?: string;
@@ -866,7 +866,7 @@ test("a link made for an agent may have an end", async () => {
   // and says which version it is, as package.json does
   expect((await agent(anew.fields!.path).rpc("initialize")).result.serverInfo).toEqual({
     name: "catboat",
-    version: (await import("../../../package.json")).version,
+    version: (await import("../../../../package.json")).version,
   });
 });
 
@@ -1366,8 +1366,10 @@ test("what a query inside a query makes is said to be JSON where another's JSON 
   // list said without json(…) is a list on one and its text on the other
   const bare: string[] = [];
   for (const dir of ["src", "examples"])
-    for (const file of new Bun.Glob("**/*.sql").scanSync({ cwd: new URL(`../../../${dir}`, import.meta.url).pathname }))
-      for (const [said] of (await Bun.file(new URL(`../../../${dir}/${file}`, import.meta.url)).text()).matchAll(
+    for (const file of new Bun.Glob("**/*.sql").scanSync({
+      cwd: new URL(`../../../../${dir}`, import.meta.url).pathname,
+    }))
+      for (const [said] of (await Bun.file(new URL(`../../../../${dir}/${file}`, import.meta.url)).text()).matchAll(
         /'\w+',\s*\(select json_\w+/g,
       ))
         bare.push(`${dir}/${file}: ${said}`);
@@ -1403,15 +1405,15 @@ test("an element that gives itself children or attributes as it is made is refus
 });
 
 test("catboat runs on Bun alone: no runtime dependency, and only Bun's types and happy-dom to develop it", async () => {
-  const pkg = await Bun.file(new URL("../../../package.json", import.meta.url)).json();
+  const pkg = await Bun.file(new URL("../../../../package.json", import.meta.url)).json();
   expect(pkg.dependencies).toBeUndefined();
   expect(Object.keys(pkg.devDependencies).sort()).toEqual(["@happy-dom/global-registrator", "@types/bun"]);
 });
 
 test("every `bun run` a README tells a visitor to try is a script", async () => {
-  const pkg = await Bun.file(new URL("../../../package.json", import.meta.url)).json();
+  const pkg = await Bun.file(new URL("../../../../package.json", import.meta.url)).json();
   for (const page of ["README.md", "examples/README.md", "examples/lists/README.md"]) {
-    const text = await Bun.file(new URL(`../../../${page}`, import.meta.url)).text();
+    const text = await Bun.file(new URL(`../../../../${page}`, import.meta.url)).text();
     const named = [...text.matchAll(/bun run ([\w:-]+)/g)].map((m) => m[1]!);
     expect(named.length).toBeGreaterThan(0);
     expect(named.filter((n) => !(n in pkg.scripts))).toEqual([]);
@@ -1422,7 +1424,7 @@ test("a write goes through its own document's view: a pantry's item, ticked, is 
   const db = new Database(":memory:");
   const { fileTables } = require("catboat/files");
   const sql = require("node:fs").readFileSync(
-    new URL("../../../examples/lists/lists.migration.sql", import.meta.url),
+    new URL("../../../../examples/lists/lists.migration.sql", import.meta.url),
     "utf8",
   );
   // a second doc whose things are of the same kind as a list's, with a rule of its own
@@ -1559,7 +1561,7 @@ test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) a
 });
 
 test("SQL statements() parses views, triggers, unclosed comments/quotes, and viewsLeft tracks drops/renames", async () => {
-  const { statements, unmade } = await import("../../../src/store/sqlite/sql.ts");
+  const { statements, unmade } = await import("../../../../src/store/sqlite/sql.ts");
 
   const valid = `
     -- comment only statement;
@@ -1639,7 +1641,7 @@ test("SQL statements() parses views, triggers, unclosed comments/quotes, and vie
   expect(() => statements("create view [unclosed as select 1")).toThrow("an identifier `[` is never closed by `]`");
 
   // viewsLeft follows multi-view drops, renames, dollar-quoted strings, and dialect identifier casing
-  const { past, tokens, viewsLeft } = await import("../../../src/store/sqlite/sql.ts");
+  const { past, tokens, viewsLeft } = await import("../../../../src/store/sqlite/sql.ts");
   const dollarSkip = (sql: string, i: number) => {
     if (sql[i] === "$") {
       const m = /^\$(?:[A-Za-z_]\w*)?\$/.exec(sql.slice(i));

@@ -22,10 +22,10 @@ import {
   type DocStore,
   hooksOf,
   registerHooks,
-  RevokedError,
   type StoreHooks,
   type Watcher,
 } from "../../../../src/store/store.ts";
+import { RevokedError } from "../../../../src/store/write.ts";
 import { write } from "../../../write.ts";
 
 const SECRET = "a-store-contract-secret";

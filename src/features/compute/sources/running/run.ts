@@ -1,7 +1,7 @@
 // Each member's sources, run from when the server starts, whether or not a page is open; and their credentials checked.
 import type { Database } from "bun:sqlite";
 
-import { FencedError } from "../../../../store/store.ts";
+import { FencedError } from "../../../../store/write.ts";
 import { checksOn } from "../credentials/checks.ts";
 import { credentials, NET, type Net } from "../credentials/credentials.ts";
 import { sources } from "../sources.ts";

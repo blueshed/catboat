@@ -2,12 +2,12 @@
 // kept as it is. What a link opens, the app's `link` view says.
 import type { Database } from "bun:sqlite";
 
-import { linkOpens, seals } from "../seal.ts";
-import { ANYONE, both, type LinkStore, type Who } from "../store.ts";
+import { ANYONE, both, type LinkStore, type Who } from "../../store.ts";
+import { has } from "../migrations.ts";
+import { isThere } from "../read/view.ts";
+import { quote } from "../sql.ts";
 import { usesAccounts } from "./auth.ts";
-import { has } from "./migrations.ts";
-import { isThere } from "./read/view.ts";
-import { quote } from "./sql.ts";
+import { linkOpens, seals } from "./seal.ts";
 
 /** Whose a link is, as it is kept. */
 function whoIn(db: Database, kept: string, agent = false) {

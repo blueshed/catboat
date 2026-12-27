@@ -152,21 +152,39 @@ Each example keeps its store beside its own code (`examples/lists/lists.sqlite`)
 
 ## The files in `src/`
 
-Each file's opening lines say what it is. `package.json`'s `exports` say
-what `src/` gives (`catboat`, `catboat/mcp`, `catboat/thing`, `catboat/page.css`…), and an app imports by
-those names, wherever it is.
+Each file's opening lines say what it is. `package.json`'s `exports` say what `src/` gives (`catboat`, `catboat/mcp`,
+`catboat/thing`, `catboat/page.css`…), and an app imports by those names, wherever it is.
 
-The runtime loop's steps on the server (`docs/spec.md`) are in `src/runtime/`, and `catboat()` puts them together:
+`src/` is five modules, and is read in this order, as each stands on those before it:
 
-| Step                                | File                                                                                                                                                                                   |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Who comes in                        | `who.ts`                                                                                                                                                                               |
-| 1, the subscribe                    | `subscribe.ts`                                                                                                                                                                         |
-| 2 and 3, the query and its JSON     | `query.ts`, and how rows become things in `src/runtime/tell/compare.ts` (`tops`)                                                                                                       |
-| 6 and 8, the write and the triggers | `write.ts`, and each database's own in its store (`src/store/sqlite/sqlite.ts` and `src/store/postgres/postgres.ts`, whose steps are in `src/store/sqlite/` and `src/store/postgres/`) |
-| 7, the websocket                    | `socket.ts`, and the pages that are here in `pages.ts`                                                                                                                                 |
-| 9, the delta                        | `delta.ts`, and how two readings of a doc are compared in `src/runtime/tell/open-doc.ts` and `src/runtime/tell/compare.ts`                                                             |
-| 10, the publish                     | `publish.ts`, and when a write is told in `tell.ts`                                                                                                                                    |
+| Module      | What it is                                                                                                       | Start at                       |
+| ----------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `store/`    | A database, and what is asked of one: SQLite; PostgreSQL and a snapshot in a bucket stand on all the rest        | `store.ts`, `sqlite/sqlite.ts` |
+| `runtime/`  | The runtime loop: a doc read, opened, written and told                                                           | `loop.ts`                      |
+| `features/` | What an app adds: people and how they come in, files, the door, the trail and undo, compute. `catboat()` is here | `people/catboat.ts`            |
+| `building/` | The building loop: an assembly written, tried on a copy, approved and made                                       | `assemblies.ts`                |
+| `app/`      | All of it put together for an app, and a store moved to PostgreSQL                                               | `app.ts`                       |
 
-Phases 4, 5, 11 and 12 are the page's: `src/runtime/page/attrs.ts` (shared with the server), `src/runtime/page/catboat-doc.ts` and `src/runtime/page/thing.ts`. A
-step is tried alone with a store that isn't one (`tests/core/runtime/fake.ts`), answering at once and later.
+The core is `store/` (but for `postgres/` and `snapshot/`) and `runtime/`. It runs by itself, everyone let through, and asks
+nothing of the rest: `bun run layers core` runs its tests where nothing else is. `tests/core/layers.ts` says the layers, and
+`tests/core/layout.test.ts` holds each to those before it, and a folder to six files and five folders. A test in
+`tests/core/` is in the folder of what it tests, and uses that and what it stands on.
+
+What the loop asks about who someone is, is one type, `Auth` (`src/runtime/who/auth.ts`): `everyone` answers it for the core,
+and `byLinks` and `byProvider` in `src/features/people/`.
+
+The runtime loop's steps on the server (`docs/spec.md`) are in `src/runtime/`, and `loop()` puts them together:
+
+| Step                            | File                                                                                                    |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 1, the subscribe                | `socket/subscribe.ts`                                                                                   |
+| 2 and 3, the query and its JSON | `read/query.ts`, `read/parts.ts` and `read/json.ts`                                                     |
+| 6, the write                    | `socket/write.ts`                                                                                       |
+| 7, the websocket                | `socket/socket.ts`, and the pages that are here in `who/pages.ts`                                       |
+| 8, the triggers                 | each database's own: `src/store/sqlite/write/write.ts`, `src/store/postgres/write/write.ts`             |
+| 9, the delta                    | `tell/delta.ts`, and how two readings of a doc are compared in `tell/open-doc.ts` and `tell/compare.ts` |
+| 10, the publish                 | `tell/publish.ts`, and when a write is told in `tell/tell.ts`                                           |
+
+Phases 4, 5, 11 and 12 are the page's, in `src/runtime/page/`: `attrs.ts` and `dom.ts` (shared with the server),
+`catboat-doc.ts` and `thing.ts`. A step is tried alone with a store that isn't one (`tests/core/runtime/fake.ts`), answering
+at once and later; what a page is told, with a store of its own and nothing else (`tests/core/runtime/alone.ts`).

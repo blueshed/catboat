@@ -4,14 +4,13 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
-import { catboat } from "catboat";
 import type { CatboatDoc } from "catboat/doc";
-import { members } from "catboat/members";
 
-import { hashed } from "../../../src/runtime/read/parts.ts";
-import { amended } from "../../../src/runtime/tell/compare.ts";
-import { browser, enter, leave } from "../../dom.ts";
-import { until } from "../../until.ts";
+import { hashed } from "../../../../../src/runtime/read/parts.ts";
+import { amended } from "../../../../../src/runtime/tell/compare.ts";
+import { enter, leave } from "../../../../dom.ts";
+import { until } from "../../../../until.ts";
+import { alone } from "../../alone.ts";
 
 const ABOUT = "Newbury is a racecourse in Berkshire. ".repeat(100);
 // a racecourse: its own words; two lists of runners it holds; and its lead, which is a runner (in neither list), a word, or nothing.
@@ -53,10 +52,9 @@ function start() {
     create table runner (id integer primary key, name, odds, course integer, list, place integer default 1);
     create table tick (id integer primary key, n integer);
     insert into tick values (1, 0)`);
-  members(db, sql, { root: "foo" });
+  const s = alone(db, sql);
   db.run(`insert into course (id, name, about, going) values (1, 'Newbury', ?, 'Good')`, [ABOUT]);
   db.run(`insert into runner (id, name, odds, course, list) values (1, 'Denman', '4/1', 1, 'jumps')`);
-  const s = catboat(db);
   /** What is told of the day once this is done, but for the tick. */
   const told = (sql: string) => {
     db.run(sql);
@@ -171,7 +169,6 @@ const seen = (el: Element): string =>
 const live = start();
 const server = Bun.serve({ port: 0, routes: live.s.routes, websocket: live.s.websocket });
 beforeAll(async () => {
-  browser.link = "foo";
   enter(server.url.href);
   await import("catboat/doc");
 });

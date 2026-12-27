@@ -3,17 +3,8 @@
 import type { Database } from "bun:sqlite";
 
 import { applyPatch, deepEqual } from "../../patch.ts";
-import {
-  type Around,
-  both,
-  isAppRefusal,
-  type Outcome,
-  type Recorded,
-  refusal,
-  type SqliteDocStore,
-  type Who,
-  type Write,
-} from "../../store.ts";
+import { type Around, both, type Recorded, type SqliteDocStore, type Who } from "../../store.ts";
+import { isAppRefusal, type Outcome, refusal, type Write } from "../../write.ts";
 import { viewIn } from "../read/view.ts";
 import type { Touched } from "./touched.ts";
 

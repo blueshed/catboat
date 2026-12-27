@@ -3,9 +3,9 @@
 // a start drops what the last start made, by its record of that, and makes it again.
 import type { Database } from "bun:sqlite";
 
-import { untold } from "../seal.ts";
 import type { Migrations } from "../store.ts";
 import { folded, quote } from "./sql.ts";
+import { untold } from "./who/seal.ts";
 
 /** Whether the store has a table (or a view), or that column of it. */
 export const has = (db: Database, table: string, column?: string) =>

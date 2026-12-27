@@ -1,4 +1,4 @@
-// An app's migrations on PostgreSQL, each run once, as `tests/core/runtime/catboat.test.ts` has them on SQLite: what they make
+// An app's migrations on PostgreSQL, each run once, as `tests/core/features/people/catboat.test.ts` has them on SQLite: what they make
 // stays, at the next start, on a trial's copy, and when the version before one is put back for a while.
 import { expect, spyOn } from "bun:test";
 

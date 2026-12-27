@@ -1,19 +1,38 @@
 // The doc element, in happy-dom, against a real server: a page of nothing but `<catboat-doc>`s (the things
 // in them are plain elements), walked in order. Lost, back, what it's told and asks and leaves, lost again, out.
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, jest, spyOn, test } from "bun:test";
-import { rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 
 import type { Asked, CatboatDoc } from "catboat/doc";
-import { folder } from "catboat/files";
 
-import { lists } from "../../../../examples/lists/server.ts";
 import { browser, enter, leave, sockets, states, until } from "../../../dom.ts";
+import { alone, linked } from "../alone.ts";
 
-const dir = `${tmpdir()}/catboat-doc-${process.pid}`;
-const { db, server, s } = lists(":memory:", 0, "foo", "a key", folder(dir));
-db.run(`insert into list (id, name, maker) values (1, 'Food', 1)`);
-db.run(`insert into item (list, text) values (1, 'milk')`);
+// lists, each a doc of its own with its items, and who may read them
+const db = new Database(":memory:");
+/** The links that open the page. */
+const links = new Set(["foo"]);
+const s = alone(
+  db,
+  `create table list (id integer primary key, name);
+  create table item (id integer primary key, list integer, text);
+  insert into list values (1, 'Food');
+  insert into item values (1, 1, 'milk');
+  create view doc_lists (who, doc, kind, key, fields) as
+    select m.id, 'lists', 'a-list', l.id, json_object('name', l.name) from member m, list l;
+  create view doc_members (who, doc, kind, key, fields) as
+    select m.id, 'members', 'a-member', p.id, json_object('name', p.name) from member m, member p;
+  create view doc_list (who, doc, kind, key, fields) as
+    select m.id, 'list/' || l.id, 'the-list', l.id, json_object('name', l.name) from member m, list l
+    union all
+    select m.id, 'list/' || i.list, 'an-item', i.id, json_object('text', i.text) from member m, item i;
+  create trigger edit_item instead of update on doc_list when new.kind = 'an-item' begin
+    select raise(abort, 'an item needs words') where new.fields ->> 'text' = '';
+    update item set text = new.fields ->> 'text' where id = new.key;
+  end;`,
+  { auth: linked((link) => (links.has(link) ? 1 : null)) },
+);
+const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 const all = (q: string) => [...document.querySelectorAll(q)];
 const said = () => $("#no").textContent;
@@ -42,7 +61,6 @@ afterAll(async () => {
   jest.useRealTimers();
   await leave();
   await server.stop(true);
-  rmSync(dir, { recursive: true, force: true });
 });
 
 test("with no server to be had, the page says it's lost, tries again more slowly each time, and recovers when it's back", async () => {
@@ -83,7 +101,7 @@ test("with no server to be had, the page says it's lost, tries again more slowly
     jest.useRealTimers();
   }
   await until(() => $("#members > a-member"), "the first member");
-  expect(things("#members")).toEqual(["a-member:Root"]);
+  expect(things("#members")).toEqual(["a-member:p1"]);
   expect([stands("#lists"), stands("#members"), stands("#list")]).toEqual(["in", "in", "in"]);
   // each thing is an element named by its kind, its body as attributes, its id as `key`
   await until(() => $("#list > an-item"), "the list's item");
@@ -164,41 +182,6 @@ test("the document element: what it's told, what it asks, and what it leaves", a
   sent.mockRestore();
 });
 
-test("a document keeps a file for a thing to hold, and says where it's read from", async () => {
-  const list = $<CatboatDoc>("#list");
-  const name = await list.keep(new File([new Uint8Array([137, 80, 78, 71])], "milk.png"));
-  // its name is what's in it
-  expect(name).toBe(
-    `file:${new Bun.CryptoHasher("sha256").update(new Uint8Array([137, 80, 78, 71])).digest("hex")}.png`,
-  );
-  expect(list.href(name!)).toBe(`/file/${name!}?doc=list%2F1`);
-  // held by a thing in it, it is read from there
-  db.run(`update item set file = ? where list = 1`, [name!]);
-  const read = await fetch(new URL(list.href(name!), location.origin));
-  expect([read.status, read.headers.get("content-type")]).toEqual([200, "image/png"]);
-  // what has no name of its own (a picture pasted, as it might be) is a file all the same
-  expect(await list.keep(new Blob(["words"]))).toMatch(/^file:[0-9a-f]{64}\.bin$/);
-  // refused, nothing is answered, and the doc says why
-  expect(await list.keep(new File([], "nothing.png"))).toBeUndefined();
-  expect(said()).toBe("there is nothing in that file");
-  $("#no").textContent = "";
-  // not sent at all (no server to be had), it is said, and nothing is thrown
-  const real = globalThis.fetch;
-  globalThis.fetch = (() => Promise.reject(new Error("no server"))) as unknown as typeof fetch;
-  expect(await list.keep(new File(["x"], "x.txt"))).toBeUndefined();
-  globalThis.fetch = real;
-  expect(said()).toBe("That file wasn’t kept: try again in a moment.");
-  $("#no").textContent = "";
-  // in a frame trying an assembly (its pass on the page), none is kept: it is said, and nothing is sent
-  globalThis.fetch = (() => Promise.reject(new Error("sent"))) as unknown as typeof fetch;
-  document.documentElement.dataset.pass = "p";
-  expect(await list.keep(new File(["x"], "x.txt"))).toBeUndefined();
-  delete document.documentElement.dataset.pass;
-  globalThis.fetch = real;
-  expect(said()).toBe("a file isn't kept while an assembly is tried");
-  $("#no").textContent = "";
-});
-
 test("doc.say sends a custom message on the shared page socket", async () => {
   const ws = sockets.at(-1)!;
   const sent = spyOn(ws, "send");
@@ -264,7 +247,7 @@ test("a socket lost is opened again, and every document with it", async () => {
     await closed;
     tries = sockets.length;
     // the store changes while the page is away, as by another's write it wasn't there to hear
-    db.run(`insert into list (name, maker) values ('Away', 1)`);
+    db.run(`insert into list (name) values ('Away')`);
     // a doc named anew meanwhile is emptied at once: what it showed was the other's, and a thing left
     // there could be written through the new name. Named as it was again, it is opened when the socket comes
     expect(things("#list").length).toBeGreaterThan(0);
@@ -313,7 +296,7 @@ test("a socket lost is opened again, and every document with it", async () => {
 
 test("its link replaced, the page is emptied, says so once, and tries no more", async () => {
   // as when whoever gave the link replaces it
-  db.run(`update catboat_link set token = encrypt('bar') where token = encrypt('foo')`);
+  links.clear();
   const ws = sockets.at(-1)!;
   const tries = sockets.length;
   let nos = 0;

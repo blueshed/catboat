@@ -2,7 +2,8 @@
 // open, each second and each minute, for what was written by other means and what reads the clock.
 import { EVERYTHING, type Invalidation, merged, NOTHING } from "../../store/invalidation.ts";
 import { now, type Soon, soon, type Step } from "../../store/step.ts";
-import { isStoreGone, type Watcher, type Who } from "../../store/store.ts";
+import { type Watcher, type Who } from "../../store/store.ts";
+import { isStoreGone } from "../../store/write.ts";
 import type { OnStore } from "../on-store.ts";
 import type { Socket } from "../who/auth.ts";
 import type { pagesOn } from "../who/pages.ts";

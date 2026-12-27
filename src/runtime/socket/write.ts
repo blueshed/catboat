@@ -1,15 +1,8 @@
 // The write (docs/spec.md, runtime 6 and 8): given to the doc's view, whose triggers answer it, and what it changed told
 // before it is answered.
 import { of, type Step } from "../../store/step.ts";
-import {
-  FencedError,
-  refusal,
-  RevokedError,
-  Unchanged,
-  validateWrite,
-  type Who,
-  type Write,
-} from "../../store/store.ts";
+import { type Who } from "../../store/store.ts";
+import { FencedError, refusal, RevokedError, Unchanged, validateWrite, type Write } from "../../store/write.ts";
 import type { OnStore } from "../on-store.ts";
 import type { Told } from "../tell/compare.ts";
 import type { telling } from "../tell/tell.ts";

@@ -1,11 +1,13 @@
 // catboat as an app takes it (`catboat`): the runtime loop on its store, and who comes in to it: by sign-in links, or, given a
 // `provider`, by the sessions of people who sign in with accounts.
+export { type PatchOp } from "../../store/patch.ts";
+export { No, Unchanged, type Write } from "../../store/write.ts";
 import { Database } from "bun:sqlite";
 
 import { loop } from "../../runtime/loop.ts";
 import type { Told } from "../../runtime/tell/compare.ts";
-import { usesAccounts } from "../../store/sqlite/auth.ts";
 import { sqliteDocStore } from "../../store/sqlite/sqlite.ts";
+import { usesAccounts } from "../../store/sqlite/who/auth.ts";
 import type { DocStore } from "../../store/store.ts";
 import { byLinks, USES_ACCOUNTS } from "./links/links.ts";
 import { byProvider, type Provider } from "./sign-in/provider.ts";
@@ -14,18 +16,7 @@ export { here, secure } from "../../runtime/routes.ts";
 export type { Hearer } from "../../runtime/socket/socket.ts";
 export { OPEN } from "../../runtime/socket/socket.ts";
 export type { Socket } from "../../runtime/who/auth.ts";
-export {
-  ANYONE,
-  type Around,
-  both,
-  No,
-  type PatchOp,
-  type Recorded,
-  Unchanged,
-  viewOf,
-  type Who,
-  type Write,
-} from "../../store/store.ts";
+export { ANYONE, type Around, both, type Recorded, viewOf, type Who } from "../../store/store.ts";
 export { USES_ACCOUNTS };
 export type { Provider, Told };
 

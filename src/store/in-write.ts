@@ -2,7 +2,8 @@
 // files (`files.ts`). What each keeps is said once, as steps (`step.ts`), and each database answers in its own `in-write.ts`: SQLite at
 // once, PostgreSQL later. SQL given to `rows` is read by both.
 import { of, type Soon, type Step } from "./step.ts";
-import type { Who, Write } from "./store.ts";
+import type { Who } from "./store.ts";
+import type { Write } from "./write.ts";
 
 /** Things of a kind, in a doc; and one of them. */
 export type Of = Pick<Write, "doc" | "kind">;

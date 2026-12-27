@@ -12,7 +12,7 @@ import { CELL } from "../../../../../src/features/compute/sources/said.ts";
 import type { Timers } from "../../../../../src/features/compute/sources/timers.ts";
 import type { UndoOptions } from "../../../../../src/features/history/undo/undo.ts";
 import type { Catboat } from "../../../../../src/runtime/loop.ts";
-import { sealer } from "../../../../../src/store/seal.ts";
+import { sealer } from "../../../../../src/store/sqlite/who/seal.ts";
 import type { SqliteDocStore } from "../../../../../src/store/store.ts";
 import { until, untilMoved } from "../../../../until.ts";
 

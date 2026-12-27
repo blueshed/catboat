@@ -4,7 +4,8 @@ import { randomBytes } from "node:crypto";
 import { SQL } from "bun";
 
 import type { SignIn } from "../../../../src/features/people/sign-in/sign-in.ts";
-import { hooksOf, No, Unchanged } from "../../../../src/store/store.ts";
+import { hooksOf } from "../../../../src/store/store.ts";
+import { No, Unchanged } from "../../../../src/store/write.ts";
 import { until } from "../../../until.ts";
 import { write } from "../../../write.ts";
 
@@ -1197,7 +1198,7 @@ test.if(!!PG_URL)(
             { ddl: true },
           );
           // Re-seal root link with `seal-test-key` briefly to test multi-match + nested unsealing, then test token batch exhaustion.
-          const { sealer } = await import("../../../../src/store/seal.ts");
+          const { sealer } = await import("../../../../src/store/sqlite/who/seal.ts");
           const s1 = sealer("seal-test-key").seal("tok-alpha")!;
           await sealedStore.mutate(async (tx) => {
             await tx`update catboat_link set token = ${s1} where member = 1 and label is null`;

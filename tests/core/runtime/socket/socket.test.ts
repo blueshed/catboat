@@ -4,7 +4,7 @@ import { afterAll, expect, spyOn, test } from "bun:test";
 import { OPEN, socketsOn } from "../../../../src/runtime/socket/socket.ts";
 import type { Socket } from "../../../../src/runtime/who/auth.ts";
 import { of } from "../../../../src/store/step.ts";
-import { FencedError, RevokedError } from "../../../../src/store/store.ts";
+import { FencedError, RevokedError } from "../../../../src/store/write.ts";
 import { ANSWERS, auth, fake, page } from "../fake.ts";
 
 const error = spyOn(console, "error").mockImplementation(() => {});

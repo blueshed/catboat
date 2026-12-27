@@ -1,6 +1,6 @@
 // A member's credentials, and what their sources reach with them. A credential is what a service asks for (an API key, a
 // bearer token), kept by its name for the member who gave it: the host it goes to, and where it goes there (a header, or a
-// query parameter), with its value sealed (`src/store/seal.ts`) and never said again, to a page, a cell or an agent. The server
+// query parameter), with its value sealed (`src/store/sqlite/who/seal.ts`) and never said again, to a page, a cell or an agent. The server
 // puts it in what a source asks, to that host alone and over https; and in what one posts only where the member said, as
 // they gave it, that it may (`posts`), as a post sends what a cell holds, and may be charged for.
 //

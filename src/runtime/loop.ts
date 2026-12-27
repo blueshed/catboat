@@ -7,7 +7,8 @@
 import type { BunRequest } from "bun";
 
 import { now, of, soon, type Step } from "../store/step.ts";
-import type { Around, DocStore, Recorded, Who, Write } from "../store/store.ts";
+import type { Around, DocStore, Recorded, Who } from "../store/store.ts";
+import type { Write } from "../store/write.ts";
 import { onStore } from "./on-store.ts";
 import type { Thing } from "./read/json.ts";
 import { queryOn } from "./read/query.ts";

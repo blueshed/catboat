@@ -1,13 +1,18 @@
 // A browser tells an element already in the page its attributes before it tells it that it is connected. So a
 // doc's first socket is asked for while nothing yet says the page is there: it must still go where a
 // carried link goes. (happy-dom tells them the other way round, so the order is made here by hand.)
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
-import { cafe } from "../../../../examples/cafe/server.ts";
+import { loop } from "../../../../src/runtime/loop.ts";
+import { sqliteDocStore } from "../../../../src/store/sqlite/sqlite.ts";
 import { enter, leave, sockets, until } from "../../../dom.ts";
+import { linked } from "../alone.ts";
 
-// the café has a page whose link is carried (`/order`); `abc` opens nothing there
-const { server } = cafe(":memory:", 0, "foo");
+// a page whose link is carried (`/order`); `abc` opens nothing there
+const s = loop(sqliteDocStore(new Database(":memory:")), { auth: linked() });
+const order = s.page("/order", () => new Response(), { guest: true });
+const server = Bun.serve({ port: 0, routes: { ...order, ...s.routes }, websocket: s.websocket });
 
 beforeAll(async () => {
   enter(`http://localhost:${server.port}/order?link=abc`);

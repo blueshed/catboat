@@ -5,7 +5,8 @@ import type { BunRequest } from "bun";
 import type { Auth, AuthOn, Socket, Visitor } from "../../../runtime/who/auth.ts";
 import { LEASE_LOST } from "../../../runtime/who/closing.ts";
 import { of, type Step } from "../../../store/step.ts";
-import { ANYONE, FencedError, type Who } from "../../../store/store.ts";
+import { ANYONE, type Who } from "../../../store/store.ts";
+import { FencedError } from "../../../store/write.ts";
 import { guestLink, linksIn, wayOut } from "../links/links.ts";
 
 /** Who a browser's session is, where people sign in with accounts in place of links (`catboat/sign-in`). It is asked at

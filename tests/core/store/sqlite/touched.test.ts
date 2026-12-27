@@ -1,4 +1,4 @@
-// Which docs a write could have changed (`src/store/sqlite/write/touched.ts`), on lists' store: only the docs whose view reads a table
+// Which docs a write could have changed (`src/store/sqlite/write/touched.ts`), on a store of lists: only the docs whose view reads a table
 // the write changed are asked again, and none is left behind. The oracle is asking every open doc again: after each
 // of many writes, of every kind and by every hand, each doc someone has open reads as they were last told.
 import { Database } from "bun:sqlite";
@@ -6,25 +6,21 @@ import { expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import { catboat, No, Unchanged } from "catboat";
-import { fileTables } from "catboat/files";
-import { members } from "catboat/members";
-
-import sql from "../../../../examples/lists/lists.migration.sql" with { type: "text" };
+import type { Catboat } from "../../../../src/runtime/loop.ts";
 import { name } from "../../../../src/runtime/read/json.ts";
 import { hash, rev } from "../../../../src/runtime/read/parts.ts";
 import { health } from "../../../../src/store/sqlite/read/view-health.ts";
 import { touched } from "../../../../src/store/sqlite/write/touched.ts";
+import { Unchanged } from "../../../../src/store/write.ts";
+import { alone } from "../../runtime/alone.ts";
+import { LISTS } from "../lists.ts";
 
 function start() {
   const db = new Database(":memory:");
-  fileTables(db);
-  members(db, "", { migrations: { lists: sql }, root: "foo" });
-  db.run(`insert into member (id, name, inviter) values (2, 'Sam', 1)`);
+  const s = alone(db, LISTS, { people: 2 });
   db.run(`insert into list (id, name, maker) values (1, 'Food', 1), (2, 'Tools', 2)`);
   db.run(`insert into share (list, member) values (1, 2)`);
   db.run(`insert into item (list, text) values (1, 'milk'), (2, 'saw')`);
-  const s = catboat(db);
   for (const [who, doc] of [
     [1, "lists"],
     [1, "list/1"],
@@ -39,7 +35,7 @@ function start() {
 }
 
 /** What each doc someone has open reads now, beside what they were last told of it. */
-function behind(db: Database, s: ReturnType<typeof catboat>) {
+function behind(db: Database, s: Catboat) {
   return s.heard().filter(({ who, doc, rev: was }) => {
     const view = `doc_${doc.split("/")[0]}`;
     const there = db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
@@ -225,7 +221,7 @@ test("after many writes, of every kind and by every hand, no doc anyone has open
     try {
       writes[random(writes.length)]!();
     } catch (error) {
-      expect(error instanceof No || error instanceof Unchanged).toBe(true);
+      expect(error instanceof Unchanged).toBe(true);
     }
     expect(behind(db, s)).toEqual([]);
   }
@@ -236,10 +232,8 @@ test("a write by another connection to the store asks every open doc again, as n
   try {
     const db = new Database(file);
     db.run(`pragma journal_mode = wal`);
-    fileTables(db);
-    members(db, "", { migrations: { lists: sql }, root: "foo" });
+    const s = alone(db, LISTS);
     db.run(`insert into list (id, name, maker) values (1, 'Food', 1)`);
-    const s = catboat(db);
     s.open(1, "lists");
     s.open(1, "members");
     // another hand on the same file: a script beside the server, or sqlite3 on the volume
@@ -270,14 +264,12 @@ test("a view made again while its doc is open: each thing is told by what it say
   db.run(`create table note (id integer primary key, text)`);
   const rule = `create trigger note_text instead of update on doc_notes begin
     update note set text = new.fields ->> 'text' where id = new.key; end`;
-  members(
+  const s = alone(
     db,
     `create view doc_notes (who, doc, kind, key, fields) as
        select m.id, 'notes', 'a-note', n.id, json_object('text', n.text) from member m, note n; ${rule}`,
-    { root: "foo" },
   );
   db.run(`insert into note (text) values ('one'), ('two')`);
-  const s = catboat(db);
   s.open(1, "notes");
   // made again in two parts: a heading, then the notes
   db.run(`drop view doc_notes`);
@@ -299,14 +291,12 @@ test("a write finds its thing by its key's index: the number its words say plain
   db.run(`create table tag (id primary key, text)`);
   const rule = `create trigger tag_text instead of update on doc_tags begin
     update tag set text = new.fields ->> 'text' where id = old.key; end`;
-  members(
+  const s = alone(
     db,
     `create view doc_tags (who, doc, kind, key, fields) as
        select m.id, 'tags', 'a-tag', t.id, json_object('text', t.text) from member m, tag t; ${rule}`,
-    { root: "foo" },
   );
   db.run(`insert into tag values (7, 'seven'), ('007', 'agent'), (2.5, 'half')`);
-  const s = catboat(db);
   const write = (key: string | number, text: string) =>
     s.write(1, { doc: "tags", kind: "a-tag", key, fields: { text } });
   write("7", "SEVEN");
@@ -403,19 +393,19 @@ test("a who said as a number or as its words is one who: opened, read, listed an
   s.close("2", ["list/1"]);
   expect(s.heard().find((h) => h.who === 2 && h.doc === "list/1")).toBeUndefined();
   // an agent's who is words, and stays so
-  db.run(`insert into catboat_link (token, member, label) values (encrypt('a-token'), 1, 'claude')`);
-  const agent = s.who("a-token", true)!;
-  expect([typeof agent, s.read(agent, "list/1")]).toEqual(["string", s.read(1, "list/1")]);
+  expect(s.read("agent/1", "list/1")).toEqual(s.read(1, "list/1"));
 });
 
 test("staged no-op writes throw Unchanged without firing recorders; staged real writes and deleting the last row succeed", () => {
   const db = new Database(":memory:");
   db.run(`create table piece (id integer primary key, x integer not null);
     create table stride (piece integer not null, x integer);`);
-  members(
+  const s = alone(
     db,
     `create view doc_board (who, doc, kind, key, fields) as
        select 1, 'board', 'a-piece', p.id, json_object('x', p.x) from piece p;
+     create view doc_members (who, doc, kind, key, fields) as
+       select 1, 'members', 'a-member', m.id, json_object('name', m.name) from member m;
      create trigger ask_move instead of update on doc_board
      when old.kind = 'a-piece' begin
        insert into stride (piece, x) values (old.key, new.fields ->> 'x');
@@ -429,10 +419,8 @@ test("staged no-op writes throw Unchanged without firing recorders; staged real 
      when old.kind = 'a-piece' begin
        delete from piece where id = old.key;
      end;`,
-    { root: "foo" },
   );
   db.run(`insert into piece (id, x) values (1, 0)`);
-  const s = catboat(db);
   s.open(1, "board");
   s.open(1, "members");
 
@@ -542,7 +530,7 @@ test("a staging table of several rows, in a store with an FTS5 table: a no-op is
     create table if not exists ask (text);
     create table if not exists piece (id integer primary key, x integer not null);
     create table if not exists stride (piece integer not null, x integer);`);
-  members(
+  const s = alone(
     db,
     `create view doc_board (who, doc, kind, key, fields) as
        select m.id, 'board', 'a-note', n.rowid, json_object('text', n.text) from member m, note n
@@ -563,10 +551,8 @@ test("a staging table of several rows, in a store with an FTS5 table: a no-op is
        update piece set x = new.x where id = new.piece and x is not new.x;
        delete from stride where rowid = new.rowid;
      end;`,
-    { root: "foo" },
   );
   db.run(`insert into piece (id, x) values (1, 0)`);
-  const s = catboat(db);
   s.open(1, "board");
   const recorded: unknown[] = [];
   s.recorded((_me, w) => () => recorded.push(w));

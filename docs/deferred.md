@@ -102,7 +102,7 @@ out of its time (106).
 ## J. Functions on the server
 
 - **A function in TypeScript, called from SQL (130).** A total or a count is SQL in a doc's view. For what SQL can't work out, Bun's
-  `db.function()` gives it a function of the server's, as `src/store/seal.ts` does. An app's own would be code on the server, which an
+  `db.function()` gives it a function of the server's, as `src/store/sqlite/who/seal.ts` does. An app's own would be code on the server, which an
   assembly doesn't carry. It would have to be deterministic: catboat asks a doc again after a write, or each minute where its SQL
   reads the clock, and can't see that a function does.
 

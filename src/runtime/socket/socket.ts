@@ -3,7 +3,8 @@
 import type { BunRequest, Server } from "bun";
 
 import { now, of, soon, type Step } from "../../store/step.ts";
-import { docKey, FencedError, No, RevokedError, viewOf, type Who, type Write } from "../../store/store.ts";
+import { docKey, viewOf, type Who } from "../../store/store.ts";
+import { FencedError, No, RevokedError, type Write } from "../../store/write.ts";
 import type { OnStore } from "../on-store.ts";
 import { misreads } from "../read/parts.ts";
 import { here, whileUp } from "../routes.ts";

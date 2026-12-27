@@ -1,4 +1,4 @@
-import { logged } from "../store/store.ts";
+import { logged } from "../store/write.ts";
 import type { Catboat } from "./loop.ts";
 
 const HOUR = 60 * 60_000;

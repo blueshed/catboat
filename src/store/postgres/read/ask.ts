@@ -1,6 +1,6 @@
 // The query on PostgreSQL (docs/spec.md, runtime 2): the parts of a doc's view asked for many open docs at once; which docs
 // someone has; and what a doc holds.
-import type { sealer } from "../../seal.ts";
+import type { sealer } from "../../sqlite/who/seal.ts";
 import { docKey, viewOf, type Who } from "../../store.ts";
 import { qi } from "../sql.ts";
 import type { InSchema } from "../transaction.ts";

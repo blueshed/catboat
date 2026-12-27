@@ -6,18 +6,10 @@ import type { TransactionSQL } from "bun";
 
 import { EVERYTHING, NOTHING } from "../../invalidation.ts";
 import { applyPatch, deepEqual } from "../../patch.ts";
-import type { sealer } from "../../seal.ts";
+import type { sealer } from "../../sqlite/who/seal.ts";
 import type { Soon } from "../../step.ts";
-import {
-  both,
-  isAppRefusal,
-  type Outcome,
-  RevokedError,
-  viewOf,
-  type Watcher,
-  type Who,
-  type Write,
-} from "../../store.ts";
+import { both, viewOf, type Watcher, type Who } from "../../store.ts";
+import { isAppRefusal, type Outcome, RevokedError, type Write } from "../../write.ts";
 import { bindWho, type ColKind, parseIntWho, type ViewMeta, type viewsIn } from "../read/views.ts";
 import { qi } from "../sql.ts";
 import { type InSchema, lockSchema } from "../transaction.ts";

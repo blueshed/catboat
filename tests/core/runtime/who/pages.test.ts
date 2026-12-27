@@ -4,7 +4,8 @@ import { afterAll, expect, spyOn, test } from "bun:test";
 import type { Auth } from "../../../../src/runtime/who/auth.ts";
 import { pagesOn } from "../../../../src/runtime/who/pages.ts";
 import { of } from "../../../../src/store/step.ts";
-import { FencedError, type StoreHooks, type Who } from "../../../../src/store/store.ts";
+import { type StoreHooks, type Who } from "../../../../src/store/store.ts";
+import { FencedError } from "../../../../src/store/write.ts";
 import { ANSWERS, auth, fake, page } from "../fake.ts";
 
 const SHUT = [4401, "That link opens nothing."] as const;

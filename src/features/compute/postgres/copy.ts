@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 
 import type { TransactionSQL } from "bun";
 
-import { seals } from "../../../store/seal.ts";
+import { seals } from "../../../store/sqlite/who/seal.ts";
 import { lookup, resolve, rowOf } from "../cells/cells.ts";
 import { keepReads, settle } from "../cells/settle.ts";
 import type { Json } from "../cells/shinko/formula.ts";

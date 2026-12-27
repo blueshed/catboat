@@ -6,7 +6,7 @@ import type { BunRequest } from "bun";
 import type { OnStore } from "../../../runtime/on-store.ts";
 import { here, secure } from "../../../runtime/routes.ts";
 import type { Auth, AuthOn, Visitor } from "../../../runtime/who/auth.ts";
-import { NO_LINK } from "../../../store/seal.ts";
+import { NO_LINK } from "../../../store/sqlite/who/seal.ts";
 import { of, type Step } from "../../../store/step.ts";
 
 export const USES_ACCOUNTS = "This store uses accounts (AUTH): refusing to start in link mode";

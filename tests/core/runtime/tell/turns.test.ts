@@ -7,8 +7,8 @@ import { afterEach, expect, jest, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import { catboat } from "catboat";
-import { members } from "catboat/members";
+import type { Catboat } from "../../../../src/runtime/loop.ts";
+import { alone } from "../alone.ts";
 
 const sql = `
   drop view if exists doc_list;
@@ -24,13 +24,12 @@ const sql = `
 function start(file = ":memory:", people = 1, relay?: (change: { who: string | number; doc: string }) => void) {
   const db = new Database(file);
   db.run(`create table if not exists item (id integer primary key, text, due)`);
-  members(db, sql, { root: "foo" });
-  for (let n = 2; n <= people; n++) db.run(`insert into member (id, name, inviter) values (?, ?, 1)`, [n, `${n}`]);
+  const s = alone(db, sql, { people, relay });
   db.run(`insert or ignore into item (id, text, due) values (1, 'milk', 0)`);
-  return { db, s: catboat(db, undefined, undefined, relay) };
+  return { db, s };
 }
 /** How many open docs are told what they read now: the rev each was last told, beside the writer's. */
-const caught = (s: ReturnType<typeof catboat>) => {
+const caught = (s: Catboat) => {
   const revs = s
     .heard()
     .filter((h) => h.doc === "list")

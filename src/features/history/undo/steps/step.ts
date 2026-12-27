@@ -2,7 +2,8 @@
 // and what it does to it. Nothing here asks a database.
 import type { Thing } from "../../../../store/in-write.ts";
 import { deepEqual, diffPatch, guardedPatch, parsePointer, PatchError, type PatchOp } from "../../../../store/patch.ts";
-import { No, type Who, type Write } from "../../../../store/store.ts";
+import { type Who } from "../../../../store/store.ts";
+import { No, type Write } from "../../../../store/write.ts";
 import type { doing } from "../../trail/trail.ts";
 
 /** A step, as `catboat_undo` has it. An add holds the thing as it was left, and what it was asked for with; a remove, the

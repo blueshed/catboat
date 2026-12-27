@@ -14,7 +14,7 @@ import {
   type Net,
   POST_WAIT,
 } from "../../../../src/features/compute/sources/credentials/credentials.ts";
-import { seals } from "../../../../src/store/seal.ts";
+import { seals } from "../../../../src/store/sqlite/who/seal.ts";
 
 const KEY = "test-not-a-real-key";
 

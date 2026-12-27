@@ -17,15 +17,8 @@ import { type InWrite } from "../../store/in-write.ts";
 import { has, migrations } from "../../store/sqlite/migrations.ts";
 import { inSqlite } from "../../store/sqlite/write/in-write.ts";
 import { now, of, type Soon, type Step } from "../../store/step.ts";
-import {
-  ANYONE,
-  isLocalDocStore,
-  type Kept,
-  logged,
-  type SqliteDocStore,
-  type Store,
-  type Who,
-} from "../../store/store.ts";
+import { ANYONE, isLocalDocStore, type Kept, type SqliteDocStore, type Store, type Who } from "../../store/store.ts";
+import { logged } from "../../store/write.ts";
 import { heldPass } from "../people/members/pass.ts";
 
 export { addresses, heldPass, pass, paths } from "../people/members/pass.ts";

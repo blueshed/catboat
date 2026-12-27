@@ -4,12 +4,11 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
-import { catboat } from "catboat";
 import type { CatboatDoc } from "catboat/doc";
-import { members } from "catboat/members";
 
-import { first } from "../../../src/store/store.ts";
-import { enter, leave } from "../../dom.ts";
+import { first } from "../../../../../src/store/store.ts";
+import { enter, leave } from "../../../../dom.ts";
+import { alone } from "../../alone.ts";
 
 // a list kept in the order its items are put: the open ones and the done ones are two parts, each giving its place
 const sql = `
@@ -31,9 +30,8 @@ const sql = `
   end;`;
 const db = new Database(":memory:");
 db.run(`create table if not exists item (id integer primary key, text, place real, done integer default 0);`);
-members(db, sql, { root: "foo" });
+const s = alone(db, sql);
 db.run(`insert into item (id, text, place, done) values (1, 'milk', 1, 0), (2, 'bread', 2, 1), (3, 'eggs', 3, 0)`);
-const s = catboat(db);
 const keys = () => s.open(1, "list").map((t) => t.key);
 const write = (key: number | null, fields: object) =>
   s.write(1, { doc: "list", kind: "an-item", key, fields }).map(({ key, fields, after }) => ({ key, fields, after }));
@@ -68,7 +66,7 @@ test("where a thing holds another, one at the top whose place changes is told wh
   const shop = new Database(":memory:");
   shop.run(`create table if not exists aisle (id integer primary key, name, place real);
     create table if not exists item (id integer primary key, text, aisle integer);`);
-  members(
+  const t = alone(
     shop,
     `drop view if exists doc_shop;
     create view doc_shop (who, doc, kind, key, fields, sort) as
@@ -82,11 +80,9 @@ test("where a thing holds another, one at the top whose place changes is told wh
       update aisle set place = coalesce(new.fields ->> 'place', place), name = coalesce(new.fields ->> 'name', name)
       where id = new.key;
     end;`,
-    { root: "foo" },
   );
   shop.run(`insert into aisle values (1, 'dairy', 1), (2, 'bakery', 2), (3, 'fruit', 3);
     insert into item values (1, 'milk', 1)`);
-  const t = catboat(shop);
   expect(t.open(1, "shop").map((x) => x.key)).toEqual([1, 2, 3]);
   const told = (key: number, fields: object) =>
     t.write(1, { doc: "shop", kind: "an-aisle", key, fields }).map(({ key, after }) => ({ key, after }));

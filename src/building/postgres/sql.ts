@@ -7,7 +7,8 @@ import type { PostgresRemake } from "../../features/people/members/postgres/post
 import { guardAssemblyMigrationPg } from "../../store/postgres/made.ts";
 import { ownPg, qi, rowsPg } from "../../store/postgres/sql.ts";
 import { soon } from "../../store/step.ts";
-import { No, viewOf } from "../../store/store.ts";
+import { viewOf } from "../../store/store.ts";
+import { No } from "../../store/write.ts";
 import { checkGuards, madeAtStarts, runSteps, twice } from "../sql.ts";
 
 /** Whether `words` are written in the schema's views and functions, or in an assembly's code, quoted as SQL quotes them;

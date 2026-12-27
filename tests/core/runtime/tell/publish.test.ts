@@ -1,8 +1,7 @@
 // The publish, alone: what is new goes to the topic of each doc, and what fails leaves the docs to be told again.
 import { expect, test } from "bun:test";
 
-import type { Told } from "catboat";
-
+import type { Told } from "../../../../src/runtime/tell/compare.ts";
 import type { openDocs } from "../../../../src/runtime/tell/delta.ts";
 import { type OpenDoc } from "../../../../src/runtime/tell/open-doc.ts";
 import { publishing } from "../../../../src/runtime/tell/publish.ts";

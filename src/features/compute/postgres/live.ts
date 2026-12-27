@@ -1,7 +1,7 @@
 // This server's copy of what compute keeps, brought up to date as each commit is heard.
 import type { PostgresDocStore } from "../../../store/postgres/postgres.ts";
 import { reading } from "../../../store/postgres/transaction.ts";
-import { logged } from "../../../store/store.ts";
+import { logged } from "../../../store/write.ts";
 import { computeCopy } from "./copy.ts";
 
 /** This server's copy of what compute keeps in `store`'s schema, brought up to date as each commit is heard. */

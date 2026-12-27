@@ -5,8 +5,9 @@ import { randomUUID } from "node:crypto";
 
 import type { SQL, TransactionSQL } from "bun";
 
-import { sealer } from "../seal.ts";
-import { type DocStore, isPassing, registerHooks, viewOf, type Who, type Write } from "../store.ts";
+import { sealer } from "../sqlite/who/seal.ts";
+import { type DocStore, registerHooks, viewOf, type Who } from "../store.ts";
+import { isPassing, type Write } from "../write.ts";
 import { askingIn } from "./read/ask.ts";
 import { viewsIn } from "./read/views.ts";
 import { checkIdent } from "./sql.ts";

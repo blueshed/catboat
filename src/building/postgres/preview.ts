@@ -19,7 +19,8 @@ import { openPostgresDocStore, type PostgresDocStore } from "../../store/postgre
 import { qi, rowsPg } from "../../store/postgres/sql.ts";
 import { reading } from "../../store/postgres/transaction.ts";
 import { soon } from "../../store/step.ts";
-import { logged, No, type Who } from "../../store/store.ts";
+import { type Who } from "../../store/store.ts";
+import { logged, No } from "../../store/write.ts";
 import { isStill, keepSeen, mayJoin, previewing, previewRefuses, type Trying } from "../preview.ts";
 import { dropTrialSchema, makeTrialSchemaName } from "./copy.ts";
 import { type App, fitPg } from "./sql.ts";

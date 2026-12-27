@@ -679,7 +679,7 @@ pgTest(
   "Postgres trail & undo: full add/edit/remove undo/redo, key remapping, cascade spend, savepoint probes, spent conflicts, member cleanup, and trail sweep",
   async () => {
     const { postgresApp, postgresTrail } = await import("../../../../src/app/postgres.ts");
-    const { sealer } = await import("../../../../src/store/seal.ts");
+    const { sealer } = await import("../../../../src/store/sqlite/who/seal.ts");
     expect(() => postgresTrail("", { limit: 0 })).toThrow("trail limit is a whole number above zero");
 
     const sql = new SQL(POSTGRES_URL!);

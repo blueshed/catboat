@@ -1,10 +1,12 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
-import { catboat, Unchanged } from "catboat";
 import type { CatboatDoc } from "catboat/doc";
 
-import { enter, leave } from "../../dom.ts";
+import { loop } from "../../../../../src/runtime/loop.ts";
+import { sqliteDocStore } from "../../../../../src/store/sqlite/sqlite.ts";
+import { Unchanged } from "../../../../../src/store/write.ts";
+import { enter, leave } from "../../../../dom.ts";
 
 beforeAll(async () => {
   enter("http://localhost/");
@@ -16,7 +18,6 @@ test("opened and published places follow SQL order across text outside the basic
   const db = new Database(":memory:");
   db.run(`
     create table item (id integer primary key, place text);
-    create view link (token, who, agent) as select 'test', 1, 0;
     create view doc_board (who, doc, kind, key, fields, sort) as
       select 1, 'board', 'an-item', id, json_object('place', place), place from item where id % 2 = 0
       union all
@@ -28,7 +29,7 @@ test("opened and published places follow SQL order across text outside the basic
   for (const [index, place] of ["\uE000", "\u{10000}", "😀", "é", "a"].entries())
     db.run("insert into item values (?, ?)", [index + 1, place]);
   const page = document.createElement("catboat-doc") as CatboatDoc;
-  const service = catboat(db, undefined, undefined, (message) => page.hear(JSON.parse(JSON.stringify(message))));
+  const service = loop(sqliteDocStore(db), { relay: (message) => page.hear(JSON.parse(JSON.stringify(message))) });
   const order = () => [...page.children].map((element) => Number(element.getAttribute("key")));
   const wanted = () =>
     db
@@ -73,7 +74,6 @@ test.each([1, 7, 31])("published trees match an independent SQL model after ever
   const db = new Database(":memory:");
   db.run(`
     create table node (id integer primary key, parent integer, who integer, place integer, text text, note text);
-    create view link (token, who, agent) as select 'test', 1, 0;
     create view reader (who) as select 1 union all select 2;
     create view visible as select r.who as reader, n.* from reader r, node n where n.who is null or n.who = r.who;
     create view board_rows (who, doc, kind, key, fields, sort) as
@@ -98,9 +98,11 @@ test.each([1, 7, 31])("published trees match an independent SQL model after ever
     create trigger remove_node instead of delete on doc_edit begin delete from node where id = old.key; end;
   `);
   const pages = new Map([1, 2].map((who) => [who, document.createElement("catboat-doc") as CatboatDoc]));
-  const service = catboat(db, undefined, undefined, (message) => {
-    expect(message.doc).toBe("board");
-    pages.get(Number(message.who))!.hear(JSON.parse(JSON.stringify(message)));
+  const service = loop(sqliteDocStore(db), {
+    relay(message) {
+      expect(message.doc).toBe("board");
+      pages.get(Number(message.who))!.hear(JSON.parse(JSON.stringify(message)));
+    },
   });
   let state = seed;
   const changes = new Set<string>();

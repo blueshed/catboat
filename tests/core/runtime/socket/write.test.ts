@@ -4,7 +4,7 @@ import { afterAll, expect, spyOn, test } from "bun:test";
 import { writingTo } from "../../../../src/runtime/socket/write.ts";
 import { NOTHING } from "../../../../src/store/invalidation.ts";
 import { of } from "../../../../src/store/step.ts";
-import { FencedError, No, type Outcome, RevokedError, Unchanged, type Write } from "../../../../src/store/store.ts";
+import { FencedError, No, type Outcome, RevokedError, Unchanged, type Write } from "../../../../src/store/write.ts";
 import { ANSWERS, auth, fake, page } from "../fake.ts";
 
 const error = spyOn(console, "error").mockImplementation(() => {});

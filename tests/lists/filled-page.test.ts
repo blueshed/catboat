@@ -3,8 +3,8 @@
 // as text, not markup.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
-import { lists } from "../../../../examples/lists/server.ts";
-import { browser, enter, leave, part, until } from "../../../dom.ts";
+import { lists } from "../../examples/lists/server.ts";
+import { browser, enter, leave, part, until } from "../dom.ts";
 
 const { db, server } = lists(":memory:", 0, "foo");
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
@@ -33,7 +33,7 @@ beforeAll(async () => {
   // make #lists stale before the socket opens (delete list 2); leave #members matching
   db.run(`delete from list where id = 2`);
   browser.link = "foo";
-  await import("../../../../examples/lists/page.ts");
+  await import("../../examples/lists/page.ts");
 });
 
 afterAll(async () => {

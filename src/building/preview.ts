@@ -6,7 +6,8 @@ import { type Told } from "../runtime/tell/compare.ts";
 import { type Socket } from "../runtime/who/auth.ts";
 import type { Rows } from "../store/in-write.ts";
 import { of, type Soon, type Step } from "../store/step.ts";
-import { isLocalDocStore, logged, No, type Who, type Write } from "../store/store.ts";
+import { isLocalDocStore, type Who } from "../store/store.ts";
+import { logged, No, type Write } from "../store/write.ts";
 import { FAILS } from "./trial/trial.ts";
 
 /** How long a Preview is kept open, in minutes. */

@@ -1,7 +1,7 @@
 // Which process has a store in a bucket: the one that says so in an object, the lease, and says it again before its time is
 // over. Each write to it names the generation it replaces, so only one process can take it. One that loses it, or can't renew
 // it in time, is fenced, for good.
-import { FencedError } from "../store.ts";
+import { FencedError } from "../write.ts";
 import { ConflictError, type ObjectStore } from "./objects.ts";
 
 export type LeaseOptions = {

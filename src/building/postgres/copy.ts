@@ -4,10 +4,10 @@ import { randomBytes } from "node:crypto";
 
 import type { SQL } from "bun";
 
-import { CLEARED } from "../../store/own.ts";
+import { CLEARED } from "../../own.ts";
 import { copyMadePg, migratedPg } from "../../store/postgres/made.ts";
 import { checkIdent, qi } from "../../store/postgres/sql.ts";
-import { sealer } from "../../store/seal.ts";
+import { sealer } from "../../store/sqlite/who/seal.ts";
 
 const TRIAL_NAME_RE = /^trial_(bg|pv)_([0-9a-z]+)_[0-9a-f]{12}$/;
 

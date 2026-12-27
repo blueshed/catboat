@@ -929,7 +929,7 @@ pgTest(
     expect((await started.s.readAsync(1, "assemblies")).find((t) => t.key === bobAsmId)).toBeUndefined();
 
     // Add a migration that deletes a row & adds a row, plus guest link testing (`an assembly is tried by a member`).
-    const { sealer } = await import("../../../../src/store/seal.ts");
+    const { sealer } = await import("../../../../src/store/sqlite/who/seal.ts");
     const sealedGuest = sealer(SECRET).seal("guest-tok")!;
     const guestAsm = await mcpCall(door, "add_thing", {
       doc: "assemblies",

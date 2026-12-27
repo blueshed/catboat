@@ -4,14 +4,12 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 
-import { catboat } from "catboat";
 import type { CatboatDoc } from "catboat/doc";
-import { members } from "catboat/members";
 
-import { findTwice } from "../../../src/building/sql.ts";
-import { tops } from "../../../src/runtime/read/json.ts";
-import { enter, leave } from "../../dom.ts";
-import { until } from "../../until.ts";
+import { tops } from "../../../../src/runtime/read/json.ts";
+import { enter, leave } from "../../../dom.ts";
+import { until } from "../../../until.ts";
+import { alone } from "../alone.ts";
 
 // a shop: aisles referencing their items by `{ kind, key }`. Every thing is declared once as a row of its
 // own, so a write finds it; catboat fills each child's fields into its aisle, and an item in no aisle stands at the top
@@ -39,10 +37,9 @@ const sql = `
 const db = new Database(":memory:");
 db.run(`create table if not exists aisle (id integer primary key, name);
   create table if not exists item (id integer primary key, text, aisle integer references aisle);`);
-members(db, sql, { root: "foo" });
+const s = alone(db, sql);
 db.run(`insert into aisle values (1, 'dairy'), (2, 'bakery');
   insert into item values (1, 'milk', 1), (2, 'cheese', 1), (3, 'bread', null)`);
-const s = catboat(db);
 // Bun's own socket, kept before the page's side puts happy-dom's in its place
 const Socket = WebSocket;
 const write = (kind: string, id: number, body: object) =>
@@ -158,12 +155,9 @@ test("the filled page draws what a thing holds inside it", async () => {
     },
     websocket: s.websocket,
   });
-  const html = await (await fetch(`http://localhost:${server.port}/`, { headers: { cookie: "link=foo" } })).text();
+  const html = await (await fetch(`http://localhost:${server.port}/`)).text();
   // opened by socket, a doc is sent its top whole, as the filled page has it: a held thing only in its holder
-  const ws = new Socket(`ws://localhost:${server.port}/live`, {
-    // @ts-expect-error Bun’s WebSocket takes headers; the page’s type doesn’t say so
-    headers: { cookie: "link=foo" },
-  });
+  const ws = new Socket(`ws://localhost:${server.port}/live`);
   const heard: { kind?: string; key?: number }[] = [];
   // told whole, in one
   ws.onmessage = (e) => heard.push(...JSON.parse(e.data).things);
@@ -186,21 +180,19 @@ test("the filled page draws what a thing holds inside it", async () => {
 
 test("the filled page makes no element for a thing at the top whose kind isn't an element's", async () => {
   const bad = new Database(":memory:");
-  members(
+  const b = alone(
     bad,
     `create view doc_bad (who, doc, kind, key, fields) as
       select m.id, 'bad', k.kind, 1, json_object('text', 'x', 'in', json_object('kind', 'an-item', 'key', 2,
         'fields', json_object()))
       from member m, (select 'script' kind union all select 'img' union all select 'a-good') k`,
-    { root: "foo" },
   );
-  const b = catboat(bad);
   const server = Bun.serve({
     port: 0,
     routes: { ...b.page("/", () => new Response(`<catboat-doc doc="bad"></catboat-doc>`)), ...b.routes },
     websocket: b.websocket,
   });
-  const html = await (await fetch(`http://localhost:${server.port}/`, { headers: { cookie: "link=foo" } })).text();
+  const html = await (await fetch(`http://localhost:${server.port}/`)).text();
   await server.stop(true);
   expect(html).toContain(`><a-good key="1" data-text="x"><an-item key="2"></an-item></a-good></catboat-doc>`);
   expect(html).not.toMatch(/<script key|<img/);
@@ -366,7 +358,7 @@ test("a thing held is in the page when it is drawn, so it knows its document", (
 });
 
 test("a person's JSON, said through as JSON, makes no other element and maps every field to data-*", async () => {
-  const { attrs, split } = await import("../../../src/runtime/page/attrs.ts");
+  const { attrs, split } = await import("../../../../src/runtime/page/attrs.ts");
   const body = {
     pic: { kind: "img src=x onerror=alert(1)", key: 1, fields: {} },
     // a kind and an id, but no body: an object of its own, not a thing
@@ -417,25 +409,23 @@ test("a thing inside another asks where it stands, by its own kind and key", () 
 });
 
 test("case-colliding field names deduplicate identically on server HTML and live DOM", async () => {
-  const { attrs } = await import("../../../src/runtime/page/attrs.ts");
+  const { attrs } = await import("../../../../src/runtime/page/attrs.ts");
   expect(attrs(1, { Title: "A", title: "B" })).toEqual([
     ["key", "1"],
     ["data-title", "B"],
   ]);
   const caseDb = new Database(":memory:");
-  members(
+  const cs = alone(
     caseDb,
     `create view doc_case (who, doc, kind, key, fields) as
       select 1, 'case', 'a-card', 1, json_object('Title', 'A', 'title', 'B')`,
-    { root: "foo" },
   );
-  const cs = catboat(caseDb);
   const srv = Bun.serve({
     port: 0,
     routes: { ...cs.page("/", () => new Response(`<catboat-doc doc="case"></catboat-doc>`)), ...cs.routes },
     websocket: cs.websocket,
   });
-  const html = await (await fetch(`http://localhost:${srv.port}/`, { headers: { cookie: "link=foo" } })).text();
+  const html = await (await fetch(`http://localhost:${srv.port}/`)).text();
   await srv.stop(true);
   caseDb.close();
   expect(html).toContain(`<a-card key="1" data-title="B"></a-card>`);
@@ -445,7 +435,7 @@ test("case-colliding field names deduplicate identically on server HTML and live
 });
 
 test("{ kind, key } holder references resolve single/array/shared/missing/cyclic refs and preserve legacy inline holders", async () => {
-  const { tops } = await import("../../../src/runtime/read/json.ts");
+  const { tops } = await import("../../../../src/runtime/read/json.ts");
 
   // Single ref resolves from row; unmatched ref is dropped; null-fields child and memoized shared child resolve cleanly.
   const single = tops(
@@ -550,50 +540,8 @@ test("{ kind, key } holder references resolve single/array/shared/missing/cyclic
   ]);
 });
 
-test("findTwice catches NULL vs JSON duplicate rows; tops bounds DAGs/cycles/chains and drops unmatched/cyclic refs", async () => {
-  const { delta, keep } = await import("../../../src/runtime/tell/compare.ts");
-  // Duplicate rows where one has SQL NULL fields
-  const db = new Database(":memory:");
-  try {
-    db.run(
-      `create view docs (who, doc, kind, key, fields) as
-       select 1, 'd', 'a-card', 1, null
-       union all
-       select 1, 'd', 'a-card', 1, '{"a":1}'`,
-    );
-    expect(findTwice(db)).toBe("a-card 1 is said twice in d, differently");
-    // Equal JSON values with different text encodings pass
-    db.run(`drop view docs;
-      create view docs (who, doc, kind, key, fields) as
-        select 1, 'd', 'a-card', 1, '{"n":1.0,"s":"\\u00e9"}'
-        union all
-        select 1, 'd', 'a-card', 1, '{"n":1,"s":"é"}';`);
-    expect(findTwice(db)).toBeUndefined();
-    // Trail rows carrying serialized `"fields":"..."` strings are not treated as inline children
-    db.run(`drop view docs;
-      create view docs (who, doc, kind, key, fields) as
-        select 1, 'trail', 'a-write', 1, '{"fields":"{\\"kind\\":\\"an-item\\",\\"key\\":1}"}'
-        union all
-        select 1, 'trail', 'an-item', 1, '{"x":2}';`);
-    expect(findTwice(db)).toBeUndefined();
-    // Single-pass inline check fetches rows via doc_* view when present and via docs when absent
-    db.run(`drop view docs;
-      create view doc_d (who, doc, kind, key, fields) as
-        select 1, 'd', 'a-card', 1, '{"child":{"kind":"an-item","key":1,"fields":{"x":1}}}'
-        union all
-        select 1, 'd', 'an-item', 1, '{"x":2}';
-      create view docs (who, doc, kind, key, fields) as select * from doc_d;`);
-    expect(findTwice(db)).toBe("an-item 1 is said twice in d, differently");
-    db.run(`drop view docs;
-      create view docs (who, doc, kind, key, fields) as
-        select 1, 'other', 'a-card', 1, '{"child":{"kind":"an-item","key":1,"fields":{"x":1}}}'
-        union all
-        select 1, 'other', 'an-item', 1, null;`);
-    expect(findTwice(db)).toBe("an-item 1 is said twice in other, differently");
-  } finally {
-    db.close();
-  }
-
+test("tops bounds DAGs/cycles/chains and drops unmatched/cyclic refs", async () => {
+  const { delta, keep } = await import("../../../../src/runtime/tell/compare.ts");
   const maxDepthOf = (list: { fields: Record<string, unknown> | null }[]): number => {
     let best = 0;
     const walk = (node: { fields: Record<string, unknown> | null }, d: number) => {
@@ -695,7 +643,7 @@ test("findTwice catches NULL vs JSON duplicate rows; tops bounds DAGs/cycles/cha
   }
 
   // hasRef distinguishes real refs from plain "kind" fields or non-object JSON
-  const { hasRef } = await import("../../../src/runtime/read/json.ts");
+  const { hasRef } = await import("../../../../src/runtime/read/json.ts");
   expect(hasRef(null)).toBe(false);
   expect(hasRef('{"kind":"plain","text":"hi"}')).toBe(false);
   expect(hasRef('["kind"]')).toBe(false);
@@ -715,7 +663,7 @@ test("findTwice catches NULL vs JSON duplicate rows; tops bounds DAGs/cycles/cha
   mdb.run(`create table card (id integer primary key, child integer);
     create table item (id integer primary key, text text not null);
     insert into card (id, child) values (1, 9);`);
-  members(
+  const bs = alone(
     mdb,
     `create view doc_board (who, doc, kind, key, fields) as
        select 1, 'board', 'a-card', c.id, json_object('item', json_object('kind', 'an-item', 'key', c.child)) from card c
@@ -724,9 +672,7 @@ test("findTwice catches NULL vs JSON duplicate rows; tops bounds DAGs/cycles/cha
      create trigger add_item instead of insert on doc_board when new.kind = 'an-item' begin
        insert into item (id, text) values (9, new.fields ->> 'text');
      end;`,
-    { root: "foo" },
   );
-  const bs = catboat(mdb);
   expect(bs.open(1, "board")).toEqual([{ kind: "a-card", key: 1, fields: {} }]);
   const told = bs.write(1, { doc: "board", kind: "an-item", fields: { text: "Milk" } });
   expect(told).toMatchObject([

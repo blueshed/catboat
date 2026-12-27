@@ -5,7 +5,8 @@ import type { TransactionSQL } from "bun";
 
 import type { Catboat } from "../../../runtime/loop.ts";
 import type { PostgresDocStore } from "../../../store/postgres/postgres.ts";
-import { FencedError, hooksOf, logged, viewOf } from "../../../store/store.ts";
+import { hooksOf, viewOf } from "../../../store/store.ts";
+import { FencedError, logged } from "../../../store/write.ts";
 import { type Ground, readsOf } from "../sources/running/ground.ts";
 import { type ComputeOptions, runSources } from "../sources/running/run.ts";
 import { TIMERS } from "../sources/timers.ts";

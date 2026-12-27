@@ -3,7 +3,8 @@
 import type { BunRequest, HTMLBundle, Server } from "bun";
 
 import type { Step } from "../store/step.ts";
-import { FencedError, type Who } from "../store/store.ts";
+import { type Who } from "../store/store.ts";
+import { FencedError } from "../store/write.ts";
 import type { OnStore } from "./on-store.ts";
 import { filled } from "./page/dom.ts";
 import type { Whole } from "./read/parts.ts";

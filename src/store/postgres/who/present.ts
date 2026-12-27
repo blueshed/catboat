@@ -1,6 +1,7 @@
 // Who is present, on PostgreSQL: each server says who has a page open on it, again while they do, so that those of one that
 // stopped without a word are forgotten.
-import { logged, type Who } from "../../store.ts";
+import { type Who } from "../../store.ts";
+import { logged } from "../../write.ts";
 import { qi } from "../sql.ts";
 import type { InSchema } from "../transaction.ts";
 import type { writingIn } from "../write/write.ts";

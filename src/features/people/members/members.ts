@@ -4,10 +4,10 @@
 // default `link` view are made after (members.rules.sql). Then `docs` is made of every doc's own view, `doc_…`.
 import type { Database } from "bun:sqlite";
 
-import { checkLink, plain, SEALED_BUT_NO_KEY, sealedWithAnother, seals } from "../../../store/seal.ts";
-import { enforceEncrypted, linkTables } from "../../../store/sqlite/links.ts";
 import { dropViews, has, inOne, making, migrations, withoutViews } from "../../../store/sqlite/migrations.ts";
 import { quote, tokens } from "../../../store/sqlite/sql.ts";
+import { enforceEncrypted, linkTables } from "../../../store/sqlite/who/links.ts";
+import { checkLink, plain, SEALED_BUT_NO_KEY, sealedWithAnother, seals } from "../../../store/sqlite/who/seal.ts";
 import { type Migrations, type SQL } from "../../../store/store.ts";
 import rules from "./members.rules.sql" with { type: "text" };
 import views from "./members.sql" with { type: "text" };

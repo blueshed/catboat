@@ -8,10 +8,8 @@ import { afterEach, expect, jest, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import { catboat } from "catboat";
-import { members } from "catboat/members";
-
-import { until } from "../../until.ts";
+import { until } from "../../../until.ts";
+import { alone, linked, pageOn } from "../alone.ts";
 
 // `shout` reads the note's words as JSON: words that aren't fail its query, and only its
 const TABLES = `
@@ -35,15 +33,10 @@ afterEach(async () => {
   for (const stop of stops.splice(0)) await stop();
 });
 
-function start(file = ":memory:", people = 3) {
+function start(file = ":memory:", people = 3, who?: Parameters<typeof linked>[0]) {
   const db = new Database(file);
   db.run(TABLES);
-  members(db, SQL, { root: "first" });
-  for (let id = 2; id <= people; id++) {
-    db.run(`insert into member (id, name, inviter) values (?, ?, 1)`, [id, `p${id}`]);
-    db.run(`insert into catboat_link (token, member) values (?, ?)`, [`p${id}`, id]);
-  }
-  const s = catboat(db);
+  const s = alone(db, SQL, { people, auth: linked(who) });
   const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
   const error = spyOn(console, "error").mockImplementation(() => {});
   stops.push(async () => {
@@ -51,25 +44,7 @@ function start(file = ":memory:", people = 3) {
     await server.stop(true);
     db.close();
   });
-  /** A page by its link: the next thing it hears (a close, as `closed`), after sending `message` if one is said;
-   * and all it has heard and not yet been given (`heard`). */
-  async function page(link: string) {
-    const ws = new WebSocket(`ws://localhost:${server.port}/live`, {
-      // @ts-expect-error Bun's WebSocket takes headers
-      headers: { cookie: `link=${link}` },
-    });
-    const heard: Record<string, any>[] = [];
-    let wake: () => void;
-    ws.onmessage = (e) => (heard.push(JSON.parse(e.data)), wake?.());
-    ws.onclose = (e) => (heard.push({ closed: e.code }), wake?.());
-    await new Promise((resolve) => (ws.onopen = resolve));
-    const next = async (message?: object) => {
-      if (message) ws.send(JSON.stringify(message));
-      if (!heard.length) await new Promise<void>((resolve) => (wake = resolve));
-      return heard.shift()!;
-    };
-    return Object.assign(next, { heard });
-  }
+  const page = (link: string) => pageOn(server, link);
   const failed = (view: string) => error.mock.calls.filter((c) => c[0] === `${view} couldn't be asked:`).length;
   /** The rev each has heard of a doc, as catboat tracks it. */
   const revs = (doc: string) =>
@@ -102,8 +77,8 @@ function breaker(db: Database) {
 
 test("a write kept is answered done, and the page of another view is told, though one view fails", async () => {
   const { db, page, error, failed } = start();
-  const writer = await page("first");
-  const other = await page("p2");
+  const writer = await page("1");
+  const other = await page("2");
   for (const open of ["note", "shout"]) {
     await writer({ open });
     await other({ open });
@@ -145,7 +120,7 @@ test("a turn after a write tells the other views, and asks a view that failed at
 
 test("a view mended by a write while a turn waits is asked by that turn: none is left behind", async () => {
   const { s, page, failed } = start(":memory:", 40);
-  const p2 = await page("p2");
+  const p2 = await page("2");
   for (const open of ["shout", "note"]) await p2({ open });
   for (let who = 3; who <= 40; who++) for (const doc of ["shout", "note"]) s.open(who, doc);
   // each turn has time for one view
@@ -172,8 +147,8 @@ test("a view mended by a write while a turn waits is asked by that turn: none is
 test("what the store doesn't keep isn't told: the docs are put back, behind, and the next tick tells them", async () => {
   jest.useFakeTimers();
   const { db, s, page, error, revs } = start();
-  const writer = await page("first");
-  const other = await page("p2");
+  const writer = await page("1");
+  const other = await page("2");
   for (const open of ["note", "shout"]) {
     await writer({ open });
     await other({ open });
@@ -206,8 +181,8 @@ test("what the store doesn't keep isn't told: the docs are put back, behind, and
 test("a publish that throws leaves its docs behind, and the next tick tells them, though the store kept them", async () => {
   jest.useFakeTimers();
   const { s, server, page, error, revs } = start();
-  const writer = await page("first");
-  const other = await page("p2");
+  const writer = await page("1");
+  const other = await page("2");
   await writer({ open: "note" });
   await other({ open: "note" });
   const publish = spyOn(server, "publish").mockImplementationOnce(() => {
@@ -231,18 +206,20 @@ test("a publish that throws leaves its docs behind, and the next tick tells them
 });
 
 test("a page whose link can't be checked is closed to come back, and the pages that can are told", async () => {
-  const { db, s, page, error } = start(":memory:", 40);
-  const writer = await page("first");
-  const p2 = await page("p2");
-  const p3 = await page("p3");
+  let isLost = false;
+  const { s, page, error } = start(":memory:", 40, (link) => {
+    if (isLost && link === "3") throw new Error("the link couldn't be read");
+    return Number(link);
+  });
+  const writer = await page("1");
+  const p2 = await page("2");
+  const p3 = await page("3");
   for (const next of [writer, p2, p3]) await next({ open: "note" });
   for (let who = 4; who <= 40; who++) s.open(who, "note");
-  // the link view fails for p3's link alone
-  db.run(`drop view link; create view link (token, who, agent) as
-    select token, who, iif(token = 'p3', json(token || '{'), agent) from member_links`);
+  isLost = true;
   s.write(1, say("one"));
   expect(await p3()).toEqual({ closed: 1011 });
-  expect(error).toHaveBeenCalledWith("a page couldn't be checked:", MALFORMED);
+  expect(error).toHaveBeenCalledWith("a page couldn't be checked:", "the link couldn't be read");
   expect((await writer()).fields).toEqual({ text: "one" });
   await until(() => !s.behind());
   expect((await p2()).fields).toEqual({ text: "one" });
@@ -254,7 +231,7 @@ test("the tick that asks after another's write logs what fails, and a later tick
   const dir = mkdtempSync(`${tmpdir()}/catboat-failed-`);
   const { db, page, error } = start(`${dir}/store.sqlite`);
   stops.push(() => rmSync(dir, { recursive: true, force: true }));
-  const writer = await page("first");
+  const writer = await page("1");
   await writer({ open: "note" });
   const breaking = breaker(db);
   breaking(true);

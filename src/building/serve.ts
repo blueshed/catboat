@@ -6,7 +6,8 @@ import { type Catboat } from "../runtime/loop.ts";
 import { whileUp } from "../runtime/routes.ts";
 import { type Socket } from "../runtime/who/auth.ts";
 import { of, type Soon, type Step } from "../store/step.ts";
-import { No, type Who, type Write } from "../store/store.ts";
+import { type Who } from "../store/store.ts";
+import { No, type Write } from "../store/write.ts";
 import { browserModules } from "./browser/browser-modules.ts";
 
 /** Whether a write approves an assembly: `approve` alone, given whole. Migrations are run with one that does, so one

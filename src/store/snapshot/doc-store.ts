@@ -2,15 +2,16 @@
 // store's are, each write on a copy that is kept before it is read from.
 import type { Database } from "bun:sqlite";
 
-import { seals } from "../seal.ts";
-import { sqliteAuth } from "../sqlite/auth.ts";
 import { asksOf } from "../sqlite/hooks.ts";
-import { enforceEncrypted } from "../sqlite/links.ts";
 import type { SqliteDocStoreOptions } from "../sqlite/sqlite.ts";
+import { sqliteAuth } from "../sqlite/who/auth.ts";
+import { enforceEncrypted } from "../sqlite/who/links.ts";
+import { seals } from "../sqlite/who/seal.ts";
 import { type Touched, touched } from "../sqlite/write/touched.ts";
 import { watchers } from "../sqlite/write/watchers.ts";
 import { executeWork, executeWrite, type Hooks, markPresent, storeHooks } from "../sqlite/write/write.ts";
-import { type Outcome, registerHooks, RevokedError, type SqliteDocStore, type StoreHooks } from "../store.ts";
+import { registerHooks, type SqliteDocStore, type StoreHooks } from "../store.ts";
+import { type Outcome, RevokedError } from "../write.ts";
 import type { SnapshotStore } from "./snapshot.ts";
 
 /** Stops a snapshot's commit where there is nothing to keep, and carries why. */

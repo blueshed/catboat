@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 
 import type { SQL, TransactionSQL } from "bun";
 
-import { logged, type Watcher } from "../../store.ts";
+import { type Watcher } from "../../store.ts";
+import { logged } from "../../write.ts";
 
 /** What a write tells the other servers: which write it is, and the tables it changed. Postgres takes a notice of under
  * 8,000 bytes, so a list longer than that is said as `*`, any of them. */

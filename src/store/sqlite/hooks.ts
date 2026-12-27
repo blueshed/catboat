@@ -2,9 +2,9 @@
 import type { Database } from "bun:sqlite";
 
 import { both, type StoreHooks, type Who } from "../store.ts";
-import { linksOf } from "./links.ts";
 import { askParts } from "./read/ask.ts";
 import { DOC_VIEW, isThere, viewIn } from "./read/view.ts";
+import { linksOf } from "./who/links.ts";
 import type { Touched } from "./write/touched.ts";
 
 /** What catboat asks of a store on SQLite; how it writes is its own. `database` is asked each time: a snapshot store has
