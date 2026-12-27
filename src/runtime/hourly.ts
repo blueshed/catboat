@@ -1,3 +1,4 @@
+// Work a server does every hour, for as long as the app is up.
 import { logged } from "../store/write.ts";
 import type { Catboat } from "./loop.ts";
 

@@ -47,3 +47,10 @@ test("a folder of src/ holds a few files and a few folders", () => {
   });
   expect(full).toEqual([]);
 });
+
+test("each file of src/ opens by saying what it is", async () => {
+  const unsaid: string[] = [];
+  for (const path of code.filter((path) => path.startsWith("src/")))
+    if (!(await Bun.file(join(ROOT, path)).text()).startsWith("// ")) unsaid.push(path);
+  expect(unsaid).toEqual([]);
+});

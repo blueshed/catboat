@@ -1,5 +1,5 @@
-import { Database } from "bun:sqlite";
 // What an agent is told at the door (`read_instructions`): the door's words, the app's for whoever asks, and its references.
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 
 import { catboat } from "catboat";

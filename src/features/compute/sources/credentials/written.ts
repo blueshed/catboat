@@ -1,9 +1,9 @@
+// A write of a credential, checked as it is given: that it can be what it says, and that it is the member's own.
 import type { Database } from "bun:sqlite";
 
 import { type Who } from "../../../../store/store.ts";
 import { No, type Write } from "../../../../store/write.ts";
 import { credentials, REFUSED } from "./credentials.ts";
-// A write of a credential, checked as it is given: that it can be what it says, and that it is the member's own.
 import { given } from "./given.ts";
 
 /** Whose a write is, and whether by an agent of theirs, as `asks` says. */

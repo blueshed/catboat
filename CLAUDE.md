@@ -37,7 +37,7 @@ tests run the app in `src/building/assemblies.md` (and `src/building/postgres/as
   `examples/lists`. `src/` never names an example, in its code or its comments.
 - **Bun only.** Bun and its SQLite run it, and nothing else: no runtime dependency is added. To develop
   it, Bun's types and happy-dom. Scripts are `bun run …`; files are written as files, not by the shell.
-- **The gate is `bun run verify`**: the format, the lint (`[lint]` in `bunfig.toml`, type-aware), the types, and the tests at every line and function of what runs. Not
+- **The gate is `bun run verify`**: the format, the lint (`[lint]` in `bunfig.toml`, type-aware), the types, each layer without those above it, and the tests at every line and function of what runs. Not
   `bun test --coverage`, which skips format, lint, and types.
   It passes before a commit, and runs again on Linux for `main` (`.github/workflows/verify.yml`).
 - **The [bench](#the-tests-and-the-stores) is a tool, not a step.** It measures what a write costs as the
@@ -165,10 +165,14 @@ Each file's opening lines say what it is. `package.json`'s `exports` say what `s
 | `building/` | The building loop: an assembly written, tried on a copy, approved and made                                       | `assemblies.ts`                |
 | `app/`      | All of it put together for an app, and a store moved to PostgreSQL                                               | `app.ts`                       |
 
-The core is `store/` (but for `postgres/` and `snapshot/`) and `runtime/`. It runs by itself, everyone let through, and asks
-nothing of the rest: `bun run layers core` runs its tests where nothing else is. `tests/core/layers.ts` says the layers, and
-`tests/core/layout.test.ts` holds each to those before it, and a folder to six files and five folders. A test in
-`tests/core/` is in the folder of what it tests, and uses that and what it stands on.
+The five modules are ten layers, said in `tests/core/layers.ts`, each standing on those before it alone: the core (`store/`, but
+for `postgres/` and `snapshot/`, and `runtime/`), a snapshot in a bucket, people, files, history, compute, the door, building,
+an app, and PostgreSQL. The core runs by itself, everyone let through. `bun run layers` runs each layer's tests on a copy of
+the repository that has nothing above it (`bun run layers core` the one), and the gate runs it. `tests/core/layout.test.ts` holds
+each file to its layer and to an opening line, and a folder to six files and five folders. A test in `tests/core/` is in the
+folder of what it tests, and uses that and what it stands on: a store with that feature alone is made by the helper beside the
+tests (`household.ts` for people, `holding` for files, `keeping` for history, `computing` for compute, `growing` for building).
+Only `tests/core/app/` and PostgreSQL's use an example. A test in `tests/core/` itself is about the whole repository.
 
 What the loop asks about who someone is, is one type, `Auth` (`src/runtime/who/auth.ts`): `everyone` answers it for the core,
 and `byLinks` and `byProvider` in `src/features/people/`.
