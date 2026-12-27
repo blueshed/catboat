@@ -17,20 +17,15 @@ import { files as makeFiles, type FilesOptions, fileTables, type Store } from ".
 import { trail as makeTrail, type TrailOptions } from "../features/history/trail/trail.ts";
 import { undo as makeUndo, type UndoOptions } from "../features/history/undo/undo.ts";
 import { catboat, refuseLinkModeOnAccountStore } from "../features/people/catboat.ts";
-import {
-  type Agent,
-  agentDoor,
-  checkKeys,
-  members,
-  type Migrations,
-  type Options,
-  type SQL,
-} from "../features/people/members/members.ts";
+import { type Agent, agentDoor, checkKeys, members, type Options } from "../features/people/members/members.ts";
 import { paths } from "../features/people/members/pass.ts";
 import { sessionLimits, type SessionOptions, signedInBy, type SignIn } from "../features/people/sign-in/sign-in.ts";
 import { type Catboat } from "../runtime/loop.ts";
+import { snapshotDocStore } from "../store/snapshot/doc-store.ts";
 import { type ObjectStore, openSnapshotStore, type SnapshotOptions } from "../store/snapshot/snapshot.ts";
-import { markAccountsIn, snapshotDocStore, sqliteDocStore } from "../store/sqlite/sqlite.ts";
+import { markAccountsIn } from "../store/sqlite/auth.ts";
+import { sqliteDocStore } from "../store/sqlite/sqlite.ts";
+import { type Migrations, type SQL } from "../store/store.ts";
 
 /** On your own machine (NODE_ENV isn't `production`): a page is read again at each ask, and the first member's link
  * is `foo` unless ROOT_TOKEN says. */

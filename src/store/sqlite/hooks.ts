@@ -1,20 +1,11 @@
-// What catboat asks of a store on SQLite (`StoreHooks`): who a link is, a doc, which docs someone has, and what one holds.
+// What catboat asks of a store on SQLite (`StoreHooks`): a doc, which docs someone has, and what one holds.
 import type { Database } from "bun:sqlite";
 
-import { linkOpens, seals } from "../seal.ts";
-import { ANYONE, both, type StoreHooks, type Who } from "../store.ts";
-import { usesAccounts } from "./auth.ts";
+import { both, type StoreHooks, type Who } from "../store.ts";
+import { linksOf } from "./links.ts";
 import { askParts } from "./read/ask.ts";
-import { DOC_VIEW, viewIn } from "./read/view.ts";
+import { DOC_VIEW, isThere, viewIn } from "./read/view.ts";
 import type { Touched } from "./write/touched.ts";
-
-/** Whose a link is, as it is kept. */
-function whoIn(db: Database, kept: string, agent = false) {
-  const found = db.query<{ who: Who }, [string, number, string]>(
-    `select who from link where token = ? and (agent <> 0) = ? and who <> ?`,
-  );
-  return found.get(kept, agent ? 1 : 0, ANYONE)?.who ?? null;
-}
 
 /** What catboat asks of a store on SQLite; how it writes is its own. `database` is asked each time: a snapshot store has
  * another after each write. */
@@ -24,43 +15,14 @@ export function asksOf(
   secret: string | undefined,
   its: Pick<StoreHooks, "write" | "present">,
 ): StoreHooks {
-  const has = (name: string) =>
-    database().query(`select 1 from sqlite_master where type in ('table', 'view') and name = ?`).get(name) != null;
+  const has = (name: string) => isThere(database(), name);
   const partsOf = (view: string) => (DOC_VIEW.test(view) ? tracked().parts(view) : []);
   return {
     ...its,
     get presence() {
       return has("catboat_present");
     },
-    get hasAccountMode() {
-      return usesAccounts(database());
-    },
-    get hasValidLink() {
-      return linkOpens(database());
-    },
-    seal: (link) => seals(database(), secret).seal(link),
-    unseal: (kept) => seals(database(), secret).unseal(kept),
-    who(kept, agent, allowGuests) {
-      const db = database();
-      const me = whoIn(db, kept, agent);
-      if (me == null || agent || allowGuests || !has("member_links")) return me;
-      const members = db.query(`select 1 from member_links where token = ? and who in (?, ?) and agent = 0`);
-      return members.get(kept, ...both(me)) ? me : null;
-    },
-    guestWhose(kept) {
-      if (!kept || !has("link")) return null;
-      const me = whoIn(database(), kept, false);
-      // a member's or an agent's link is no guest's
-      if (typeof me !== "string" || !me.trim() || Number.isFinite(Number(me)) || /^\s*agent\//i.test(me)) return null;
-      const of = (table: string, column: string, value: string) =>
-        has(table) && database().query(`select 1 from ${table} where ${column} = ?`).get(value);
-      return of("catboat_link", "token", kept) || of("asks", "who", me) ? null : me;
-    },
-    ownToken: (who) =>
-      database()
-        .query<{ token: string }, [Who, Who]>(`select token from link where who in (?, ?) and agent = 0`)
-        .get(...both(who))?.token ?? null,
-    authTouched: () => true,
+    links: linksOf(database, secret),
     partsOf,
     ask: (view, which, docs) => askParts(database(), view, partsOf(view), which, docs),
     snapshot: (work) => database().transaction(() => work((ask) => ask(undefined)))(),

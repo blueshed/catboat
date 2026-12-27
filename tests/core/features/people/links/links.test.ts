@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 
 import { byLinks } from "../../../../../src/features/people/links/links.ts";
 import { ANSWERS, fake, page } from "../../../runtime/fake.ts";
-import { request, says } from "../ways-in.ts";
+import { links, request, says } from "../ways-in.ts";
 
 const NOBODY = { some: () => false, shut() {} };
 
@@ -60,8 +60,10 @@ test("a person's own link signs their browser in, and the way out signs it out, 
 });
 
 test("a store whose people have accounts, or that can't say whose a link is, doesn't start by links", () => {
-  expect(() => byLinks()(fake("at once", { ...says, hasAccountMode: true }))).toThrow("refusing to start in link mode");
-  expect(() => byLinks()(fake("at once", { ...says, hasValidLink: false }))).toThrow(
+  expect(() => byLinks()(fake("at once", { links: { ...links, hasAccountMode: true } }))).toThrow(
+    "refusing to start in link mode",
+  );
+  expect(() => byLinks()(fake("at once", { links: { ...links, hasValidLink: false } }))).toThrow(
     `"link" does not have the columns`,
   );
 });

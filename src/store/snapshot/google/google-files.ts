@@ -1,5 +1,5 @@
 // The files an app keeps (`catboat/files`), on Google Cloud Storage.
-import type { Store } from "../../../features/files/files.ts";
+import type { Store } from "../../store.ts";
 import { bucketOf, type GcsOptions } from "./google.ts";
 
 /** A bucket of Google Cloud Storage, to keep files in (`files({ store })`). */

@@ -39,7 +39,7 @@
     "./seal": "./src/store/seal.ts",
     "./snapshot": "./src/store/snapshot/snapshot.ts",
     "./postgres": "./src/app/postgres.ts",
-    "./store": "./src/store/sqlite/sqlite.ts",
+    "./store": "./src/store/on-sqlite.ts",
     "./migrations": "./src/store/sqlite/migrations.ts",
     "./files": "./src/features/files/files.ts",
     "./patch": "./src/store/patch.ts",

@@ -7,10 +7,13 @@ import type { ComputeOptions } from "../features/compute/compute.ts";
 import { postgresCompute } from "../features/compute/postgres/compute.ts";
 import { type Briefing, briefing, mcp as makeMcp } from "../features/door/mcp.ts";
 import type { FilesOptions, Store } from "../features/files/files.ts";
+import { postgresFilePaths, postgresFiles, postgresFileTables } from "../features/files/postgres/files.ts";
+import { postgresTrail } from "../features/history/trail/postgres/trail.ts";
 import type { TrailOptions } from "../features/history/trail/trail.ts";
+import { postgresUndo } from "../features/history/undo/postgres/undo.ts";
 import type { UndoOptions } from "../features/history/undo/undo.ts";
 import { catboat, type CatboatOptions } from "../features/people/catboat.ts";
-import type { Agent, Migrations } from "../features/people/members/members.ts";
+import type { Agent } from "../features/people/members/members.ts";
 import {
   agentDoorPg,
   postgresMembers,
@@ -18,16 +21,12 @@ import {
 } from "../features/people/members/postgres/postgres.ts";
 import { sessionLimits, type SessionOptions, signedInBy, type SignIn } from "../features/people/sign-in/sign-in.ts";
 import { type Catboat } from "../runtime/loop.ts";
-import {
-  type PgAppSql,
-  postgresFilePaths,
-  postgresFiles,
-  postgresFileTables,
-  postgresTrail,
-  postgresUndo,
-} from "../store/postgres/extras.ts";
+import { type PgAppSql } from "../store/postgres/made.ts";
+export { postgresFiles, postgresFileTables } from "../features/files/postgres/files.ts";
+export { postgresTrail } from "../features/history/trail/postgres/trail.ts";
+export { postgresUndo } from "../features/history/undo/postgres/undo.ts";
 import { openPostgresDocStore } from "../store/postgres/postgres.ts";
-import type { DocStore } from "../store/store.ts";
+import type { DocStore, Migrations } from "../store/store.ts";
 import { chosen, ROOT, SECRET } from "./app.ts";
 
 export type PostgresAppOptions = Partial<Omit<PostgresMembersOptions, "migrations">> & {
@@ -162,7 +161,6 @@ export async function postgresApp(
 }
 
 export { postgresAssemblies, type PostgresAssembliesOptions } from "../building/postgres/assemblies.ts";
-export { postgresFiles, postgresFileTables, postgresTrail, postgresUndo } from "../store/postgres/extras.ts";
 export { postgresMembers, type PostgresMembersOptions } from "../features/people/members/postgres/postgres.ts";
 export {
   sqliteToPostgres,

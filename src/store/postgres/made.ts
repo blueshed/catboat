@@ -6,6 +6,12 @@ import type { TransactionSQL } from "bun";
 import { changedByAnother, OVERRIDABLE, STARTS } from "../sqlite/migrations.ts";
 import { qi } from "./sql.ts";
 
+/** The app's SQL on PostgreSQL: as it is, or as the schema says it. */
+export type PgAppSql = string | ((tx: TransactionSQL) => string | Promise<string>);
+
+export const evalAppSql = async (sql: PgAppSql, tx: TransactionSQL) =>
+  typeof sql === "function" ? await sql(tx) : sql;
+
 /** A view, a trigger or a function that stands in a schema: no other has its `key`, and `sql` makes it in whichever schema is
  * asked. `oid` and `rev` (a view's `_RETURN` rule transaction id) identify whether a migration replaced it. */
 type Standing = {

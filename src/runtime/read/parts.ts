@@ -1,6 +1,6 @@
-import { first } from "../../store/store.ts";
 // A doc as its view's parts give it, read once however many people have it open, and kept short: a hash of each thing in
 // place of its text, enough to tell later which changed. Nothing here asks the store.
+import { first } from "../../store/store.ts";
 import { type Fields, split } from "../page/attrs.ts";
 import { hasRef, name, pair, type Thing, type Top, tops } from "./json.ts";
 

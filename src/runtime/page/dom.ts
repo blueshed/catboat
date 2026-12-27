@@ -1,6 +1,6 @@
-import type { Soon } from "../../store/step.ts";
 // The DOM (docs/spec.md, runtime 4), as the server draws it: each `<catboat-doc>` of a page filled with an element for each
 // thing in its doc. A browser draws a thing by the same mapping (`attrs.ts`).
+import type { Soon } from "../../store/step.ts";
 import type { Thing } from "../read/json.ts";
 import type { Whole } from "../read/parts.ts";
 import { attrs, element, split } from "./attrs.ts";

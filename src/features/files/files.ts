@@ -13,24 +13,24 @@ import type { BunRequest } from "bun";
 import { hourly } from "../../runtime/hourly.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { here, whileUp } from "../../runtime/routes.ts";
-import { inSqlite, type InWrite } from "../../store/in-write.ts";
+import { type InWrite } from "../../store/in-write.ts";
 import { has, migrations } from "../../store/sqlite/migrations.ts";
+import { inSqlite } from "../../store/sqlite/write/in-write.ts";
 import { now, of, type Soon, type Step } from "../../store/step.ts";
-import { ANYONE, isLocalDocStore, logged, type SqliteDocStore, type Who } from "../../store/store.ts";
+import {
+  ANYONE,
+  isLocalDocStore,
+  type Kept,
+  logged,
+  type SqliteDocStore,
+  type Store,
+  type Who,
+} from "../../store/store.ts";
 import { heldPass } from "../people/members/pass.ts";
 
 export { addresses, heldPass, pass, paths } from "../people/members/pass.ts";
 
-/** A file as it is kept: what a store gives for a name, and what Bun's own files and S3's are. */
-type Kept = {
-  exists(): Promise<boolean>;
-  write(data: Uint8Array, options?: object): Promise<number>;
-  stream(): ReadableStream;
-  delete(): Promise<void>;
-};
-
-/** Where files are kept: anything that gives a file by its name, as `Bun.s3` does. */
-export type Store = { file(name: string): Kept };
+export type { Store };
 
 /** A folder to keep files in, made when the first is kept. */
 export const folder = (path: string): Store => ({ file: (name) => Bun.file(`${path}/${name}`) });

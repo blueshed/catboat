@@ -1,4 +1,4 @@
-// Who a link opens a page as, on PostgreSQL (`src/store/sqlite/hooks.ts` has SQLite's).
+// Who a link opens a page as, on PostgreSQL (`src/store/sqlite/links.ts` has SQLite's).
 import type { TransactionSQL } from "bun";
 
 import { ANYONE, both, type Who } from "../../store.ts";
@@ -14,8 +14,14 @@ export async function linkOpensPg(tx: TransactionSQL, schema: string) {
   return ["token", "who", "agent"].every((c) => cols.some(({ name }) => name === c));
 }
 
-/** Which of catboat's own tables and views a schema has. */
-export type Has = { hasMemberLinks: boolean; hasAsks: boolean; hasCatboatLink: boolean };
+/** Which of catboat's own tables and views a schema has, whether people sign in, and whether links open it. */
+export type Has = {
+  hasAccountMode: boolean;
+  hasValidLink: boolean;
+  hasMemberLinks: boolean;
+  hasAsks: boolean;
+  hasCatboatLink: boolean;
+};
 
 export function linksIn({ runRead }: InSchema, has: Has) {
   const whoLookup = async (
@@ -70,5 +76,11 @@ export function linksIn({ runRead }: InSchema, has: Has) {
       return rows[0]?.token ?? null;
     }, existingTx);
 
-  return { whoLookup, guestLookup, ownToken };
+  return {
+    hasAccountMode: has.hasAccountMode,
+    hasValidLink: has.hasValidLink,
+    who: whoLookup,
+    guestWhose: guestLookup,
+    ownToken,
+  };
 }

@@ -4,7 +4,8 @@ import { Database } from "bun:sqlite";
 
 import { loop } from "../../runtime/loop.ts";
 import type { Told } from "../../runtime/tell/compare.ts";
-import { sqliteDocStore, usesAccounts } from "../../store/sqlite/sqlite.ts";
+import { usesAccounts } from "../../store/sqlite/auth.ts";
+import { sqliteDocStore } from "../../store/sqlite/sqlite.ts";
 import type { DocStore } from "../../store/store.ts";
 import { byLinks, USES_ACCOUNTS } from "./links/links.ts";
 import { byProvider, type Provider } from "./sign-in/provider.ts";

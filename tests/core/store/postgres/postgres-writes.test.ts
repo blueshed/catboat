@@ -383,7 +383,7 @@ pgTest("what changed is told at the next tick, not a minute later, wherever the 
     logged.mockClear();
     where = "read only";
     hooksOf(store)!.invalidateParts!();
-    await hooksOf(store)!.authTouched({ whole: false, blind: false, tables: ["note"] });
+    await hooksOf(store)!.links.authTouched({ whole: false, blind: false, tables: ["note"] });
     failing = 1;
     await store.mutate((tx) => tx.unsafe("insert into note (text) values ('lost before it was marked')"));
     await until(() => heard.some((m) => m.includes("lost before it was marked")), "it is told too");

@@ -13,3 +13,7 @@ export function viewIn(db: Database, doc: string) {
     DOC_VIEW.test(view) && db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
   return there ? view : null;
 }
+
+/** Whether the store has a table or a view of this name, whether or not it can be read. */
+export const isThere = (db: Database, name: string) =>
+  db.query(`select 1 from sqlite_master where type in ('table', 'view') and name = ?`).get(name) != null;

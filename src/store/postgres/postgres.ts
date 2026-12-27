@@ -121,7 +121,6 @@ export async function openPostgresDocStore(
   const views = viewsIn(at);
   const { inspectView } = views;
   const { askParts, ...asking } = askingIn(at, views, links);
-  const { whoLookup, guestLookup, ownToken } = linksIn(at, has);
   const heard = await hearing(sql, { channel, instance, listen }, views.invalidate);
   const { commitWrite, mutate, applyInTx, around, recorded } = writingIn(at, views, heard, links, channel);
   const here = presentIn(at, { mutate }, { instance, heartbeatMs });
@@ -156,10 +155,16 @@ export async function openPostgresDocStore(
     ...asking,
     passing: isPassing,
     presence: has.presence,
-    hasAccountMode: has.hasAccountMode,
-    hasValidLink: has.hasValidLink,
-    seal: links.seal,
-    unseal: links.unseal,
+    links: {
+      ...linksIn(at, has),
+      seal: links.seal,
+      unseal: links.unseal,
+      authTouched: async (inv) => {
+        if (inv.whole) return true;
+        const auth = await views.getAuthTables();
+        return inv.tables.some((t) => auth === "any" || auth.has(t));
+      },
+    },
     hasView: async (doc) => (await inspectView(viewOf(doc))) != null,
     hasAssembliesFor: async (me) =>
       runRead(async (tx) => {
@@ -189,14 +194,6 @@ export async function openPostgresDocStore(
         );
       }),
     read: (work) => runRead(async (tx) => work(tx)),
-    authTouched: async (inv) => {
-      if (inv.whole) return true;
-      const auth = await views.getAuthTables();
-      return inv.tables.some((t) => auth === "any" || auth.has(t));
-    },
-    who: whoLookup,
-    guestWhose: guestLookup,
-    ownToken,
     present: async (me, online) => {
       if (has.presence) await here.present(me, online);
     },

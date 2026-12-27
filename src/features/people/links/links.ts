@@ -14,7 +14,7 @@ export const USES_ACCOUNTS = "This store uses accounts (AUTH): refusing to start
 const YEAR = 365 * 24 * 3600;
 
 /** Whose a link is: a person's, or, for an agent, the door's. */
-export const linksIn = ({ store }: OnStore, guests: boolean) => {
+export const linksIn = ({ store: { links: store } }: OnStore, guests: boolean) => {
   const whose = (kept: string, agent = false, tx?: unknown) => of(store.who(kept, agent, guests, tx));
   return {
     whose,
@@ -42,7 +42,8 @@ export const wayOut =
 export const byLinks =
   (guests = true): AuthOn =>
   (on): Auth => {
-    const { store, run } = on;
+    const { run } = on;
+    const store = on.store.links;
     if (store.hasAccountMode) throw new Error(USES_ACCOUNTS);
     if (!store.hasValidLink) throw new Error(NO_LINK);
     const { whose, whoHas } = linksIn(on, guests);

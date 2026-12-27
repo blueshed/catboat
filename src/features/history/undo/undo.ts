@@ -7,13 +7,20 @@
 import type { Database } from "bun:sqlite";
 
 import type { Catboat } from "../../../runtime/loop.ts";
-import { inSqlite, type InWrite, keptOnSqlite } from "../../../store/in-write.ts";
+import { type InWrite } from "../../../store/in-write.ts";
 import { OWN_DOCS } from "../../../store/own.ts";
 import { has, migrations } from "../../../store/sqlite/migrations.ts";
+import { inSqlite, keptOnSqlite } from "../../../store/sqlite/write/in-write.ts";
 import { applyWithHooks } from "../../../store/sqlite/write/write.ts";
 import { now, of, type Soon } from "../../../store/step.ts";
-import { type Around, isLocalDocStore, type SqliteDocStore, type Who, type Write } from "../../../store/store.ts";
-import type { SQL } from "../../people/members/members.ts";
+import {
+  type Around,
+  isLocalDocStore,
+  type SQL,
+  type SqliteDocStore,
+  type Who,
+  type Write,
+} from "../../../store/store.ts";
 import { keeping } from "./steps/keep.ts";
 import type { UndoStore } from "./steps/spend.ts";
 import { type Again, around } from "./steps/take.ts";

@@ -5,11 +5,16 @@
 import type { Database } from "bun:sqlite";
 
 import { checkLink, plain, SEALED_BUT_NO_KEY, sealedWithAnother, seals } from "../../../store/seal.ts";
+import { enforceEncrypted, linkTables } from "../../../store/sqlite/links.ts";
 import { dropViews, has, inOne, making, migrations, withoutViews } from "../../../store/sqlite/migrations.ts";
 import { quote, tokens } from "../../../store/sqlite/sql.ts";
+import { type Migrations, type SQL } from "../../../store/store.ts";
 import rules from "./members.rules.sql" with { type: "text" };
 import views from "./members.sql" with { type: "text" };
 import tables from "./members.tables.sql" with { type: "text" };
+
+export { enforceEncrypted };
+export type { Migrations, SQL };
 
 export type Options = {
   /** What links are encrypted with, if they are (`LINK_KEY`): as `catboat(db, secret)` is told. */
@@ -21,10 +26,6 @@ export type Options = {
   /** The app's migrations: what they make is made once, and stays. */
   migrations?: Migrations;
 };
-
-/** An app's SQL, each part by its name, in the order it was written: its tables, views and triggers. Each is run once on
- * a store (`catboat/migrations`) and never changed: a change is another, after it. */
-export type Migrations = Record<string, string>;
 
 /** What a start makes, in its order: catboat's views, which the app's read; the app's SQL and the assemblies'; and the members'
  * rules, with `link` and `doc_members` where the app has none of its own. */
@@ -42,30 +43,6 @@ export const makeAgain = (on: Database, parts: Parts) =>
     checkLink(on);
     enforceEncrypted(on);
   })();
-
-/** Every real table read by the `link` view that carries a `token` column (never `catboat_session`). */
-function linkTables(on: Database) {
-  const roots = new Map(
-    on
-      .query<{ rootpage: number; tbl_name: string }, []>(
-        `select rootpage, tbl_name from main.sqlite_master where rootpage > 0`,
-      )
-      .all()
-      .map((r) => [r.rootpage, r.tbl_name]),
-  );
-  const found = new Set<string>();
-  const stmt = on.prepare<{ opcode: string; p2: number; p3: number }, []>(`explain select token from link`);
-  try {
-    for (const op of stmt.all()) {
-      if ((op.opcode !== "OpenRead" && op.opcode !== "ReopenIdx") || op.p3 !== 0) continue;
-      const tbl = roots.get(op.p2);
-      if (tbl && tbl.toLowerCase() !== "catboat_session" && has(on, tbl, "token")) found.add(tbl);
-    }
-  } finally {
-    stmt.finalize();
-  }
-  return [...found];
-}
 
 /** Refuse a start with no `root`, or with a `secret` that isn't what the store's live links are encrypted with, before
  * anything in the store is changed. The store is told its secret. Answers whether its links are encrypted. */
@@ -103,26 +80,6 @@ export function checkKeys(on: Database, { root, secret = "" }: Pick<Options, "ro
   }
   if (lost) throw new Error(sealedWithAnother(lost));
   return sealed;
-}
-
-/** Refuse a link kept unencrypted, by triggers on each table `link` reads one from: temporary, so none is kept in the store.
- * A token there that `link` doesn't give, as a phone's might be, is kept as it is, until a change to its row has `link` give
- * it. One that `link` gives by a change to another table opens nothing, and is encrypted at the next start. */
-export function enforceEncrypted(on: Database) {
-  for (const { name } of on
-    .query<{ name: string }, []>(
-      `select name from temp.sqlite_master where type = 'trigger' and name glob 'catboat_encrypted_*'`,
-    )
-    .all())
-    on.run(`drop trigger temp.${quote(name)}`);
-  if (!seals(on).sealed) return;
-  for (const tbl of linkTables(on)) {
-    const q = quote(tbl);
-    for (const when of ["insert", "update"])
-      on.run(`create temp trigger ${quote(`catboat_encrypted_${tbl}_${when}`)} after ${when} on main.${q}
-        when new.token is not encrypt(decrypt(new.token)) and new.token in (select token from main.link)
-        begin select raise(abort, 'a link is kept encrypted'); end`);
-  }
 }
 
 /** `docs`: every doc's own view (`doc_…`), one after another, made again after the SQL that makes them. What is
@@ -267,9 +224,6 @@ export function agentDoor(db: Database, { name, token }: Agent) {
       ));
   return `/mcp/${door}`;
 }
-
-/** The app's SQL: as it is, or as a store says it (`catboat/assemblies`: what is everyone's of its migrations). */
-export type SQL = string | (((on: Database) => string) & { migrations?: Migrations });
 
 /** Puts the trust network around the app's SQL, and answers what makes what is said, and what a write means,
  * again: on this store, or on a copy of it (`catboat/assemblies` tries an assembly so). */

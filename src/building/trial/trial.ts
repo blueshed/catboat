@@ -5,11 +5,12 @@ import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 
 import { heldNeeds, workedOut } from "../../features/compute/needs/needs.ts";
-import { enforceEncrypted, makeAgain } from "../../features/people/members/members.ts";
-import { rowsIn } from "../../store/in-write.ts";
+import { makeAgain } from "../../features/people/members/members.ts";
 import { seals } from "../../store/seal.ts";
+import { enforceEncrypted } from "../../store/sqlite/links.ts";
 import { health } from "../../store/sqlite/read/view-health.ts";
 import { columns, quote } from "../../store/sqlite/sql.ts";
+import { rowsIn } from "../../store/sqlite/write/in-write.ts";
 import { now } from "../../store/step.ts";
 import { No, type Who } from "../../store/store.ts";
 import { BROWSER_SOURCES, PUBLIC_MODULES, sourceOf } from "../browser/browser-modules.ts";

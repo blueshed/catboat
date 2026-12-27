@@ -120,3 +120,10 @@ export function executeWork<T>(db: Database, since: Touched, work: (db: Database
   if (rows > 0) since.written(rows);
   return { value, wrote: since.take() };
 }
+
+/** Say in the store who has a page open. */
+export const markPresent = (db: Database, who: Who, here: boolean) =>
+  void db.run(
+    here ? `insert or ignore into catboat_present (who) values (?)` : `delete from catboat_present where who = ?`,
+    [who],
+  );

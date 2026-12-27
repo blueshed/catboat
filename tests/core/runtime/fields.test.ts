@@ -1,3 +1,6 @@
+// What is told of a thing that changed is the fields that changed (`docs/spec.md`, runtime 9 to 11): what didn't is
+// neither sent nor drawn again. On the server, what is told; and in happy-dom, a page told so, after each of many
+// writes made at random, beside one that opens the doc then. With a store of its own.
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
@@ -5,9 +8,6 @@ import { catboat } from "catboat";
 import type { CatboatDoc } from "catboat/doc";
 import { members } from "catboat/members";
 
-// What is told of a thing that changed is the fields that changed (`docs/spec.md`, runtime 9 to 11): what didn't is
-// neither sent nor drawn again. On the server, what is told; and in happy-dom, a page told so, after each of many
-// writes made at random, beside one that opens the doc then. With a store of its own.
 import { hashed } from "../../../src/runtime/read/parts.ts";
 import { amended } from "../../../src/runtime/tell/compare.ts";
 import { browser, enter, leave } from "../../dom.ts";

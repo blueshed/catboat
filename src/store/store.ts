@@ -1,7 +1,7 @@
+// What a store is: what catboat asks of whichever database an app runs on, and the words of a write. SQLite's stores are in
+// `sqlite.ts`, PostgreSQL's in `postgres.ts`.
 import type { Database } from "bun:sqlite";
 
-// What a store is: what catboat asks of whichever database an app runs on, and the words of a write. SQLite's stores are in
-// `sqlite.ts`, PostgreSQL's in `postgres.ts`. Not to be taken for `catboat/files`'s `Store`, which keeps files.
 import type { Invalidation } from "./invalidation.ts";
 import { checkDepth, PatchError, type PatchOp, validatePatch } from "./patch.ts";
 import type { Touched } from "./sqlite/write/touched.ts";
@@ -127,11 +127,9 @@ export interface LocalDocStore extends SqliteDocStore {
  * clock, and whether the view gives a `sort`. */
 export type DocViewPart = { reads: Set<string> | null; clock: boolean; sort: boolean };
 
-/** What catboat asks of a store, whichever database it is. A store on SQLite answers at once, and one in this process
- * keeps a write at once too; PostgreSQL does both later. `tx` is a transaction already open, to ask in. */
-export type StoreHooks = {
-  /** Whether it says who is `present`; whether people sign in with accounts; whether `link` can be asked who a token is. */
-  readonly presence: boolean;
+/** What sign-in links and sessions ask of a store (`src/features/people/`). The runtime loop asks none of it. */
+export type LinkStore = {
+  /** Whether people sign in with accounts; and whether `link` can be asked who a token is. */
   readonly hasAccountMode: boolean;
   readonly hasValidLink: boolean;
   seal: (link: string | null) => string | null;
@@ -143,6 +141,14 @@ export type StoreHooks = {
   ownToken: (who: Who, tx?: unknown) => Soon<string | null>;
   /** Whether a write may have changed whose a link is. */
   authTouched: (inv: Invalidation) => Soon<boolean>;
+};
+
+/** What catboat asks of a store, whichever database it is. A store on SQLite answers at once, and one in this process
+ * keeps a write at once too; PostgreSQL does both later. `tx` is a transaction already open, to ask in. */
+export type StoreHooks = {
+  /** Whether it says who is `present`. */
+  readonly presence: boolean;
+  links: LinkStore;
   /** The parts of a doc's view: none, if there is no such view. */
   partsOf: (view: string, tx?: unknown) => Soon<DocViewPart[]>;
   /** Some parts of a view for some open docs, each as JSON text, by whose doc it is (`docKey`) and the part's place. */
@@ -249,3 +255,21 @@ export function refusal(e: unknown) {
   console.error("a write the app has no words for:", message);
   return "that couldn't be written";
 }
+
+/** A file as it is kept: what a store gives for a name, and what Bun's own files and S3's are. */
+export type Kept = {
+  exists(): Promise<boolean>;
+  write(data: Uint8Array, options?: object): Promise<number>;
+  stream(): ReadableStream;
+  delete(): Promise<void>;
+};
+
+/** Where files are kept (`catboat/files`), beside a `DocStore`: anything that gives a file by its name, as `Bun.s3` does. */
+export type Store = { file(name: string): Kept };
+
+/** An app's SQL, each part by its name, in the order it was written: its tables, views and triggers. Each is run once on
+ * a store (`catboat/migrations`) and never changed: a change is another, after it. */
+export type Migrations = Record<string, string>;
+
+/** The app's SQL: as it is, or as a store says it (`catboat/assemblies`: what is everyone's of its migrations). */
+export type SQL = string | (((on: Database) => string) & { migrations?: Migrations });

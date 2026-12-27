@@ -1,13 +1,8 @@
 // A store as it is inside one write, to what catboat keeps there: the trail (`trail.ts`), undo (`undo.ts`) and the record of
-// files (`files.ts`). What each keeps is said once, as steps (`step.ts`), and each database answers here: SQLite at once,
-// PostgreSQL later (`postgres-extras.ts`). SQL given to `rows` is read by both.
-import type { Database } from "bun:sqlite";
-
-import { has } from "./sqlite/migrations.ts";
-import { viewIn } from "./sqlite/read/view.ts";
-import { applyWrite } from "./sqlite/write/write.ts";
-import { now, of, type Soon, type Step } from "./step.ts";
-import { both, type Recorded, viewOf, type Who, type Write } from "./store.ts";
+// files (`files.ts`). What each keeps is said once, as steps (`step.ts`), and each database answers in its own `in-write.ts`: SQLite at
+// once, PostgreSQL later. SQL given to `rows` is read by both.
+import { of, type Soon, type Step } from "./step.ts";
+import type { Who, Write } from "./store.ts";
 
 /** Things of a kind, in a doc; and one of them. */
 export type Of = Pick<Write, "doc" | "kind">;
@@ -53,47 +48,3 @@ export function* added(t: InWrite, me: Who, things: Of): Step<() => Step<(string
 /** Whose hand someone's is, of those `asks` says `whose`. */
 export const handOf = (whose: string) => `select a.member as by, m.name as by_name, n.name as via from asks a
   join member m on m.id = a.member left join catboat_agent_name n on n.who = a.who where a.who ${whose} limit 1`;
-
-const AT = `who in (?, ?) and doc = ? and kind = ?`;
-
-/** Run SQL that both databases read, on SQLite. */
-export const rowsIn =
-  (on: Database): Rows =>
-  <T>(sql: string, ...given: unknown[]) =>
-    on.query(sql.replace(/\$(\d)/g, "?$1")).all(...(given as (string | number | null)[])) as T[];
-
-/** Inside a write on SQLite. */
-export const inSqlite = (on: Database): InWrite => ({
-  rows: rowsIn(on),
-  key: (n) => `$${n}`,
-  names: (n) => `(select value from json_each($${n}))`,
-  kept: (key) => key,
-  asWho: both,
-  has: (doc) => viewIn(on, doc) != null,
-  keys: (me, { doc, kind }) =>
-    on
-      .query<{ key: string | number }, [Who, string, string, string]>(
-        `select distinct key from "${viewOf(doc)}" where ${AT}`,
-      )
-      .all(...both(me), doc, kind)
-      .map((r) => r.key),
-  thing: (me, { doc, kind, key }) =>
-    on
-      .query<{ fields: string | null }, [Who, string, string, string, string | number, string]>(
-        `select '' || json(fields) fields from "${viewOf(doc)}" where ${AT} and key in (?, ?) limit 1`,
-      )
-      .get(...both(me), doc, kind, ...both(key)) ?? undefined,
-  // `catboat()` alone has no members
-  hand: (me) =>
-    has(on, "asks") ? (on.query<Hand, [Who, string]>(handOf("in (?, ?)")).get(...both(me)) ?? undefined) : undefined,
-  write: (me, w) => applyWrite(on, viewOf(w.doc), me, w) > 0,
-  within: (work) => on.transaction(() => now(work(inSqlite(on))))(),
-});
-
-/** What a store on SQLite is told to record, to keep it. */
-export const keptOnSqlite =
-  (keep: Keeping): Recorded =>
-  (me, w, on) => {
-    const after = now(keep(inSqlite(on), me, w));
-    return after && (() => now(after()));
-  };

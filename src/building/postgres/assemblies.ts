@@ -10,8 +10,7 @@ import type { PostgresRemake } from "../../features/people/members/postgres/post
 import { hourly } from "../../runtime/hourly.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { type Socket } from "../../runtime/who/auth.ts";
-import { evalAppSql, type PgAppSql } from "../../store/postgres/extras.ts";
-import { promotePg } from "../../store/postgres/made.ts";
+import { evalAppSql, type PgAppSql, promotePg } from "../../store/postgres/made.ts";
 import type { PostgresDocStore } from "../../store/postgres/postgres.ts";
 import { checkIdent, rowsPg } from "../../store/postgres/sql.ts";
 import { reading } from "../../store/postgres/transaction.ts";

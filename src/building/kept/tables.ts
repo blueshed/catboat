@@ -1,8 +1,8 @@
 // The assemblies' tables on SQLite, made, and brought forward from a store of any version before.
 import type { Database } from "bun:sqlite";
 
-import type { Migrations } from "../../features/people/members/members.ts";
 import { dropViews, has, migrations, withoutViews } from "../../store/sqlite/migrations.ts";
+import { type Migrations } from "../../store/store.ts";
 import tables from "./assemblies.tables.sql" with { type: "text" };
 import { preflightRetainedUpgrade, upgradeRetained } from "./upgrade.ts";
 

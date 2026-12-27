@@ -2,11 +2,11 @@
 import type { BunRequest } from "bun";
 import type { Provider, Who } from "catboat";
 
-import type { StoreHooks } from "../../../../src/store/store.ts";
+import type { LinkStore, StoreHooks } from "../../../../src/store/store.ts";
 
 const LINKS: Record<string, Who> = { ann: 1, "ann's agent": 1, guest: "g" };
-/** A store sealing its links, where an agent's link opens only the door. */
-export const says: Partial<StoreHooks> = {
+/** Links that are sealed, where an agent's opens only the door. */
+export const links: LinkStore = {
   hasAccountMode: false,
   hasValidLink: true,
   seal: (link) => link && `sealed ${link}`,
@@ -16,6 +16,8 @@ export const says: Partial<StoreHooks> = {
   ownToken: (who) => (who === 1 ? "sealed ann" : null),
   authTouched: () => true,
 };
+/** A store of those links. */
+export const says: Partial<StoreHooks> = { links };
 
 export const request = (url: string, cookies: Record<string, string> = {}, more: object = {}) =>
   Object.assign(new Request(`http://localhost${url}`, more), {

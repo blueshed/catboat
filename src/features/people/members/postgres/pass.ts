@@ -60,10 +60,10 @@ export async function whoStill(
   agent: boolean,
 ): Promise<Who | undefined> {
   const hooks = hooksOf(store)!;
-  const plain = hooks.unseal(link);
+  const plain = hooks.links.unseal(link);
   if (!plain) return undefined;
   const live = agent
     ? await s.whoAsync(plain, true)
-    : ((s.guest() ? await hooks.guestWhose(link) : null) ?? (await s.whoAsync(plain, false)));
+    : ((s.guest() ? await hooks.links.guestWhose(link) : null) ?? (await s.whoAsync(plain, false)));
   return live != null && String(live) === who ? live : undefined;
 }

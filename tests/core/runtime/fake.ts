@@ -8,17 +8,21 @@ import type { DocStore, LocalDocStore, SqliteDocStore, StoreHooks, Who } from ".
 /** Whether a store answers at once, as SQLite does, or later, as PostgreSQL does: a step is tried on both. */
 export const ANSWERS = ["at once", "later"] as const;
 
+/** What any store answers at once. */
+const AT_ONCE = ["seal", "unseal", "passing"];
+
 export function fake(answers: (typeof ANSWERS)[number], says: Partial<StoreHooks>, local?: Partial<LocalDocStore>) {
-  const store = new Proxy({ seal: (link) => link, unseal: (kept) => kept, ...says } as StoreHooks, {
-    get(its, name) {
-      const said = its[name as keyof StoreHooks] as unknown;
-      if (said === undefined && !["passing", "invalidateParts"].includes(String(name)))
-        throw new Error(`the step asked its store ${String(name)}`);
-      if (answers === "at once" || typeof said !== "function" || ["seal", "unseal", "passing"].includes(String(name)))
-        return said;
-      return async (...asked: unknown[]) => (said as (...asked: unknown[]) => unknown)(...asked);
-    },
-  });
+  const later = <T extends object>(its: T): T =>
+    new Proxy(its, {
+      get(its, name) {
+        const said = its[name as keyof T] as unknown;
+        if (said === undefined && !["passing", "invalidateParts"].includes(String(name)))
+          throw new Error(`the step asked its store ${String(name)}`);
+        if (answers === "at once" || typeof said !== "function" || AT_ONCE.includes(String(name))) return said;
+        return async (...asked: unknown[]) => (said as (...asked: unknown[]) => unknown)(...asked);
+      },
+    });
+  const store = later({ ...says, ...(says.links && { links: later(says.links) }) } as StoreHooks);
   const sqlite = answers === "at once" ? ({ ...local } as SqliteDocStore) : undefined;
   return {
     docStore: { watch: () => () => {} } as unknown as DocStore,

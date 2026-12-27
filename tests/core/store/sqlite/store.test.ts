@@ -427,7 +427,7 @@ test("snapshotDocStore seals on first read without configure, uploads pragma use
   // Once given up, it answers nothing.
   await snap2.release();
   const asks = hooksOf(s2)!;
-  expect(() => asks.who("", false, true)).toThrow(FencedError);
+  expect(() => asks.links.who("", false, true)).toThrow(FencedError);
   expect(() => asks.list(1)).toThrow(FencedError);
   expect(() => asks.partsOf("doc_notes")).toThrow(FencedError);
   await expect(write(s2, { doc: "notes", kind: "a-note", fields: { text: "Late" } })).rejects.toBeInstanceOf(
@@ -557,6 +557,7 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
 
   const makeAsyncStore = (
     overrides: Partial<StoreHooks> = {},
+    links: Partial<StoreHooks["links"]> = {},
   ): { store: DocStore; trigger: (t: string[]) => void; resub: () => void } => {
     const asyncAuth = {
       markAccounts: (now: number, maxAgeMs?: number, idleMs?: number) => local.auth.markAccounts(now, maxAgeMs, idleMs),
@@ -583,10 +584,6 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     const baseHooks: StoreHooks = {
       passing: () => false,
       presence: true,
-      hasAccountMode: false,
-      hasValidLink: true,
-      seal,
-      unseal,
       hasView: async (doc) => its.hasView(doc),
       hasAssembliesFor: async () => false,
       partsOf: async (view) => its.partsOf(view),
@@ -603,27 +600,34 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
         if (failRead) throw new Error("read boom");
         return work(undefined);
       },
-      authTouched: async (inv) =>
-        inv.whole || inv.tables.some((t) => ["catboat_link", "catboat_session", "member"].includes(t)),
-      who: async (kept, agent) => {
-        if (failCheck) throw new Error("check boom");
-        // another way in of member 1's, as a second sign-in is
-        if (unseal(kept) === "elsewhere") return isInElsewhere ? 1 : null;
-        return (
+      links: {
+        hasAccountMode: false,
+        hasValidLink: true,
+        seal,
+        unseal,
+        authTouched: async (inv) =>
+          inv.whole || inv.tables.some((t) => ["catboat_link", "catboat_session", "member"].includes(t)),
+        who: async (kept, agent) => {
+          if (failCheck) throw new Error("check boom");
+          // another way in of member 1's, as a second sign-in is
+          if (unseal(kept) === "elsewhere") return isInElsewhere ? 1 : null;
+          return (
+            db
+              .query<{ who: string | number }, [string, number]>(
+                `select who from link where token = ? and (agent <> 0) = ?`,
+              )
+              .get(kept, agent ? 1 : 0)?.who ?? null
+          );
+        },
+        guestWhose: async (kept) => (unseal(kept) === "guest-tok" ? "guest/1" : null),
+        ownToken: async (me) =>
           db
-            .query<{ who: string | number }, [string, number]>(
-              `select who from link where token = ? and (agent <> 0) = ?`,
+            .query<{ token: string }, [string | number, string]>(
+              `select token from link where who in (?, ?) and agent = 0`,
             )
-            .get(kept, agent ? 1 : 0)?.who ?? null
-        );
+            .get(...both(me))?.token ?? null,
+        ...links,
       },
-      guestWhose: async (kept) => (unseal(kept) === "guest-tok" ? "guest/1" : null),
-      ownToken: async (me) =>
-        db
-          .query<{ token: string }, [string | number, string]>(
-            `select token from link where who in (?, ?) and agent = 0`,
-          )
-          .get(...both(me))?.token ?? null,
       list: async (me) => its.list(me),
       holds: async () => true,
       called: async () => "file.png",
@@ -652,10 +656,10 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
   };
 
   // Startup guards for non-SQLite DocStore.
-  expect(() => catboat(makeAsyncStore({ hasAccountMode: true }).store, SECRET)).toThrow(
+  expect(() => catboat(makeAsyncStore({}, { hasAccountMode: true }).store, SECRET)).toThrow(
     "refusing to start in link mode",
   );
-  expect(() => catboat(makeAsyncStore({ hasValidLink: false }).store, SECRET)).toThrow("does not have the columns");
+  expect(() => catboat(makeAsyncStore({}, { hasValidLink: false }).store, SECRET)).toThrow("does not have the columns");
 
   const { store, trigger, resub } = makeAsyncStore();
   const s = catboat(store, SECRET);
@@ -1039,9 +1043,7 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     expect((await fetch(`${srvAuth.url}g`)).status).toBe(200);
     expect(await sAuth.whoOfAsync({ url: `${srvAuth.url}g`, cookies: new Bun.CookieMap() } as never)).toBeNull();
     // Upgrade error path when async resolve throws.
-    const badStore = makeAsyncStore({
-      guestWhose: () => Promise.reject(new FencedError("gone")),
-    });
+    const badStore = makeAsyncStore({}, { guestWhose: () => Promise.reject(new FencedError("gone")) });
     const sBad = catboat(badStore.store, SECRET, wrappedProvider);
     const srvBad = Bun.serve({
       port: 0,
@@ -1054,7 +1056,7 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     await srvBad.stop(true);
     await sBad.drain();
     // A person's link says so too, where the store is lost as it is asked whose it is.
-    const lost = catboat(makeAsyncStore({ who: () => Promise.reject(new FencedError("gone")) }).store, SECRET);
+    const lost = catboat(makeAsyncStore({}, { who: () => Promise.reject(new FencedError("gone")) }).store, SECRET);
     const srvLost = Bun.serve({ port: 0, routes: lost.routes, websocket: lost.websocket });
     expect((await fetch(`${srvLost.url}in/root-tok`)).status).toBe(503);
     await srvLost.stop(true);

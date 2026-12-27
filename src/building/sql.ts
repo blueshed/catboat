@@ -5,10 +5,11 @@ import type { Database } from "bun:sqlite";
 
 import { settle } from "../features/compute/cells/settle.ts";
 import { every, type Fields } from "../runtime/page/attrs.ts";
-import { type Rows, rowsIn } from "../store/in-write.ts";
+import { type Rows } from "../store/in-write.ts";
 import { guardAssemblyMigration, has } from "../store/sqlite/migrations.ts";
 import { viewIn } from "../store/sqlite/read/view.ts";
 import { folded, statements, tokens, unquote } from "../store/sqlite/sql.ts";
+import { rowsIn } from "../store/sqlite/write/in-write.ts";
 import { now, of, type Soon, type Step } from "../store/step.ts";
 import { No, type Who } from "../store/store.ts";
 

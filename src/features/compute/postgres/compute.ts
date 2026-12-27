@@ -13,8 +13,7 @@
 import type { TransactionSQL } from "bun";
 
 import type { Catboat } from "../../../runtime/loop.ts";
-import { evalAppSql, type PgAppSql } from "../../../store/postgres/extras.ts";
-import { viewsPg } from "../../../store/postgres/made.ts";
+import { evalAppSql, type PgAppSql, viewsPg } from "../../../store/postgres/made.ts";
 import type { PostgresDocStore } from "../../../store/postgres/postgres.ts";
 import { PG_SQL } from "../../../store/postgres/sql.ts";
 import { viewsLeft } from "../../../store/sqlite/sql.ts";
@@ -53,7 +52,7 @@ export async function attachComputePg(
       await copy.worked(tx, (on) => credentialWritten(on, asks, me, write));
       const fields = write.fields as Record<string, unknown> | null | undefined;
       if (typeof fields?.value === "string" && fields.value)
-        write.fields = { ...fields, value: hooks.seal(fields.value) };
+        write.fields = { ...fields, value: hooks.links.seal(fields.value) };
     }
     return () => copy.settled(tx, false, shows && examples);
   });

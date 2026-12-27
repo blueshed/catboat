@@ -36,7 +36,8 @@ export const byProvider =
   (on): Auth => {
     // a cookie no browser would keep signs nobody in: Bun says so of its name now
     new Bun.Cookie(provider.cookie, "");
-    const { store, sqlite, run, unavailable } = on;
+    const { sqlite, run, unavailable } = on;
+    const store = on.store.links;
     const links = linksIn(on, guests);
     const signsIn = !!provider.routes?.["/sign-in"];
     const SHUT = [4401, signsIn ? "Sign in to come in." : "Your session ended."] as const;
