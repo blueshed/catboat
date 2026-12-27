@@ -1,7 +1,7 @@
 // The steps kept in `catboat_undo`, asked for and changed inside one write.
 import { type InWrite, of, type Step, type Thing } from "../../../../store/in-write.ts";
 import { both, type Who } from "../../../../store/store.ts";
-import { type Named, setBeside, type UndoStep } from "./step.ts";
+import { type Named, setBeside, type UndoStep } from "./step-rules.ts";
 
 /** The steps on one thing, of some: as SQL is given them by `these`. */
 export const onThing = (t: InWrite) =>

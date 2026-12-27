@@ -5,9 +5,9 @@ import { Database } from "bun:sqlite";
 import { expect, spyOn, test } from "bun:test";
 
 import { MAX_VALUE } from "../../../../src/features/compute/cells/cells.ts";
+import { given } from "../../../../src/features/compute/sources/credentials/credential-entry.ts";
 import { credentials, credentialTables } from "../../../../src/features/compute/sources/credentials/credentials.ts";
-import { given } from "../../../../src/features/compute/sources/credentials/given.ts";
-import { isPublic, NET, type Net, POST_WAIT } from "../../../../src/features/compute/sources/credentials/reach.ts";
+import { isPublic, NET, type Net, POST_WAIT } from "../../../../src/features/compute/sources/credentials/safe-fetch.ts";
 import { seals } from "../../../../src/store/sqlite/who/seal.ts";
 
 const KEY = "test-not-a-real-key";

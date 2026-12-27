@@ -4,14 +4,14 @@ import type { Database } from "bun:sqlite";
 import { FencedError } from "../../../../store/write.ts";
 import { checksOn } from "../credentials/checks.ts";
 import { credentials } from "../credentials/credentials.ts";
-import { NET, type Net } from "../credentials/reach.ts";
+import { NET, type Net } from "../credentials/safe-fetch.ts";
 import { sources } from "../sources.ts";
 import { TIMERS, type Timers } from "../timers.ts";
-import { commitsOn } from "./commits.ts";
-import { depths } from "./depths.ts";
-import type { Ground } from "./ground.ts";
+import { together } from "./batch-writes.ts";
+import { depths } from "./chain-depth.ts";
 import { cellsOf } from "./member-cells.ts";
-import { together } from "./together.ts";
+import { commitsOn } from "./on-commit.ts";
+import type { Ground } from "./source-store.ts";
 
 /** What compute runs its sources on: a clock (`timers`), and the net a fetch goes out on. An app with a doc of its own that
  * compute has too is refused; one with assemblies starts without it (`mayStart`). */

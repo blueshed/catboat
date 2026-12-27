@@ -1,9 +1,9 @@
 // What a member's source writes: the cell it feeds, and, where it can't run, why, on its own cell and on that one.
 import type { Database } from "bun:sqlite";
 
-import type { By } from "../sources/kept.ts";
+import type { By } from "../sources/source-types.ts";
 import { fedBy, MAX_VALUE, parsed, rowOf } from "./cells.ts";
-import { settle } from "./settle.ts";
+import { settle } from "./recalculate.ts";
 import type { Json } from "./shinko/formula.ts";
 
 /** Set the cell a source of `member`'s feeds, and work out all that reads it, while the source's entry says what it said

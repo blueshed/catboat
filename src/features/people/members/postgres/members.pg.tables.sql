@@ -57,7 +57,7 @@ create table if not exists catboat_present_instance (
 create index if not exists catboat_present_instance_who on catboat_present_instance (who);
 
 -- Migration ledger (mirrors SQLite's `catboat_forward`): each that has run, and, in a row of its own, the names of what the last
--- start made (`src/store/postgres/made.ts`).
+-- start made (`src/store/postgres/migrations.ts`).
 create table if not exists catboat_forward (
   name text primary key,
   at text not null default to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),

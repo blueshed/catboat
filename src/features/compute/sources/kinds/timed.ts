@@ -1,6 +1,6 @@
 // The sources a clock runs: the time itself (`cron`), and what an address answers (`fetch`).
-import { type Cron, type Fetch, next } from "../said.ts";
-import type { On, Run } from "./run.ts";
+import { type Cron, type Fetch, next } from "../source-entry.ts";
+import type { On, Run } from "./source-run.ts";
 
 /** Do `work` every so often, at once or after `first` ms, or at each minute a schedule says, each time once the last is
  * done. */

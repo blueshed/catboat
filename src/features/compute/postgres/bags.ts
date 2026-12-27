@@ -4,7 +4,7 @@ import type { Database } from "bun:sqlite";
 
 import { lookup, MAX_VALUE, resolve, rowOf } from "../cells/cells.ts";
 import type { Json } from "../cells/shinko/formula.ts";
-import { sourceOf } from "../sources/said.ts";
+import { sourceOf } from "../sources/source-entry.ts";
 
 /** A cell a write has changed. */
 export type Mark = { member: number; path: string };

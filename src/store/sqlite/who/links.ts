@@ -1,4 +1,4 @@
-// Whose a link is, on SQLite (`src/store/postgres/who/who.ts` is PostgreSQL's), and that where links are sealed none is
+// Whose a link is, on SQLite (`src/store/postgres/who/links.ts` is PostgreSQL's), and that where links are sealed none is
 // kept as it is. What a link opens, the app's `link` view says.
 import type { Database } from "bun:sqlite";
 
@@ -6,7 +6,7 @@ import { ANYONE, both, type LinkStore, type Who } from "../../store.ts";
 import { has } from "../migrations.ts";
 import { isThere } from "../read/view.ts";
 import { quote } from "../sql.ts";
-import { usesAccounts } from "./auth.ts";
+import { usesAccounts } from "./accounts.ts";
 import { linkOpens, seals } from "./seal.ts";
 
 /** Whose a link is, as it is kept. */

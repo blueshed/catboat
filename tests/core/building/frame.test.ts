@@ -1,5 +1,5 @@
 // The page inside a frame trying an assembly (`src/building/page/frame.ts`), in happy-dom: its socket is the page that holds it
-// (`src/building/page/relay.ts`), here the window itself, and once its docs are said whole and all planned ES modules settle, it
+// (`src/building/page/frame-socket.ts`), here the window itself, and once its docs are said whole and all planned ES modules settle, it
 // reports whether it runs, what failed (including an undefined page element), and the order its scripts
 // loaded in.
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";

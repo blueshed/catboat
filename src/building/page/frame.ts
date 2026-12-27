@@ -3,7 +3,7 @@
 // passes messages between it and that page (`confined`). Its socket is that page: what it says is passed on, marked as
 // the assembly's, and what is said to it is passed back. So it is drawn from a copy of the store with the assembly made,
 // and its docs and their elements are catboat's as anywhere.
-import { pendingOpens } from "./relay.ts";
+import { pendingOpens } from "./frame-socket.ts";
 
 const post = (msg: object) => {
   const draw = document.documentElement.dataset.draw;
@@ -40,7 +40,7 @@ addEventListener("no", (e) => {
   if (name && MONITORED.has(name)) failed.push((e as CustomEvent<string>).detail);
 });
 
-// Imported here, not above: `relay.ts` has to have taken the place of `WebSocket` before catboat-doc draws the docs on
+// Imported here, not above: `frame-socket.ts` has to have taken the place of `WebSocket` before catboat-doc draws the docs on
 // the page, whatever order the build puts them in. They are waited for last, as `opened` may come before they are done.
 const imports = Promise.all([
   import("../../runtime/page/catboat-doc.ts"),

@@ -10,7 +10,7 @@ import { rowsIn } from "../../store/sqlite/write/in-write.ts";
 import { type SqliteDocStore, type Who } from "../../store/store.ts";
 import { logged, No } from "../../store/write.ts";
 import { fit, forward, makeCopyLive } from "../sql.ts";
-import { CLEARED } from "./own-tables.ts";
+import { CLEARED } from "./catboat-tables.ts";
 import { runTrial, type Task } from "./trial.ts";
 
 /** What makes a store's docs and rules again, on it or on a copy of it: `members` gives it. `ready` readies a

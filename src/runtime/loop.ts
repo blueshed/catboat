@@ -8,13 +8,13 @@ import type { BunRequest } from "bun";
 
 import type { Around, DocStore, Recorded, Who } from "../store/store.ts";
 import { oldNames } from "./old-names.ts";
-import { onStore } from "./on-store.ts";
 import type { Thing } from "./read/json.ts";
 import { queryOn } from "./read/query.ts";
 import { pageRoutes } from "./routes.ts";
 import { socketsOn } from "./socket/socket.ts";
 import { subscribing } from "./socket/subscribe.ts";
 import { writingTo } from "./socket/write.ts";
+import { onStore } from "./store-kind.ts";
 import type { Told } from "./tell/compare.ts";
 import { openDocs } from "./tell/delta.ts";
 import { publishing } from "./tell/publish.ts";

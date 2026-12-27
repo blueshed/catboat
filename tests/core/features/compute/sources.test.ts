@@ -4,10 +4,10 @@
 import { expect, onTestFinished, spyOn, test } from "bun:test";
 
 import type { Json } from "../../../../src/features/compute/cells/shinko/formula.ts";
-import type { Cells, Day, LastPost, Reach } from "../../../../src/features/compute/sources/kept.ts";
 import { POSTS_A_DAY } from "../../../../src/features/compute/sources/kinds/post.ts";
-import { DEEPEST } from "../../../../src/features/compute/sources/kinds/run.ts";
-import { MAX_SOURCES, PATH } from "../../../../src/features/compute/sources/said.ts";
+import { DEEPEST } from "../../../../src/features/compute/sources/kinds/source-run.ts";
+import { MAX_SOURCES, PATH } from "../../../../src/features/compute/sources/source-entry.ts";
+import type { Cells, Day, LastPost, Reach } from "../../../../src/features/compute/sources/source-types.ts";
 import { sources } from "../../../../src/features/compute/sources/sources.ts";
 import { LONGEST, TIMERS, type Timers } from "../../../../src/features/compute/sources/timers.ts";
 import { until } from "../../../until.ts";

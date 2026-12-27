@@ -5,7 +5,7 @@
 // each worked out by the cells, not the page; and a cell taken away staying away, said.
 import { beforeAll, expect, test } from "bun:test";
 
-import type { Net } from "../../src/features/compute/sources/credentials/reach.ts";
+import type { Net } from "../../src/features/compute/sources/credentials/safe-fetch.ts";
 import { until } from "../dom.ts";
 import { opened, reopened, started } from "./started.ts";
 

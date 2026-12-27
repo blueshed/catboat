@@ -3,9 +3,9 @@
 import type { SQL, TransactionSQL } from "bun";
 
 import { settlePg } from "../../features/compute/postgres/copy.ts";
-import type { PostgresRemake } from "../../features/people/members/postgres/postgres.ts";
+import type { PostgresRemake } from "../../features/people/members/postgres/members.ts";
 import { soon } from "../../store/in-write.ts";
-import { guardAssemblyMigrationPg } from "../../store/postgres/made.ts";
+import { guardAssemblyMigrationPg } from "../../store/postgres/migrations.ts";
 import { ownPg, qi, rowsPg } from "../../store/postgres/sql.ts";
 import { viewOf } from "../../store/store.ts";
 import { No } from "../../store/write.ts";

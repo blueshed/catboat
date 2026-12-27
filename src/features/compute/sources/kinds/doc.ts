@@ -1,6 +1,6 @@
 // A source that keeps a doc's things in a cell (`doc`).
-import type { Doc } from "../said.ts";
-import type { On, Run } from "./run.ts";
+import type { Doc } from "../source-entry.ts";
+import type { On, Run } from "./source-run.ts";
 
 /** A doc: its things, again each time a commit changes how they read. */
 export function reads({ cells, reach }: On, run: Run, source: Doc) {

@@ -7,7 +7,7 @@ import { compute, FUNCTIONS, lookup } from "catboat/compute";
 import { FencedError } from "catboat/snapshot";
 
 import { MAX_VALUE } from "../../../../src/features/compute/cells/cells.ts";
-import { type Net } from "../../../../src/features/compute/sources/credentials/reach.ts";
+import { type Net } from "../../../../src/features/compute/sources/credentials/safe-fetch.ts";
 import type { Timers } from "../../../../src/features/compute/sources/timers.ts";
 import type { SqliteDocStore } from "../../../../src/store/store.ts";
 import { until, untilMoved } from "../../../until.ts";

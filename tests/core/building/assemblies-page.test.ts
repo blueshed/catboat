@@ -735,7 +735,7 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${origin}/_catboat/ ${origin}/code/ 'sha256-`,
   );
   // a code cell's runner, whose frame takes Preview's policy as well as its own
-  const { RUNS } = await import("../../../src/features/compute/page/card/series.ts");
+  const { RUNS } = await import("../../../src/features/compute/page/card/chart-sandbox.ts");
   expect(shown(frame())).toContain(` '${RUNS}'; worker-src blob:;`);
   // a worker from a Blob alone: the frame's origin is its own, so none starts from an address
   expect(shown(frame())).toContain(

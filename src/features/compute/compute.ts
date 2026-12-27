@@ -15,19 +15,19 @@ import { has, left } from "../../store/sqlite/migrations.ts";
 import { viewsLeft } from "../../store/sqlite/sql.ts";
 import { type Touched, touched } from "../../store/sqlite/write/touched.ts";
 import { type Migrations, type SQL, type SqliteDocStore, viewOf, type Who } from "../../store/store.ts";
-import { settle } from "./cells/settle.ts";
+import { settle } from "./cells/recalculate.ts";
 import rules from "./compute.sql" with { type: "text" };
 import needs from "./needs/needs.sql" with { type: "text" };
+import { type Asking, credentialWritten } from "./sources/credentials/credential-write.ts";
 import { credentialTables } from "./sources/credentials/credentials.ts";
-import { type Asking, credentialWritten } from "./sources/credentials/written.ts";
-import { readsOf } from "./sources/running/ground.ts";
-import { type ComputeOptions, runSources } from "./sources/running/run.ts";
+import { type ComputeOptions, runSources } from "./sources/running/run-sources.ts";
+import { readsOf } from "./sources/running/source-store.ts";
 
-export { keepReads, absolute, FUNCTIONS, settle } from "./cells/settle.ts";
+export { keepReads, absolute, FUNCTIONS, settle } from "./cells/recalculate.ts";
 export { lookup, resolve, rowOf } from "./cells/cells.ts";
-export { type Asking, credentialWritten } from "./sources/credentials/written.ts";
-export { type Ground, readsOf } from "./sources/running/ground.ts";
-export { type ComputeOptions, runSources } from "./sources/running/run.ts";
+export { type Asking, credentialWritten } from "./sources/credentials/credential-write.ts";
+export { type Ground, readsOf } from "./sources/running/source-store.ts";
+export { type ComputeOptions, runSources } from "./sources/running/run-sources.ts";
 
 const holdsAssemblies = (db: Database) => has(db, "catboat_assembly_live");
 
@@ -78,7 +78,7 @@ export function computeTables(db: Database) {
     -- when each source last set the cell it feeds
     create table if not exists catboat_source_set (member integer not null, source text not null, at text not null,
       primary key (member, source)) without rowid;
-    -- each post source's last post (LastPost, src/features/compute/sources/kept.ts), kept though the source is changed or taken away, so neither
+    -- each post source's last post (LastPost, src/features/compute/sources/source-types.ts), kept though the source is changed or taken away, so neither
     -- sends it again
     create table if not exists catboat_post (member integer not null, source text not null, asks text not null, why text,
       primary key (member, source)) without rowid;

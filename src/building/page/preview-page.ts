@@ -4,7 +4,7 @@
 // Blob of the frame's own making; stylesheets load by `<link>`; images and media only from `/file/` or `data:`; and requests
 // and forms go nowhere. It is held by a document of catboat's own that lets it be sent nowhere (`confined`). What a frame can
 // still reach is in docs/deferred.md, P.
-import { RUNS } from "../../features/compute/page/card/series.ts";
+import { RUNS } from "../../features/compute/page/card/chart-sandbox.ts";
 import { sha256Base64 } from "../../runtime/page/shell/sha256.ts";
 import { PUBLIC_MODULES } from "../browser/public-modules.ts";
 

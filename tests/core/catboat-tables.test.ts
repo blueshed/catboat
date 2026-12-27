@@ -1,9 +1,9 @@
-// Each doc of catboat's own is in `src/features/history/own-docs.ts`, which says what the trail and undo leave out, and each
-// table in `src/building/trial/own-tables.ts`, which says what a copy does: one added and not said there would be kept where it shouldn't be, and nothing would say so.
+// Each doc of catboat's own is in `src/features/history/catboat-docs.ts`, which says what the trail and undo leave out, and each
+// table in `src/building/trial/catboat-tables.ts`, which says what a copy does: one added and not said there would be kept where it shouldn't be, and nothing would say so.
 import { expect, test } from "bun:test";
 
-import { IN_A_COPY } from "../../src/building/trial/own-tables.ts";
-import { OWN_DOCS } from "../../src/features/history/own-docs.ts";
+import { IN_A_COPY } from "../../src/building/trial/catboat-tables.ts";
+import { OWN_DOCS } from "../../src/features/history/catboat-docs.ts";
 
 /** What `made` finds in all the SQL of `src/`, in its own files and in its code, but for `not`. */
 async function named(made: RegExp, not: string[] = []) {

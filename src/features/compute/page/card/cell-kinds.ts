@@ -1,6 +1,6 @@
 // What a cell can be, and which of them one is, by its name, its value and its media type; and the way it shows.
 import { sourceSays } from "../source-says.ts";
-import type { Way } from "./shows.ts";
+import type { Way } from "./cell-views.ts";
 
 /** A cell, as a doc of cells says it: the `key` it has there, its name, its value (none while it has none), its formula,
  * its media type, why it couldn't be worked out or isn't up to date, who it is shared with, and their names, and when it

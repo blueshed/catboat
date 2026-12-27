@@ -1,7 +1,7 @@
 // A source that keeps the last values another cell had (`bag`).
 import type { Json } from "../../cells/shinko/formula.ts";
-import type { Bag } from "../said.ts";
-import type { On, Run } from "./run.ts";
+import type { Bag } from "../source-entry.ts";
+import type { On, Run } from "./source-run.ts";
 
 /** A bag: `from`'s last values, one for each commit that changed it, seen as it is made. Going on as it was, or asked to
  * run, it begins with what it kept. */

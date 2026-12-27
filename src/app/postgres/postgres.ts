@@ -18,10 +18,10 @@ import {
   agentDoorPg,
   postgresMembers,
   type PostgresMembersOptions,
-} from "../../features/people/members/postgres/postgres.ts";
+} from "../../features/people/members/postgres/members.ts";
 import { sessionLimits, type SessionOptions, signedInBy, type SignIn } from "../../features/people/sign-in/sign-in.ts";
 import { type Catboat } from "../../runtime/loop.ts";
-import { type PgAppSql } from "../../store/postgres/made.ts";
+import { type PgAppSql } from "../../store/postgres/migrations.ts";
 export { postgresFiles, postgresFileTables } from "../../features/files/postgres/files.ts";
 export { postgresTrail } from "../../features/history/trail/postgres/trail.ts";
 export { postgresUndo } from "../../features/history/undo/postgres/undo.ts";
@@ -161,7 +161,7 @@ export async function postgresApp(
 }
 
 export { postgresAssemblies, type PostgresAssembliesOptions } from "../../building/postgres/assemblies.ts";
-export { postgresMembers, type PostgresMembersOptions } from "../../features/people/members/postgres/postgres.ts";
+export { postgresMembers, type PostgresMembersOptions } from "../../features/people/members/postgres/members.ts";
 export {
   sqliteToPostgres,
   type SqliteToPostgresOptions,

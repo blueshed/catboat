@@ -12,8 +12,8 @@ import { isAppRefusal, type Outcome, RevokedError, type Write } from "../../writ
 import { bindWho, type ColKind, parseIntWho, type ViewMeta, type viewsIn } from "../read/views.ts";
 import { qi } from "../sql.ts";
 import { type InSchema, lockSchema } from "../transaction.ts";
-import type { Hearing } from "./hear.ts";
-import { installPgTriggers, readTouched } from "./touch.ts";
+import type { Hearing } from "./listen.ts";
+import { installPgTriggers, readTouched } from "./touched.ts";
 
 export type PgAround = (me: Who, write: Write, run: () => Promise<void>, tx: TransactionSQL) => Promise<void>;
 export type PgRecorded = (me: Who, write: Write, tx: TransactionSQL) => Promise<void | (() => Promise<void>)>;

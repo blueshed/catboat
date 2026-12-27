@@ -3,7 +3,7 @@
 // (`src/building/trial/trial.ts`). PostgreSQL's is in `src/building/postgres/sql.ts`.
 import type { Database } from "bun:sqlite";
 
-import { settle } from "../features/compute/cells/settle.ts";
+import { settle } from "../features/compute/cells/recalculate.ts";
 import { every, type Fields } from "../runtime/page/attrs.ts";
 import { now, of, type Rows, type Step } from "../store/in-write.ts";
 import { guardAssemblyMigration, has } from "../store/sqlite/migrations.ts";

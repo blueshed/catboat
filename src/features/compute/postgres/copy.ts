@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import type { TransactionSQL } from "bun";
 
 import { seals } from "../../../store/sqlite/who/seal.ts";
-import { keepReads, settle } from "../cells/settle.ts";
+import { keepReads, settle } from "../cells/recalculate.ts";
 import type { Json } from "../cells/shinko/formula.ts";
 import copyRules from "../compute.sql" with { type: "text" };
 import { computeTables } from "../compute.ts";

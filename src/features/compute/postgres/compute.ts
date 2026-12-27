@@ -13,17 +13,17 @@
 import type { TransactionSQL } from "bun";
 
 import type { Catboat } from "../../../runtime/loop.ts";
-import { evalAppSql, type PgAppSql, viewsPg } from "../../../store/postgres/made.ts";
+import { evalAppSql, type PgAppSql, viewsPg } from "../../../store/postgres/migrations.ts";
 import type { PostgresDocStore } from "../../../store/postgres/postgres.ts";
 import { PG_SQL } from "../../../store/postgres/sql.ts";
 import { viewsLeft } from "../../../store/sqlite/sql.ts";
 import { hooksOf } from "../../../store/store.ts";
 import { mayStart } from "../compute.ts";
 import { examples } from "../needs/needs.ts";
-import { type Asking, credentialWritten } from "../sources/credentials/written.ts";
-import type { ComputeOptions } from "../sources/running/run.ts";
-import { leads } from "./lead.ts";
-import { liveCopy } from "./live.ts";
+import { type Asking, credentialWritten } from "../sources/credentials/credential-write.ts";
+import type { ComputeOptions } from "../sources/running/run-sources.ts";
+import { liveCopy } from "./live-copy.ts";
+import { leads } from "./source-leader.ts";
 import { computeSqlPg, holdsAssemblies } from "./tables.ts";
 
 /** Each write on `s` works out the formulas it reaches, inside its transaction, and a credential is checked, and sealed,

@@ -4,7 +4,7 @@ import type { Database } from "bun:sqlite";
 
 import { asksOf } from "../sqlite/hooks.ts";
 import type { SqliteDocStoreOptions } from "../sqlite/sqlite.ts";
-import { sqliteAuth } from "../sqlite/who/auth.ts";
+import { sqliteAuth } from "../sqlite/who/accounts.ts";
 import { enforceEncrypted } from "../sqlite/who/links.ts";
 import { seals } from "../sqlite/who/seal.ts";
 import { type Touched, touched } from "../sqlite/write/touched.ts";

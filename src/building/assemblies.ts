@@ -27,15 +27,15 @@ import { has, inOne } from "../store/sqlite/migrations.ts";
 import { rowsIn } from "../store/sqlite/write/in-write.ts";
 import { type SQL, type Who } from "../store/store.ts";
 import { logged, No, type Write } from "../store/write.ts";
-import rules from "./kept/assemblies.rules.sql" with { type: "text" };
-import views from "./kept/assemblies.sql" with { type: "text" };
-import { assemblyTables } from "./kept/tables.ts";
+import { told, words } from "./agent-docs.ts";
 import { isStill, keepSeen, mayJoin, PREVIEW_MINUTES, previewing, previewRefuses, type Trying } from "./preview.ts";
+import rules from "./schema/assemblies.rules.sql" with { type: "text" };
+import views from "./schema/assemblies.sql" with { type: "text" };
+import { assemblyTables } from "./schema/tables.ts";
 import { approves, CODE_AT, heard, moduleRoutes } from "./serve.ts";
 import { approving, computes, findTwice, forward } from "./sql.ts";
 import { again, apply, copy, keep, type Remake, testing } from "./trial/copy.ts";
 import { runTrialStdin } from "./trial/trial.ts";
-import { told, words } from "./words.ts";
 
 // An app compiled to one file (`bun build --compile`) tries an assembly by running itself again, marked so: that process
 // does the trial here, and ends before the app's own code opens a database or a port.
@@ -194,6 +194,6 @@ assemblies.words = words;
 
 /** Given to `app` as its `mcp`, which says whether it has compute. */
 assemblies.told = (compute: boolean) => told(words, compute);
-export { served, told } from "./words.ts";
+export { served, told } from "./agent-docs.ts";
 export type { Remake } from "./trial/copy.ts";
-export { preflightRetainedUpgrade } from "./kept/upgrade.ts";
+export { preflightRetainedUpgrade } from "./schema/upgrade.ts";

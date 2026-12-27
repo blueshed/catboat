@@ -2,7 +2,7 @@
 import type { Database } from "bun:sqlite";
 
 import { UNANSWERED } from "../sources/kinds/post.ts";
-import { AT, sourceOf } from "../sources/said.ts";
+import { AT, sourceOf } from "../sources/source-entry.ts";
 import type { Json } from "./shinko/formula.ts";
 
 /** The most a cell holds, as JSON in bytes, and so the most read of an answer. `src/features/compute/compute.sql` and

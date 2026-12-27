@@ -9,13 +9,13 @@
 //   { kind: "doc", doc: "list/1", into: "~/list" }      a doc's things, as the member's agent reads them
 //   { kind: "post", url, from: "~/ask", into: "~/answer", credential: "anthropic", headers: { … } }
 //                                                       what a service answers a cell's value, each time it changes
-import type { Cells, Reach } from "./kept.ts";
 import { keeps } from "./kinds/bag.ts";
 import { reads } from "./kinds/doc.ts";
 import { postsOn } from "./kinds/post.ts";
-import { begin, say, unkept } from "./kinds/run.ts";
+import { begin, say, unkept } from "./kinds/source-run.ts";
 import { fetches, tells } from "./kinds/timed.ts";
-import { entriesOf, type Source } from "./said.ts";
+import { entriesOf, type Source } from "./source-entry.ts";
+import type { Cells, Reach } from "./source-types.ts";
 import type { Timers } from "./timers.ts";
 
 /** Run a member's sources, each from when it is said until it is changed or taken away, the rest running on as they were;

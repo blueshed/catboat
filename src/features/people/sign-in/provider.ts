@@ -3,7 +3,7 @@
 import type { BunRequest } from "bun";
 
 import type { Auth, AuthOn, Socket, Visitor } from "../../../runtime/who/auth.ts";
-import { LEASE_LOST } from "../../../runtime/who/closing.ts";
+import { LEASE_LOST } from "../../../runtime/who/close-codes.ts";
 import { ANYONE, type Soon, type Who } from "../../../store/store.ts";
 import { FencedError } from "../../../store/write.ts";
 import { guestLink, linksIn, wayOut } from "../links/links.ts";

@@ -1,8 +1,8 @@
 // Each commit on the store, heard for the members' sources: what they read is looked at again after it, and a doc kept from
 // before is forgotten where it changed.
 import { isStoreGone, logged } from "../../../../store/write.ts";
-import { settle } from "../../cells/settle.ts";
-import type { Ground, Read } from "./ground.ts";
+import { settle } from "../../cells/recalculate.ts";
+import type { Ground, Read } from "./source-store.ts";
 
 export type Commits = ReturnType<typeof commitsOn>;
 

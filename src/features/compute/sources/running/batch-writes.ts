@@ -1,7 +1,7 @@
 // Writes asked for at once, done in one commit.
 import type { Database } from "bun:sqlite";
 
-import type { Ground } from "./ground.ts";
+import type { Ground } from "./source-store.ts";
 
 /** Work done in commits (`mutate`), all that is asked for at once in one, as each is an upload on a snapshot store. One
  * that is refused is refused alone: the rest are done again without it, so nothing hears of what it wrote. None is begun

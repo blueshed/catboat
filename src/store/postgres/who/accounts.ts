@@ -1,4 +1,4 @@
-// The accounts and sessions of `catboat/sign-in`, on PostgreSQL (`src/store/sqlite/who/auth.ts` has SQLite's).
+// The accounts and sessions of `catboat/sign-in`, on PostgreSQL (`src/store/sqlite/who/accounts.ts` has SQLite's).
 import type { sealer } from "../../sqlite/who/seal.ts";
 import type { AuthStore } from "../../store.ts";
 import type { InSchema } from "../transaction.ts";

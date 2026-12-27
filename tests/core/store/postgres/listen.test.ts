@@ -1,10 +1,10 @@
-// What a write on PostgreSQL tells the other servers, and what is heard of theirs (`src/store/postgres/write/hear.ts`), without a
+// What a write on PostgreSQL tells the other servers, and what is heard of theirs (`src/store/postgres/write/listen.ts`), without a
 // database: `NOTIFY` and `LISTEN` are the test's own.
 import { expect, spyOn, test } from "bun:test";
 
 import type { SQL, TransactionSQL } from "bun";
 
-import { hearing } from "../../../../src/store/postgres/write/hear.ts";
+import { hearing } from "../../../../src/store/postgres/write/listen.ts";
 
 /** A database that only listens and notifies: a notice reaches every server, the one that sent it too, as PostgreSQL's does. */
 function wire() {

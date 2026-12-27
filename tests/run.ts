@@ -1,7 +1,7 @@
 // The tests, run side by side (`bun run test`): what it is given goes to `bun test` as it is, a file's name or `--changed`.
 // With a PostgreSQL (`POSTGRES_URL`), each of Bun's workers has a database of its own, as some tests count what is in one.
 // With `--coverage` and all the tests, it says which files of `src/` none of them loaded: Bun's own report leaves such a file
-// out, and says 100% of the rest.
+// out, and says 100% of the rest. What failed is named last.
 import { mkdtempSync, rmSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,7 +15,7 @@ const ROOT = join(import.meta.dir, "..");
 /** Files no test loads, each with what tries it. */
 const ELSEWHERE = new Set([
   // a program of its own, which each test of a trial starts
-  "src/building/trial/try.ts",
+  "src/building/trial/trial-process.ts",
 ]);
 
 /** Of the files of `src/`, those a run's coverage (`lcov`) hasn't got: PostgreSQL's, and others. One of types alone has nothing
@@ -31,6 +31,16 @@ export async function untried(lcov: string, sources: string[], read: (path: stri
   }
   return missing;
 }
+
+/** The tests that failed, each by its file and name, of what a run wrote of itself (JUnit's XML). */
+export const failed = (xml: string) =>
+  Array.from(xml.matchAll(/<testcase ([^>]*[^/])>\s*<failure/g), ([, its]) => {
+    const said = (name: string) => new RegExp(`(?:^| )${name}="([^"]*)"`).exec(its!)?.[1] ?? "";
+    return `${said("file")}: ${unescaped(said("name"))}`;
+  });
+const MARKS: Record<string, string> = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" };
+const unescaped = (text: string) =>
+  text.replace(/&(lt|gt|quot|apos|amp|#39);/g, (_, mark: string) => MARKS[mark] ?? "'");
 
 /** The most connections one worker has been seen to hold: a test's servers each have a pool. */
 const CONNECTIONS = 33;
@@ -59,12 +69,14 @@ if (import.meta.main) {
   const asked = process.argv.slice(2);
   const url = process.env.POSTGRES_URL;
   const whole = asked.length === 1 && asked[0] === "--coverage";
-  const kept = mkdtempSync(join(tmpdir(), "catboat-coverage-"));
+  const kept = mkdtempSync(join(tmpdir(), "catboat-run-"));
   const its = url ? await databases(url, availableParallelism()) : undefined;
   const workers = its?.workers ?? availableParallelism();
   try {
     const coverage = whole ? ["--coverage-reporter=text", "--coverage-reporter=lcov", `--coverage-dir=${kept}`] : [];
-    const run = Bun.spawn(["bun", "test", `--parallel=${workers}`, "--timeout", "30000", ...asked, ...coverage], {
+    const report = join(kept, "junit.xml");
+    const how = [`--parallel=${workers}`, "--timeout", "30000", "--reporter=junit", `--reporter-outfile=${report}`];
+    const run = Bun.spawn(["bun", "test", ...how, ...asked, ...coverage], {
       cwd: ROOT,
       env: { ...process.env, ...(url && { WORKERS_POSTGRES_URL: url }) },
       stdio: ["inherit", "inherit", "inherit"],
@@ -86,6 +98,9 @@ if (import.meta.main) {
         process.exitCode = 1;
       }
     }
+    // last, where it is seen: what is said of each is far above, among all that passed
+    const names = (await Bun.file(report).exists()) ? failed(await Bun.file(report).text()) : [];
+    if (names.length) console.log(`\nFailed:\n${names.join("\n")}`);
   } finally {
     await its?.done();
     rmSync(kept, { recursive: true, force: true });

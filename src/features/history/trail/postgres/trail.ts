@@ -3,7 +3,7 @@
 import type { TransactionSQL } from "bun";
 
 import type { Catboat } from "../../../../runtime/loop.ts";
-import { evalAppSql, type PgAppSql } from "../../../../store/postgres/made.ts";
+import { evalAppSql, type PgAppSql } from "../../../../store/postgres/migrations.ts";
 import type { PostgresDocStore } from "../../../../store/postgres/postgres.ts";
 import { keptOnPostgres, stepIn } from "../../../../store/postgres/write/in-write.ts";
 import { limitOf, trailing, type TrailOptions, trimming } from "../trail.ts";

@@ -1,9 +1,9 @@
 // A source that sends a cell's value to a service, and keeps what it is answered (`post`). Each may be charged for, so each
 // is recorded before it is sent, and none is sent again by itself.
 import type { Json } from "../../cells/shinko/formula.ts";
-import type { Commit, Kept } from "../kept.ts";
-import { DAY, entriesOf, type Post } from "../said.ts";
-import { DEEPEST, FEEDS, type On, type Run, say, setting } from "./run.ts";
+import { DAY, entriesOf, type Post } from "../source-entry.ts";
+import type { Commit, Kept } from "../source-types.ts";
+import { DEEPEST, FEEDS, type On, type Run, say, setting } from "./source-run.ts";
 
 /** The most posts in a day with one credential, as each may be charged for. */
 export const POSTS_A_DAY = 100;

@@ -3,9 +3,9 @@ import { added, type InWrite, of, type Step, type Thing } from "../../../../stor
 import { both, type Who } from "../../../../store/store.ts";
 import { type Write } from "../../../../store/write.ts";
 import { doing } from "../../trail/trail.ts";
-import { kin, onThing, setAside, settle, these } from "./kept.ts";
-import { spendRemoved, type UndoStore } from "./spend.ts";
-import { eachWay, namedBy, parseFields, type UndoStep } from "./step.ts";
+import { spendRemoved, type UndoStore } from "./spent-steps.ts";
+import { kin, onThing, setAside, settle, these } from "./step-rows.ts";
+import { eachWay, namedBy, parseFields, type UndoStep } from "./step-rules.ts";
 
 /** The most that the steps of a member and their agents hold between them, in bytes: past it the oldest go, but never the
  * last. A step holds what it changed as it was and as it is, each way, so one of a cell of 5 MiB is about 20. */

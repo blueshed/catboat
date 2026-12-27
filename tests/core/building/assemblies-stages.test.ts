@@ -487,7 +487,7 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
 });
 
 test("JS macros never execute in trials or 0.3.16 upgrades, and harmless with { strings/comments still pass", async () => {
-  const { upgradeRetained } = await import("../../../src/building/kept/upgrade.ts");
+  const { upgradeRetained } = await import("../../../src/building/schema/upgrade.ts");
 
   // 1. End-to-end live trial rejects ALL Bun macro forms (with, assert, comments, escapes, CR/LS/PS, macro: paths,
   //    hex escapes, line continuations, regex/division tricks) without executing, while allowing harmless strings/comments

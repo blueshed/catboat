@@ -2,8 +2,8 @@
 // in the same transaction. A step is taken by a write to the `undo` doc (`{"step": "undo" | "redo"}`), and goes through
 // the app's own docs, as its member: what they may not do, it doesn't.
 // `undo(db, sql)` puts `catboat_undo` before the app's own SQL and `doc_undo` after; `serve(s)` keeps the steps, and
-// takes them. What a step says and the rules it is taken by are in `src/features/history/undo/steps/step.ts`; how one is kept is in
-// `src/features/history/undo/steps/keep.ts`, and how one is taken in `src/features/history/undo/steps/take.ts`. What it asks of PostgreSQL is in `postgres-extras.ts`.
+// takes them. What a step says and the rules it is taken by are in `src/features/history/undo/steps/step-rules.ts`; how one is kept is in
+// `src/features/history/undo/steps/keep-step.ts`, and how one is taken in `src/features/history/undo/steps/take-step.ts`. What it asks of PostgreSQL is in `postgres-extras.ts`.
 import type { Database } from "bun:sqlite";
 
 import type { Catboat } from "../../../runtime/loop.ts";
@@ -20,10 +20,10 @@ import {
   type Who,
 } from "../../../store/store.ts";
 import { type Write } from "../../../store/write.ts";
-import { OWN_DOCS } from "../own-docs.ts";
-import { keeping } from "./steps/keep.ts";
-import type { UndoStore } from "./steps/spend.ts";
-import { type Again, around } from "./steps/take.ts";
+import { OWN_DOCS } from "../catboat-docs.ts";
+import { keeping } from "./steps/keep-step.ts";
+import type { UndoStore } from "./steps/spent-steps.ts";
+import { type Again, around } from "./steps/take-step.ts";
 import rules from "./undo.rules.sql" with { type: "text" };
 import tables from "./undo.sql" with { type: "text" };
 

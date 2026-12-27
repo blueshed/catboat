@@ -16,7 +16,7 @@ import { has, migrations, withoutViews } from "../../../store/sqlite/migrations.
 import { keptOnSqlite, stepIn } from "../../../store/sqlite/write/in-write.ts";
 import { type SQL, type SqliteDocStore, type Who } from "../../../store/store.ts";
 import { type Write } from "../../../store/write.ts";
-import { OWN_DOCS } from "../own-docs.ts";
+import { OWN_DOCS } from "../catboat-docs.ts";
 import rules from "./trail.rules.sql" with { type: "text" };
 import tables from "./trail.sql" with { type: "text" };
 

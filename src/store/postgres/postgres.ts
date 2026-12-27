@@ -1,6 +1,6 @@
 // The store on PostgreSQL (`src/store/sqlite/sqlite.ts` is SQLite's), put together from its steps, in `src/store/postgres/`: docs read by their
 // views (`views.ts`, `ask.ts`) and written by their triggers (`write.ts`), each write one transaction that tells the other
-// servers what it changed (`hear.ts`). Links are sealed here, and the secret never goes to PostgreSQL.
+// servers what it changed (`listen.ts`). Links are sealed here, and the secret never goes to PostgreSQL.
 import { randomUUID } from "node:crypto";
 
 import type { SQL, TransactionSQL } from "bun";
@@ -12,11 +12,11 @@ import { askingIn } from "./read/ask.ts";
 import { viewsIn } from "./read/views.ts";
 import { checkIdent } from "./sql.ts";
 import { inSchema } from "./transaction.ts";
-import { authIn } from "./who/auth.ts";
-import { presentIn } from "./who/present.ts";
-import { linkOpensPg, linksIn } from "./who/who.ts";
-import { hearing } from "./write/hear.ts";
-import { installPgTriggers } from "./write/touch.ts";
+import { authIn } from "./who/accounts.ts";
+import { linkOpensPg, linksIn } from "./who/links.ts";
+import { presentIn } from "./who/presence.ts";
+import { hearing } from "./write/listen.ts";
+import { installPgTriggers } from "./write/touched.ts";
 import { type PgAround, type PgRecorded, writingIn } from "./write/write.ts";
 
 export type PostgresDocStoreOptions = {

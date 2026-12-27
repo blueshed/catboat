@@ -3,9 +3,9 @@
 // page (`src/building/page/frame.ts`), and a copy of the store in memory answers it. A draft that tries to navigate closes Preview.
 import type { CatboatDoc } from "../../runtime/page/catboat-doc.ts";
 import { COPY, define, drop, icon, template, Thing } from "../../runtime/page/thing.ts";
+import { account } from "./assembly-says.ts";
 import { pagesIn } from "./code.ts";
 import { previewPage } from "./preview-page.ts";
-import { account } from "./says.ts";
 
 const display = template(
   `<span part="words"></span><small part="whose"></small>` +

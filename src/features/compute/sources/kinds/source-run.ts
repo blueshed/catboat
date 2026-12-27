@@ -1,6 +1,6 @@
 // One source as it runs: what every kind does by the same rules, which are its cell, why it can't go on, and its end.
 import type { Json } from "../../cells/shinko/formula.ts";
-import type { Cells, Reach } from "../kept.ts";
+import type { Cells, Reach } from "../source-types.ts";
 import type { Timers } from "../timers.ts";
 
 /** What the sources of a member run on. */

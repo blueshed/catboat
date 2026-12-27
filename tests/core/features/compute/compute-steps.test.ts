@@ -5,8 +5,8 @@ import { expect, test } from "bun:test";
 
 import { computeTables, lookup, settle } from "catboat/compute";
 
-import { depths } from "../../../../src/features/compute/sources/running/depths.ts";
-import { together } from "../../../../src/features/compute/sources/running/together.ts";
+import { together } from "../../../../src/features/compute/sources/running/batch-writes.ts";
+import { depths } from "../../../../src/features/compute/sources/running/chain-depth.ts";
 
 /** Cells of member 1's, each a value or a formula, marked changed. */
 function cells(db: Database, said: Record<string, number | string>) {

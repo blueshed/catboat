@@ -1,4 +1,4 @@
-// The rules a step of undo is taken by (`src/features/history/undo/steps/step.ts`), with no store.
+// The rules a step of undo is taken by (`src/features/history/undo/steps/step-rules.ts`), with no store.
 import { expect, test } from "bun:test";
 
 import { No } from "catboat";
@@ -16,7 +16,7 @@ import {
   patchOf,
   setBeside,
   type UndoStep,
-} from "../../../../../src/features/history/undo/steps/step.ts";
+} from "../../../../../src/features/history/undo/steps/step-rules.ts";
 
 const step = (over: Partial<UndoStep>): UndoStep => ({
   ...{

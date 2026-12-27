@@ -15,11 +15,11 @@
 import { Database } from "bun:sqlite";
 
 import { MAX_VALUE, resolve } from "../cells/cells.ts";
-import { absolute, settle } from "../cells/settle.ts";
+import { absolute, settle } from "../cells/recalculate.ts";
 import { check, type Json, refs } from "../cells/shinko/formula.ts";
 import { computeTables } from "../compute.ts";
-import { placed } from "../sources/credentials/given.ts";
-import { CELL, isObject, MAX_SOURCES, PATH, sourceOf } from "../sources/said.ts";
+import { placed } from "../sources/credentials/credential-entry.ts";
+import { CELL, isObject, MAX_SOURCES, PATH, sourceOf } from "../sources/source-entry.ts";
 
 /** A cell an assembly needs: its value or formula, its type, who it is shared with, whether a member may do without it;
  * and, for a source, an example of what it brings, for a Preview, which runs none, to show. */

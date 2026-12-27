@@ -1,4 +1,4 @@
-// How a cell shows (`src/features/compute/page/card/shows.ts`): each way's element, given its options and then a value, draws it, and draws
+// How a cell shows (`src/features/compute/page/card/cell-views.ts`): each way's element, given its options and then a value, draws it, and draws
 // what isn't its kind of value as words or says why it can't.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
@@ -15,7 +15,7 @@ function shown(way: string, value: unknown, options: Record<string, string> = {}
 
 beforeAll(async () => {
   enter("http://localhost/");
-  await import("../../../../../src/features/compute/page/card/shows.ts");
+  await import("../../../../../src/features/compute/page/card/cell-views.ts");
 });
 afterAll(() => leave());
 

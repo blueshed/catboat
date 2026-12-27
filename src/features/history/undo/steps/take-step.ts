@@ -2,8 +2,8 @@
 import { added, type InWrite, of, type Step } from "../../../../store/in-write.ts";
 import { type Soon, type Who } from "../../../../store/store.ts";
 import { isAppRefusal, isPassing, No, type Write } from "../../../../store/write.ts";
-import { follow, kin, next, settle } from "./kept.ts";
-import { spendRemoved, type UndoStore } from "./spend.ts";
+import { spendRemoved, type UndoStore } from "./spent-steps.ts";
+import { follow, kin, next, settle } from "./step-rows.ts";
 import {
   type Asked,
   askedOf,
@@ -20,7 +20,7 @@ import {
   overNow,
   patchOf,
   type UndoStep,
-} from "./step.ts";
+} from "./step-rules.ts";
 
 /** Write to a doc with all that is done around a write, and recorded, but undo: whether it changed anything. */
 export type Again = (me: Who, w: Write) => Soon<boolean>;

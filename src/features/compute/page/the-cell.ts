@@ -3,20 +3,20 @@
 //   <the-cell name="guests"></the-cell>        the member's own cell, read and written as their `cells` doc
 //   <the-cell name="wind" of="2"></the-cell>   member 2's, as they share it: its front alone
 //
-// The front draws the cell's value the way it shows (`show-<way>`, `src/features/compute/page/card/shows.ts`; a page shows a cell its own way by
+// The front draws the cell's value the way it shows (`show-<way>`, `src/features/compute/page/card/cell-views.ts`; a page shows a cell its own way by
 // defining one), or says why it has none, or isn't up to date. A source, a cell under `sources/`, says in words what it
 // does (`src/features/compute/page/source-says.ts`). The back asks first what the cell is, and writes it in that type's own editor
-// (`edit-<type>`, `src/features/compute/page/card/edits.ts`), which reads it as that type alone, never guessed at: a postcode kept as text stays
+// (`edit-<type>`, `src/features/compute/page/card/cell-editors.ts`), which reads it as that type alone, never guessed at: a postcode kept as text stays
 // text. Its type and its way are kept in its media type (`application/json; shows=money; currency=EUR`), so they go with
 // it wherever it is shared. A code cell's code is run only to draw what it yields, apart from the page
-// (`src/features/compute/page/card/series.ts`). `Cards` draws and turns them, for one card here and for every cell in Compute (`src/features/compute/page/the-cells.ts`).
+// (`src/features/compute/page/card/chart-sandbox.ts`). `Cards` draws and turns them, for one card here and for every cell in Compute (`src/features/compute/page/the-cells.ts`).
 import type { CatboatDoc } from "../../../runtime/page/catboat-doc.ts";
 import { define } from "../../../runtime/page/thing.ts";
 import { deepEqual } from "../../../store/patch.ts";
 import { frontCard } from "./card/cell-card.ts";
+import { type Edits, shownAs } from "./card/cell-editors.ts";
 import { AS, type As, asOf, type Cell, isSource, kept, kepts, wayOf } from "./card/cell-kinds.ts";
 import { BACK, CSS } from "./card/cell-look.ts";
-import { type Edits, shownAs } from "./card/edits.ts";
 import { openIn, partOf, say } from "./panel.ts";
 import { sourceSays } from "./source-says.ts";
 

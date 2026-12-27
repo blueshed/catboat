@@ -640,7 +640,7 @@ test("a code cell is drawn as what it yields, worked out in a frame locked apart
 });
 
 test("a run stopped before it starts makes no frame, and is answered never", async () => {
-  const { series } = await import("../../../../../src/features/compute/page/card/series.ts");
+  const { series } = await import("../../../../../src/features/compute/page/card/chart-sandbox.ts");
   let answered = false;
   void series("yield 1;", AbortSignal.abort()).then(() => (answered = true));
   await Bun.sleep(5);

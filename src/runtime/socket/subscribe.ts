@@ -1,10 +1,10 @@
 // The subscribe (docs/spec.md, runtime 1): a doc is read to fill a page with as it is served, and opened by the page's
 // socket, from when each change in it is told; until the last page that has it closes it.
 import { docKey, viewOf, type Who } from "../../store/store.ts";
-import type { OnStore } from "../on-store.ts";
 import type { Thing } from "../read/json.ts";
 import { type Whole } from "../read/parts.ts";
 import type { queryOn } from "../read/query.ts";
+import type { OnStore } from "../store-kind.ts";
 import type { openDocs } from "../tell/delta.ts";
 import { opening } from "../tell/open-doc.ts";
 import type { publishing } from "../tell/publish.ts";

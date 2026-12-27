@@ -2,7 +2,7 @@
 // nothing else. A step that asks more than it says fails, naming what it asked.
 import { jest } from "bun:test";
 
-import type { OnStore } from "../../../src/runtime/on-store.ts";
+import type { OnStore } from "../../../src/runtime/store-kind.ts";
 import { type Auth, everyone, type Socket } from "../../../src/runtime/who/auth.ts";
 import type { DocStore, LocalDocStore, SqliteDocStore, StoreHooks, Who } from "../../../src/store/store.ts";
 

@@ -2,9 +2,9 @@
 // each, asked of the store again. How two readings of a doc are compared is in `src/runtime/tell/open-doc.ts`.
 import { couldChange, type Invalidation } from "../../store/invalidation.ts";
 import { type Again, docKey } from "../../store/store.ts";
-import type { OnStore } from "../on-store.ts";
 import { readWhole, type Seen } from "../read/parts.ts";
 import type { queryOn } from "../read/query.ts";
+import type { OnStore } from "../store-kind.ts";
 import type { Said, Told } from "./compare.ts";
 import { type OpenDoc, partsNews, tellOf, wholeNews } from "./open-doc.ts";
 

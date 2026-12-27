@@ -6,7 +6,7 @@ import type { BunRequest, ServerWebSocket } from "bun";
 
 import type { Invalidation } from "../../store/invalidation.ts";
 import type { Soon, Who } from "../../store/store.ts";
-import type { OnStore } from "../on-store.ts";
+import type { OnStore } from "../store-kind.ts";
 
 /** A page's socket: the link or session it came with, as it is kept; who that is; and the docs it has open. `no` is why it
  * isn't let in. `next` is the link its own write gave it, for when the one it came with opens nothing. */

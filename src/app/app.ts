@@ -24,7 +24,7 @@ import { type Catboat } from "../runtime/loop.ts";
 import { snapshotDocStore } from "../store/snapshot/doc-store.ts";
 import { type ObjectStore, openSnapshotStore, type SnapshotOptions } from "../store/snapshot/snapshot.ts";
 import { sqliteDocStore } from "../store/sqlite/sqlite.ts";
-import { markAccountsIn } from "../store/sqlite/who/auth.ts";
+import { markAccountsIn } from "../store/sqlite/who/accounts.ts";
 import { type Migrations, type SQL } from "../store/store.ts";
 
 /** On your own machine (NODE_ENV isn't `production`): a page is read again at each ask, and the first member's link

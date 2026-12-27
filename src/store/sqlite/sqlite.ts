@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 
 import { type LocalDocStore, registerHooks, type StoreHooks } from "../store.ts";
 import { asksOf } from "./hooks.ts";
-import { sqliteAuth } from "./who/auth.ts";
+import { sqliteAuth } from "./who/accounts.ts";
 import { seals } from "./who/seal.ts";
 import { touched } from "./write/touched.ts";
 import { watchers } from "./write/watchers.ts";

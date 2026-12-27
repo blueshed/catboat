@@ -5,8 +5,8 @@ import type { Database } from "bun:sqlite";
 import type { TransactionSQL } from "bun";
 
 import { qi } from "../../store/postgres/sql.ts";
+import { countUnnamedChecks, extractNamedChecks, pgBaseType, translateDefault } from "./column-types.ts";
 import { put, type Row, rowsOf } from "./rows.ts";
-import { countUnnamedChecks, extractNamedChecks, pgBaseType, translateDefault } from "./said.ts";
 
 type SqliteCol = {
   cid: number;

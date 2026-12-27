@@ -4,13 +4,13 @@ import type { BunRequest, Server } from "bun";
 
 import { docKey, viewOf, type Who } from "../../store/store.ts";
 import { FencedError, No, RevokedError, type Write } from "../../store/write.ts";
-import type { OnStore } from "../on-store.ts";
 import { misreads } from "../read/parts.ts";
 import { here, whileUp } from "../routes.ts";
+import type { OnStore } from "../store-kind.ts";
 import type { publishing } from "../tell/publish.ts";
 import type { telling } from "../tell/tell.ts";
 import type { Auth, Socket } from "../who/auth.ts";
-import { LEASE_LOST, OUT_OF_DATE } from "../who/closing.ts";
+import { LEASE_LOST, OUT_OF_DATE } from "../who/close-codes.ts";
 import { gone, type pagesOn } from "../who/pages.ts";
 import type { Opened, subscribing } from "./subscribe.ts";
 import type { writingTo } from "./write.ts";

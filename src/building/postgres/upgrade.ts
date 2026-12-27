@@ -1,7 +1,7 @@
 // A store on PostgreSQL from before 0.5.0 brought forward: an assembly's SQL ran at every start then, and runs once since.
 import type { TransactionSQL } from "bun";
 
-import { promotePg } from "../../store/postgres/made.ts";
+import { promotePg } from "../../store/postgres/migrations.ts";
 
 /** Run the SQL of the assemblies live in a store of before 0.5.0 once more, now for good, as its migrations are, and have what
  * waits tried anew: its SQL ran at every start then. */

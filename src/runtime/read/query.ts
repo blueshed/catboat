@@ -1,6 +1,6 @@
 // The query and its JSON (docs/spec.md, runtime 2 and 3): one doc, as one person may see it, asked of its view whole.
 import { docKey, type DocViewPart, viewOf, type Who } from "../../store/store.ts";
-import type { OnStore } from "../on-store.ts";
+import type { OnStore } from "../store-kind.ts";
 import { readWhole, type Seen, type Whole } from "./parts.ts";
 
 export function queryOn({ store }: OnStore) {

@@ -3,7 +3,7 @@
 import { EVERYTHING, type Invalidation, merged, NOTHING } from "../../store/invalidation.ts";
 import { type Watcher, type Who } from "../../store/store.ts";
 import { isStoreGone } from "../../store/write.ts";
-import type { OnStore } from "../on-store.ts";
+import type { OnStore } from "../store-kind.ts";
 import type { Socket } from "../who/auth.ts";
 import type { pagesOn } from "../who/pages.ts";
 import type { Told } from "./compare.ts";

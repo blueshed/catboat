@@ -1,5 +1,5 @@
 // How a cell is written (`src/features/compute/page/the-cell.ts`): an element for each type, named `edit-<type>`, as `show-<way>` draws one
-// (`src/features/compute/page/card/shows.ts`). Each draws its own field, fit for what is written there, and reads what is written as its type alone,
+// (`src/features/compute/page/card/cell-views.ts`). Each draws its own field, fit for what is written there, and reads what is written as its type alone,
 // never guessed at: given a value, it writes it there; asked for its value, it reads it, or says why it can't.
 import { define } from "../../../../runtime/page/thing.ts";
 
@@ -102,7 +102,7 @@ class EditFormula extends Edit {
   }
 }
 
-/** Code, a generator's body that yields numbers, kept as written: only `src/features/compute/page/card/series.ts` runs it, apart from the page. */
+/** Code, a generator's body that yields numbers, kept as written: only `src/features/compute/page/card/chart-sandbox.ts` runs it, apart from the page. */
 class EditCode extends Edit {
   constructor() {
     super(`<textarea rows="6" class="fixed"></textarea>`, "for (let i = 0; i < 50; i++) yield Math.sin(i / 5);");

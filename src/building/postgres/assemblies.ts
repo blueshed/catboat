@@ -6,30 +6,30 @@ import type { SQL, TransactionSQL } from "bun";
 import postgresRef from "../../../.claude/skills/catboat/reference/postgres.md" with { type: "text" };
 import type { Instructions, Preview } from "../../features/door/mcp.ts";
 import { issuePgPass, verifyPgPass } from "../../features/people/links/postgres/pass.ts";
-import type { PostgresRemake } from "../../features/people/members/postgres/postgres.ts";
+import type { PostgresRemake } from "../../features/people/members/postgres/members.ts";
 import { hourly } from "../../runtime/hourly.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { type Socket } from "../../runtime/who/auth.ts";
 import { soon } from "../../store/in-write.ts";
-import { evalAppSql, type PgAppSql } from "../../store/postgres/made.ts";
+import { evalAppSql, type PgAppSql } from "../../store/postgres/migrations.ts";
 import type { PostgresDocStore } from "../../store/postgres/postgres.ts";
 import { checkIdent, rowsPg } from "../../store/postgres/sql.ts";
 import { reading } from "../../store/postgres/transaction.ts";
 import { type Who } from "../../store/store.ts";
 import { logged, No } from "../../store/write.ts";
+import { served, told, words } from "../agent-docs.ts";
 import { PREVIEW_MINUTES } from "../preview.ts";
 import { approves, CODE_AT, heard, moduleRoutes } from "../serve.ts";
 import { approving } from "../sql.ts";
-import { served, told, words } from "../words.ts";
 import pgGuideMd from "./assemblies.pg.md" with { type: "text" };
 import assembliesRulesSql from "./assemblies.pg.rules.sql" with { type: "text" };
 import assembliesViewsSql from "./assemblies.pg.sql" with { type: "text" };
 import assembliesTablesSql from "./assemblies.pg.tables.sql" with { type: "text" };
 import { sweepTrialSchemas } from "./copy.ts";
 import { doings, previewingPg, type Serving } from "./preview.ts";
-import { promote } from "./promote.ts";
 import { fitPg, forwardPg, StepError } from "./sql.ts";
 import { testAssemblyPg } from "./trial.ts";
+import { promote } from "./upgrade.ts";
 
 /** A store made before an assembly said what it needs, or held its words in `.md`, holds its code to older names: it is
  * held to those that can. */

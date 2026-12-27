@@ -1,7 +1,7 @@
 // A body read no further than it may be.
 import { expect, test } from "bun:test";
 
-import { readBounded } from "../../../src/runtime/bounded.ts";
+import { readBounded } from "../../../src/runtime/bounded-body.ts";
 
 const body = (...parts: string[]) => new Blob(parts).stream();
 

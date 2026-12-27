@@ -5,12 +5,12 @@
 // they gave it, that it may (`posts`), as a post sends what a cell holds, and may be charged for.
 import type { Database } from "bun:sqlite";
 
-import { readBounded } from "../../../../runtime/bounded.ts";
+import { readBounded } from "../../../../runtime/bounded-body.ts";
 import { MAX_VALUE } from "../../cells/cells.ts";
 import type { Json } from "../../cells/shinko/formula.ts";
-import type { Sent } from "../kept.ts";
-import { heldBack, type Kept } from "./given.ts";
-import { ask, NET, type Net } from "./reach.ts";
+import type { Sent } from "../source-types.ts";
+import { heldBack, type Kept } from "./credential-entry.ts";
+import { ask, NET, type Net } from "./safe-fetch.ts";
 
 /** What is said where a service wouldn't take the credential itself, and the statuses it says so by: a source that says it
  * is run again once its credential is changed (`credentialWritten`). */

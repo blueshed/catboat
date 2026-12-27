@@ -1,5 +1,5 @@
 // A member's cells as their sources reach them, and what the server does for a source: `src/features/compute/sources/running/member-cells.ts` and
-// `src/features/compute/sources/running/run.ts` give these, and a test its own.
+// `src/features/compute/sources/running/run-sources.ts` give these, and a test its own.
 import type { Json } from "../cells/shinko/formula.ts";
 
 /** Who sets a cell: the source by its id, as its entry said it (JSON text), and how many sets of sources, each changing

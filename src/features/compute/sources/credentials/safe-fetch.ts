@@ -2,8 +2,8 @@
 // it found public, not one its name answers when asked again.
 import { BlockList, isIP } from "node:net";
 
-import type { Sent } from "../kept.ts";
-import { heldBack, type Kept } from "./given.ts";
+import type { Sent } from "../source-types.ts";
+import { heldBack, type Kept } from "./credential-entry.ts";
 
 /** What a fetch reaches the web with: the platform's, or a test's. */
 export type Net = {

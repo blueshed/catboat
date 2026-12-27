@@ -1,5 +1,5 @@
 // The images a doc's things hold, read for an agent to see with the doc.
-import { readBounded } from "../../runtime/bounded.ts";
+import { readBounded } from "../../runtime/bounded-body.ts";
 import { every } from "../../runtime/page/attrs.ts";
 import type { Thing } from "../../runtime/read/json.ts";
 import { openKept, type Store } from "../files/files.ts";

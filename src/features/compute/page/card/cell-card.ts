@@ -1,11 +1,11 @@
 // A cell's card, as its front shows it (`catboat/the-cell`).
 import { say } from "../panel.ts";
+import { shownAs } from "./cell-editors.ts";
 import { asOf, type Cell, kept, wayOf } from "./cell-kinds.ts";
-import { shownAs } from "./edits.ts";
-import { series } from "./series.ts";
-import "./shows.ts";
+import { series } from "./chart-sandbox.ts";
+import "./cell-views.ts";
 import { sourceSays } from "../source-says.ts";
-import type { Shows } from "./shows.ts";
+import type { Shows } from "./cell-views.ts";
 
 /** One cell's card, its front: its name, type and way, its formula, its value drawn that way or why it has none, who it is
  * shared with, and its Edit; another member's says whose, and how a formula names it, and has none. A code cell's code is

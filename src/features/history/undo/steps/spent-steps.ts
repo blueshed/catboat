@@ -1,8 +1,8 @@
 // What a thing's removal does to the steps on it, and what undo asks of a store in its own way.
 import { type InWrite, of, type Step, type Thing } from "../../../../store/in-write.ts";
 import type { Soon } from "../../../../store/store.ts";
-import { comesBack, kin, onThing, these } from "./kept.ts";
-import type { UndoStep } from "./step.ts";
+import { comesBack, kin, onThing, these } from "./step-rows.ts";
+import type { UndoStep } from "./step-rules.ts";
 
 /** What undo asks of a store in its own way. */
 export type UndoStore = {

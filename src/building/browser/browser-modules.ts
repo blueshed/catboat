@@ -2,11 +2,11 @@
 // Preview's `frame.js`. Their sources are in the program itself, as bytes, so they are built the same from source, inside
 // `node_modules` and in an app compiled to one file; not as text, which Bun 1.5's merged coverage counts as code never run.
 import cellCard from "../../features/compute/page/card/cell-card.ts" with { type: "bytes" };
+import edits from "../../features/compute/page/card/cell-editors.ts" with { type: "bytes" };
 import cellKinds from "../../features/compute/page/card/cell-kinds.ts" with { type: "bytes" };
 import cellLook from "../../features/compute/page/card/cell-look.ts" with { type: "bytes" };
-import edits from "../../features/compute/page/card/edits.ts" with { type: "bytes" };
-import series from "../../features/compute/page/card/series.ts" with { type: "bytes" };
-import shows from "../../features/compute/page/card/shows.ts" with { type: "bytes" };
+import shows from "../../features/compute/page/card/cell-views.ts" with { type: "bytes" };
+import series from "../../features/compute/page/card/chart-sandbox.ts" with { type: "bytes" };
 import panel from "../../features/compute/page/panel.ts" with { type: "bytes" };
 import sourceSays from "../../features/compute/page/source-says.ts" with { type: "bytes" };
 import theCell from "../../features/compute/page/the-cell.ts" with { type: "bytes" };
@@ -28,11 +28,11 @@ import thing from "../../runtime/page/thing.ts" with { type: "bytes" };
 import patch from "../../store/patch.ts" with { type: "bytes" };
 import sql from "../../store/sqlite/sql.ts" with { type: "bytes" };
 import anAssembly from "../page/an-assembly.ts" with { type: "bytes" };
+import assemblySays from "../page/assembly-says.ts" with { type: "bytes" };
 import code from "../page/code.ts" with { type: "bytes" };
+import relay from "../page/frame-socket.ts" with { type: "bytes" };
 import frame from "../page/frame.ts" with { type: "bytes" };
 import previewPage from "../page/preview-page.ts" with { type: "bytes" };
-import relay from "../page/relay.ts" with { type: "bytes" };
-import assemblySays from "../page/says.ts" with { type: "bytes" };
 import { PUBLIC_MODULES, SHELL_MODULES } from "./public-modules.ts";
 import publicModules from "./public-modules.ts" with { type: "bytes" };
 
@@ -45,7 +45,7 @@ export const BROWSER_SOURCES: Record<string, string> = {
   "/features/people/members/page/a-member.ts": utf8.decode(aMember),
   "/features/history/trail/page/a-write.ts": utf8.decode(aWrite),
   "/building/page/an-assembly.ts": utf8.decode(anAssembly),
-  "/building/page/says.ts": utf8.decode(assemblySays),
+  "/building/page/assembly-says.ts": utf8.decode(assemblySays),
   "/building/page/preview-page.ts": utf8.decode(previewPage),
   "/building/browser/public-modules.ts": utf8.decode(publicModules),
   "/runtime/page/attrs.ts": utf8.decode(attrs),
@@ -54,17 +54,17 @@ export const BROWSER_SOURCES: Record<string, string> = {
   "/features/compute/page/card/cell-kinds.ts": utf8.decode(cellKinds),
   "/features/compute/page/card/cell-look.ts": utf8.decode(cellLook),
   "/building/page/code.ts": utf8.decode(code),
-  "/features/compute/page/card/edits.ts": utf8.decode(edits),
+  "/features/compute/page/card/cell-editors.ts": utf8.decode(edits),
   "/building/page/frame.ts": utf8.decode(frame),
   "/store/patch.ts": utf8.decode(patch),
   "/runtime/page/shell/qr.ts": utf8.decode(qr),
-  "/building/page/relay.ts": utf8.decode(relay),
+  "/building/page/frame-socket.ts": utf8.decode(relay),
   "/runtime/page/shell/route.ts": utf8.decode(route),
   "/runtime/page/shell/said.ts": utf8.decode(said),
-  "/features/compute/page/card/series.ts": utf8.decode(series),
+  "/features/compute/page/card/chart-sandbox.ts": utf8.decode(series),
   "/runtime/page/shell/sha256.ts": utf8.decode(sha256),
   "/features/compute/page/panel.ts": utf8.decode(panel),
-  "/features/compute/page/card/shows.ts": utf8.decode(shows),
+  "/features/compute/page/card/cell-views.ts": utf8.decode(shows),
   "/features/compute/page/source-says.ts": utf8.decode(sourceSays),
   "/store/sqlite/sql.ts": utf8.decode(sql),
   "/features/compute/page/the-cell.ts": utf8.decode(theCell),

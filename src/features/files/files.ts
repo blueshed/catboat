@@ -10,7 +10,7 @@ import type { Database } from "bun:sqlite";
 
 import type { BunRequest } from "bun";
 
-import { readBounded } from "../../runtime/bounded.ts";
+import { readBounded } from "../../runtime/bounded-body.ts";
 import { hourly } from "../../runtime/hourly.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { here, whileUp } from "../../runtime/routes.ts";

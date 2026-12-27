@@ -15,10 +15,10 @@ import trailTablesSql from "../../features/history/trail/postgres/trail.pg.sql" 
 import membersTablesSql from "../../features/people/members/postgres/members.pg.tables.sql" with { type: "text" };
 import { checkIdent, qi } from "../../store/postgres/sql.ts";
 import { has } from "../../store/sqlite/migrations.ts";
-import { copyFiles, exportCode, liveCode } from "./code.ts";
-import { moveOwn, NOT_MOVED, OWN } from "./own.ts";
+import { copyFiles, exportCode, liveCode } from "./app-code.ts";
+import { appTables, holdTable, indexesOf, makeTable } from "./app-tables.ts";
+import { moveOwn, NOT_MOVED, OWN } from "./catboat-tables.ts";
 import { type Row, rowsOf, syncIdentity } from "./rows.ts";
-import { appTables, holdTable, indexesOf, makeTable } from "./tables.ts";
 
 export type SqliteToPostgresOptions = {
   /** Target PostgreSQL schema (default: `"public"`). */

@@ -3,9 +3,9 @@
 import { EVERYTHING } from "../../store/invalidation.ts";
 import { both, type Who } from "../../store/store.ts";
 import { FencedError } from "../../store/write.ts";
-import type { OnStore } from "../on-store.ts";
+import type { OnStore } from "../store-kind.ts";
 import type { Auth, CameBy, Socket } from "./auth.ts";
-import { LEASE_LOST, NOT_ASKED } from "./closing.ts";
+import { LEASE_LOST, NOT_ASKED } from "./close-codes.ts";
 
 /** Whether a page has gone, or been closed. */
 export const gone = (ws: Socket) => ws.readyState > WebSocket.OPEN;

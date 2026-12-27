@@ -3,8 +3,8 @@ import type { Database } from "bun:sqlite";
 
 import { type Who } from "../../../../store/store.ts";
 import { No, type Write } from "../../../../store/write.ts";
+import { given } from "./credential-entry.ts";
 import { credentials, REFUSED } from "./credentials.ts";
-import { given } from "./given.ts";
 
 /** Whose a write is, and whether by an agent of theirs, as `asks` says. */
 export type Asking = { member: number; agent: number };

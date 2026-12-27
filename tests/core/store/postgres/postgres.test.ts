@@ -593,7 +593,7 @@ test.if(!!PG_URL)(
 test.if(!!PG_URL)(
   "PostgresDocStore: isolated trial_<id> schemas, Preview, and transactional DDL approval across replicas",
   async () => {
-    const { rebuildPgDocsView } = await import("../../../../src/features/people/members/postgres/postgres.ts");
+    const { rebuildPgDocsView } = await import("../../../../src/features/people/members/postgres/members.ts");
     const { ownPg } = await import("../../../../src/store/postgres/sql.ts");
     const pg = await loadPg();
     await withSchema(async (sqlA, schema) => {
@@ -801,7 +801,7 @@ test.if(!!PG_URL)(
 test.if(!!PG_URL)(
   "PostgresDocStore: hooks (around/recorded), int/jsonb/text typed views, UNNEST batching, guest links, SERIAL+trialRole, and guards",
   async () => {
-    const { rebuildPgDocsView } = await import("../../../../src/features/people/members/postgres/postgres.ts");
+    const { rebuildPgDocsView } = await import("../../../../src/features/people/members/postgres/members.ts");
     const { ownPg } = await import("../../../../src/store/postgres/sql.ts");
     const { analyzePgPlan } = await import("../../../../src/store/postgres/read/plan.ts");
     const { pgRefusal } = await import("../../../../src/store/postgres/write/write.ts");

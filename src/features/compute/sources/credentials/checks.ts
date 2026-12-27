@@ -1,5 +1,5 @@
 // Each credential asked to be checked: its address is asked, and how it answered is said on it.
-import type { Ground } from "../running/ground.ts";
+import type { Ground } from "../running/source-store.ts";
 import type { credentials } from "./credentials.ts";
 
 /** What looks for credentials asked to be checked, each time it is called. */

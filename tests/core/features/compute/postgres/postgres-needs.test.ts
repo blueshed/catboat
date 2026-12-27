@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { folder } from "catboat/files";
 
 import { blank } from "../../../../../examples/blank/server.ts";
-import type { Net } from "../../../../../src/features/compute/sources/credentials/reach.ts";
+import type { Net } from "../../../../../src/features/compute/sources/credentials/safe-fetch.ts";
 import { spread } from "../../../../dom.ts";
 import { loadPg, onPostgres, pgTest } from "../../../../pg.ts";
 import { until } from "../../../../until.ts";

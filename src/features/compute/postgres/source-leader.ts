@@ -7,11 +7,11 @@ import type { Catboat } from "../../../runtime/loop.ts";
 import type { PostgresDocStore } from "../../../store/postgres/postgres.ts";
 import { hooksOf, viewOf } from "../../../store/store.ts";
 import { FencedError, logged } from "../../../store/write.ts";
-import { type Ground, readsOf } from "../sources/running/ground.ts";
-import { type ComputeOptions, runSources } from "../sources/running/run.ts";
+import { type ComputeOptions, runSources } from "../sources/running/run-sources.ts";
+import { type Ground, readsOf } from "../sources/running/source-store.ts";
 import { TIMERS } from "../sources/timers.ts";
 import type { Due } from "./bags.ts";
-import type { LiveCopy } from "./live.ts";
+import type { LiveCopy } from "./live-copy.ts";
 
 /** How long a server has the members' sources from when it last said it is there, and how often it says so. */
 const LEAD_MS = 60_000;

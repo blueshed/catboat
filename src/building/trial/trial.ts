@@ -1,5 +1,5 @@
 // An assembly tried on a copy of the store, in a process of its own that can be killed, as a query needn't ever end
-// (`src/building/trial/try.ts`): what is asked of its needs, its scripts and its SQL, and what is said of it.
+// (`src/building/trial/trial-process.ts`): what is asked of its needs, its scripts and its SQL, and what is said of it.
 import { deserialize, serialize } from "bun:jsc";
 import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
@@ -37,7 +37,7 @@ export const trialSpawnArgs = (tryUrl: string, execPath = process.execPath) =>
 
 /** Try a draft in a process that is given nothing of this one's environment, and killed if it runs past `timeout` ms. */
 export async function runTrial(task: Task | Scripts, timeout: number): Promise<Outcome> {
-  const proc = Bun.spawn(trialSpawnArgs(new URL("./try.ts", import.meta.url).href), {
+  const proc = Bun.spawn(trialSpawnArgs(new URL("./trial-process.ts", import.meta.url).href), {
     stdin: serialize(task, { binaryType: "nodebuffer" }),
     stdout: "pipe",
     stderr: "ignore",

@@ -4,9 +4,9 @@ import type { BunRequest, HTMLBundle, Server } from "bun";
 
 import { type Who } from "../store/store.ts";
 import { FencedError } from "../store/write.ts";
-import type { OnStore } from "./on-store.ts";
 import { filled } from "./page/dom.ts";
 import type { Whole } from "./read/parts.ts";
+import type { OnStore } from "./store-kind.ts";
 import type { Auth, CameBy, Socket } from "./who/auth.ts";
 
 type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);

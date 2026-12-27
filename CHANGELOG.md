@@ -6,9 +6,14 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- A file of `src/` is named for what is in it, where its name said nothing until it was opened: `shows.ts`, `edits.ts` and
+  `series.ts` are `cell-views.ts`, `cell-editors.ts` and `chart-sandbox.ts`; `settle.ts` is `recalculate.ts`; two of three
+  `said.ts`, and both `kept.ts`, have names of their own. PostgreSQL's half of a thing has the name SQLite's has
+  (`migrations.ts`, `touched.ts`, `links.ts`, `accounts.ts`, `upgrade.ts`). Files alone are renamed, 51 of them: no function is,
+  nor what an app imports, so `said.ts`, `code.ts` and `frame.ts`, served to a page by those names, keep them.
 - `bun run verify` said 100% where PostgreSQL's tests were skipped, as Bun's coverage leaves out a file that no test loaded: 37
   files of `src/` were in no report, and a new file with no test would have passed. A run of all the tests (`tests/run.ts`) now
-  says PostgreSQL wasn't tried, and fails where any other file wasn't loaded.
+  says PostgreSQL wasn't tried, fails where any other file wasn't loaded, and ends with the names of the tests that failed.
 - The tests run side by side, as do the layers, each worker with a PostgreSQL database of its own, and as many workers as the
   server has connections for. `bun run test --changed` runs those a change reaches. A role a test tries a draft as has a pool
   of two connections, not ten: `postgres-trial.test.ts` alone held 101, more than PostgreSQL allows unless it is told.
@@ -65,9 +70,9 @@ What each version of catboat changes, newest first; how a line is written is [CL
   (`settle.ts`), a credential as it is given, and running the members' sources, which was one function of 256 lines
   (`run.ts`). `catboat/compute` gives the names it gave, and `tests/core/features/compute/compute-steps.test.ts` tries the parts alone.
 - A member's sources are a file for each kind, in `src/features/compute/sources/kinds/`, and `sources()`, a function of 327 lines, runs them (570).
-- What of catboat's own docs and tables goes no further is said once, in `src/features/history/own-docs.ts` and
-  `src/building/trial/own-tables.ts`: the trail, undo and a copy of the store each kept a list of their own (554). A test fails where `src/` makes a doc or a table that isn't said there.
-- What an assembly does, in words, is in a file of its own (`src/building/page/says.ts`), and so is the page Preview draws it in,
+- What of catboat's own docs and tables goes no further is said once, in `src/features/history/catboat-docs.ts` and
+  `src/building/trial/catboat-tables.ts`: the trail, undo and a copy of the store each kept a list of their own (554). A test fails where `src/` makes a doc or a table that isn't said there.
+- What an assembly does, in words, is in a file of its own (`src/building/page/assembly-says.ts`), and so is the page Preview draws it in,
   with the policy that shuts it in (`src/building/page/preview-page.ts`). `an-assembly` draws the same row and the same Preview.
 - A cell's card is in files of its own: what a cell is and how it shows (`src/features/compute/page/card/cell-kinds.ts`, with tests of its own), its
   front (`src/features/compute/page/card/cell-card.ts`) and its look (`src/features/compute/page/card/cell-look.ts`). `catboat/the-cell` turns them over, as it did.
@@ -81,13 +86,13 @@ What each version of catboat changes, newest first; how a line is written is [CL
   has no wait is Bun's own timer now, in the tests' page (`tests/dom.ts`). No app was touched by it.
 - Undo is in parts, in `src/features/history/undo/`: the rules a step is taken by, which ask no database and have tests of their own; the steps
   as they are kept; how one is kept with a write; and how one is taken.
-- Assemblies on SQLite have files of their own for their tables as each version left them (`src/building/kept/tables.ts`), the copy
-  one is tried on (`src/building/trial/copy.ts`) and what an agent is told of them (`src/building/words.ts`).
+- Assemblies on SQLite have files of their own for their tables as each version left them (`src/building/schema/tables.ts`), the copy
+  one is tried on (`src/building/trial/copy.ts`) and what an agent is told of them (`src/building/agent-docs.ts`).
 - The MCP endpoint's tools, the message it is sent and the images it shows with a doc are said in files of their own, in
   `src/features/door/`.
 - A trial's copy of a PostgreSQL schema is made in steps, each a function (`src/building/postgres/copy.ts`), where it was one of
   142 lines. The door says what an agent is told in `src/features/door/instructions.ts` and makes its writes in `write.ts`; how
-  another server is asked for a source is in `src/features/compute/sources/credentials/reach.ts`, and what a bag is still to keep
+  another server is asked for a source is in `src/features/compute/sources/credentials/safe-fetch.ts`, and what a bag is still to keep
   in `src/features/compute/postgres/bags.ts`.
 - Todo 576 is closed, as it is no longer so: a trial is given its SQL as a list. Four open todos (555, 581, 585, 587) name the
   files their code is in now.

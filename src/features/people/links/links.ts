@@ -3,8 +3,8 @@
 // view says, asked again each time it matters.
 import type { BunRequest } from "bun";
 
-import type { OnStore } from "../../../runtime/on-store.ts";
 import { here, secure } from "../../../runtime/routes.ts";
+import type { OnStore } from "../../../runtime/store-kind.ts";
 import type { Auth, AuthOn } from "../../../runtime/who/auth.ts";
 import { NO_LINK } from "../../../store/sqlite/who/seal.ts";
 

@@ -2,7 +2,7 @@
 // before it is answered.
 import { type Who, type Writer } from "../../store/store.ts";
 import { FencedError, refusal, RevokedError, Unchanged, validateWrite, type Write } from "../../store/write.ts";
-import type { OnStore } from "../on-store.ts";
+import type { OnStore } from "../store-kind.ts";
 import type { Told } from "../tell/compare.ts";
 import type { telling } from "../tell/tell.ts";
 import { turns } from "../tell/turns.ts";
