@@ -183,7 +183,7 @@ still replaces the files its own folder holds, as that is how a change is writte
      `src/building/assemblies.md` gives every agent at Blank's door. It is the change alone, as files: `due.migration.sql`,
      `jobs.sql`, `a-job.js` and `due.md`. It goes in by `blank:in` on a Blank that has Jobs, which takes the first page as
      Desktop does. A date typed in it is written once, not at each digit of its year. Its test takes Jobs from
-     `src/building/assemblies.md`, by `shown` (`tests/core/assemblies-harness.ts`), so Jobs is written in one place.
+     `src/building/assemblies.md`, by `shown` (`tests/core/building/assemblies-harness.ts`), so Jobs is written in one place.
    - Remove the string-patching `aisles.ts` and the half-assembly `aisles/` from `examples/assemblies/`: `due/` takes their
      place. Made whole, `aisles/` would hold copies of Lists' `lists.sql` and `an-item.js`, and adding it would undo a
      reader's edit to either. Move what `tests/blank/story.test.ts` and `tests/blank/carry.test.ts` need of it into

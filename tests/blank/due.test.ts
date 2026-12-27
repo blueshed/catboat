@@ -8,7 +8,7 @@ import { folder } from "catboat/files";
 
 import { call, propose } from "../../examples/assemblies/door.ts";
 import { blank } from "../../examples/blank/server.ts";
-import { shown } from "../core/assemblies-harness.ts";
+import { shown } from "../core/building/assemblies-harness.ts";
 import { approve, part, sockets, spread, type, until } from "../dom.ts";
 import { opened, reopened, started } from "./started.ts";
 

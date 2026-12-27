@@ -41,7 +41,7 @@ expect(() => write(suyama, "orders", "an-order", null, { customer: "NOONE" })).t
 - `sockets.at(-1)!.close()` loses the page's socket.
 - Compute: the page opens `cells` as any doc, and a test writes a member's as another page of theirs would,
   `s.write(1, { doc: "cells", kind: "a-cell", fields })`. Give `compute` a clock that the test moves (`Timers`,
-  `tests/core/sources.test.ts`) and a `Net` of its own (`src/compute/credentials.ts`), so that nothing waits or reaches the network.
+  `tests/core/compute/sources.test.ts`) and a `Net` of its own (`src/compute/credentials.ts`), so that nothing waits or reaches the network.
   That `fetch` is asked for the address its `lookup` answered, with the name in the `Host` header and `tls.serverName`.
 - happy-dom has no popover, so mock `hidePopover`. Set `part` by its attribute, because happy-dom has no `a.part`.
   `tests/dom.ts` already gives elements their states (`:state`).

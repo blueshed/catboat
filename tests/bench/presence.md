@@ -56,7 +56,7 @@ and with everyone still admitted.
 
 The two opening orders gave the same counts. With 128 leaving, each of the 128 who stayed was
 checked 129 times before the change and twice after it. Each departing page was checked once.
-All closes had run by the time `s.changed()` returned. [The test](../core/presence.test.ts)
+All closes had run by the time `s.changed()` returned. [The test](../core/runtime/presence.test.ts)
 holds the 256-page case to 384 calls.
 
 ## Let the caller finish checking the pages

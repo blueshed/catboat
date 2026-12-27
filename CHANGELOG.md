@@ -9,7 +9,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - `src/` was 121 files side by side, a feature's told apart only by its name. Each is now in the folder of what it is part
   of: `runtime/` and `building/`, the two loops of `docs/spec.md`; `page/`, what every page has; `store/`, a database and
   what is asked of one; and a folder for each feature (`members`, `sign-in`, `door`, `files`, `trail`, `undo`, `compute`,
-  `to-postgres`), with its page's elements, its SQL and its PostgreSQL in it. An app imports by the names it did.
+  `to-postgres`), with its page's elements, its SQL and its PostgreSQL in it. An app imports by the names it did. The tests
+  in `tests/core/` are in folders of the same names.
 - A test holds what an app can import: each name of each of `package.json`'s `exports`, and how it is declared, is kept in
   `tests/core/exports.txt`, and one that goes or is declared another way fails the gate. `bun run exports` writes the file
   again (`tests/core/exports.ts`). Before, renaming `isStoreGone` passed every test on SQLite and the type check.
@@ -18,17 +19,17 @@ What each version of catboat changes, newest first; how a line is written is [CL
   calls what it did, and is answered as it was.
 - `openPostgresDocStore()` was one function of 850 lines. It now puts together the files of `src/store/postgres/`: a transaction,
   the views, asking them, the write, who a link is, who is present, the accounts, and what is told between servers, which
-  has tests that need no database (`tests/core/postgres/`). What it asks PostgreSQL is what it asked (583, in part).
+  has tests that need no database (`tests/core/store/hear.test.ts`). What it asks PostgreSQL is what it asked (583, in part).
 - A store kept in a bucket is in files of its own, in `src/store/snapshot/`: which process has it (`lease.ts`), a bucket
   (`objects.ts`), and Google's (`google.ts`). `src/store/snapshot/snapshot.ts` is left with the store and its commits (568). The lease is
-  tried without a store (`tests/core/snapshot-lease.test.ts`). `catboat/snapshot` gives the names it gave.
+  tried without a store (`tests/core/store/snapshot-lease.test.ts`). `catboat/snapshot` gives the names it gave.
 - A pass, by which a file, a draft's code or a trial's copy is read for a few minutes, is in a module of its own
   (`src/members/pass.ts`), beside PostgreSQL's (564). `catboat/files` gives the names it gave.
 - What a trial says of a view's cost is out of the core, in `src/store/view-health.ts` (556), and what a view reads, from its SQL,
   is in `src/store/view-parts.ts`, tried alone.
 - Compute is in files of its own, in `src/compute/`: what a formula reads (`cells.ts`), the formulas a write reaches
   (`settle.ts`), a credential as it is given, and running the members' sources, which was one function of 256 lines
-  (`run.ts`). `catboat/compute` gives the names it gave, and `tests/core/compute-steps.test.ts` tries the parts alone.
+  (`run.ts`). `catboat/compute` gives the names it gave, and `tests/core/compute/compute-steps.test.ts` tries the parts alone.
 - A member's sources are a file for each kind, in `src/compute/sources/`, and `sources()`, a function of 327 lines, runs them (570).
 - What of catboat's own docs and tables goes no further is said once, in `src/store/own.ts`: the trail, undo and a copy of the
   store each kept a list of their own (554). A test fails where `src/` makes a doc or a table that isn't said there.

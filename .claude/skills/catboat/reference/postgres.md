@@ -7,7 +7,7 @@
 - [Triggers and refusals](#triggers-and-refusals)
 - [Translating SQLite references](#translating-sqlite-references)
 
-In catboat's repository, this is shown working in `src/members/members.pg.sql` and `tests/core/postgres-assemblies.test.ts`. How a server
+In catboat's repository, this is shown working in `src/members/members.pg.sql` and `tests/core/building/postgres-assemblies.test.ts`. How a server
 starts there is in [The server](server.md#postgresql) and [Grown from blank](blank.md#blank-on-postgresql). An app in code is
 its migrations, each with its tables, functions, views and triggers together, run once.
 
