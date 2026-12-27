@@ -1,9 +1,9 @@
-// What a start makes in PostgreSQL and what an app's migrations did, as `src/store/migrations.ts` tells them apart on SQLite: a start
+// What a start makes in PostgreSQL and what an app's migrations did, as `src/store/sqlite/migrations.ts` tells them apart on SQLite: a start
 // drops what the last one made, and leaves the rest alone. A copy of the schema, which is its tables and their rows, is given
 // what the migrations made: its views, triggers and functions.
 import type { TransactionSQL } from "bun";
 
-import { changedByAnother, OVERRIDABLE, STARTS } from "../migrations.ts";
+import { changedByAnother, OVERRIDABLE, STARTS } from "../sqlite/migrations.ts";
 import { qi } from "./sql.ts";
 
 /** A view, a trigger or a function that stands in a schema: no other has its `key`, and `sql` makes it in whichever schema is

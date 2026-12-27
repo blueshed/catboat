@@ -288,8 +288,8 @@ it.
 ## Compute
 
 `compute: true` in `app()`'s options gives each member cells beside the app's docs: values, formulas over them, and sources
-that bring values in. What they are, and how each is written, is [src/compute/compute.md](../src/compute/compute.md). What an app says it
-needs of them is [src/compute/needs/needs.md](../src/compute/needs/needs.md). Turning it on and showing it on a page is
+that bring values in. What they are, and how each is written, is [src/features/compute/compute.md](../src/features/compute/compute.md). What an app says it
+needs of them is [src/features/compute/needs/needs.md](../src/features/compute/needs/needs.md). Turning it on and showing it on a page is
 [the server](../.claude/skills/catboat/reference/server.md#compute). How it behaves:
 
 - **Its docs are `cells` and `credentials`** (and `needs`, in an app with assemblies). An app with a doc of its own by one of
@@ -428,7 +428,7 @@ can step back through them. On the page, `<catboat-doc id="undo" doc="undo"></ca
 
 `/mcp/<token>`, by an agent's link, takes one JSON-RPC message to each POST, and keeps nothing between them. Its tools are
 `list_docs`, `read_doc`, `add_thing`, `edit_thing`, `remove_thing`, `read_instructions` and, with files, `file_path`. A write
-answers what changed in that doc. What an agent is told first is [src/door/door.md](../src/door/door.md), and an app adds
+answers what changed in that doc. What an agent is told first is [src/features/door/door.md](../src/features/door/door.md), and an app adds
 [its own words](../.claude/skills/catboat/reference/members-and-links.md#the-mcp-endpoints-instructions).
 
 For someone writing a client:

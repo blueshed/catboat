@@ -8,7 +8,7 @@ import { catboat } from "catboat";
 import type { CatboatDoc } from "catboat/doc";
 import { members } from "catboat/members";
 
-import { amended, hashed } from "../../../src/runtime/changes.ts";
+import { amended, hashed } from "../../../src/runtime/tell/compare.ts";
 import { browser, enter, leave } from "../../dom.ts";
 import { until } from "../../until.ts";
 

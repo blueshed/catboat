@@ -3,7 +3,7 @@
 // the page itself is made of (`SHELL_MODULES`) it loads by their address, and maps none.
 import { expect, test } from "bun:test";
 
-import { PUBLIC_MODULES } from "../../src/building/public-modules.ts";
+import { PUBLIC_MODULES } from "../../src/building/browser/public-modules.ts";
 
 test("blank's page, bundled, holds no copy of catboat's: each module is loaded from /_catboat/, one of each", async () => {
   const built = await Bun.build({

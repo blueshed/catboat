@@ -1,14 +1,14 @@
 // A trial of an assembly on PostgreSQL: a copy of the app's schema (`src/building/postgres/copy.ts`), where it is made live as
-// approving it would, and what that did is said in the same words as on SQLite (`src/building/trial.ts`).
+// approving it would, and what that did is said in the same words as on SQLite (`src/building/trial/trial.ts`).
 import type { SQL, TransactionSQL } from "bun";
 
-import { No, type Who } from "../../catboat.ts";
-import { openPostgresDocStore } from "../../store/postgres.ts";
+import { No, type Who } from "../../runtime/catboat.ts";
+import { openPostgresDocStore } from "../../store/postgres/postgres.ts";
 import { qi, rowsPg } from "../../store/postgres/sql.ts";
 import { reading, settings } from "../../store/postgres/transaction.ts";
 import { soon } from "../../store/step.ts";
 import { checkNext, makeCopyLive } from "../sql.ts";
-import { changedViews, failed, type Holds, type Outcome, ran, runTrial, type Scripts } from "../trial.ts";
+import { changedViews, failed, type Holds, type Outcome, ran, runTrial, type Scripts } from "../trial/trial.ts";
 import { cloneTrialSchema, dropTrialSchema, makeTrialSchemaName } from "./copy.ts";
 import { type App, findTwicePg, fitPg, forwardPg } from "./sql.ts";
 

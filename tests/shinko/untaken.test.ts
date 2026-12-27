@@ -3,7 +3,7 @@
 // shinko's: `bring.ts` doesn't write it.
 import { expect, test } from "bun:test";
 
-import { run } from "../../src/compute/shinko/formula.ts";
+import { run } from "../../src/features/compute/cells/shinko/formula.ts";
 
 const f = (fn: string) => {
   try {

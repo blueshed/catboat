@@ -3,8 +3,8 @@
 import type { Database } from "bun:sqlite";
 
 import { checkDepth, PatchError, type PatchOp, validatePatch } from "./patch.ts";
+import type { Invalidation, Touched } from "./sqlite/write/touched.ts";
 import type { Soon } from "./step.ts";
-import type { Invalidation, Touched } from "./touched.ts";
 
 export type Who = string | number;
 /** The who a doc says a file to for whoever asks (`catboat/files`): it reads files and nothing else, so no link is

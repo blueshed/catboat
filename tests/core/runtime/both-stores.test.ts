@@ -2,9 +2,9 @@
 // can't be read, and what is kept of an approval that is refused. Without `POSTGRES_URL` it runs on SQLite alone.
 import { expect, test } from "bun:test";
 
-import { app, database } from "../../../src/app.ts";
-import type { Catboat, Who } from "../../../src/catboat.ts";
-import type { SignIn } from "../../../src/sign-in/sign-in.ts";
+import { app, database } from "../../../src/app/app.ts";
+import type { SignIn } from "../../../src/features/people/sign-in/sign-in.ts";
+import type { Catboat, Who } from "../../../src/runtime/catboat.ts";
 import { loadPg, onPostgres, pgTest, POSTGRES_URL } from "../../pg.ts";
 import { until } from "../../until.ts";
 import { makeAssemblyStore } from "../building/assemblies-harness.ts";
@@ -262,9 +262,9 @@ pgTest("a page asking as the database is lost is closed, to come back", async ()
 test("an app given neither its root nor its secret takes them from ROOT_TOKEN and LINK_KEY, on each store", async () => {
   const schema = fresh();
   const starts = {
-    lite: `const { app, database } = await import("./src/app.ts"); const db = database(":memory:"); app(db, "");
+    lite: `const { app, database } = await import("./src/app/app.ts"); const db = database(":memory:"); app(db, "");
       const kept = db.query("select token from catboat_link").all();`,
-    pg: `const { postgresApp } = await import("./src/postgres.ts"); const sql = new Bun.SQL(process.env.POSTGRES_URL);
+    pg: `const { postgresApp } = await import("./src/app/postgres.ts"); const sql = new Bun.SQL(process.env.POSTGRES_URL);
       const { stop } = await postgresApp(sql, "", { schema: "${schema}" });
       const kept = await sql.unsafe('select token from "${schema}".catboat_link'); await stop(); await sql.close();`,
   };

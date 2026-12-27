@@ -38,7 +38,7 @@ What a version is, its CHANGELOG, its tag, and the `feedback/` and `todo.jsonl` 
   it is of, and wait. Only Peter can release with it standing, told so, and the CHANGELOG then says what was left.
 - What blank's door says has been read as it is served. If one of them changed since the last tag (`git diff v<last> -- …`),
   start blank on a store of its own in the scratchpad, ask its door for `read_instructions`, and read it whole as an agent with
-  nothing else would: `src/door/door.md`, `src/building/assemblies.md` (and `.pg.md`), `src/compute/compute.md`, `src/compute/needs/needs.md`, the
+  nothing else would: `src/features/door/door.md`, `src/building/assemblies.md` (and `.pg.md`), `src/features/compute/compute.md`, `src/features/compute/needs/needs.md`, the
   `modelling-catboat` skill, and the `catboat` skill's `query`, `writes-and-rules`, `elements`, `page-and-routes`, `patterns` and
   `postgres`. Check each changed sentence against the code: what it
   says can be done, can be, at that point (a doc an assembly makes is written through the door only once it is

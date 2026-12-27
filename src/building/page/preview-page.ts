@@ -1,12 +1,12 @@
-import { RUNS } from "../../compute/page/series.ts";
-import { sha256Base64 } from "../../page/sha256.ts";
 // The page Preview draws an assembly in (`catboat/an-assembly`): in an opaque-origin
 // `<iframe sandbox="allow-scripts allow-forms">` with a strict Content Security Policy. Its scripts and library modules come
 // only from this server's `/_catboat/` and `/code/` routes, by an import map said by its hash; a worker starts only from a
 // Blob of the frame's own making; stylesheets load by `<link>`; images and media only from `/file/` or `data:`; and requests
 // and forms go nowhere. It is held by a document of catboat's own that lets it be sent nowhere (`confined`). What a frame can
 // still reach is in docs/deferred.md, P.
-import { PUBLIC_MODULES } from "../public-modules.ts";
+import { RUNS } from "../../features/compute/page/card/series.ts";
+import { sha256Base64 } from "../../runtime/page/shell/sha256.ts";
+import { PUBLIC_MODULES } from "../browser/public-modules.ts";
 
 const escapeAttr = (s: string) => s.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
 

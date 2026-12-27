@@ -1,11 +1,11 @@
-import { type Catboat, No, type Socket, type Told, type Who, type Write } from "../catboat.ts";
-import { toSetUp } from "../compute/needs/needs.ts";
+// A page's Preview of an assembly, on either database: a copy of the store with the assembly made on it, held for the
+// page, which opens docs and writes there. How a copy is made and kept is each database's own (`PreviewStore`).
+import { toSetUp } from "../features/compute/needs/needs.ts";
+import { type Catboat, No, type Socket, type Told, type Who, type Write } from "../runtime/catboat.ts";
 import type { Rows } from "../store/in-write.ts";
 import { of, type Soon, type Step } from "../store/step.ts";
 import { isLocalDocStore, logged } from "../store/store.ts";
-// A page's Preview of an assembly, on either database: a copy of the store with the assembly made on it, held for the
-// page, which opens docs and writes there. How a copy is made and kept is each database's own (`PreviewStore`).
-import { FAILS } from "./trial.ts";
+import { FAILS } from "./trial/trial.ts";
 
 /** How long a Preview is kept open, in minutes. */
 export const PREVIEW_MINUTES = 24 * 60;

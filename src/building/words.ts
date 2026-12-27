@@ -6,8 +6,8 @@ import patterns from "../../.claude/skills/catboat/reference/patterns.md" with {
 import query from "../../.claude/skills/catboat/reference/query.md" with { type: "text" };
 import writes from "../../.claude/skills/catboat/reference/writes-and-rules.md" with { type: "text" };
 import modelling from "../../.claude/skills/modelling-catboat/SKILL.md" with { type: "text" };
-import needs from "../compute/needs/needs.md" with { type: "text" };
-import type { Instructions } from "../door/mcp.ts";
+import needs from "../features/compute/needs/needs.md" with { type: "text" };
+import type { Instructions } from "../features/door/mcp.ts";
 import assembly from "./assemblies.md" with { type: "text" };
 
 /** A reference as the door says it: an agent there has no file to follow and no page to scroll, so a skill's opening

@@ -703,7 +703,7 @@ const holder = (frame: HTMLIFrameElement) => new DOMParser().parseFromString(fra
 
 test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 import map, per-draw nonce, and trial progress", async () => {
   // pure-JS SHA-256 matches WebCrypto/Bun.CryptoHasher so Preview works on plain HTTP LAN without crypto.subtle
-  const { sha256Base64 } = await import("../../../src/page/sha256.ts");
+  const { sha256Base64 } = await import("../../../src/runtime/page/shell/sha256.ts");
   for (const sample of ["", "abc", `{"imports":{"catboat/thing":"http://192.168.1.5:3433/_catboat/thing.js"}}`])
     expect(sha256Base64(sample)).toBe(new Bun.CryptoHasher("sha256").update(sample).digest("base64"));
 
@@ -735,7 +735,7 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${origin}/_catboat/ ${origin}/code/ 'sha256-`,
   );
   // a code cell's runner, whose frame takes Preview's policy as well as its own
-  const { RUNS } = await import("../../../src/compute/page/series.ts");
+  const { RUNS } = await import("../../../src/features/compute/page/card/series.ts");
   expect(shown(frame())).toContain(` '${RUNS}'; worker-src blob:;`);
   // a worker from a Blob alone: the frame's origin is its own, so none starts from an address
   expect(shown(frame())).toContain(

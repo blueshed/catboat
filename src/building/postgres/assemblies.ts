@@ -4,14 +4,14 @@
 import type { SQL, TransactionSQL } from "bun";
 
 import postgresRef from "../../../.claude/skills/catboat/reference/postgres.md" with { type: "text" };
-import { type Catboat, No, type Socket, type Who } from "../../catboat.ts";
-import type { Instructions, Preview } from "../../door/mcp.ts";
-import { issuePgPass, verifyPgPass } from "../../members/postgres-pass.ts";
-import type { PostgresRemake } from "../../members/postgres.ts";
+import type { Instructions, Preview } from "../../features/door/mcp.ts";
+import { issuePgPass, verifyPgPass } from "../../features/people/members/postgres/pass.ts";
+import type { PostgresRemake } from "../../features/people/members/postgres/postgres.ts";
+import { type Catboat, No, type Socket, type Who } from "../../runtime/catboat.ts";
 import { hourly } from "../../runtime/hourly.ts";
-import type { PostgresDocStore } from "../../store/postgres.ts";
 import { evalAppSql, type PgAppSql } from "../../store/postgres/extras.ts";
 import { promotePg } from "../../store/postgres/made.ts";
+import type { PostgresDocStore } from "../../store/postgres/postgres.ts";
 import { checkIdent, rowsPg } from "../../store/postgres/sql.ts";
 import { reading } from "../../store/postgres/transaction.ts";
 import { soon } from "../../store/step.ts";

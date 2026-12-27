@@ -6,7 +6,7 @@
 // `<customer-page>`, before the doc that holds the code, and whichever web component defines it draws what the page
 // holds inside itself (`display: contents`). An `a-migration` (`lists.sql`) is the store's, and drawn as nothing. The last assembly
 // approved, for a day after (`a-change`), is said: what it says it does, as a notice (`said`), once in a browser.
-import { define } from "../../page/thing.ts";
+import { define } from "../../runtime/page/thing.ts";
 
 /** What was planned, each `[name, assembly]` in order; the names that ran; and those that failed, as a plan with more
  * loads the page again after one. */

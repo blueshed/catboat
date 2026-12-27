@@ -43,11 +43,11 @@ addEventListener("no", (e) => {
 // Imported here, not above: `relay.ts` has to have taken the place of `WebSocket` before catboat-doc draws the docs on
 // the page, whatever order the build puts them in. They are waited for last, as `opened` may come before they are done.
 const imports = Promise.all([
-  import("../../page/catboat-doc.ts"),
-  import("../../page/said.ts"),
+  import("../../runtime/page/catboat-doc.ts"),
+  import("../../runtime/page/shell/said.ts"),
   import("./code.ts"),
-  import("../../members/the-members.ts"),
-  import("../../undo/the-undo.ts"),
+  import("../../features/people/members/page/the-members.ts"),
+  import("../../features/history/undo/page/the-undo.ts"),
 ]);
 
 let said = false;

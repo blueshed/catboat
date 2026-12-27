@@ -2,9 +2,9 @@
 // must hold after, are `src/building/sql.ts`'s, on either database.
 import type { SQL, TransactionSQL } from "bun";
 
-import { No } from "../../catboat.ts";
-import { settlePg } from "../../compute/postgres/copy.ts";
-import type { PostgresRemake } from "../../members/postgres.ts";
+import { settlePg } from "../../features/compute/postgres/copy.ts";
+import type { PostgresRemake } from "../../features/people/members/postgres/postgres.ts";
+import { No } from "../../runtime/catboat.ts";
 import { guardAssemblyMigrationPg } from "../../store/postgres/made.ts";
 import { ownPg, qi, rowsPg } from "../../store/postgres/sql.ts";
 import { soon } from "../../store/step.ts";

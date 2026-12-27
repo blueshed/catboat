@@ -4,18 +4,18 @@ import { randomBytes } from "node:crypto";
 
 import type { SQL } from "bun";
 
-import { type Catboat, catboat, No, type Socket, type Told, type Who } from "../../catboat.ts";
-import { attachComputePg } from "../../compute/postgres/compute.ts";
-import type { Preview } from "../../door/mcp.ts";
-import { whoStill } from "../../members/postgres-pass.ts";
+import { attachComputePg } from "../../features/compute/postgres/compute.ts";
+import type { Preview } from "../../features/door/mcp.ts";
+import { undoOptionsOf } from "../../features/history/undo/undo.ts";
+import { whoStill } from "../../features/people/members/postgres/pass.ts";
+import { type Catboat, catboat, No, type Socket, type Told, type Who } from "../../runtime/catboat.ts";
 import type { Rows } from "../../store/in-write.ts";
-import { openPostgresDocStore, type PostgresDocStore } from "../../store/postgres.ts";
 import { attachUndoPg, previewCopies } from "../../store/postgres/extras.ts";
+import { openPostgresDocStore, type PostgresDocStore } from "../../store/postgres/postgres.ts";
 import { qi, rowsPg } from "../../store/postgres/sql.ts";
 import { reading } from "../../store/postgres/transaction.ts";
 import { soon } from "../../store/step.ts";
 import { logged } from "../../store/store.ts";
-import { undoOptionsOf } from "../../undo/undo.ts";
 import { isStill, keepSeen, mayJoin, previewing, previewRefuses, type Trying } from "../preview.ts";
 import { dropTrialSchema, makeTrialSchemaName } from "./copy.ts";
 import { type App, fitPg } from "./sql.ts";

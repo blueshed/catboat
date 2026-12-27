@@ -1,8 +1,8 @@
 // PostgreSQL's SQL as text: a name quoted, what a string or a comment ends at, and what an assembly's may not say
-// (`src/store/sql.ts` is SQLite's).
+// (`src/store/sqlite/sql.ts` is SQLite's).
 import type { TransactionSQL } from "bun";
 
-import type { Dialect } from "../sql.ts";
+import type { Dialect } from "../sqlite/sql.ts";
 
 /** Run SQL that both databases read (`Rows`), on PostgreSQL. */
 export const rowsPg =
@@ -121,7 +121,7 @@ export function pastPg(sql: string, i: number): number {
   return i;
 }
 
-/** PostgreSQL's SQL, as `src/store/sql.ts` reads it: a trigger there calls a function, and has no body. */
+/** PostgreSQL's SQL, as `src/store/sqlite/sql.ts` reads it: a trigger there calls a function, and has no body. */
 export const PG_SQL: Dialect = {
   skip: pastPg,
   bodies: false,

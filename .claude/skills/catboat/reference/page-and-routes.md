@@ -11,7 +11,7 @@
 - [Your own look](#your-own-look)
 
 In catboat's repository, this is shown working in `examples/northwind/index.html`, `examples/northwind/page.ts`,
-`examples/northwind/northwind.css`, `src/page/route.ts` and `src/page/page.css`. An app of its own has an `index.html` that holds what
+`examples/northwind/northwind.css`, `src/runtime/page/shell/route.ts` and `src/runtime/page/page.css`. An app of its own has an `index.html` that holds what
 is written here inside `<home-page>`; its script imports `catboat/doc`, `catboat/the-members`, `catboat/said` (which makes the
 line a refusal is said on, `#no`) and each element, and its stylesheet starts `@import "catboat/page.css";`.
 

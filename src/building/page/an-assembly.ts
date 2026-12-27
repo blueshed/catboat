@@ -1,8 +1,8 @@
 // An assembly waiting, drawn: one row, for the page of an app grown from blank (`catboat/assemblies`). Preview opens the page
 // as it would be with the assembly, in a frame that can reach nothing (`preview-page.ts`): its socket is relayed through this
 // page (`src/building/page/frame.ts`), and a copy of the store in memory answers it. A draft that tries to navigate closes Preview.
-import type { CatboatDoc } from "../../page/catboat-doc.ts";
-import { COPY, define, drop, icon, template, Thing } from "../../page/thing.ts";
+import type { CatboatDoc } from "../../runtime/page/catboat-doc.ts";
+import { COPY, define, drop, icon, template, Thing } from "../../runtime/page/thing.ts";
 import { pagesIn } from "./code.ts";
 import { previewPage } from "./preview-page.ts";
 import { account } from "./says.ts";

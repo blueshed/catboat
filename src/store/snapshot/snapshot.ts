@@ -15,9 +15,9 @@ import { takeLease } from "./lease.ts";
 import { ConflictError, type ObjectStore, RejectedError } from "./objects.ts";
 
 export { FencedError, isStoreGone } from "../fenced.ts";
-export type { GcsCredentials, GcsOptions } from "./google.ts";
-export { gcsFileStore } from "./google-files.ts";
-export { gcsObjectStore } from "./google-objects.ts";
+export type { GcsCredentials, GcsOptions } from "./google/google.ts";
+export { gcsFileStore } from "./google/google-files.ts";
+export { gcsObjectStore } from "./google/google-objects.ts";
 export { ConflictError, type ObjectMeta, type ObjectStore, RejectedError } from "./objects.ts";
 
 /** A commit that was not kept, and can't be any more: what was before it stands. */

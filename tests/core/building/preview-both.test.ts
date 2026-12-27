@@ -5,9 +5,9 @@ import { expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import type { Catboat, Who } from "../../../src/catboat.ts";
-import type { Preview } from "../../../src/door/mcp.ts";
-import { files, folder } from "../../../src/files/files.ts";
+import type { Preview } from "../../../src/features/door/mcp.ts";
+import { files, folder } from "../../../src/features/files/files.ts";
+import type { Catboat, Who } from "../../../src/runtime/catboat.ts";
 import { loadPg, onPostgres, pgTest } from "../../pg.ts";
 import { until } from "../../until.ts";
 import { makeAssemblyStore } from "./assemblies-harness.ts";

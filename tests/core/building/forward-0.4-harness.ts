@@ -12,7 +12,7 @@ import { has } from "catboat/migrations";
 import { seals } from "catboat/seal";
 import type { SignIn } from "catboat/sign-in";
 
-import { quote } from "../../../src/store/sql.ts";
+import { quote } from "../../../src/store/sqlite/sql.ts";
 import { until } from "../../until.ts";
 
 export const DUMP = await Bun.file(new URL("../before/store-0.3.16.sql", import.meta.url)).text();

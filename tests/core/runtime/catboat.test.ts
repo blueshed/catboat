@@ -1559,7 +1559,7 @@ test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) a
 });
 
 test("SQL statements() parses views, triggers, unclosed comments/quotes, and viewsLeft tracks drops/renames", async () => {
-  const { statements, unmade } = await import("../../../src/store/sql.ts");
+  const { statements, unmade } = await import("../../../src/store/sqlite/sql.ts");
 
   const valid = `
     -- comment only statement;
@@ -1639,7 +1639,7 @@ test("SQL statements() parses views, triggers, unclosed comments/quotes, and vie
   expect(() => statements("create view [unclosed as select 1")).toThrow("an identifier `[` is never closed by `]`");
 
   // viewsLeft follows multi-view drops, renames, dollar-quoted strings, and dialect identifier casing
-  const { past, tokens, viewsLeft } = await import("../../../src/store/sql.ts");
+  const { past, tokens, viewsLeft } = await import("../../../src/store/sqlite/sql.ts");
   const dollarSkip = (sql: string, i: number) => {
     if (sql[i] === "$") {
       const m = /^\$(?:[A-Za-z_]\w*)?\$/.exec(sql.slice(i));
@@ -2297,7 +2297,7 @@ test("a sorted doc transitioning between nested and flat computes moved deltas a
     await until(() => inbox.some((m) => Array.isArray(m.things)));
     inbox.length = 0;
 
-    // Transition flat -> nested (exercises o.parts.flatMap in src/catboat.ts)
+    // Transition flat -> nested (exercises o.parts.flatMap in src/runtime/catboat.ts)
     on.run(`insert into child_t (id, grp, name) values (10, 1, 'one')`);
     s.changed();
     await until(() => inbox.some((m) => m.kind === "a-group" && m.key === 1));
@@ -2309,7 +2309,7 @@ test("a sorted doc transitioning between nested and flat computes moved deltas a
     await until(() => inbox.some((m) => m.kind === "a-group" && m.after !== undefined));
     inbox.length = 0;
 
-    // Transition nested -> flat (exercises non-nested keep() in src/runtime/changes.ts)
+    // Transition nested -> flat (exercises non-nested keep() in src/runtime/tell/compare.ts)
     on.run(`delete from child_t`);
     s.changed();
     await until(() => inbox.some((m) => m.kind === "a-group" && m.key === 1));

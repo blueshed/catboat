@@ -71,7 +71,7 @@ machine (20).
 - **Whoever asks for a file has a view asked, with a link or none (193).** `GET /file/…?doc=…` asks the doc it names whether it says
   the file to `anyone`, on an app with nothing public too. Northwind's slowest takes 0.2 ms, for 830 orders.
 - **A PDF is downloaded, not shown (195).** Whoever is sent one keeps it, and has it by its name. To show it would be for every app
-  at once, or need an option. `SHOWN` in `src/files/files.ts` decides it.
+  at once, or need an option. `SHOWN` in `src/features/files/files.ts` decides it.
 
 **When:** films or files too big to be held in memory (34), a key that has got out (36), a failed read seen in production (40), a
 file that must be taken back from someone (41), a store filled by agents' files that no doc holds (135), a way for `anyone` to
@@ -264,7 +264,7 @@ Measured on 22 Dec 2026 for Blank on Cloud Run, with Bun 1.5.0.
 Two builds were made from [the spec](spec.md) alone. What they do that catboat doesn't, each weighed in
 [the comparison](archive/clean-room-builds.md):
 
-- **SQLite saying what a statement reads and writes** (`setAuthorizer`), where `src/store/touched.ts` keeps triggers and
+- **SQLite saying what a statement reads and writes** (`setAuthorizer`), where `src/store/sqlite/write/touched.ts` keeps triggers and
   `src/building/sql.ts` reads the words. `node:sqlite` has it in Bun, and `bun:sqlite` doesn't.
 - **A draft's modules linked by the engine** (`node:vm`'s `SourceTextModule`), where a trial bundles them.
 - **Blank's controls in a corner of the page,** and an assembly offered to start with, for whoever has no agent yet.

@@ -2,10 +2,10 @@
 // approves one, what a page says of them on its socket, and the routes it reads its modules by.
 import type { BunRequest } from "bun";
 
-import { type Catboat, No, type Socket, type Who, type Write } from "../catboat.ts";
-import { whileUp } from "../runtime/serve-page.ts";
+import { type Catboat, No, type Socket, type Who, type Write } from "../runtime/catboat.ts";
+import { whileUp } from "../runtime/routes.ts";
 import { of, type Soon, type Step } from "../store/step.ts";
-import { browserModules } from "./browser-modules.ts";
+import { browserModules } from "./browser/browser-modules.ts";
 
 /** Whether a write approves an assembly: `approve` alone, given whole. Migrations are run with one that does, so one
  * that would approve by another way is refused. */

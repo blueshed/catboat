@@ -94,7 +94,7 @@ What else holds for them, and what an update of catboat asks, is `docs/guide.md`
 ## Compute
 
 - `compute: true` gives each member cells: the docs `cells`, `cells/<id>`, `cells/*` and `credentials`. What they are is
-  `src/compute/compute.md`'s, and how they behave `docs/guide.md`'s. `app()` answers whether it is on, as `compute`.
+  `src/features/compute/compute.md`'s, and how they behave `docs/guide.md`'s. `app()` answers whether it is on, as `compute`.
 - `compute: { timers, net }` runs the members' sources on a test's own clock and net.
 - On a page, `<the-cell name="guests">` (`catboat/the-cell`) is one cell's card. `<the-cells>`, `<the-credentials>` and
   `<the-needs>` (`catboat/the-cells`…) are the member's panels, each opened by its `show()`. `<the-needs>` asks for a credential

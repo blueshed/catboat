@@ -1,9 +1,9 @@
-// The accounts and sessions of `catboat/sign-in`, on SQLite (`src/store/postgres/auth.ts` has PostgreSQL's).
+// The accounts and sessions of `catboat/sign-in`, on SQLite (`src/store/postgres/who/auth.ts` has PostgreSQL's).
 import type { Database } from "bun:sqlite";
 
-import { has } from "../migrations.ts";
 import { seals } from "../seal.ts";
 import type { AuthStore } from "../store.ts";
+import { has } from "./migrations.ts";
 
 const DEFAULT_MAX_AGE_MS = 8 * 3_600_000;
 const DEFAULT_IDLE_MS = 30 * 60_000;

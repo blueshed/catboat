@@ -1,15 +1,15 @@
 // An assembly's SQL: how it is made live and run, and what must hold after, on either database; and what it is held to on
 // SQLite, both on the server (`src/building/assemblies.ts`), which runs one approved, and in the process that tries one on a copy
-// (`src/building/trial.ts`). PostgreSQL's is in `src/building/postgres/sql.ts`.
+// (`src/building/trial/trial.ts`). PostgreSQL's is in `src/building/postgres/sql.ts`.
 import type { Database } from "bun:sqlite";
 
-import { No, type Who } from "../catboat.ts";
-import { settle } from "../compute/settle.ts";
-import { every, type Fields } from "../runtime/attrs.ts";
+import { settle } from "../features/compute/cells/settle.ts";
+import { No, type Who } from "../runtime/catboat.ts";
+import { every, type Fields } from "../runtime/page/attrs.ts";
 import { type Rows, rowsIn } from "../store/in-write.ts";
-import { guardAssemblyMigration, has } from "../store/migrations.ts";
-import { folded, statements, tokens, unquote } from "../store/sql.ts";
-import { viewIn } from "../store/sqlite/view.ts";
+import { guardAssemblyMigration, has } from "../store/sqlite/migrations.ts";
+import { viewIn } from "../store/sqlite/read/view.ts";
+import { folded, statements, tokens, unquote } from "../store/sqlite/sql.ts";
 import { now, of, type Soon, type Step } from "../store/step.ts";
 
 /** How a statement begins that ends the transaction an assembly is run in, or opens another inside it, or reaches past

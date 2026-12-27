@@ -3,10 +3,10 @@ import type { Database } from "bun:sqlite";
 
 import { linkOpens, seals } from "../seal.ts";
 import { ANYONE, both, type StoreHooks, type Who } from "../store.ts";
-import type { Touched } from "../touched.ts";
-import { askParts } from "./ask.ts";
 import { usesAccounts } from "./auth.ts";
-import { DOC_VIEW, viewIn } from "./view.ts";
+import { askParts } from "./read/ask.ts";
+import { DOC_VIEW, viewIn } from "./read/view.ts";
+import type { Touched } from "./write/touched.ts";
 
 /** Whose a link is, as it is kept. */
 function whoIn(db: Database, kept: string, agent = false) {

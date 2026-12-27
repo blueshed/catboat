@@ -1,7 +1,7 @@
-import { sourceSays } from "../../compute/page/source-says.ts";
-import { uncommented } from "../../store/sql.ts";
 // What an assembly does, in words, for whoever approves it to weigh: what it adds, replaces and takes away, what its needs ask
 // of each member, and what its SQL can reach.
+import { sourceSays } from "../../features/compute/page/source-says.ts";
+import { uncommented } from "../../store/sqlite/sql.ts";
 import { pagesIn } from "./code.ts";
 
 /** What an assembly does to what is live, in words: each name it adds, replaces (and what the assembly it is
@@ -50,7 +50,7 @@ function reaches(code: Record<string, string>) {
 
 /** What its needs files ask of each member's compute, in words: its sources, each with what it does (where it reaches,
  * and with which credential), its cells, and its credentials, each with where it goes and whether to post, those a member
- * may do without said so; or nothing. One that isn't JSON is said by its trial (`src/compute/needs/needs.ts`). */
+ * may do without said so; or nothing. One that isn't JSON is said by its trial (`src/features/compute/needs/needs.ts`). */
 function needs(code: Record<string, string>) {
   const named: Record<"sources" | "cells" | "credentials", string[]> = { sources: [], cells: [], credentials: [] };
   const say = (to: string[], name: string, need: unknown, does = "") => {

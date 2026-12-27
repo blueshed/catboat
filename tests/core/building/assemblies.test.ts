@@ -13,7 +13,7 @@ import { briefing, type Instructions, mcp } from "catboat/mcp";
 import { members } from "catboat/members";
 import type { SqliteDocStore } from "catboat/store";
 
-import skill from "../../../src/door/door.md" with { type: "text" };
+import skill from "../../../src/features/door/door.md" with { type: "text" };
 import { spread } from "../../dom.ts";
 import { until } from "../../until.ts";
 import { approve, assembly, edit, makeAssemblyStore, no, ran, ranWithViews, shown } from "./assemblies-harness.ts";

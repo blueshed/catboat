@@ -45,7 +45,7 @@ components inside the eight pattern folders (`chat/`, `poll/`, `bookings/`, `rem
    - `aisles.ts:82` tells users to run `bun run blank:in <door> examples/lists`, which cannot work (`examples/lists/` is
      `.ts` and `.html`; the command is `bun run blank:lists <door>`).
    - `harbour/postgres/harbour.migration.sql` is byte-for-byte identical to `harbour/harbour.migration.sql`.
-   - `as-code.ts` uses `src/store/sql.ts`'s real tokenizer for `mergeInstructions()`, then falls back to regex/substring
+   - `as-code.ts` uses `src/store/sqlite/sql.ts`'s real tokenizer for `mergeInstructions()`, then falls back to regex/substring
      parsing in `parted()` (corrupting viewless SQL via `slice(0, -1)`), `apart()`, and `words()`.
    - `examples/README.md` advertises `blank:out <store> <folder>` without noting that `carry.ts:60-69` refuses every
      SQLite store that ever ran a `.migration.sql` (Lists, Northwind, Japan, Tasks, Harbour, and all 8 patterns) and
@@ -175,7 +175,7 @@ still replaces the files its own folder holds, as that is how a change is writte
 2. **Split `as-code.ts`.**
    - Keep door calls (`call`, `callTool`, `live`, `propose`) and `mergeInstructions` beside `carry.ts`.
    - Move the code-to-assembly converter helpers (`page`, `module`, `parted`, `apart`, `exampleCss`) with the converters,
-     and replace the regex/substring parsing in `parted()`, `apart()`, and `words()` with `src/store/sql.ts`'s tokenizer.
+     and replace the regex/substring parsing in `parted()`, `apart()`, and `words()` with `src/store/sqlite/sql.ts`'s tokenizer.
 3. **Move non-examples and brittle patchers out of `examples/assemblies/`.**
    - Move `to-postgres` out of `examples/assemblies/write.ts` into its own CLI entry point.
    - Move `due-dates.ts`, `northwind.ts`, and `japan.ts` into `tests/blank/`.

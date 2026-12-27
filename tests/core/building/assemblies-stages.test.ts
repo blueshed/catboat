@@ -26,7 +26,7 @@ test("HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pass/v/:ver
 
   // 1. /_catboat/:name serves bundled browser modules with CORS, ETag + no-cache on entrypoints, immutable on chunks,
   //    every relative chunk resolving cleanly, and transient build failure not poisoning the cache
-  const { browserModules } = await import("../../../src/building/browser-modules.ts");
+  const { browserModules } = await import("../../../src/building/browser/browser-modules.ts");
   // No library or example source file may use Bun macros: Bun refuses to run macros from inside `node_modules`,
   // which breaks consumers such as `blueshed/blank`.
   const noMacros = new Bun.Transpiler({ loader: "ts", macro: false as never });
@@ -195,7 +195,7 @@ test("HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pass/v/:ver
 });
 
 test("revert validation, lost-instructions notice with safe redaction, scoped health, per-file own(), and single-binary trial args", async () => {
-  const { runTrialInMemory, runTrialStdin, trialSpawnArgs } = await import("../../../src/building/trial.ts");
+  const { runTrialInMemory, runTrialStdin, trialSpawnArgs } = await import("../../../src/building/trial/trial.ts");
 
   // 1. Single-binary trial worker args and stdin runner
   expect(trialSpawnArgs("file:///Users/me/catboat/src/building/try.ts", "/opt/bun")).toEqual([
@@ -494,7 +494,7 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
 });
 
 test("JS macros never execute in trials or 0.3.16 upgrades, and harmless with { strings/comments still pass", async () => {
-  const { upgradeRetained } = await import("../../../src/building/upgrade.ts");
+  const { upgradeRetained } = await import("../../../src/building/kept/upgrade.ts");
 
   // 1. End-to-end live trial rejects ALL Bun macro forms (with, assert, comments, escapes, CR/LS/PS, macro: paths,
   //    hex escapes, line continuations, regex/division tricks) without executing, while allowing harmless strings/comments

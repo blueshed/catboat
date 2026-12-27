@@ -2,25 +2,25 @@
 // `undo.ts`, whose words and rules these use; here is what they ask of the store.
 import type { TransactionSQL } from "bun";
 
-import { both, type Catboat, viewOf, type Who } from "../../catboat.ts";
-import filesTablesSql from "../../files/files.pg.sql" with { type: "text" };
-import { fileRoutes, type FilesOptions, type Store } from "../../files/files.ts";
-import { addresses } from "../../members/pass.ts";
-import { issuePgPass, verifyPgPass } from "../../members/postgres-pass.ts";
-import trailRulesSql from "../../trail/trail.pg.rules.sql" with { type: "text" };
-import trailTablesSql from "../../trail/trail.pg.sql" with { type: "text" };
-import { limitOf, trailing, type TrailOptions, trimming } from "../../trail/trail.ts";
-import undoRulesSql from "../../undo/undo.pg.rules.sql" with { type: "text" };
-import undoTablesSql from "../../undo/undo.pg.sql" with { type: "text" };
-import { undoBy, undoing, type UndoOptions } from "../../undo/undo.ts";
+import { fileRoutes, type FilesOptions, type Store } from "../../features/files/files.ts";
+import filesTablesSql from "../../features/files/postgres/files.pg.sql" with { type: "text" };
+import trailRulesSql from "../../features/history/trail/postgres/trail.pg.rules.sql" with { type: "text" };
+import trailTablesSql from "../../features/history/trail/postgres/trail.pg.sql" with { type: "text" };
+import { limitOf, trailing, type TrailOptions, trimming } from "../../features/history/trail/trail.ts";
+import undoRulesSql from "../../features/history/undo/postgres/undo.pg.rules.sql" with { type: "text" };
+import undoTablesSql from "../../features/history/undo/postgres/undo.pg.sql" with { type: "text" };
+import { undoBy, undoing, type UndoOptions } from "../../features/history/undo/undo.ts";
+import { addresses } from "../../features/people/members/pass.ts";
+import { issuePgPass, verifyPgPass } from "../../features/people/members/postgres/pass.ts";
+import { both, type Catboat, viewOf, type Who } from "../../runtime/catboat.ts";
 import { type Hand, handOf, type InWrite, type Keeping } from "../in-write.ts";
-import type { PostgresDocStore } from "../postgres.ts";
 import { soon } from "../step.ts";
 import { hooksOf } from "../store.ts";
-import { valuesIn } from "./ask.ts";
+import type { PostgresDocStore } from "./postgres.ts";
+import { valuesIn } from "./read/ask.ts";
 import { qi, rowsPg } from "./sql.ts";
 import { reading } from "./transaction.ts";
-import type { PgAround, PgRecorded } from "./write.ts";
+import type { PgAround, PgRecorded } from "./write/write.ts";
 
 export type PgAppSql = string | ((tx: TransactionSQL) => string | Promise<string>);
 

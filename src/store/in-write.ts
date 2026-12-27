@@ -3,9 +3,9 @@
 // PostgreSQL later (`postgres-extras.ts`). SQL given to `rows` is read by both.
 import type { Database } from "bun:sqlite";
 
-import { has } from "./migrations.ts";
-import { viewIn } from "./sqlite/view.ts";
-import { applyWrite } from "./sqlite/write.ts";
+import { has } from "./sqlite/migrations.ts";
+import { viewIn } from "./sqlite/read/view.ts";
+import { applyWrite } from "./sqlite/write/write.ts";
 import { now, of, type Soon, type Step } from "./step.ts";
 import { both, type Recorded, viewOf, type Who, type Write } from "./store.ts";
 

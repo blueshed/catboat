@@ -13,8 +13,8 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { FormulaError, run } from "../../src/compute/shinko/formula.ts";
-import type { Json } from "../../src/compute/shinko/formula.ts";
+import { FormulaError, run } from "../../src/features/compute/cells/shinko/formula.ts";
+import type { Json } from "../../src/features/compute/cells/shinko/formula.ts";
 
 /** Run a formula; `values` are what its {references} hold, keyed as written. */
 const f = (source: string, values: Record<string, Json> = {}) => run(source, (ref) => values[ref]);

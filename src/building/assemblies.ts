@@ -1,16 +1,3 @@
-import type { Database } from "bun:sqlite";
-
-import { type Catboat, catboat, No, type Socket, type Who, type Write } from "../catboat.ts";
-import { attachCompute } from "../compute/compute.ts";
-import { examples } from "../compute/needs/needs.ts";
-import type { Preview } from "../door/mcp.ts";
-import type { SQL } from "../members/members.ts";
-import { heldPass, pass } from "../members/pass.ts";
-import { type Rows, rowsIn } from "../store/in-write.ts";
-import { has, inOne } from "../store/migrations.ts";
-import { now } from "../store/step.ts";
-import { logged } from "../store/store.ts";
-import { attachUndo, undoOptionsOf } from "../undo/undo.ts";
 // Assemblies kept in the store, for an app to grow from blank by: the building loop (docs/spec.md). An assembly,
 // its migration, web components and styles, is written through the `assemblies` doc as anything is: by a member
 // at their page, or their agent at the door, and tested on a copy of the store when it is written. It is drawn in
@@ -25,14 +12,27 @@ import { attachUndo, undoOptionsOf } from "../undo/undo.ts";
 //
 // Taking this is saying that what the store's rules let in is run in each member's page, as them, and in the
 // store, as the app.
-import rules from "./assemblies.rules.sql" with { type: "text" };
-import views from "./assemblies.sql" with { type: "text" };
-import { again, apply, copy, keep, type Remake, testing } from "./copy.ts";
+import type { Database } from "bun:sqlite";
+
+import { attachCompute } from "../features/compute/compute.ts";
+import { examples } from "../features/compute/needs/needs.ts";
+import type { Preview } from "../features/door/mcp.ts";
+import { attachUndo, undoOptionsOf } from "../features/history/undo/undo.ts";
+import type { SQL } from "../features/people/members/members.ts";
+import { heldPass, pass } from "../features/people/members/pass.ts";
+import { type Catboat, catboat, No, type Socket, type Who, type Write } from "../runtime/catboat.ts";
+import { type Rows, rowsIn } from "../store/in-write.ts";
+import { has, inOne } from "../store/sqlite/migrations.ts";
+import { now } from "../store/step.ts";
+import { logged } from "../store/store.ts";
+import rules from "./kept/assemblies.rules.sql" with { type: "text" };
+import views from "./kept/assemblies.sql" with { type: "text" };
+import { assemblyTables } from "./kept/tables.ts";
 import { isStill, keepSeen, mayJoin, PREVIEW_MINUTES, previewing, previewRefuses, type Trying } from "./preview.ts";
 import { approves, CODE_AT, heard, moduleRoutes } from "./serve.ts";
 import { approving, computes, findTwice, forward } from "./sql.ts";
-import { assemblyTables } from "./tables.ts";
-import { runTrialStdin } from "./trial.ts";
+import { again, apply, copy, keep, type Remake, testing } from "./trial/copy.ts";
+import { runTrialStdin } from "./trial/trial.ts";
 import { told, words } from "./words.ts";
 
 // An app compiled to one file (`bun build --compile`) tries an assembly by running itself again, marked so: that process
@@ -193,5 +193,5 @@ assemblies.words = words;
 /** Given to `app` as its `mcp`, which says whether it has compute. */
 assemblies.told = (compute: boolean) => told(words, compute);
 export { served, told } from "./words.ts";
-export type { Remake } from "./copy.ts";
-export { preflightRetainedUpgrade } from "./upgrade.ts";
+export type { Remake } from "./trial/copy.ts";
+export { preflightRetainedUpgrade } from "./kept/upgrade.ts";
