@@ -10,7 +10,7 @@ import type { PostgresRemake } from "../../features/people/members/postgres/post
 import { hourly } from "../../runtime/hourly.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { type Socket } from "../../runtime/who/auth.ts";
-import { evalAppSql, type PgAppSql, promotePg } from "../../store/postgres/made.ts";
+import { evalAppSql, type PgAppSql } from "../../store/postgres/made.ts";
 import type { PostgresDocStore } from "../../store/postgres/postgres.ts";
 import { checkIdent, rowsPg } from "../../store/postgres/sql.ts";
 import { reading } from "../../store/postgres/transaction.ts";
@@ -27,6 +27,7 @@ import assembliesViewsSql from "./assemblies.pg.sql" with { type: "text" };
 import assembliesTablesSql from "./assemblies.pg.tables.sql" with { type: "text" };
 import { sweepTrialSchemas } from "./copy.ts";
 import { doings, previewingPg, type Serving } from "./preview.ts";
+import { promote } from "./promote.ts";
 import { fitPg, forwardPg, StepError } from "./sql.ts";
 import { testAssemblyPg } from "./trial.ts";
 
@@ -121,6 +122,40 @@ function testingPg({ sql, trialSql, store, app, timeout, goes }: Serving) {
   };
 }
 
+/** The pass each page reads a draft's code by, kept in the store while the page is here, so any server serves it. */
+function pagePasses({ store, doing }: Serving) {
+  let stopped = false;
+  const livePasses = new Map<Socket, { pass: string; until: number; link: string }>();
+  const end = (ws: Socket) => {
+    const held = livePasses.get(ws);
+    livePasses.delete(ws);
+    if (!held || stopped) return;
+    doing.begin(
+      "taking away what a page left",
+      store.mutate(async (tx) => void (await tx`delete from catboat_pass where pass = ${held.pass}`), {
+        lock: false,
+      }),
+    );
+  };
+  const of = async (ws: Socket, me: Who) => {
+    let held = livePasses.get(ws);
+    // a page whose link was replaced since needs one of the new link's
+    if (!held || held.until <= Date.now() || held.link !== ws.data.link) {
+      const { link } = ws.data;
+      end(ws);
+      held = { ...(await issuePgPass(store, me, link, "code", 24 * 60)), link };
+      livePasses.set(ws, held);
+      if (ws.readyState !== WebSocket.OPEN) end(ws);
+    }
+    return held.pass;
+  };
+  /** The server stops: what a page leaves from here on ends when its time does. */
+  const stop = () => {
+    stopped = true;
+  };
+  return { of, end, stop };
+}
+
 /** The app's SQL and the assemblies' around it, and what serves them (`serve`), as `assemblies` is on SQLite, for as many
  * servers as the app has. */
 export function postgresAssemblies(
@@ -135,38 +170,6 @@ export function postgresAssemblies(
   }: PostgresAssembliesOptions & { schema: string; secret: string },
 ) {
   checkIdent(schema, "schema");
-
-  const promote = async (tx: TransactionSQL) => {
-    const [{ exists }] = (await tx`select to_regclass('catboat_assembly_live') is not null as exists`) as [
-      { exists: boolean },
-    ];
-    if (!exists) return;
-    const [ran] = (await tx`select 1 from catboat_forward where name = 'assembly sql runs once'`) as unknown[];
-    if (ran) return;
-    const rows = (await tx`
-      select c.code from catboat_assembly_live l
-      join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
-      where l.name like '%.sql' order by l.name
-    `) as { code: string }[];
-    if (rows.length) {
-      await promotePg(tx, schema, async () => {
-        for (const { code } of rows) if (code.trim()) await tx.unsafe(code);
-      });
-      await tx`delete from catboat_assembly_live where name like '%.sql'`;
-    }
-    await tx`
-      delete from catboat_assembly_seen where assembly in (
-        select id from catboat_assembly where approved is null
-          and exists (select 1 from catboat_assembly_code c where c.assembly = catboat_assembly.id and c.name like '%.sql')
-      )
-    `;
-    await tx`
-      update catboat_assembly set tested = null, fails = null, trying_until = null
-      where approved is null and coalesce(fails, 0) = 0
-        and exists (select 1 from catboat_assembly_code c where c.assembly = catboat_assembly.id and c.name like '%.sql')
-    `;
-    await tx`insert into catboat_forward (name) values ('assembly sql runs once') on conflict do nothing`;
-  };
 
   const composed = async (tx: TransactionSQL) => {
     await tx.unsafe(assembliesTablesSql);
@@ -183,7 +186,7 @@ export function postgresAssemblies(
   return {
     preview: ((agent, id) => join?.(agent, id)) as Preview,
     sql: composed,
-    promote,
+    promote: (tx: TransactionSQL) => promote(tx, schema),
     words: pgWords,
 
     /** `compute` is whether the app has it: a trial, a Preview and what an approval changes of the cells are given it. */
@@ -196,6 +199,7 @@ export function postgresAssemblies(
       const test = testingPg(serving);
       const previews = previewingPg(serving);
       join = previews.lookup;
+      const passes = pagePasses(serving);
       const readPg = reading(sql, store.schema);
 
       store.around(async (_me, w, run, tx) => {
@@ -255,42 +259,19 @@ export function postgresAssemblies(
 
       s.onStop(async () => {
         stopped = true;
+        passes.stop();
         clearTimeout(freed);
         unwatch();
         previews.stop();
         await doing.end();
       });
 
-      const livePasses = new Map<Socket, { pass: string; until: number; link: string }>();
-      const endPass = (ws: Socket) => {
-        const held = livePasses.get(ws);
-        livePasses.delete(ws);
-        if (!held || stopped) return;
-        doing.begin(
-          "taking away what a page left",
-          store.mutate(async (tx) => void (await tx`delete from catboat_pass where pass = ${held.pass}`), {
-            lock: false,
-          }),
-        );
-      };
-      const passOf = async (ws: Socket, me: Who) => {
-        let held = livePasses.get(ws);
-        // a page whose link was replaced since needs one of the new link's
-        if (!held || held.until <= Date.now() || held.link !== ws.data.link) {
-          const { link } = ws.data;
-          endPass(ws);
-          held = { ...(await issuePgPass(store, me, link, "code", 24 * 60)), link };
-          livePasses.set(ws, held);
-          if (ws.readyState !== WebSocket.OPEN) endPass(ws);
-        }
-        return held.pass;
-      };
       s.hear({
         message(ws, m, me) {
-          return soon(heard(ws, m, me, { trial: previews.trial, passOf }));
+          return soon(heard(ws, m, me, { trial: previews.trial, passOf: passes.of }));
         },
         close(ws) {
-          endPass(ws);
+          passes.end(ws);
           previews.letGo(ws);
         },
       });

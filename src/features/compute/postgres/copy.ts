@@ -4,21 +4,15 @@ import { Database } from "bun:sqlite";
 import type { TransactionSQL } from "bun";
 
 import { seals } from "../../../store/sqlite/who/seal.ts";
-import { lookup, resolve, rowOf } from "../cells/cells.ts";
 import { keepReads, settle } from "../cells/settle.ts";
 import type { Json } from "../cells/shinko/formula.ts";
 import copyRules from "../compute.sql" with { type: "text" };
 import { computeTables } from "../compute.ts";
-import { MAX_VALUE } from "../sources/credentials/credentials.ts";
-import { sourceOf } from "../sources/said.ts";
+import { bagTables, keepBag, keepDue, type Mark } from "./bags.ts";
 import { COPIED, type Copied, isRow, TABLES, workedOut } from "./tables.ts";
 
 /** A row made or changed, or, with none, taken away. */
 type Change = { tbl: Copied; owner: string; name: string; row: Record<string, unknown> | null };
-/** A cell a write has changed. */
-type Mark = { member: number; path: string };
-/** What a bag is still to keep, as `catboat_bag_due` has it: each by its commit's turn, with no value where there was none. */
-export type Due = [turn: number, value?: Json][];
 /** A row changed since, by its number: as it is now, in JSON, or gone. */
 type News = { tbl: Copied; owner: string; name: string; seq: number; said: string | null };
 /** What is put in the copy first: a member, and then a source's entry, as the copy's own rules change other rows after
@@ -34,8 +28,7 @@ export function computeCopy(secret: string) {
   db.run(`create table member (id integer primary key, name text, agent integer not null);
     create view asks (who, member, agent) as select id, id, agent from member`);
   computeTables(db);
-  db.run(`create table catboat_bag_due (member integer, source text, due text not null, primary key (member, source));
-    create table bag (member integer, source text, of integer, path text, "from" text, primary key (member, source))`);
+  bagTables(db);
   db.run(copyRules);
   // what is changed here, to be written back
   db.run(`create table catboat_compute_log (tbl text, owner text, name text)`);
@@ -98,60 +91,12 @@ export function computeCopy(secret: string) {
         } catch {
           // one that can't be read reads nothing, and its cell says why
         }
-        if (name.startsWith("sources/")) keepBag(Number(owner), name);
+        if (name.startsWith("sources/")) keepBag(db, Number(owner), name);
       }
     }
     last = Math.max(last, news.at(-1)?.seq ?? 0);
     // it was worked out where it was written, and is there already
     db.run(`delete from catboat_cell_dirty; delete from catboat_compute_log`);
-  }
-
-  /** Keep what the bag at `path` reads, where it is one, so a change of that is kept for it (`keepDue`). */
-  function keepBag(member: number, path: string) {
-    const id = path.slice("sources/".length);
-    db.query(`delete from bag where member = ? and source = ?`).run(member, id);
-    const source = sourceOf(JSON.parse(rowOf(db, member, path)?.value ?? "null") as Json);
-    if (typeof source === "string" || source.kind !== "bag") return;
-    const to = resolve(member, "", source.from)!;
-    db.query(`insert into bag values (?, ?, ?, ?, ?)`).run(
-      member,
-      id,
-      to.member === "*" ? null : to.member,
-      to.path,
-      source.from,
-    );
-  }
-
-  /** Keep, for each bag that reads what this commit has changed, by `marks` or by the copy's work, what it now is. */
-  function keepDue(marks: Mark[]) {
-    const bags = db
-      .query<{ member: number; source: string; from: string; due: string | null }, [string]>(
-        `with changed (member, path) as (select value ->> 'member', value ->> 'path' from json_each(?)
-           union select cast(owner as integer), name from catboat_compute_log where tbl = 'catboat_cell')
-         select distinct b.member, b.source, b."from", d.due
-         from bag b join changed c on (b.of is null or b.of = c.member)
-             and (instr(c.path || '/', b.path || '/') = 1 or instr(b.path || '/', c.path || '/') = 1)
-           left join catboat_bag_due d on d.member = b.member and d.source = b.source`,
-      )
-      .all(JSON.stringify(marks));
-    for (const { member, source, from, due } of bags) {
-      const value = lookup(db, member, "", from);
-      const had = JSON.parse(due ?? "[]") as Due;
-      // nothing there still, as of one another member hasn't shared: kept once, however often it changes
-      if (value === undefined && had.at(-1)?.length === 1) continue;
-      const all: Due = [...had, value === undefined ? [last + 1] : [last + 1, value]];
-      // one that can't run keeps none of them: no more is held for it than a cell may hold
-      let text = JSON.stringify(all);
-      while (all.length > 1 && Buffer.byteLength(text) > MAX_VALUE) {
-        all.splice(0, Math.ceil(all.length / 2));
-        text = JSON.stringify(all);
-      }
-      db.query(`insert into catboat_bag_due values (?1, ?2, ?3) on conflict do update set due = ?3`).run(
-        member,
-        source,
-        text,
-      );
-    }
   }
 
   /** Each row the copy's work has changed, as it now is. */
@@ -211,7 +156,7 @@ export function computeCopy(secret: string) {
     try {
       take(news);
       work(db);
-      keepDue(marks);
+      keepDue(db, marks, last + 1);
       changed = changes();
     } finally {
       db.run(`rollback to catboat_compute_turn`);

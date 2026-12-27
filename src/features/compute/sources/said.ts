@@ -1,6 +1,6 @@
 // What a source says, and why it can't run where what it says is wrong. The kinds are in `src/features/compute/sources/sources.ts`.
 import type { Json } from "../cells/shinko/formula.ts";
-import { SERVER_SAYS } from "./credentials/credentials.ts";
+import { SERVER_SAYS } from "./credentials/given.ts";
 import type { Kept } from "./kept.ts";
 
 /** The most sources a member runs, of those they say, in the order they are kept (as `src/features/compute/compute.sql` and

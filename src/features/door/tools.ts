@@ -23,7 +23,7 @@ const patch = {
 /** What a tool does, as MCP hints it: read tools never reach past the app; write tools may when compute is on. */
 const CLOSED = { openWorldHint: false };
 const READ_ONLY = { readOnlyHint: true, ...CLOSED };
-export const WRITE_TOOLS = new Set(["add_thing", "edit_thing", "remove_thing"]);
+const WRITE_TOOLS = new Set(["add_thing", "edit_thing", "remove_thing"]);
 
 /** A tool: what it takes, all of it but what is `optional`, and what it answers. */
 const tool = (
@@ -60,7 +60,7 @@ const thingsWith = (fields: string | string[]) => ({
 /** What a write answers: a thing that has gone has `null` for its fields. */
 const CHANGED = thingsWith(["object", "null"]);
 
-export const DOC_TOOLS = [
+const DOC_TOOLS = [
   tool(
     "read_instructions",
     "How this MCP endpoint is used, and what this app is. Read it before a first write; a name its list gives reads that reference.",
@@ -97,6 +97,27 @@ export const DOC_TOOLS = [
     ...CLOSED,
   }),
 ];
+
+/** What names a Preview, where an agent may work in its member's. */
+const TRIAL = {
+  type: "string",
+  description: "Private trial ID from the member's open Preview. Omit for live data.",
+};
+
+/** The tools for docs as an app has them: with `external`, a write may have compute ask other servers, and says so; with
+ * `trial`, each may be used in a Preview. */
+export const toolsFor = ({ external, trial }: { external: boolean; trial: boolean }) =>
+  DOC_TOOLS.map((t) => {
+    const open = external && WRITE_TOOLS.has(t.name);
+    return {
+      ...t,
+      description: open
+        ? `${t.description} May trigger outbound HTTP requests when changing compute sources or cells they watch.`
+        : t.description,
+      annotations: open ? { ...t.annotations, openWorldHint: true } : t.annotations,
+      inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, ...(trial && { trial: TRIAL }) } },
+    };
+  });
 
 export const FILE_PATH = tool(
   "file_path",

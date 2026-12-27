@@ -70,6 +70,8 @@ type Kept = {
   copy: string;
   until: number;
 };
+/** Where a Preview's copy is, and until when. */
+type Copy = Pick<Kept, "id" | "copy" | "until">;
 
 /** Compute on a Preview's copy: its formulas are worked out as the app's are, and no source is run. */
 async function previewCompute(t: Catboat, store: PostgresDocStore, secret: string) {
@@ -121,14 +123,69 @@ async function openAssemblyPreviewPg(
   }
 }
 
+/** What is said where a copy, or a Preview's row, couldn't be taken away. */
+const takenAway = "taking away what a page left";
+
+/** Copies another server made, joined by this one for a file or an agent: each left by the next joined once its Preview has
+ * ended. */
+function joining({
+  s,
+  sql,
+  trialSql,
+  app,
+  timeout,
+  doing,
+}: Pick<Serving, "s" | "sql" | "trialSql" | "app" | "timeout" | "doing">) {
+  const { secret, compute } = app;
+  const joined = new Map<string, { t: Promise<Catboat>; until: number }>();
+
+  function leave(id: string) {
+    const at = joined.get(id);
+    joined.delete(id);
+    if (at)
+      doing.begin(
+        takenAway,
+        at.t.then((t) => t.drain()),
+      );
+  }
+
+  async function join(copy: string) {
+    const store = await openPostgresDocStore(trialSql ?? sql, {
+      schema: copy,
+      secret,
+      listen: false,
+      timeoutMs: timeout,
+      joins: true,
+    });
+    const t = catboat(store, secret);
+    if (compute) await previewCompute(t, store, secret);
+    const undo = undoOptionsOf(s);
+    if (undo) attachUndoPg(t, store, undo);
+    return t;
+  }
+
+  return {
+    on({ id, copy, until }: Copy) {
+      for (const [was, at] of joined) if (at.until < Date.now()) leave(was);
+      const had = joined.get(id);
+      if (had) return had.t;
+      const t = join(copy);
+      joined.set(id, { t, until });
+      // one that couldn't be opened is asked for again the next time
+      t.catch(() => joined.delete(id));
+      return t;
+    },
+    leaveAll() {
+      for (const id of joined.keys()) leave(id);
+    },
+  };
+}
+
 /** The Previews open, on this server and on any other: each a copy of the store of its own, with the assembly it tries
  * made. */
 export function previewingPg({ s, sql, trialSql, store, app, timeout, previewMinutes, goes, doing }: Serving) {
-  const { secret, compute } = app;
   const readPg = reading(sql, store.schema);
-  /** Copies another server made, joined here for a file or an agent. */
-  const joined = new Map<string, { t: Promise<Catboat>; until: number }>();
-  const takenAway = "taking away what a page left";
+  const joined = joining({ s, sql, trialSql, app, timeout, doing });
 
   const rows: Rows = (text, ...given) => readPg((tx) => rowsPg(tx)(text, ...given));
 
@@ -214,39 +271,8 @@ export function previewingPg({ s, sql, trialSql, store, app, timeout, previewMin
     return who == null ? undefined : { ...kept, who };
   };
 
-  const leave = (id: string) => {
-    const at = joined.get(id);
-    joined.delete(id);
-    if (at)
-      doing.begin(
-        takenAway,
-        at.t.then((t) => t.drain()),
-      );
-  };
-  /** The app on a Preview's copy: this server's, or one joined, and left by the next joined once the Preview has ended. */
-  const appOn = async ({ id, copy, until }: Pick<Kept, "id" | "copy" | "until">) => {
-    for (const active of trying.values()) if (active.id === id) return active.t;
-    for (const [was, at] of joined) if (at.until < Date.now()) leave(was);
-    const had = joined.get(id);
-    if (had) return had.t;
-    const t = openPostgresDocStore(trialSql ?? sql, {
-      schema: copy,
-      secret,
-      listen: false,
-      timeoutMs: timeout,
-      joins: true,
-    }).then(async (on) => {
-      const t = catboat(on, secret);
-      if (compute) await previewCompute(t, on, secret);
-      const undo = undoOptionsOf(s);
-      if (undo) attachUndoPg(t, on, undo);
-      return t;
-    });
-    joined.set(id, { t, until });
-    // one that couldn't be opened is asked for again the next time
-    t.catch(() => joined.delete(id));
-    return t;
-  };
+  /** The app on a Preview's copy: this server's, or one joined. */
+  const appOn = (kept: Copy) => [...trying.values()].find(({ id }) => id === kept.id)?.t ?? joined.on(kept);
 
   previewCopies.set(s, async (pass) => {
     const kept = await previewBy("pass", pass);
@@ -281,7 +307,7 @@ export function previewingPg({ s, sql, trialSql, store, app, timeout, previewMin
     },
     stop() {
       endAll();
-      for (const id of joined.keys()) leave(id);
+      joined.leaveAll();
     },
   };
 }

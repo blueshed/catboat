@@ -64,6 +64,10 @@ What each version of catboat changes, newest first; how a line is written is [CL
   one is tried on (`src/building/trial/copy.ts`) and what an agent is told of them (`src/building/words.ts`).
 - The MCP endpoint's tools, the message it is sent and the images it shows with a doc are said in files of their own, in
   `src/features/door/`.
+- A trial's copy of a PostgreSQL schema is made in steps, each a function (`src/building/postgres/copy.ts`), where it was one of
+  142 lines. The door says what an agent is told in `src/features/door/instructions.ts` and makes its writes in `write.ts`; how
+  another server is asked for a source is in `src/features/compute/sources/credentials/reach.ts`, and what a bag is still to keep
+  in `src/features/compute/postgres/bags.ts`.
 - Todo 576 is closed, as it is no longer so: a trial is given its SQL as a list. Four open todos (555, 581, 585, 587) name the
   files their code is in now.
 - The tests of what PostgreSQL's servers tell each other try a store that doesn't listen too, so the gate holds every line

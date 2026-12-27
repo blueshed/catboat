@@ -1,9 +1,8 @@
 // What a member's source writes: the cell it feeds, and, where it can't run, why, on its own cell and on that one.
 import type { Database } from "bun:sqlite";
 
-import { MAX_VALUE } from "../sources/credentials/credentials.ts";
 import type { By } from "../sources/kept.ts";
-import { fedBy, parsed, rowOf } from "./cells.ts";
+import { fedBy, MAX_VALUE, parsed, rowOf } from "./cells.ts";
 import { settle } from "./settle.ts";
 import type { Json } from "./shinko/formula.ts";
 

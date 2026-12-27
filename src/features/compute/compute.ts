@@ -18,14 +18,14 @@ import { type Migrations, type SQL, type SqliteDocStore, viewOf, type Who } from
 import { settle } from "./cells/settle.ts";
 import rules from "./compute.sql" with { type: "text" };
 import needs from "./needs/needs.sql" with { type: "text" };
-import { type Asking, credentialWritten } from "./sources/credentials/credential.ts";
 import { credentialTables } from "./sources/credentials/credentials.ts";
+import { type Asking, credentialWritten } from "./sources/credentials/written.ts";
 import { readsOf } from "./sources/running/ground.ts";
 import { type ComputeOptions, runSources } from "./sources/running/run.ts";
 
 export { keepReads, absolute, FUNCTIONS, settle } from "./cells/settle.ts";
 export { lookup, resolve, rowOf } from "./cells/cells.ts";
-export { type Asking, credentialWritten } from "./sources/credentials/credential.ts";
+export { type Asking, credentialWritten } from "./sources/credentials/written.ts";
 export { type Ground, readsOf } from "./sources/running/ground.ts";
 export { type ComputeOptions, runSources } from "./sources/running/run.ts";
 

@@ -4,54 +4,22 @@ import type { BunRequest } from "bun";
 
 import { version } from "../../../package.json";
 import { type Catboat } from "../../runtime/loop.ts";
-import { every } from "../../runtime/page/attrs.ts";
-import { pair, type Thing } from "../../runtime/read/json.ts";
 import { secure, whileUp } from "../../runtime/routes.ts";
 import { type Who } from "../../store/store.ts";
-import { FencedError, RevokedError, Unchanged, type Write } from "../../store/write.ts";
-import compute from "../compute/compute.md" with { type: "text" };
+import { FencedError, RevokedError } from "../../store/write.ts";
 import type { Store } from "../files/files.ts";
-import skill from "./door.md" with { type: "text" };
 import { imagesIn } from "./images.ts";
+import { type Instructions, reading } from "./instructions.ts";
 import { CACHED, COMPLETE, faultIn, LEGACY, type Message, MODERN, VERSIONS } from "./message.ts";
-import { DOC_TOOLS, FILE_PATH, WRITE_TOOLS } from "./tools.ts";
+import { FILE_PATH, toolsFor } from "./tools.ts";
+import { write, writeOf } from "./write.ts";
 
-/** What a server tells every agent: words, said in `read_instructions`'s first answer; or words and references, each
- * read by its name (blank's `query`), listed there by its first `#` heading. */
-export type Instructions = string | { instructions: string; named: Record<string, string> };
-
-/** What an app says it tells its agents: nothing of its own (`true`), words, or a function that gives them, told whether
- * the app keeps compute. */
-export type Briefing = true | Instructions | ((compute: boolean) => Instructions);
-
-/** What an app tells its agents, with how a member's compute is used where it keeps any. */
-export function briefing(told: Briefing, keeps: boolean): Instructions {
-  const words = told === true ? "" : typeof told === "function" ? told(keeps) : told;
-  if (!keeps) return words;
-  const { instructions, named } = typeof words === "string" ? { instructions: words, named: {} } : words;
-  return { instructions, named: { ...named, compute } };
-}
+export { type Briefing, briefing, type Instructions } from "./instructions.ts";
 
 /** A member's Preview: its copy of the app, and what is not done there. */
 type Trial = { t: Catboat; refuses: (name: string, doc: string) => boolean };
 /** The Preview that an agent's member has open by this id (a tool's `trial`), if they have. */
 export type Preview = (agent: Who, id: string) => Trial | undefined | Promise<Trial | undefined>;
-
-/** Why a write did nothing, from what the doc holds for the agent, who can't see a page: so they know what to do next. */
-async function whyNothing(on: Catboat, me: Who, name: string, { doc, kind, key }: Write, things: Thing[]) {
-  if (!things.length && !(await on.listAsync(me)).includes(doc))
-    return `no doc called ${doc} is yours to write: see list_docs`;
-  if (name === "add_thing")
-    return doc === "code" && (await on.hasAssembliesForAsync(me))
-      ? "nothing was added: code is read, not written; a change to the app is an an-assembly added to assemblies"
-      : `nothing was added: ${doc} takes no such ${kind} from you`;
-  // it may stand at the top, or be held inside a thing there
-  if (!every(things).some(([t]) => t.kind === kind && String(t.key) === String(key)))
-    return `there is no ${kind} ${key} in ${doc}`;
-  return name === "remove_thing"
-    ? `${kind} ${key} isn't taken away through ${doc}`
-    : "nothing changed: it is already so, or those fields are read, not written";
-}
 
 /** The route of the MCP endpoint. The app's own words for an agent go after the endpoint's: first its `instructions` doc,
  * as the member the link stands for reads it (each thing's `text`, in order), so the agent is told whom it works for and
@@ -68,83 +36,22 @@ export function mcp(
 ) {
   const { instructions: words, named } = typeof instructions === "string" ? { instructions, named: {} } : instructions;
   const external = openWorld ?? "compute" in named;
-  const trial = {
-    type: "string",
-    description: "Private trial ID from the member's open Preview. Omit for live data.",
-  };
-  const docTools = DOC_TOOLS.map((t) => {
-    const open = external && WRITE_TOOLS.has(t.name);
-    return {
-      ...t,
-      description: open
-        ? `${t.description} May trigger outbound HTTP requests when changing compute sources or cells they watch.`
-        : t.description,
-      annotations: open ? { ...t.annotations, openWorldHint: true } : t.annotations,
-      inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, ...(preview && { trial }) } },
-    };
-  });
+  const docTools = toolsFor({ external, trial: !!preview });
   const tools = file ? [...docTools, FILE_PATH] : docTools;
-  const references = new Map(
-    Object.entries(named).map(([name, text]) => {
-      const about = /^# (.+)$/m.exec(text)?.[1];
-      if (!about) throw new Error(`a reference is listed by its # heading, and ${name} has none`);
-      return [name, { about, text }];
-    }),
-  );
+  const read = reading(words, named);
 
-  async function readInstructions(on: Catboat, me: Who, name: unknown) {
-    // some agents say what they leave out, as null or ""
-    if (name != null && name !== "") {
-      if (typeof name !== "string") throw new Error("read_instructions takes a name as its list says it, in words");
-      const found = references.get(name);
-      if (found) return found.text;
-      throw new Error(
-        `no instructions called ${name}: read_instructions names ${[...references.keys()].join(", ") || "none"}; without a name it says how this app works`,
-      );
-    }
-    const index = [...references].map(([n, { about }]) => `- \`${n}\`: ${about}`);
-    const wordsOf = (await on.hasAssembliesForAsync(me))
-      ? (await on.readAsync(me, "code"))
-          .filter((t) => t.kind === "a-word")
-          .map((t) => (t.fields as { code?: string } | null)?.code?.trim())
-      : [];
-    const told = [
-      ...(await on.readAsync(me, "instructions")).map((t) => (t.fields as { text?: string } | null)?.text),
-      ...wordsOf,
-      words,
-      index.length &&
-        `Each of these is read by its name (\`read_instructions\` with \`{"name": "…"}\`):\n\n${index.join("\n")}`,
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-    // what begins with a heading of its own needs none put before it
-    return told ? `${skill}\n${told.startsWith("## ") ? "" : "## This app\n\n"}${told}\n` : skill;
-  }
-
-  /** Write, and answer what changed in the doc, which is open to the agent for as long. The link is asked for again as the
-   * write is made, of the live app: a write that waited may come after the link was replaced. */
-  async function write(on: Catboat, me: Who, link: string, name: string, msg: Write) {
-    const isMe = (who: Who | null) => String(who) === String(me);
-    const things = await on.openAsync(me, msg.doc);
-    try {
-      // a Preview's copy is written in a transaction of its own, which can't ask the live app: it is asked before
-      if (on !== s && !isMe(await s.whoAsync(link, true))) throw new RevokedError();
-      const told = (await on.writeAsync(me, msg, undefined, on === s ? link : undefined)).filter(
-        (t) => isMe(t.who) && t.doc === msg.doc,
-      );
-      // a page puts some of a thing's fields where it has the rest; an agent has none, so it is answered the thing whole
-      const now = told.some((t) => t.some) ? every(await on.readAsync(me, msg.doc)) : [];
-      const whole = new Map(now.map(([t]) => [pair(t.kind, t.key), t.fields]));
-      return told.map(({ kind, key, fields, some }) => ({
-        kind,
-        key,
-        fields: some ? (whole.get(pair(kind, key)) ?? null) : fields,
-      }));
-    } catch (e) {
-      throw e instanceof Unchanged ? new Error(await whyNothing(on, me, name, msg, things), { cause: e }) : e;
-    } finally {
-      on.close(me, [msg.doc]);
-    }
+  /** The Preview a tool is used in (`trial`), where it may be. */
+  async function joined(
+    me: Who,
+    tool: (typeof tools)[number],
+    { trial, doc }: Record<string, unknown>,
+  ): Promise<Trial> {
+    if (!preview) throw new Error("This app doesn't expose preview trials over MCP.");
+    const found = await preview(me, trial as string);
+    if (!found) throw new Error("This trial ended or is unavailable. Ask the member to open Preview again.");
+    if (tool === FILE_PATH || (typeof doc === "string" && found.refuses(tool.name, doc)))
+      throw new Error("That operation is unavailable in a trial.");
+    return found;
   }
 
   /** What a tool answers: in words, and as its schema has it. */
@@ -155,16 +62,7 @@ export function mcp(
     });
     const tool = tools.find((t) => t.name === name);
     if (!tool) throw new Error(`no tool called ${name}`);
-    let on = s;
-    let refuses: Trial["refuses"] = () => false;
-    if (a.trial !== undefined) {
-      if (!preview) throw new Error("This app doesn't expose preview trials over MCP.");
-      const found = await preview(me, a.trial as string);
-      if (!found) throw new Error("This trial ended or is unavailable. Ask the member to open Preview again.");
-      ({ t: on, refuses } = found);
-      if (tool === FILE_PATH || (typeof a.doc === "string" && refuses(tool.name, a.doc)))
-        throw new Error("That operation is unavailable in a trial.");
-    }
+    const { t: on, refuses } = a.trial === undefined ? { t: s, refuses: () => false } : await joined(me, tool, a);
     const { properties, required } = tool.inputSchema;
     const missing = required.find((f) => a[f] == null);
     if (missing) throw new Error(`${tool.name} needs ${missing}`);
@@ -174,7 +72,7 @@ export function mcp(
       return said(paths, paths);
     }
     if (tool.name === "read_instructions") {
-      const text = await readInstructions(on, me, a.name);
+      const text = await read(on, me, a.name);
       return said(text, { text });
     }
     if (tool.name === "list_docs") {
@@ -188,19 +86,8 @@ export function mcp(
       const things = await on.readAsync(me, a.doc);
       return said(things, { things }, store && on === s ? await imagesIn(things, store) : []);
     }
-    if (tool.name === "edit_thing") {
-      const isPatch = Object.hasOwn(a, "patch");
-      if (Object.hasOwn(a, "fields") === isPatch) throw new Error("edit_thing needs fields or patch");
-      if (isPatch && !Array.isArray(a.patch)) throw new Error("edit_thing patch must be an array");
-      // a write with no fields takes a thing away
-      if (!isPatch && (a.fields === null || typeof a.fields !== "object" || Array.isArray(a.fields)))
-        throw new Error("edit_thing fields must be an object");
-    }
-    // just what its schema says, so an edit without its key is never an add
-    const msg = Object.fromEntries(
-      Object.keys(properties).flatMap((f) => (f !== "trial" && Object.hasOwn(a, f) ? [[f, a[f]]] : [])),
-    ) as unknown as Write;
-    const things = await write(on, me, link, tool.name, msg);
+    const msg = writeOf(tool.name, properties, a);
+    const things = await write({ on, live: s }, me, link, tool.name, msg);
     return said(things, { things });
   }
 

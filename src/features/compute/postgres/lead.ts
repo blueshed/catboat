@@ -10,7 +10,7 @@ import { FencedError, logged } from "../../../store/write.ts";
 import { type Ground, readsOf } from "../sources/running/ground.ts";
 import { type ComputeOptions, runSources } from "../sources/running/run.ts";
 import { TIMERS } from "../sources/timers.ts";
-import type { Due } from "./copy.ts";
+import type { Due } from "./bags.ts";
 import type { LiveCopy } from "./live.ts";
 
 /** How long a server has the members' sources from when it last said it is there, and how often it says so. */

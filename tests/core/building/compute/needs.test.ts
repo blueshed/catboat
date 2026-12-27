@@ -7,8 +7,8 @@ import { expect, test } from "bun:test";
 import { assemblies } from "catboat/assemblies";
 import { members } from "catboat/members";
 
+import { MAX_VALUE } from "../../../../src/features/compute/cells/cells.ts";
 import { heldNeeds, needed, toSetUp, workedOut } from "../../../../src/features/compute/needs/needs.ts";
-import { MAX_VALUE } from "../../../../src/features/compute/sources/credentials/credentials.ts";
 import { approve, assembly, edit, makeAssemblyStore } from "../assemblies-harness.ts";
 
 const WEATHER = { kind: "fetch", url: "https://api.example.com/wind", every: 600_000, into: "~/harbour/weather" };

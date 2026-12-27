@@ -1,19 +1,13 @@
-// A member's credentials (`src/features/compute/sources/credentials/credentials.ts`): checked as they are given, kept encrypted and never told, sent only to
-// their own host over https, and a fetch that reaches only a public address, says what went wrong by its host alone,
-// and answers JSON or text. They are given and forgotten through the `credentials` doc: `compute.test.ts`.
 import { Database } from "bun:sqlite";
 import { expect, spyOn, test } from "bun:test";
 
-import {
-  credentials,
-  credentialTables,
-  given,
-  isPublic,
-  MAX_VALUE,
-  NET,
-  type Net,
-  POST_WAIT,
-} from "../../../../src/features/compute/sources/credentials/credentials.ts";
+import { MAX_VALUE } from "../../../../src/features/compute/cells/cells.ts";
+import { credentials, credentialTables } from "../../../../src/features/compute/sources/credentials/credentials.ts";
+// A member's credentials (`src/features/compute/sources/credentials/credentials.ts`): checked as they are given, kept encrypted and never told, sent only to
+// their own host over https, and a fetch that reaches only a public address, says what went wrong by its host alone,
+// and answers JSON or text. They are given and forgotten through the `credentials` doc: `compute.test.ts`.
+import { given } from "../../../../src/features/compute/sources/credentials/given.ts";
+import { isPublic, NET, type Net, POST_WAIT } from "../../../../src/features/compute/sources/credentials/reach.ts";
 import { seals } from "../../../../src/store/sqlite/who/seal.ts";
 
 const KEY = "test-not-a-real-key";

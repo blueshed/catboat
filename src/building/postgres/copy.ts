@@ -2,7 +2,7 @@
 // when it is done with.
 import { randomBytes } from "node:crypto";
 
-import type { SQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 
 import { copyMadePg, migratedPg } from "../../store/postgres/made.ts";
 import { checkIdent, qi } from "../../store/postgres/sql.ts";
@@ -48,6 +48,9 @@ export async function sweepTrialSchemas(
   return dropped;
 }
 
+/** A copy being made, in `tx`: from one schema to another. */
+type Copying = { tx: TransactionSQL; from: string; to: string };
+
 /** Clone all base tables, constraints, foreign keys, sequences, non-sensitive rows, and what migrations made, from `fromSchema` into an
  * isolated `trial_*` schema inside one `REPEATABLE READ` snapshot, scrubbing every `token` column with fake copy
  * tokens and optionally transferring ownership to `trialRole`. A partitioned table is copied as one plain table. */
@@ -61,137 +64,158 @@ export async function cloneTrialSchema(
   checkIdent(trialSchema, "trialSchema");
   if (!trialSchema.startsWith("trial_")) throw new Error("trial schema name must start with trial_");
   if (trialRole) checkIdent(trialRole, "trialRole");
-  const qFrom = qi(fromSchema);
-  const qTrial = qi(trialSchema);
-  const { seal } = sealer(secret);
 
   await sql.begin("isolation level repeatable read", async (tx) => {
-    await tx.unsafe(`drop schema if exists ${qTrial} cascade`);
-    await tx.unsafe(`create schema ${qTrial}`);
-    const tables = (await tx`
-      select c.relname as name
-      from pg_class c
-      join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname = ${fromSchema} and c.relkind in ('r', 'p') and not c.relispartition
-      order by c.relname
-    `) as { name: string }[];
-
-    const createdSeqs = new Set<string>();
-    for (const { name } of tables) {
-      const qT = qi(name);
-      await tx.unsafe(`create table ${qTrial}.${qT} (like ${qFrom}.${qT} including all)`);
-      // Detach any serial nextval() defaults that still reference sequences in `fromSchema` and bind ownership to the column.
-      const defaults = (await tx`
-        select a.attname as col, s.relname as seq
-        from pg_attrdef d
-        join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
-        join pg_class c on c.oid = d.adrelid
-        join pg_namespace n on n.oid = c.relnamespace
-        join pg_depend u on u.classid = 'pg_attrdef'::regclass and u.objid = d.oid and u.refclassid = 'pg_class'::regclass
-        join pg_class s on s.oid = u.refobjid and s.relkind = 'S'
-        where n.nspname = ${trialSchema} and c.relname = ${name} and pg_get_expr(d.adbin, d.adrelid) ~* '^nextval\\('
-      `) as { col: string; seq: string }[];
-      for (const { col, seq } of defaults) {
-        const qSeq = `${qTrial}.${qi(seq)}`;
-        await tx.unsafe(`create sequence if not exists ${qSeq} owned by ${qTrial}.${qT}.${qi(col)}`);
-        await tx.unsafe(
-          `alter table ${qTrial}.${qT} alter column ${qi(col)} set default nextval('${qSeq.replaceAll("'", "''")}'::regclass)`,
-        );
-        createdSeqs.add(seq);
-      }
-      if (!CLEARED.includes(name)) {
-        // Copy non-generated columns explicitly so tables with `GENERATED ALWAYS AS (...) STORED` copy cleanly.
-        const copyCols = (await tx`
-          select a.attname as col
-          from pg_attribute a
-          join pg_class c on c.oid = a.attrelid
-          join pg_namespace n on n.oid = c.relnamespace
-          where n.nspname = ${trialSchema} and c.relname = ${name}
-            and a.attnum > 0 and not a.attisdropped and a.attgenerated = ''
-          order by a.attnum
-        `) as { col: string }[];
-        if (copyCols.length) {
-          const colList = copyCols.map((c) => qi(c.col)).join(", ");
-          await tx.unsafe(
-            `insert into ${qTrial}.${qT} (${colList}) overriding system value select ${colList} from ${qFrom}.${qT}`,
-          );
-        }
-      }
+    const copying = { tx, from: fromSchema, to: trialSchema };
+    await tx.unsafe(`drop schema if exists ${qi(trialSchema)} cascade`);
+    await tx.unsafe(`create schema ${qi(trialSchema)}`);
+    const tables = await tablesOf(tx, fromSchema);
+    const sequences = new Set<string>();
+    for (const table of tables) {
+      await copyShape(copying, table);
+      for (const name of await copySequences(copying, table)) sequences.add(name);
+      if (!CLEARED.includes(table)) await copyRows(copying, table);
     }
-
-    // Sync identity and serial sequences inside `trialSchema`.
-    const seqCols = (await tx`
-      select c.relname as tbl, a.attname as col
-      from pg_attribute a
-      join pg_class c on c.oid = a.attrelid
-      join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname = ${trialSchema} and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
-        and (a.attidentity <> '' or exists (
-          select 1 from pg_attrdef d where d.adrelid = c.oid and d.adnum = a.attnum
-            and pg_get_expr(d.adbin, d.adrelid) ~* '^nextval\\('
-        ))
-    `) as { tbl: string; col: string }[];
-    for (const { tbl, col } of seqCols) {
-      const [sRow] = (await tx`select pg_get_serial_sequence(${`${qTrial}.${qi(tbl)}`}, ${col}) as seq`) as {
-        seq: string | null;
-      }[];
-      if (sRow?.seq) {
-        await tx.unsafe(
-          `select setval($1::regclass, greatest(max(${qi(col)}), 1), max(${qi(col)}) is not null) from ${qTrial}.${qi(tbl)}`,
-          [sRow.seq],
-        );
-      }
-    }
-
-    // Recreate foreign keys pointing within `trialSchema` (not back to `fromSchema`): read from `fromSchema`, where a
-    // key names its table alone, and made in `trialSchema`, where that name is the copy's.
-    await tx.unsafe(`set local search_path to ${qFrom}`);
-    const fks = (await tx`
-      select c.relname as tbl, con.conname as name, pg_get_constraintdef(con.oid) as def
-      from pg_constraint con
-      join pg_class c on c.oid = con.conrelid
-      join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname = ${fromSchema} and con.contype = 'f' and con.conparentid = 0
-      order by c.relname, con.conname
-    `) as { tbl: string; name: string; def: string }[];
+    await moveSequencesOn(copying);
+    await tx.unsafe(`set local search_path to ${qi(fromSchema)}`);
+    const keys = await foreignKeysOf(tx, fromSchema);
     const migrated = await migratedPg(tx, fromSchema);
-    await tx.unsafe(`set local search_path to ${qTrial}`);
-    for (const fk of fks)
-      await tx.unsafe(`alter table ${qTrial}.${qi(fk.tbl)} add constraint ${qi(fk.name)} ${fk.def}`);
-
-    // Scrub every `token` column in any cloned table so no production link opens anything in the trial.
-    const tokenTables = (await tx`
-      select c.relname as tbl
-      from pg_attribute a
-      join pg_class c on c.oid = a.attrelid
-      join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname = ${trialSchema} and c.relkind = 'r' and a.attname = 'token' and a.attnum > 0 and not a.attisdropped
-    `) as { tbl: string }[];
-    for (const { tbl } of tokenTables) {
-      const ids = (await tx.unsafe(`select ctid::text as cid from ${qTrial}.${qi(tbl)} where token is not null`)) as {
-        cid: string;
-      }[];
-      for (const { cid } of ids) {
-        const fake = seal(`copy.${randomBytes(16).toString("hex")}`)!;
-        await tx.unsafe(`update ${qTrial}.${qi(tbl)} set token = $1 where ctid = $2::tid`, [fake, cid]);
-      }
-    }
-
+    await tx.unsafe(`set local search_path to ${qi(trialSchema)}`);
+    for (const { table, name, def } of keys)
+      await tx.unsafe(`alter table ${qi(trialSchema)}.${qi(table)} add constraint ${qi(name)} ${def}`);
+    await replaceTokens(copying, secret);
     // nor is a member's credential, though sealed, any draft's to read
-    if (tables.some((t) => t.name === "catboat_compute_credential"))
-      await tx.unsafe(`update ${qTrial}.catboat_compute_credential set value = ''`);
-
-    if (trialRole) {
-      const qRole = qi(trialRole);
-      // Transfer ownership of the schema and every cloned table/sequence to `trialRole` so migrations and view remakes
-      // (`ALTER TABLE`, `DROP VIEW`, `CREATE INDEX`, etc.) succeed cleanly while `trialRole` holds zero live privileges.
-      await tx.unsafe(`alter schema ${qTrial} owner to ${qRole}`);
-      for (const { name } of tables) await tx.unsafe(`alter table ${qTrial}.${qi(name)} owner to ${qRole}`);
-      for (const seqName of createdSeqs) await tx.unsafe(`alter sequence ${qTrial}.${qi(seqName)} owner to ${qRole}`);
-      await tx.unsafe(`set local role ${qRole}`);
-    }
+    if (tables.includes("catboat_compute_credential"))
+      await tx.unsafe(`update ${qi(trialSchema)}.catboat_compute_credential set value = ''`);
+    if (trialRole) await giveTo(copying, trialRole, tables, sequences);
     await copyMadePg(tx, migrated);
   });
+}
+
+/** A schema's tables, by name. */
+async function tablesOf(tx: TransactionSQL, schema: string) {
+  const tables = (await tx`
+    select c.relname as name
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = ${schema} and c.relkind in ('r', 'p') and not c.relispartition
+    order by c.relname
+  `) as { name: string }[];
+  return tables.map(({ name }) => name);
+}
+
+/** Make a table as it is, with no row in it. */
+const copyShape = ({ tx, from, to }: Copying, table: string) =>
+  tx.unsafe(`create table ${qi(to)}.${qi(table)} (like ${qi(from)}.${qi(table)} including all)`);
+
+/** Detach any serial `nextval()` defaults of a copied table that still reference sequences of the schema it is from, and
+ * bind ownership to the column. Answers the sequences made. */
+async function copySequences({ tx, to }: Copying, table: string) {
+  const at = `${qi(to)}.${qi(table)}`;
+  const defaults = (await tx`
+    select a.attname as col, s.relname as seq
+    from pg_attrdef d
+    join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
+    join pg_class c on c.oid = d.adrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    join pg_depend u on u.classid = 'pg_attrdef'::regclass and u.objid = d.oid and u.refclassid = 'pg_class'::regclass
+    join pg_class s on s.oid = u.refobjid and s.relkind = 'S'
+    where n.nspname = ${to} and c.relname = ${table} and pg_get_expr(d.adbin, d.adrelid) ~* '^nextval\\('
+  `) as { col: string; seq: string }[];
+  for (const { col, seq } of defaults) {
+    const its = `${qi(to)}.${qi(seq)}`;
+    await tx.unsafe(`create sequence if not exists ${its} owned by ${at}.${qi(col)}`);
+    await tx.unsafe(
+      `alter table ${at} alter column ${qi(col)} set default nextval('${its.replaceAll("'", "''")}'::regclass)`,
+    );
+  }
+  return defaults.map(({ seq }) => seq);
+}
+
+/** Copy a table's rows, naming each column that isn't generated, so one with `generated always as (...) stored` is copied. */
+async function copyRows({ tx, from, to }: Copying, table: string) {
+  const columns = (await tx`
+    select a.attname as col
+    from pg_attribute a
+    join pg_class c on c.oid = a.attrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = ${to} and c.relname = ${table}
+      and a.attnum > 0 and not a.attisdropped and a.attgenerated = ''
+    order by a.attnum
+  `) as { col: string }[];
+  if (!columns.length) return;
+  const list = columns.map(({ col }) => qi(col)).join(", ");
+  await tx.unsafe(
+    `insert into ${qi(to)}.${qi(table)} (${list}) overriding system value select ${list} from ${qi(from)}.${qi(table)}`,
+  );
+}
+
+/** Put each identity and serial sequence of the copy past the rows it has. */
+async function moveSequencesOn({ tx, to }: Copying) {
+  const columns = (await tx`
+    select c.relname as tbl, a.attname as col
+    from pg_attribute a
+    join pg_class c on c.oid = a.attrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = ${to} and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
+      and (a.attidentity <> '' or exists (
+        select 1 from pg_attrdef d where d.adrelid = c.oid and d.adnum = a.attnum
+          and pg_get_expr(d.adbin, d.adrelid) ~* '^nextval\\('
+      ))
+  `) as { tbl: string; col: string }[];
+  for (const { tbl, col } of columns) {
+    const at = `${qi(to)}.${qi(tbl)}`;
+    const [its] = (await tx`select pg_get_serial_sequence(${at}, ${col}) as seq`) as { seq: string | null }[];
+    if (its?.seq)
+      await tx.unsafe(
+        `select setval($1::regclass, greatest(max(${qi(col)}), 1), max(${qi(col)}) is not null) from ${at}`,
+        [its.seq],
+      );
+  }
+}
+
+/** A schema's foreign keys, read with it alone in the search path: each names its table without a schema, so that, made
+ * with the copy's in the path, it points within the copy. */
+const foreignKeysOf = async (tx: TransactionSQL, schema: string) =>
+  (await tx`
+    select c.relname as "table", con.conname as name, pg_get_constraintdef(con.oid) as def
+    from pg_constraint con
+    join pg_class c on c.oid = con.conrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = ${schema} and con.contype = 'f' and con.conparentid = 0
+    order by c.relname, con.conname
+  `) as { table: string; name: string; def: string }[];
+
+/** Put words of the copy's own in every `token` column, so no link of the app's opens anything in it. */
+async function replaceTokens({ tx, to }: Copying, secret: string) {
+  const { seal } = sealer(secret);
+  const tables = (await tx`
+    select c.relname as name
+    from pg_attribute a
+    join pg_class c on c.oid = a.attrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = ${to} and c.relkind = 'r' and a.attname = 'token' and a.attnum > 0 and not a.attisdropped
+  `) as { name: string }[];
+  for (const { name } of tables) {
+    const at = `${qi(to)}.${qi(name)}`;
+    const rows = (await tx.unsafe(`select ctid::text as "row" from ${at} where token is not null`)) as {
+      row: string;
+    }[];
+    for (const { row } of rows)
+      await tx.unsafe(`update ${at} set token = $1 where ctid = $2::tid`, [
+        seal(`copy.${randomBytes(16).toString("hex")}`)!,
+        row,
+      ]);
+  }
+}
+
+/** Give the schema, and every table and sequence in it, to `role`, and go on as it: migrations and view remakes (`alter
+ * table`, `drop view`, `create index`) work there, while the role holds nothing of the live schema. */
+async function giveTo({ tx, to }: Copying, role: string, tables: Iterable<string>, sequences: Iterable<string>) {
+  await tx.unsafe(`alter schema ${qi(to)} owner to ${qi(role)}`);
+  for (const name of tables) await tx.unsafe(`alter table ${qi(to)}.${qi(name)} owner to ${qi(role)}`);
+  for (const name of sequences) await tx.unsafe(`alter sequence ${qi(to)}.${qi(name)} owner to ${qi(role)}`);
+  await tx.unsafe(`set local role ${qi(role)}`);
 }
 
 /** Drop an isolated `trial_*` schema and every object inside it. */

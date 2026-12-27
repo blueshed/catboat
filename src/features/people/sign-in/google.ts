@@ -57,6 +57,19 @@ const parsed = (base64url: string): unknown => {
   }
 };
 
+/** Whether what a token claims was said by Google, now, to this app, of the sign-in begun with `nonce`. */
+function isFor({ iss, aud, azp, exp, nbf, nonce: its }: Claims, clientId: string, nonce: string) {
+  const now = Date.now() / 1000;
+  return (
+    (iss === ISSUER || iss === "accounts.google.com") &&
+    aud === clientId &&
+    (azp ?? clientId) === clientId &&
+    exp! > now &&
+    (nbf ?? 0) <= now &&
+    same(its ?? "", nonce)
+  );
+}
+
 /** Signing in with Google, as `AUTH` takes it. */
 export function google(options: GoogleOptions): SignIn {
   const clientId = options.clientId.trim();
@@ -171,16 +184,7 @@ export function google(options: GoogleOptions): SignIn {
           return new Response("Google could not complete sign-in.", { status: 502 });
         }
 
-        const now = Date.now() / 1000;
-        if (
-          !claims ||
-          (claims.iss !== ISSUER && claims.iss !== "accounts.google.com") ||
-          claims.aud !== clientId ||
-          (claims.azp ?? clientId) !== clientId ||
-          !(claims.exp! > now) ||
-          !((claims.nbf ?? 0) <= now) ||
-          !same(claims.nonce ?? "", trip.nonce)
-        )
+        if (!claims || !isFor(claims, clientId, trip.nonce))
           return new Response("Google sign-in could not be verified.", { status: 403 });
         if (hd && claims.hd !== hd)
           return new Response("This account is not in the allowed Google Workspace domain.", { status: 403 });

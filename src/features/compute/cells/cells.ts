@@ -5,6 +5,10 @@ import { UNANSWERED } from "../sources/kinds/post.ts";
 import { AT, sourceOf } from "../sources/said.ts";
 import type { Json } from "./shinko/formula.ts";
 
+/** The most a cell holds, as JSON in bytes, and so the most read of an answer. `src/features/compute/compute.sql` and
+ * `src/features/compute/postgres/compute.pg.rules.sql` say it too: a trigger can't read it from here. */
+export const MAX_VALUE = 5 << 20;
+
 /** Where a cell is: whose, and its name. */
 export type Spot = { member: number; path: string };
 export const keyOf = ({ member, path }: Spot) => `${member}/${path}`;

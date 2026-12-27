@@ -20,7 +20,7 @@ import { viewsLeft } from "../../../store/sqlite/sql.ts";
 import { hooksOf } from "../../../store/store.ts";
 import { mayStart } from "../compute.ts";
 import { examples } from "../needs/needs.ts";
-import { type Asking, credentialWritten } from "../sources/credentials/credential.ts";
+import { type Asking, credentialWritten } from "../sources/credentials/written.ts";
 import type { ComputeOptions } from "../sources/running/run.ts";
 import { leads } from "./lead.ts";
 import { liveCopy } from "./live.ts";

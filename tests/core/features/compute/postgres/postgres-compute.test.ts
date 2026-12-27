@@ -7,7 +7,8 @@ import { randomBytes } from "node:crypto";
 import { SQL } from "bun";
 
 import { app, database } from "../../../../../src/app/app.ts";
-import { MAX_VALUE, type Net } from "../../../../../src/features/compute/sources/credentials/credentials.ts";
+import { MAX_VALUE } from "../../../../../src/features/compute/cells/cells.ts";
+import { type Net } from "../../../../../src/features/compute/sources/credentials/reach.ts";
 import { CELL } from "../../../../../src/features/compute/sources/said.ts";
 import type { Timers } from "../../../../../src/features/compute/sources/timers.ts";
 import type { UndoOptions } from "../../../../../src/features/history/undo/undo.ts";
