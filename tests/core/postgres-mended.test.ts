@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { folder, type Store } from "catboat/files";
 
 import { blank } from "../../examples/blank/server.ts";
-import { hooksOf } from "../../src/store.ts";
+import { hooksOf } from "../../src/store/store.ts";
 import { loadPg, onPostgres, pgTest } from "../pg.ts";
 import { until } from "../until.ts";
 
@@ -129,7 +129,7 @@ pgTest("an assembly drops a doc's view, and changes the table it read", async ()
 });
 
 pgTest("SQL that reaches past its own schema is refused however it is written", async () => {
-  const { ownPg } = await import("../../src/postgres-sql.ts");
+  const { ownPg } = await import("../../src/store/postgres/sql.ts");
   const body = (text: string) => `create function f() returns void language plpgsql as $$ begin ${text}; end $$`;
   for (const [code, says] of [
     [body(`perform "set_config"('search_path', 'public', true)`), "set_config"],
@@ -378,7 +378,8 @@ const NAMED = `
 `;
 
 pgTest("a table is heard, and copied for a trial, whatever its name", async () => {
-  const { cloneTrialSchema, dropTrialSchema, makeTrialSchemaName } = await import("../../src/postgres-trial.ts");
+  const { cloneTrialSchema, dropTrialSchema, makeTrialSchemaName } =
+    await import("../../src/building/postgres/copy.ts");
   const { openPostgresDocStore, postgresMembers } = await loadPg();
   const schema = fresh();
   await postgresMembers(sql, NAMED, { schema, root: "root-mended" });

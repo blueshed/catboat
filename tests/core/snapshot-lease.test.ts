@@ -1,10 +1,10 @@
-// Which process has a store kept in a bucket (`src/snapshot/lease.ts`), tried without the store: taking the lease, being
+// Which process has a store kept in a bucket (`src/store/snapshot/lease.ts`), tried without the store: taking the lease, being
 // asked for it, and losing it.
 import { expect, test } from "bun:test";
 
 import { FencedError } from "catboat/snapshot";
 
-import { type LeaseOptions, takeLease } from "../../src/snapshot/lease.ts";
+import { type LeaseOptions, takeLease } from "../../src/store/snapshot/lease.ts";
 import { until } from "../until.ts";
 import { memoryObjects } from "./memory-objects.ts";
 

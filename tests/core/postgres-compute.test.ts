@@ -8,12 +8,12 @@ import { SQL } from "bun";
 
 import { app, database } from "../../src/app.ts";
 import type { Catboat } from "../../src/catboat.ts";
-import { MAX_VALUE, type Net } from "../../src/credentials.ts";
-import { sealer } from "../../src/seal.ts";
-import { CELL } from "../../src/sources/said.ts";
-import type { Timers } from "../../src/sources/timers.ts";
-import type { SqliteDocStore } from "../../src/store.ts";
-import type { UndoOptions } from "../../src/undo.ts";
+import { MAX_VALUE, type Net } from "../../src/compute/credentials.ts";
+import { CELL } from "../../src/compute/sources/said.ts";
+import type { Timers } from "../../src/compute/sources/timers.ts";
+import { sealer } from "../../src/store/seal.ts";
+import type { SqliteDocStore } from "../../src/store/store.ts";
+import type { UndoOptions } from "../../src/undo/undo.ts";
 import { until, untilMoved } from "../until.ts";
 
 const POSTGRES_URL = process.env.POSTGRES_URL;
@@ -130,7 +130,7 @@ async function postgres(options: Options, schema = fresh(), first = true): Promi
     compute: { timers, net },
     ...rest,
   });
-  const { reading } = await import("../../src/postgres/transaction.ts");
+  const { reading } = await import("../../src/store/postgres/transaction.ts");
   const { seal } = sealer(rest.secret ?? "");
   if (first) await store.mutate((tx) => tx.unsafe(BRENDA));
   stops.push(stop);

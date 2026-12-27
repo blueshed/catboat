@@ -1,8 +1,8 @@
 // Keeping a step: with each write that can be taken back, what takes it back and what does it again.
-import { added, type InWrite, type Thing } from "../in-write.ts";
-import { of, type Step } from "../step.ts";
-import { both, type Who, type Write } from "../store.ts";
-import { doing } from "../trail.ts";
+import { added, type InWrite, type Thing } from "../store/in-write.ts";
+import { of, type Step } from "../store/step.ts";
+import { both, type Who, type Write } from "../store/store.ts";
+import { doing } from "../trail/trail.ts";
 import { kin, onThing, setAside, settle, these } from "./kept.ts";
 import { spendRemoved, type UndoStore } from "./spend.ts";
 import { eachWay, namedBy, parseFields, type UndoStep } from "./step.ts";

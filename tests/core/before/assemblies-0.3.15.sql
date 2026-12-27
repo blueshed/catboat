@@ -1,4 +1,4 @@
--- The assemblies' tables as catboat 0.3.15 made them (`src/assemblies.sql` at 0f4374b): no turn an assembly was
+-- The assemblies' tables as catboat 0.3.15 made them (`src/building/assemblies.sql` at 0f4374b): no turn an assembly was
 -- written against, no place for a name, and nothing kept of where a name stood.
 create table if not exists assembly (
   id integer primary key,

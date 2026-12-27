@@ -1,8 +1,8 @@
-// What a doc's view reads, from its SQL alone (`src/view-parts.ts`): where it is cut, its tables, and the clock.
+// What a doc's view reads, from its SQL alone (`src/store/view-parts.ts`): where it is cut, its tables, and the clock.
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 
-import { cut, partQueries, readsOf } from "../../src/view-parts.ts";
+import { cut, partQueries, readsOf } from "../../src/store/view-parts.ts";
 
 test("a view is cut at each `union all` at its top, where each piece can stand alone", () => {
   const of = (select: string) => cut(`create view doc_a as ${select}`);

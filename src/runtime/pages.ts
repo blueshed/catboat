@@ -1,10 +1,10 @@
 // The pages that are here, each by its socket (docs/spec.md, runtime 7): who is `present`, and shutting out a page whose
 // link or session opens nothing any more, before it is told of another change.
 import type { Provider, Socket } from "../catboat.ts";
-import { FencedError } from "../snapshot/fenced.ts";
-import { of, type Step } from "../step.ts";
-import { both, type Who } from "../store.ts";
-import { EVERYTHING } from "../touched.ts";
+import { FencedError } from "../store/fenced.ts";
+import { of, type Step } from "../store/step.ts";
+import { both, type Who } from "../store/store.ts";
+import { EVERYTHING } from "../store/touched.ts";
 import { LEASE_LOST, NOT_ASKED } from "./closing.ts";
 import type { OnStore } from "./on-store.ts";
 import { PROVIDER_FAILED, type whoComesIn } from "./who.ts";

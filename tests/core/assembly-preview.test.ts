@@ -2,9 +2,9 @@
 // `assemblies-page.test.ts` and `postgres-assemblies.test.ts`.
 import { expect, spyOn, test } from "bun:test";
 
-import { previewing, type Trying } from "../../src/assembly-preview.ts";
-import type { Rows } from "../../src/in-write.ts";
-import { soon } from "../../src/step.ts";
+import { previewing, type Trying } from "../../src/building/preview.ts";
+import type { Rows } from "../../src/store/in-write.ts";
+import { soon } from "../../src/store/step.ts";
 
 test("a page that goes as its Preview is made is told so, and its copy is taken away", async () => {
   const told: unknown[] = [];

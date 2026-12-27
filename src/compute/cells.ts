@@ -1,9 +1,9 @@
 // What a formula reads: a member's cell, or everyone's who share it, by its path (`~/eggs/price`, `/3/eggs`, `/*/eggs`).
 import type { Database } from "bun:sqlite";
 
-import type { Json } from "../shinko/formula.ts";
-import { UNANSWERED } from "../sources/post.ts";
-import { AT, sourceOf } from "../sources/said.ts";
+import type { Json } from "./shinko/formula.ts";
+import { UNANSWERED } from "./sources/post.ts";
+import { AT, sourceOf } from "./sources/said.ts";
 
 /** Where a cell is: whose, and its name. */
 export type Spot = { member: number; path: string };

@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
 
 import type { Instructions } from "catboat/mcp";
 
-import { statements } from "../../src/sql.ts";
+import { statements } from "../../src/store/sql.ts";
 
 const pagesIn = (names: string[]) =>
   names.flatMap((name) => {

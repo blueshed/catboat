@@ -2,10 +2,10 @@
 // in each open doc.
 import { afterAll, expect, spyOn, test } from "bun:test";
 
-import { opening } from "../../../src/open-doc.ts";
 import { asTheyAre, openDocs } from "../../../src/runtime/delta.ts";
+import { opening } from "../../../src/runtime/open-doc.ts";
 import { queryOn } from "../../../src/runtime/query.ts";
-import { EVERYTHING, NOTHING } from "../../../src/touched.ts";
+import { EVERYTHING, NOTHING } from "../../../src/store/touched.ts";
 import { ANSWERS, fake } from "./fake.ts";
 
 const error = spyOn(console, "error").mockImplementation(() => {});

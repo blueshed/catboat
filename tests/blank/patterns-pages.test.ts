@@ -232,7 +232,7 @@ test("generated Blank assemblies (lists, northwind, japan) resolve all fallback-
     ...new Set([...css.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)\s*\)/g)].map((m) => m[1]!)),
   ];
   const base = new Set([
-    ...cssDefs(await Bun.file(`${root}src/page.css`).text()),
+    ...cssDefs(await Bun.file(`${root}src/page/page.css`).text()),
     ...cssDefs(await Bun.file(`${root}examples/blank/blank.css`).text()),
   ]);
   const missing: string[] = [];

@@ -25,7 +25,7 @@ import {
   RevokedError,
   type StoreHooks,
   type Watcher,
-} from "../../src/store.ts";
+} from "../../src/store/store.ts";
 import { write } from "../write.ts";
 
 const SECRET = "a-store-contract-secret";

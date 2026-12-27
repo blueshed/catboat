@@ -3,13 +3,16 @@
 import type { SQL, TransactionSQL } from "bun";
 
 import { chosen, ROOT, SECRET } from "./app.ts";
+import { postgresAssemblies, type PostgresAssembliesOptions } from "./building/postgres/assemblies.ts";
 import { type Catboat, catboat, type CatboatOptions } from "./catboat.ts";
-import type { ComputeOptions } from "./compute.ts";
-import type { FilesOptions, Store } from "./files.ts";
-import { type Briefing, briefing, mcp as makeMcp } from "./mcp.ts";
-import type { Agent, Migrations } from "./members.ts";
-import { postgresAssemblies, type PostgresAssembliesOptions } from "./postgres-assemblies.ts";
-import { postgresCompute } from "./postgres-compute.ts";
+import type { ComputeOptions } from "./compute/compute.ts";
+import { postgresCompute } from "./compute/postgres/compute.ts";
+import { type Briefing, briefing, mcp as makeMcp } from "./door/mcp.ts";
+import type { FilesOptions, Store } from "./files/files.ts";
+import type { Agent, Migrations } from "./members/members.ts";
+import { agentDoorPg, postgresMembers, type PostgresMembersOptions } from "./members/postgres.ts";
+import { sessionLimits, type SessionOptions, signedInBy, type SignIn } from "./sign-in/sign-in.ts";
+import { openPostgresDocStore } from "./store/postgres.ts";
 import {
   type PgAppSql,
   postgresFilePaths,
@@ -17,13 +20,10 @@ import {
   postgresFileTables,
   postgresTrail,
   postgresUndo,
-} from "./postgres-extras.ts";
-import { agentDoorPg, postgresMembers, type PostgresMembersOptions } from "./postgres-members.ts";
-import { openPostgresDocStore } from "./postgres-store.ts";
-import { sessionLimits, type SessionOptions, signedInBy, type SignIn } from "./sign-in.ts";
-import type { DocStore } from "./store.ts";
-import type { TrailOptions } from "./trail.ts";
-import type { UndoOptions } from "./undo.ts";
+} from "./store/postgres/extras.ts";
+import type { DocStore } from "./store/store.ts";
+import type { TrailOptions } from "./trail/trail.ts";
+import type { UndoOptions } from "./undo/undo.ts";
 
 export type PostgresAppOptions = Partial<Omit<PostgresMembersOptions, "migrations">> & {
   channel?: string;
@@ -37,9 +37,9 @@ export type PostgresAppOptions = Partial<Omit<PostgresMembersOptions, "migration
   /** What an agent is told, or a function that gives it, told whether the app has compute; or `true` for the default, with
    * assemblies how one is written. */
   mcp?: false | Briefing;
-  /** Each member's cells, credentials and sources (`src/postgres-compute.ts`): `true`, or the clock and net they run on. */
+  /** Each member's cells, credentials and sources (`src/compute/postgres/compute.ts`): `true`, or the clock and net they run on. */
   compute?: boolean | ComputeOptions;
-  /** Whether the app grows while it runs, an assembly at a time (`src/postgres-assemblies.ts`): `true`, or how one is tried. */
+  /** Whether the app grows while it runs, an assembly at a time (`src/building/postgres/assemblies.ts`): `true`, or how one is tried. */
   assemblies?: boolean | PostgresAssembliesOptions;
   /** An agent of the first member's: `postgresApp()` answers its door, `/mcp/<token>`, by the `token` said, or by one made
    * once. */
@@ -156,8 +156,12 @@ export async function postgresApp(
   };
 }
 
-export { postgresAssemblies, type PostgresAssembliesOptions } from "./postgres-assemblies.ts";
-export { postgresFiles, postgresFileTables, postgresTrail, postgresUndo } from "./postgres-extras.ts";
-export { postgresMembers, type PostgresMembersOptions } from "./postgres-members.ts";
-export { sqliteToPostgres, type SqliteToPostgresOptions, type SqliteToPostgresResult } from "./postgres-migrate.ts";
-export { openPostgresDocStore, type PostgresDocStore, type PostgresDocStoreOptions } from "./postgres-store.ts";
+export { postgresAssemblies, type PostgresAssembliesOptions } from "./building/postgres/assemblies.ts";
+export { postgresFiles, postgresFileTables, postgresTrail, postgresUndo } from "./store/postgres/extras.ts";
+export { postgresMembers, type PostgresMembersOptions } from "./members/postgres.ts";
+export {
+  sqliteToPostgres,
+  type SqliteToPostgresOptions,
+  type SqliteToPostgresResult,
+} from "./to-postgres/to-postgres.ts";
+export { openPostgresDocStore, type PostgresDocStore, type PostgresDocStoreOptions } from "./store/postgres.ts";

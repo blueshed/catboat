@@ -2,11 +2,11 @@
 // where it couldn't be.
 import { afterEach, expect, jest, spyOn, test } from "bun:test";
 
-import type { OpenDoc } from "../../../src/open-doc.ts";
 import type { openDocs } from "../../../src/runtime/delta.ts";
+import type { OpenDoc } from "../../../src/runtime/open-doc.ts";
 import { telling } from "../../../src/runtime/tell.ts";
-import { of } from "../../../src/step.ts";
-import { EVERYTHING, type Invalidation, merged, NOTHING } from "../../../src/touched.ts";
+import { of } from "../../../src/store/step.ts";
+import { EVERYTHING, type Invalidation, merged, NOTHING } from "../../../src/store/touched.ts";
 import { until } from "../../until.ts";
 import { ANSWERS, fake } from "./fake.ts";
 

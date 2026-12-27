@@ -7,7 +7,7 @@ import { SQL } from "bun";
 
 import { app, database } from "../../src/app.ts";
 import type { Catboat, Who } from "../../src/catboat.ts";
-import type { UndoOptions } from "../../src/undo.ts";
+import type { UndoOptions } from "../../src/undo/undo.ts";
 
 const POSTGRES_URL = process.env.POSTGRES_URL;
 const pgTest = POSTGRES_URL ? test : test.skip;

@@ -1,10 +1,10 @@
-// What the members' sources run on, as a store gives it: SQLite's is `compute()`'s, PostgreSQL's `src/postgres-compute.ts`'s.
+// What the members' sources run on, as a store gives it: SQLite's is `compute()`'s, PostgreSQL's `src/compute/postgres/compute.ts`'s.
 import type { Database } from "bun:sqlite";
 
-import type { Json } from "../shinko/formula.ts";
+import type { Json } from "./shinko/formula.ts";
 
 /** What the members' sources run on: the store's own database; or, on PostgreSQL, this server's copy of what compute
- * keeps there (`src/postgres-compute.ts`). */
+ * keeps there (`src/compute/postgres/compute.ts`). */
 export type Ground = {
   /** What compute keeps, as it is committed. */
   db: () => Database;

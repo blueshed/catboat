@@ -1,4 +1,4 @@
-// A member's credentials (`src/credentials.ts`): checked as they are given, kept encrypted and never told, sent only to
+// A member's credentials (`src/compute/credentials.ts`): checked as they are given, kept encrypted and never told, sent only to
 // their own host over https, and a fetch that reaches only a public address, says what went wrong by its host alone,
 // and answers JSON or text. They are given and forgotten through the `credentials` doc: `compute.test.ts`.
 import { Database } from "bun:sqlite";
@@ -13,8 +13,8 @@ import {
   NET,
   type Net,
   POST_WAIT,
-} from "../../src/credentials.ts";
-import { seals } from "../../src/seal.ts";
+} from "../../src/compute/credentials.ts";
+import { seals } from "../../src/store/seal.ts";
 
 const KEY = "test-not-a-real-key";
 

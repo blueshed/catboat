@@ -1,4 +1,4 @@
-// What an assembly needs of each member's compute (`src/needs.ts`): a needs file held to what a member's own writes
+// What an assembly needs of each member's compute (`src/compute/needs/needs.ts`): a needs file held to what a member's own writes
 // are held to, an assembly whose needs can't be set up failing its trial by their name, one whose can made live with
 // them, and a store from before needs brought forward to let one be said.
 import { Database } from "bun:sqlite";
@@ -7,8 +7,8 @@ import { expect, test } from "bun:test";
 import { assemblies } from "catboat/assemblies";
 import { members } from "catboat/members";
 
-import { MAX_VALUE } from "../../src/credentials.ts";
-import { heldNeeds, needed, toSetUp, workedOut } from "../../src/needs.ts";
+import { MAX_VALUE } from "../../src/compute/credentials.ts";
+import { heldNeeds, needed, toSetUp, workedOut } from "../../src/compute/needs/needs.ts";
 import { approve, assembly, edit, makeAssemblyStore } from "./assemblies-harness.ts";
 
 const WEATHER = { kind: "fetch", url: "https://api.example.com/wind", every: 600_000, into: "~/harbour/weather" };

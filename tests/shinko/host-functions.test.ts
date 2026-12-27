@@ -14,8 +14,8 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { check, FormulaError, MAX_SIZE, run } from "../../src/shinko/formula.ts";
-import type { HostFunction, Json } from "../../src/shinko/formula.ts";
+import { check, FormulaError, MAX_SIZE, run } from "../../src/compute/shinko/formula.ts";
+import type { HostFunction, Json } from "../../src/compute/shinko/formula.ts";
 
 /** A date as ISO text, `2026-10-06`, or undefined. */
 const day = (v: Json) =>

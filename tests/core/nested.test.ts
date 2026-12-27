@@ -8,8 +8,8 @@ import { catboat } from "catboat";
 import type { CatboatDoc } from "catboat/doc";
 import { members } from "catboat/members";
 
-import { findTwice } from "../../src/assembly-sql.ts";
-import { tops } from "../../src/delta.ts";
+import { findTwice } from "../../src/building/sql.ts";
+import { tops } from "../../src/runtime/changes.ts";
 import { enter, leave } from "../dom.ts";
 import { until } from "../until.ts";
 
@@ -366,7 +366,7 @@ test("a thing held is in the page when it is drawn, so it knows its document", (
 });
 
 test("a person's JSON, said through as JSON, makes no other element and maps every field to data-*", async () => {
-  const { attrs, split } = await import("../../src/attrs.ts");
+  const { attrs, split } = await import("../../src/runtime/attrs.ts");
   const body = {
     pic: { kind: "img src=x onerror=alert(1)", key: 1, fields: {} },
     // a kind and an id, but no body: an object of its own, not a thing
@@ -417,7 +417,7 @@ test("a thing inside another asks where it stands, by its own kind and key", () 
 });
 
 test("case-colliding field names deduplicate identically on server HTML and live DOM", async () => {
-  const { attrs } = await import("../../src/attrs.ts");
+  const { attrs } = await import("../../src/runtime/attrs.ts");
   expect(attrs(1, { Title: "A", title: "B" })).toEqual([
     ["key", "1"],
     ["data-title", "B"],
@@ -445,7 +445,7 @@ test("case-colliding field names deduplicate identically on server HTML and live
 });
 
 test("{ kind, key } holder references resolve single/array/shared/missing/cyclic refs and preserve legacy inline holders", async () => {
-  const { tops } = await import("../../src/delta.ts");
+  const { tops } = await import("../../src/runtime/changes.ts");
 
   // Single ref resolves from row; unmatched ref is dropped; null-fields child and memoized shared child resolve cleanly.
   const single = tops(
@@ -551,7 +551,7 @@ test("{ kind, key } holder references resolve single/array/shared/missing/cyclic
 });
 
 test("findTwice catches NULL vs JSON duplicate rows; tops bounds DAGs/cycles/chains and drops unmatched/cyclic refs", async () => {
-  const { delta, keep } = await import("../../src/delta.ts");
+  const { delta, keep } = await import("../../src/runtime/changes.ts");
   // Duplicate rows where one has SQL NULL fields
   const db = new Database(":memory:");
   try {
@@ -695,7 +695,7 @@ test("findTwice catches NULL vs JSON duplicate rows; tops bounds DAGs/cycles/cha
   }
 
   // hasRef distinguishes real refs from plain "kind" fields or non-object JSON
-  const { hasRef } = await import("../../src/delta.ts");
+  const { hasRef } = await import("../../src/runtime/changes.ts");
   expect(hasRef(null)).toBe(false);
   expect(hasRef('{"kind":"plain","text":"hi"}')).toBe(false);
   expect(hasRef('["kind"]')).toBe(false);

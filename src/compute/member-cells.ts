@@ -1,13 +1,13 @@
-// A member's cells, as their sources reach them (`Cells`, src/sources/kept.ts): what is kept for each source, and each write of
+// A member's cells, as their sources reach them (`Cells`, src/compute/sources/kept.ts): what is kept for each source, and each write of
 // theirs, made in a commit with whatever else is asked for at once.
 import type { Database } from "bun:sqlite";
 
-import type { Cells, Kept } from "../sources/kept.ts";
 import { fedBy, lookup, parsed, resolve, rowOf } from "./cells.ts";
 import type { Commits } from "./commits.ts";
 import type { depths } from "./depths.ts";
 import { sayCell, setCell } from "./fed.ts";
 import type { Ground } from "./ground.ts";
+import type { Cells, Kept } from "./sources/kept.ts";
 
 export type Batched = (work: (on: Database) => void) => Promise<void>;
 

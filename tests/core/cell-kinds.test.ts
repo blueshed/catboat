@@ -1,7 +1,7 @@
-// What a cell is, and how it shows, by its name, its value and its media type (`src/cell-kinds.ts`).
+// What a cell is, and how it shows, by its name, its value and its media type (`src/compute/page/cell-kinds.ts`).
 import { expect, test } from "bun:test";
 
-import { asOf, type Cell, isSource, kept, kepts, wayOf } from "../../src/cell-kinds.ts";
+import { asOf, type Cell, isSource, kept, kepts, wayOf } from "../../src/compute/page/cell-kinds.ts";
 
 const cell = (more: Partial<Cell>): Cell => ({ key: "a", name: "a", value: undefined, shared: [], ...more });
 

@@ -212,7 +212,7 @@ pgTest(
   "Postgres files, MCP file_path + image blocks, Preview file access & undo, quotas, public ETag, and crash-safe sweep",
   async () => {
     const { blankPostgres, postgresApp } = await loadPg();
-    const { folder } = await import("../../src/files.ts");
+    const { folder } = await import("../../src/files/files.ts");
     const sql = new SQL(POSTGRES_URL!);
     const schema = freshSchema();
     const ROOT = `root-${randomBytes(8).toString("hex")}`;
@@ -679,7 +679,7 @@ pgTest(
   "Postgres trail & undo: full add/edit/remove undo/redo, key remapping, cascade spend, savepoint probes, spent conflicts, member cleanup, and trail sweep",
   async () => {
     const { postgresApp, postgresTrail } = await import("../../src/postgres.ts");
-    const { sealer } = await import("../../src/seal.ts");
+    const { sealer } = await import("../../src/store/seal.ts");
     expect(() => postgresTrail("", { limit: 0 })).toThrow("trail limit is a whole number above zero");
 
     const sql = new SQL(POSTGRES_URL!);

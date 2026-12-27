@@ -1,15 +1,15 @@
-// A member's sources (`src/sources.ts`) run on cells of their own, kept here in memory, with a clock the test moves
+// A member's sources (`src/compute/sources/sources.ts`) run on cells of their own, kept here in memory, with a clock the test moves
 // itself: a cron every so often and at a schedule, a bag of what a path was, a fetch and a doc (by what the server gives
 // them to reach with), and an entry that can't run said on its own cell. `compute.test.ts` runs them on a store.
 import { expect, onTestFinished, spyOn, test } from "bun:test";
 
-import type { Json } from "../../src/shinko/formula.ts";
-import { sources } from "../../src/sources.ts";
-import type { Cells, Day, LastPost, Reach } from "../../src/sources/kept.ts";
-import { POSTS_A_DAY } from "../../src/sources/post.ts";
-import { DEEPEST } from "../../src/sources/run.ts";
-import { MAX_SOURCES, PATH } from "../../src/sources/said.ts";
-import { LONGEST, TIMERS, type Timers } from "../../src/sources/timers.ts";
+import type { Json } from "../../src/compute/shinko/formula.ts";
+import type { Cells, Day, LastPost, Reach } from "../../src/compute/sources/kept.ts";
+import { POSTS_A_DAY } from "../../src/compute/sources/post.ts";
+import { DEEPEST } from "../../src/compute/sources/run.ts";
+import { MAX_SOURCES, PATH } from "../../src/compute/sources/said.ts";
+import { sources } from "../../src/compute/sources/sources.ts";
+import { LONGEST, TIMERS, type Timers } from "../../src/compute/sources/timers.ts";
 import { until } from "../until.ts";
 
 /** A clock that stands still until moved, and what waits on it, run in the order it comes due. */
@@ -1063,7 +1063,7 @@ test("a source asked to run runs at once, once: a post asks the same again, and 
 });
 
 test("a wait keeps no process going whose server has stopped", async () => {
-  const from = JSON.stringify(`${import.meta.dir}/../../src/sources/timers.ts`);
+  const from = JSON.stringify(`${import.meta.dir}/../../src/compute/sources/timers.ts`);
   const p = Bun.spawn([process.execPath, "-e", `(await import(${from})).TIMERS.after(60_000, () => {})`], {
     timeout: 4000,
   });

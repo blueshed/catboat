@@ -1,8 +1,8 @@
-// The query and its JSON (docs/spec.md, runtime 2 and 3): one doc, as one person may see it, asked of its view whole.
-import { docKey, readWhole, type Seen, type Whole } from "../open-doc.ts";
-import { of, type Step } from "../step.ts";
-import { type DocViewPart, viewOf, type Who } from "../store.ts";
+import { of, type Step } from "../store/step.ts";
+import { type DocViewPart, viewOf, type Who } from "../store/store.ts";
 import type { OnStore } from "./on-store.ts";
+// The query and its JSON (docs/spec.md, runtime 2 and 3): one doc, as one person may see it, asked of its view whole.
+import { docKey, readWhole, type Seen, type Whole } from "./open-doc.ts";
 
 export function queryOn({ store }: OnStore) {
   /** How many parts each view had, as last asked. */

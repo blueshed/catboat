@@ -1,15 +1,15 @@
 // Each member's sources, run from when the server starts, whether or not a page is open; and their credentials checked.
 import type { Database } from "bun:sqlite";
 
-import { credentials, NET, type Net } from "../credentials.ts";
-import { FencedError } from "../snapshot/fenced.ts";
-import { sources } from "../sources.ts";
-import { TIMERS, type Timers } from "../sources/timers.ts";
+import { FencedError } from "../store/fenced.ts";
 import { checksOn } from "./checks.ts";
 import { commitsOn } from "./commits.ts";
+import { credentials, NET, type Net } from "./credentials.ts";
 import { depths } from "./depths.ts";
 import type { Ground } from "./ground.ts";
 import { cellsOf } from "./member-cells.ts";
+import { sources } from "./sources/sources.ts";
+import { TIMERS, type Timers } from "./sources/timers.ts";
 import { together } from "./together.ts";
 
 /** What compute runs its sources on: a clock (`timers`), and the net a fetch goes out on. An app with a doc of its own that

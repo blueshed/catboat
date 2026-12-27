@@ -2,10 +2,10 @@
 import type { Server } from "bun";
 
 import type { Socket, Told } from "../catboat.ts";
-import { docKey, type OpenDoc, tellOf, type Whole, wholeNews } from "../open-doc.ts";
-import { of, type Soon, type Step } from "../step.ts";
+import { of, type Soon, type Step } from "../store/step.ts";
 import { asTheyAre, type openDocs } from "./delta.ts";
 import type { OnStore } from "./on-store.ts";
+import { docKey, type OpenDoc, tellOf, type Whole, wholeNews } from "./open-doc.ts";
 
 /** `relay` is given what is told in place of the pages. */
 export function publishing(

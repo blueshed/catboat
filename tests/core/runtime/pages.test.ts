@@ -6,7 +6,7 @@ import { FencedError } from "catboat/snapshot";
 
 import { pagesOn } from "../../../src/runtime/pages.ts";
 import { whoComesIn } from "../../../src/runtime/who.ts";
-import type { StoreHooks } from "../../../src/store.ts";
+import type { StoreHooks } from "../../../src/store/store.ts";
 import { ANSWERS, fake, page, provider } from "./fake.ts";
 
 const SHUT = [4401, "That link opens nothing."] as const;

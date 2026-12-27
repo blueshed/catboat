@@ -32,7 +32,7 @@ export const no = (write: () => unknown) => {
   }
 };
 
-/** The files of the app an agent is shown whole, each under its name, as `src/assemblies.md` has them. */
+/** The files of the app an agent is shown whole, each under its name, as `src/building/assemblies.md` has them. */
 export const shown = (words: string) =>
   Object.fromEntries(
     [...words.matchAll(/^`([a-z][\w.-]*)`[^\n]*:\n\n```\w+\n([\s\S]*?)```/gm)].map((m) => [m[1]!, m[2]!]),

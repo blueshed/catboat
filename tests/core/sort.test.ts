@@ -8,7 +8,7 @@ import { catboat } from "catboat";
 import type { CatboatDoc } from "catboat/doc";
 import { members } from "catboat/members";
 
-import { first } from "../../src/store.ts";
+import { first } from "../../src/store/store.ts";
 import { enter, leave } from "../dom.ts";
 
 // a list kept in the order its items are put: the open ones and the done ones are two parts, each giving its place

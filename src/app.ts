@@ -10,18 +10,26 @@
 import { Database } from "bun:sqlite";
 import { resolve } from "node:path";
 
-import { assemblies as makeAssemblies } from "./assemblies.ts";
+import { assemblies as makeAssemblies } from "./building/assemblies.ts";
 import { type Catboat, catboat, refuseLinkModeOnAccountStore } from "./catboat.ts";
-import { besides, compute as makeCompute, type ComputeOptions } from "./compute.ts";
-import { files as makeFiles, type FilesOptions, fileTables, type Store } from "./files.ts";
-import { type Briefing, briefing, mcp as makeMcp } from "./mcp.ts";
-import { type Agent, agentDoor, checkKeys, members, type Migrations, type Options, type SQL } from "./members.ts";
-import { paths } from "./pass.ts";
-import { sessionLimits, type SessionOptions, signedInBy, type SignIn } from "./sign-in.ts";
-import { type ObjectStore, openSnapshotStore, type SnapshotOptions } from "./snapshot.ts";
-import { markAccountsIn, snapshotDocStore, sqliteDocStore } from "./sqlite.ts";
-import { trail as makeTrail, type TrailOptions } from "./trail.ts";
-import { undo as makeUndo, type UndoOptions } from "./undo.ts";
+import { besides, compute as makeCompute, type ComputeOptions } from "./compute/compute.ts";
+import { type Briefing, briefing, mcp as makeMcp } from "./door/mcp.ts";
+import { files as makeFiles, type FilesOptions, fileTables, type Store } from "./files/files.ts";
+import {
+  type Agent,
+  agentDoor,
+  checkKeys,
+  members,
+  type Migrations,
+  type Options,
+  type SQL,
+} from "./members/members.ts";
+import { paths } from "./members/pass.ts";
+import { sessionLimits, type SessionOptions, signedInBy, type SignIn } from "./sign-in/sign-in.ts";
+import { type ObjectStore, openSnapshotStore, type SnapshotOptions } from "./store/snapshot/snapshot.ts";
+import { markAccountsIn, snapshotDocStore, sqliteDocStore } from "./store/sqlite.ts";
+import { trail as makeTrail, type TrailOptions } from "./trail/trail.ts";
+import { undo as makeUndo, type UndoOptions } from "./undo/undo.ts";
 
 /** On your own machine (NODE_ENV isn't `production`): a page is read again at each ask, and the first member's link
  * is `foo` unless ROOT_TOKEN says. */

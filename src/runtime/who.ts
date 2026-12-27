@@ -3,12 +3,12 @@
 import type { BunRequest } from "bun";
 
 import type { Provider, Socket } from "../catboat.ts";
-import type { Visitor } from "../page-routes.ts";
-import { FencedError } from "../snapshot/fenced.ts";
-import { of, type Step } from "../step.ts";
-import { ANYONE, type Who } from "../store.ts";
+import { FencedError } from "../store/fenced.ts";
+import { of, type Step } from "../store/step.ts";
+import { ANYONE, type Who } from "../store/store.ts";
 import { LEASE_LOST } from "./closing.ts";
 import type { OnStore } from "./on-store.ts";
+import type { Visitor } from "./serve-page.ts";
 
 /** Said in place of a provider's own error, which could hold a session. */
 export const PROVIDER_FAILED = "the browser sign-in provider failed";

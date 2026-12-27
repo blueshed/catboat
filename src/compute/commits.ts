@@ -1,7 +1,7 @@
 // Each commit on the store, heard for the members' sources: what they read is looked at again after it, and a doc kept from
 // before is forgotten where it changed.
-import { isStoreGone } from "../snapshot/fenced.ts";
-import { logged } from "../store.ts";
+import { isStoreGone } from "../store/fenced.ts";
+import { logged } from "../store/store.ts";
 import type { Ground, Read } from "./ground.ts";
 import { settle } from "./settle.ts";
 

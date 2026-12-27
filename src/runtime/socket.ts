@@ -3,16 +3,16 @@
 import type { BunRequest, Server } from "bun";
 
 import type { Hearer, Provider, Socket } from "../catboat.ts";
-import { misreads } from "../delta.ts";
-import { docKey } from "../open-doc.ts";
-import { here, whileUp } from "../page-routes.ts";
-import { FencedError } from "../snapshot/fenced.ts";
-import { now, of, soon, type Step } from "../step.ts";
-import { No, RevokedError, viewOf, type Who, type Write } from "../store.ts";
+import { FencedError } from "../store/fenced.ts";
+import { now, of, soon, type Step } from "../store/step.ts";
+import { No, RevokedError, viewOf, type Who, type Write } from "../store/store.ts";
+import { misreads } from "./changes.ts";
 import { LEASE_LOST, OUT_OF_DATE } from "./closing.ts";
 import type { OnStore } from "./on-store.ts";
+import { docKey } from "./open-doc.ts";
 import { gone, type pagesOn } from "./pages.ts";
 import type { publishing } from "./publish.ts";
+import { here, whileUp } from "./serve-page.ts";
 import type { Opened, subscribing } from "./subscribe.ts";
 import type { telling } from "./tell.ts";
 import type { whoComesIn } from "./who.ts";

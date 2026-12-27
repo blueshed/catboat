@@ -1,9 +1,9 @@
 // What a step of undo says, and the rules it is taken by: whether it is of a thing still there, still as its writer left it,
 // and what it does to it. Nothing here asks a database.
-import type { Thing } from "../in-write.ts";
-import { deepEqual, diffPatch, guardedPatch, parsePointer, PatchError, type PatchOp } from "../patch.ts";
-import { No, type Who, type Write } from "../store.ts";
-import type { doing } from "../trail.ts";
+import type { Thing } from "../store/in-write.ts";
+import { deepEqual, diffPatch, guardedPatch, parsePointer, PatchError, type PatchOp } from "../store/patch.ts";
+import { No, type Who, type Write } from "../store/store.ts";
+import type { doing } from "../trail/trail.ts";
 
 /** A step, as `catboat_undo` has it. An add holds the thing as it was left, and what it was asked for with; a remove, the
  * thing as it was; an edit, a patch each way. */

@@ -37,7 +37,7 @@ files = ["tests/**"]
 # shinko's formula language, brought from blueshed/shinko by `bun run shinko` and changed only there. An interpreter's
 # values are whatever a formula makes (`type Value = any`), so what reads them is unsafe by these rules; and shinko
 # writes a loop's two steps as one comma expression
-files = ["src/shinko/**"]
+files = ["src/compute/shinko/**"]
 
 [lint.overrides.rules]
 "@typescript-eslint/no-explicit-any" = "off"

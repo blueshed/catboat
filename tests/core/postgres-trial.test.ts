@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import { folder } from "../../src/files.ts";
+import { folder } from "../../src/files/files.ts";
 import { loadPg, NOTES, onPostgres, pgTest, slowed } from "../pg.ts";
 import { until } from "../until.ts";
 import { shown } from "./assemblies-harness.ts";
@@ -139,7 +139,7 @@ pgTest(
 );
 
 pgTest("a copy that can't be dropped doesn't keep the others", async () => {
-  const { sweepTrialSchemas } = await import("../../src/postgres-trial.ts");
+  const { sweepTrialSchemas } = await import("../../src/building/postgres/copy.ts");
   const { role, trialSql } = await trialRole();
   const old = (3_600).toString(36);
   const name = (first: string) => `trial_bg_${old}_${first}${randomBytes(5).toString("hex")}`;

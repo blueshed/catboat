@@ -7,9 +7,9 @@ import { app, database } from "catboat/app";
 import { compute, FUNCTIONS, lookup } from "catboat/compute";
 import { FencedError } from "catboat/snapshot";
 
-import { MAX_VALUE, type Net } from "../../src/credentials.ts";
-import type { Timers } from "../../src/sources/timers.ts";
-import type { SqliteDocStore } from "../../src/store.ts";
+import { MAX_VALUE, type Net } from "../../src/compute/credentials.ts";
+import type { Timers } from "../../src/compute/sources/timers.ts";
+import type { SqliteDocStore } from "../../src/store/store.ts";
 import { until, untilMoved } from "../until.ts";
 
 const stops: (() => unknown)[] = [];
@@ -539,12 +539,12 @@ test("a value is written as JSON text by json(), so what a post asks can hold a 
 
 test("what a formula may call is listed for an agent, every one the language has and compute gives", async () => {
   const src = (file: string) => Bun.file(new URL(`../../src/${file}`, import.meta.url)).text();
-  const language = await src("shinko/formula.ts");
+  const language = await src("compute/shinko/formula.ts");
   const said = language.split("What a formula can call is fixed:")[1]!.split("host     what the host")[0]!;
   const names = said.replace(/\([^)]*\)/g, "").match(/\b[a-zA-Z][A-Za-z0-9]+\b/g)!;
   const words = new Set(["lists", "text", "numbers", "also", "and", "to", "fail", "on", "purpose"]);
   const listed = new Set(
-    (await src("compute.md")).split("What it may call is this")[1]!.split("\n\nA number that")[0]!.match(/\w+/g),
+    (await src("compute/compute.md")).split("What it may call is this")[1]!.split("\n\nA number that")[0]!.match(/\w+/g),
   );
   const calls = names.filter((n) => !words.has(n)).concat("PI", "E", Object.keys(FUNCTIONS));
   expect(calls.length).toBeGreaterThan(70);

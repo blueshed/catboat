@@ -3,10 +3,10 @@ import { expect, test } from "bun:test";
 
 import type { Told } from "catboat";
 
-import { docKey, type OpenDoc } from "../../../src/open-doc.ts";
 import type { openDocs } from "../../../src/runtime/delta.ts";
+import { docKey, type OpenDoc } from "../../../src/runtime/open-doc.ts";
 import { publishing } from "../../../src/runtime/publish.ts";
-import { of } from "../../../src/step.ts";
+import { of } from "../../../src/store/step.ts";
 import { ANSWERS, fake } from "./fake.ts";
 
 const doc = (who: number, name: string): OpenDoc => ({

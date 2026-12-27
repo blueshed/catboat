@@ -5,7 +5,7 @@ import { expect, spyOn } from "bun:test";
 import { SQL } from "bun";
 import type { Store } from "catboat/files";
 
-import { hooksOf } from "../../src/store.ts";
+import { hooksOf } from "../../src/store/store.ts";
 import { loadPg, NOTES, onPostgres, pgTest, POSTGRES_URL, slowed } from "../pg.ts";
 import { until } from "../until.ts";
 

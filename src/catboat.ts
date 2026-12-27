@@ -6,21 +6,21 @@ import { Database } from "bun:sqlite";
 
 import type { BunRequest, ServerWebSocket } from "bun";
 
-import type { Said, Thing } from "./delta.ts";
-import { pageRoutes } from "./page-routes.ts";
+import type { Said, Thing } from "./runtime/changes.ts";
 import { openDocs } from "./runtime/delta.ts";
 import { onStore } from "./runtime/on-store.ts";
 import { pagesOn } from "./runtime/pages.ts";
 import { publishing } from "./runtime/publish.ts";
 import { queryOn } from "./runtime/query.ts";
+import { pageRoutes } from "./runtime/serve-page.ts";
 import { socketsOn } from "./runtime/socket.ts";
 import { subscribing } from "./runtime/subscribe.ts";
 import { telling } from "./runtime/tell.ts";
 import { whoComesIn } from "./runtime/who.ts";
 import { writingTo } from "./runtime/write.ts";
-import { NO_LINK } from "./seal.ts";
-import { sqliteDocStore, usesAccounts } from "./sqlite.ts";
-import { now, of, soon, type Step } from "./step.ts";
+import { NO_LINK } from "./store/seal.ts";
+import { sqliteDocStore, usesAccounts } from "./store/sqlite.ts";
+import { now, of, soon, type Step } from "./store/step.ts";
 import {
   ANYONE,
   type Around,
@@ -33,9 +33,9 @@ import {
   viewOf,
   type Who,
   type Write,
-} from "./store.ts";
+} from "./store/store.ts";
 
-export { here, secure } from "./page-routes.ts";
+export { here, secure } from "./runtime/serve-page.ts";
 export { OPEN } from "./runtime/socket.ts";
 export { ANYONE, type Around, both, No, type PatchOp, type Recorded, Unchanged, viewOf, type Who, type Write };
 

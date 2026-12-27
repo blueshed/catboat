@@ -3,8 +3,8 @@
 import type { Provider, Socket } from "catboat";
 
 import type { OnStore } from "../../../src/runtime/on-store.ts";
-import { now, soon } from "../../../src/step.ts";
-import type { DocStore, LocalDocStore, SqliteDocStore, StoreHooks, Who } from "../../../src/store.ts";
+import { now, soon } from "../../../src/store/step.ts";
+import type { DocStore, LocalDocStore, SqliteDocStore, StoreHooks, Who } from "../../../src/store/store.ts";
 
 /** Whether a store answers at once, as SQLite does, or later, as PostgreSQL does: a step is tried on both. */
 export const ANSWERS = ["at once", "later"] as const;

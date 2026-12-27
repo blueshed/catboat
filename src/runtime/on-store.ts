@@ -1,5 +1,5 @@
 // The store the runtime loop asks (docs/spec.md, The runtime loop), and how a step of the loop waits for its answer.
-import { now, type Soon, soon, type Step } from "../step.ts";
+import { now, type Soon, soon, type Step } from "../store/step.ts";
 import {
   type DocStore,
   hooksOf,
@@ -8,7 +8,7 @@ import {
   type LocalDocStore,
   type SqliteDocStore,
   type StoreHooks,
-} from "../store.ts";
+} from "../store/store.ts";
 
 /** A store, as each step of the loop is given it. */
 export type OnStore = {

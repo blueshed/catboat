@@ -1,4 +1,4 @@
-// Which docs a write could have changed (`src/touched.ts`), on lists' store: only the docs whose view reads a table
+// Which docs a write could have changed (`src/store/touched.ts`), on lists' store: only the docs whose view reads a table
 // the write changed are asked again, and none is left behind. The oracle is asking every open doc again: after each
 // of many writes, of every kind and by every hand, each doc someone has open reads as they were last told.
 import { Database } from "bun:sqlite";
@@ -11,9 +11,9 @@ import { fileTables } from "catboat/files";
 import { members } from "catboat/members";
 
 import sql from "../../examples/lists/lists.migration.sql" with { type: "text" };
-import { hash, name, rev } from "../../src/delta.ts";
-import { touched } from "../../src/touched.ts";
-import { health } from "../../src/view-health.ts";
+import { hash, name, rev } from "../../src/runtime/changes.ts";
+import { touched } from "../../src/store/touched.ts";
+import { health } from "../../src/store/view-health.ts";
 
 function start() {
   const db = new Database(":memory:");

@@ -1,9 +1,9 @@
 // Every formula a write reaches, worked out inside that write: once each, in the order they read each other.
 import type { Database } from "bun:sqlite";
 
-import { check, FormulaError, type HostFunction, refs, run } from "../shinko/formula.ts";
-import { No } from "../store.ts";
+import { No } from "../store/store.ts";
 import { keyOf, lookup, type Near, resolve, type Row, rowOf, type Spot, upTo } from "./cells.ts";
+import { check, FormulaError, type HostFunction, refs, run } from "./shinko/formula.ts";
 
 /** The most formulas one write works out. */
 const MOST = 10_000;

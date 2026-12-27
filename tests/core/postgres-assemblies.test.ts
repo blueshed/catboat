@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 
 import { SQL } from "bun";
 
-import type { SignIn } from "../../src/sign-in.ts";
+import type { SignIn } from "../../src/sign-in/sign-in.ts";
 import { loadPg, pgTest, POSTGRES_URL } from "../pg.ts";
 import { until } from "../until.ts";
 
@@ -929,7 +929,7 @@ pgTest(
     expect((await started.s.readAsync(1, "assemblies")).find((t) => t.key === bobAsmId)).toBeUndefined();
 
     // Add a migration that deletes a row & adds a row, plus guest link testing (`an assembly is tried by a member`).
-    const { sealer } = await import("../../src/seal.ts");
+    const { sealer } = await import("../../src/store/seal.ts");
     const sealedGuest = sealer(SECRET).seal("guest-tok")!;
     const guestAsm = await mcpCall(door, "add_thing", {
       doc: "assemblies",
@@ -1209,7 +1209,7 @@ pgTest(
   "Blank-on-Postgres isolation & multi-replica: fail-closed trialSql, verifyTrialSql guard, catboat_json_patch in views, multi-replica catboat_pass, and AUTH signIn",
   async () => {
     const { blankPostgres } = await loadPg();
-    const { folder } = await import("../../src/files.ts");
+    const { folder } = await import("../../src/files/files.ts");
     const { mkdtempSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");

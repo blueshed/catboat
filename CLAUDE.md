@@ -10,13 +10,13 @@ skill (`.claude/skills/catboat/`) and take its steps in order.
 
 An agent that comes in through an app's door (its MCP endpoint) is another reader, and has only what the door serves:
 
-- every app's door: `src/door.md`, in `read_instructions`, and `src/compute.md` by name where the app keeps compute;
-- blank's too: `src/assemblies.md`, in `read_instructions`, and by name the `modelling-catboat` skill, the `catboat` skill's
-  query, writes, elements, page and patterns references (postgres too, on PostgreSQL) and `src/needs.md`.
+- every app's door: `src/door/door.md`, in `read_instructions`, and `src/compute/compute.md` by name where the app keeps compute;
+- blank's too: `src/building/assemblies.md`, in `read_instructions`, and by name the `modelling-catboat` skill, the `catboat` skill's
+  query, writes, elements, page and patterns references (postgres too, on PostgreSQL) and `src/compute/needs/needs.md`.
 
 So those are written for a reader who has nothing else, in JavaScript. What only the repository holds goes in their one
 paragraph that begins "In catboat's repository, ", which the door leaves out. The two readers' documents aren't merged. The
-tests run the app in `src/assemblies.md` (and `src/assemblies.pg.md`) as it is written.
+tests run the app in `src/building/assemblies.md` (and `src/building/postgres/assemblies.pg.md`) as it is written.
 
 ## How work is done here
 
@@ -76,7 +76,7 @@ tests run the app in `src/assemblies.md` (and `src/assemblies.pg.md`) as it is w
   ([nibrun.com/apps/catboat-cafe](https://nibrun.com/apps/catboat-cafe)) pins a source commit of `examples/cafe/`
   (imported when an app is created). Treat changes to `examples/cafe/` as changes to a public app: verify restart and
   SQLite upgrade compatibility (`.claude/skills/releasing-catboat/SKILL.md`, step 4) before recommending a new pin.
-- **A store is brought forward by migrations** (`src/migrations.ts`), each run once, by its name, on stores that exist.
+- **A store is brought forward by migrations** (`src/store/migrations.ts`), each run once, by its name, on stores that exist.
   macOS SQLite has `legacy_alter_table` on, so a rename there checks no view; Linux, where it runs live, checks every one.
   catboat turns it off, so both are as strict. A change to a store's shape is started on a copy of an old store before it
   goes live.
@@ -109,7 +109,7 @@ tests run the app in `src/assemblies.md` (and `src/assemblies.pg.md`) as it is w
 
 The tests are sorted by what they test: `tests/core`, `tests/lists`, `tests/cafe`,
 `tests/northwind`, `tests/japan`, `tests/calendar` and `tests/blank`, and each holds its own alone (core every line of `src/`, an example's all of that
-example). `tests/shinko` holds shinko's formula language (`src/shinko/`) with shinko's own tests, which
+example). `tests/shinko` holds shinko's formula language (`src/compute/shinko/`) with shinko's own tests, which
 `bun run shinko <checkout>` brings with it. The page's side runs in happy-dom.
 
 ```bash
@@ -158,15 +158,15 @@ those names, wherever it is.
 
 The runtime loop's steps on the server (`docs/spec.md`) are in `src/runtime/`, and `catboat()` puts them together:
 
-| Step                                | File                                                                                                                                                 |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Who comes in                        | `who.ts`                                                                                                                                             |
-| 1, the subscribe                    | `subscribe.ts`                                                                                                                                       |
-| 2 and 3, the query and its JSON     | `query.ts`, and how rows become things in `src/delta.ts` (`tops`)                                                                                    |
-| 6 and 8, the write and the triggers | `write.ts`, and each database's own in its store (`src/sqlite.ts` and `src/postgres-store.ts`, whose steps are in `src/sqlite/` and `src/postgres/`) |
-| 7, the websocket                    | `socket.ts`, and the pages that are here in `pages.ts`                                                                                               |
-| 9, the delta                        | `delta.ts`, and how two readings of a doc are compared in `src/open-doc.ts` and `src/delta.ts`                                                       |
-| 10, the publish                     | `publish.ts`, and when a write is told in `tell.ts`                                                                                                  |
+| Step                                | File                                                                                                                                                                   |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Who comes in                        | `who.ts`                                                                                                                                                               |
+| 1, the subscribe                    | `subscribe.ts`                                                                                                                                                         |
+| 2 and 3, the query and its JSON     | `query.ts`, and how rows become things in `src/runtime/changes.ts` (`tops`)                                                                                            |
+| 6 and 8, the write and the triggers | `write.ts`, and each database's own in its store (`src/store/sqlite.ts` and `src/store/postgres.ts`, whose steps are in `src/store/sqlite/` and `src/store/postgres/`) |
+| 7, the websocket                    | `socket.ts`, and the pages that are here in `pages.ts`                                                                                                                 |
+| 9, the delta                        | `delta.ts`, and how two readings of a doc are compared in `src/runtime/open-doc.ts` and `src/runtime/changes.ts`                                                       |
+| 10, the publish                     | `publish.ts`, and when a write is told in `tell.ts`                                                                                                                    |
 
-Phases 4, 5, 11 and 12 are the page's: `src/attrs.ts` (shared with the server), `src/catboat-doc.ts` and `src/thing.ts`. A
+Phases 4, 5, 11 and 12 are the page's: `src/runtime/attrs.ts` (shared with the server), `src/page/catboat-doc.ts` and `src/page/thing.ts`. A
 step is tried alone with a store that isn't one (`tests/core/runtime/fake.ts`), answering at once and later.

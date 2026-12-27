@@ -2,14 +2,14 @@
 // doc that two pages have is told of together.
 import { expect, test } from "bun:test";
 
-import { docKey } from "../../../src/open-doc.ts";
 import { openDocs } from "../../../src/runtime/delta.ts";
+import { docKey } from "../../../src/runtime/open-doc.ts";
 import { publishing } from "../../../src/runtime/publish.ts";
 import { queryOn } from "../../../src/runtime/query.ts";
 import { type Opened, subscribing } from "../../../src/runtime/subscribe.ts";
 import { telling } from "../../../src/runtime/tell.ts";
-import { of } from "../../../src/step.ts";
-import { NOTHING } from "../../../src/touched.ts";
+import { of } from "../../../src/store/step.ts";
+import { NOTHING } from "../../../src/store/touched.ts";
 import { ANSWERS, fake, page } from "./fake.ts";
 
 /** A list of one item, whose words are `says.text`; each time it is asked is counted. */

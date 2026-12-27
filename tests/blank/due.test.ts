@@ -1,5 +1,5 @@
 // An app grown by an assembly read whole: a day for each job (`examples/assemblies/due/`), written into the Jobs app that
-// `src/assemblies.md` shows every agent at Blank's door. It is tried in private, approved, used from the page and through
+// `src/building/assemblies.md` shows every agent at Blank's door. It is tried in private, approved, used from the page and through
 // the door, undone, and there after a restart.
 import { beforeAll, expect, spyOn, test } from "bun:test";
 
@@ -28,7 +28,7 @@ const JOB = { doc: "jobs", kind: "a-job", key: 1 };
 beforeAll(async () => {
   await opened(`${at}/`);
   await until(() => sockets.at(-1)?.readyState === WebSocket.OPEN, "socket");
-  const jobs = shown(await Bun.file(`${import.meta.dir}/../../src/assemblies.md`).text());
+  const jobs = shown(await Bun.file(`${import.meta.dir}/../../src/building/assemblies.md`).text());
   await tried(await propose(door, { says: "Jobs for the house.", code: jobs }));
   await approve();
   await until(() => $("home-page form"), "Jobs");

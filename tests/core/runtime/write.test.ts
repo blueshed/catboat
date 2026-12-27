@@ -6,8 +6,8 @@ import { FencedError } from "catboat/snapshot";
 
 import { whoComesIn } from "../../../src/runtime/who.ts";
 import { writingTo } from "../../../src/runtime/write.ts";
-import { type Outcome, RevokedError } from "../../../src/store.ts";
-import { NOTHING } from "../../../src/touched.ts";
+import { type Outcome, RevokedError } from "../../../src/store/store.ts";
+import { NOTHING } from "../../../src/store/touched.ts";
 import { ANSWERS, fake, page, provider } from "./fake.ts";
 
 const error = spyOn(console, "error").mockImplementation(() => {});

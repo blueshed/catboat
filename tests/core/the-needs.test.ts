@@ -1,4 +1,4 @@
-// What the app's assemblies need of each member's compute (`src/needs.sql`, `catboat/the-needs`), against the real
+// What the app's assemblies need of each member's compute (`src/compute/needs/needs.sql`, `catboat/the-needs`), against the real
 // server: each member's `needs` doc, said once however many assemblies say it, met as the member sets each up, as the
 // assembly says it or from a member who shares theirs; one they have otherwise offered again as the app says it; and
 // the panel that lists them, sets each up by a button or the rest at once, moves on to the next, and asks for a

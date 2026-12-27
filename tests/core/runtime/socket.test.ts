@@ -5,8 +5,8 @@ import type { Socket } from "catboat";
 import { FencedError } from "catboat/snapshot";
 
 import { OPEN, socketsOn } from "../../../src/runtime/socket.ts";
-import { of } from "../../../src/step.ts";
-import { RevokedError } from "../../../src/store.ts";
+import { of } from "../../../src/store/step.ts";
+import { RevokedError } from "../../../src/store/store.ts";
 import { ANSWERS, fake, page } from "./fake.ts";
 
 const error = spyOn(console, "error").mockImplementation(() => {});

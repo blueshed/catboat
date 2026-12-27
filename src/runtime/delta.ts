@@ -1,12 +1,12 @@
 // The delta (docs/spec.md, runtime 9): the docs that are open, which of them a write may have changed, and what is new in
-// each, asked of the store again. How two readings of a doc are compared is in `src/open-doc.ts`.
+// each, asked of the store again. How two readings of a doc are compared is in `src/runtime/open-doc.ts`.
 import type { Told } from "../catboat.ts";
-import type { Said } from "../delta.ts";
-import { docKey, type OpenDoc, partsNews, readWhole, type Seen, tellOf, wholeNews } from "../open-doc.ts";
-import { of, type Step } from "../step.ts";
-import type { StoreHooks } from "../store.ts";
-import { couldChange, type Invalidation } from "../touched.ts";
+import { of, type Step } from "../store/step.ts";
+import type { StoreHooks } from "../store/store.ts";
+import { couldChange, type Invalidation } from "../store/touched.ts";
+import type { Said } from "./changes.ts";
 import type { OnStore } from "./on-store.ts";
+import { docKey, type OpenDoc, partsNews, readWhole, type Seen, tellOf, wholeNews } from "./open-doc.ts";
 import type { queryOn } from "./query.ts";
 
 type Apart = Parameters<Parameters<StoreHooks["snapshot"]>[0]>[0];

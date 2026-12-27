@@ -1,11 +1,11 @@
 // What a member's source writes: the cell it feeds, and, where it can't run, why, on its own cell and on that one.
 import type { Database } from "bun:sqlite";
 
-import { MAX_VALUE } from "../credentials.ts";
-import type { Json } from "../shinko/formula.ts";
-import type { By } from "../sources/kept.ts";
 import { fedBy, parsed, rowOf } from "./cells.ts";
+import { MAX_VALUE } from "./credentials.ts";
 import { settle } from "./settle.ts";
+import type { Json } from "./shinko/formula.ts";
+import type { By } from "./sources/kept.ts";
 
 /** Set the cell a source of `member`'s feeds, and work out all that reads it, while the source's entry says what it said
  * as it began: one changed or taken away since sets nothing. The cell takes the type said, but where that is the type it

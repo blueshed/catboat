@@ -6,8 +6,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import type { Catboat, Who } from "../../src/catboat.ts";
-import { files, folder } from "../../src/files.ts";
-import type { Preview } from "../../src/mcp.ts";
+import type { Preview } from "../../src/door/mcp.ts";
+import { files, folder } from "../../src/files/files.ts";
 import { loadPg, onPostgres, pgTest } from "../pg.ts";
 import { until } from "../until.ts";
 import { makeAssemblyStore } from "./assemblies-harness.ts";

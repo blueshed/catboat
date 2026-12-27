@@ -3,8 +3,8 @@ import { randomBytes } from "node:crypto";
 
 import { SQL } from "bun";
 
-import type { SignIn } from "../../src/sign-in.ts";
-import { hooksOf, No, Unchanged } from "../../src/store.ts";
+import type { SignIn } from "../../src/sign-in/sign-in.ts";
+import { hooksOf, No, Unchanged } from "../../src/store/store.ts";
 import { until } from "../until.ts";
 import { write } from "../write.ts";
 
@@ -533,7 +533,7 @@ test.if(!!PG_URL)(
       );
       const storeB = await pg.openPostgresDocStore(sqlB, { schema, secret: "auth-secret", instance: "auth-b" });
       const { catboat } = await import("../../src/catboat.ts");
-      const { sessions } = await import("../../src/sign-in.ts");
+      const { sessions } = await import("../../src/sign-in/sign-in.ts");
 
       // Starting in link mode without a provider on an account-mode store must refuse!
       expect(() => catboat(storeB, "auth-secret")).toThrow("refusing to start in link mode");
@@ -592,8 +592,8 @@ test.if(!!PG_URL)(
 test.if(!!PG_URL)(
   "PostgresDocStore: isolated trial_<id> schemas, Preview, and transactional DDL approval across replicas",
   async () => {
-    const { rebuildPgDocsView } = await import("../../src/postgres-members.ts");
-    const { ownPg } = await import("../../src/postgres-sql.ts");
+    const { rebuildPgDocsView } = await import("../../src/members/postgres.ts");
+    const { ownPg } = await import("../../src/store/postgres/sql.ts");
     const pg = await loadPg();
     await withSchema(async (sqlA, schema) => {
       const sqlB = new SQL(PG_URL, { connection: { idle_session_timeout: 0 }, max: 6 });
@@ -800,12 +800,12 @@ test.if(!!PG_URL)(
 test.if(!!PG_URL)(
   "PostgresDocStore: hooks (around/recorded), int/jsonb/text typed views, UNNEST batching, guest links, SERIAL+trialRole, and guards",
   async () => {
-    const { rebuildPgDocsView } = await import("../../src/postgres-members.ts");
-    const { ownPg } = await import("../../src/postgres-sql.ts");
-    const { analyzePgPlan } = await import("../../src/postgres/plan.ts");
-    const { pgRefusal } = await import("../../src/postgres/write.ts");
+    const { rebuildPgDocsView } = await import("../../src/members/postgres.ts");
+    const { ownPg } = await import("../../src/store/postgres/sql.ts");
+    const { analyzePgPlan } = await import("../../src/store/postgres/plan.ts");
+    const { pgRefusal } = await import("../../src/store/postgres/write.ts");
     const { cloneTrialSchema, dropTrialSchema, makeTrialSchemaName, sweepTrialSchemas } =
-      await import("../../src/postgres-trial.ts");
+      await import("../../src/building/postgres/copy.ts");
     const pg = await loadPg();
     const { catboat } = await import("../../src/catboat.ts");
 
@@ -1197,7 +1197,7 @@ test.if(!!PG_URL)(
             { ddl: true },
           );
           // Re-seal root link with `seal-test-key` briefly to test multi-match + nested unsealing, then test token batch exhaustion.
-          const { sealer } = await import("../../src/seal.ts");
+          const { sealer } = await import("../../src/store/seal.ts");
           const s1 = sealer("seal-test-key").seal("tok-alpha")!;
           await sealedStore.mutate(async (tx) => {
             await tx`update catboat_link set token = ${s1} where member = 1 and label is null`;

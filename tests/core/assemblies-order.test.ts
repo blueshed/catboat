@@ -847,7 +847,7 @@ test("upgrading a 0.4.5 store invalidates waiting SQL drafts, orders live SQL by
     expect(res.tested).toContain("an assembly makes nothing temporary");
   }
   // In-process check of own() temp guard: refuses temp.* target and allows `temp.a` after `as`
-  const { own } = await import("../../src/assembly-sql.ts");
+  const { own } = await import("../../src/building/sql.ts");
   expect(() => own("create view temp.link as select 1;")).toThrow("an assembly makes nothing temporary");
   expect(own("create view v as select temp.a from temp;")).toContain("create view v");
   // 632: Exact served query.md doc_members replacement snippet passes trial and approves in Blank
