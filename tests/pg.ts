@@ -40,7 +40,8 @@ export function onPostgres() {
       const url = new URL(POSTGRES_URL!);
       url.username = role;
       url.password = "trial";
-      const trialSql = new SQL(url.toString());
+      // held until the file is done, and a file makes ten of these: a pool of Bun's usual ten each is all a server allows
+      const trialSql = new SQL(url.toString(), { max: 2 });
       after.push(async () => {
         await trialSql.close();
         // a trial that was still going as its test ended may make its copy, or drop it, between these two

@@ -63,7 +63,7 @@ const files = (glob: string) => [...new Glob(glob).scanSync({ cwd: ROOT, dot: tr
 /** Every file of `src/` and of its tests. */
 export const layered = () => [...files("src/**/*"), ...files("tests/core/**/*")];
 
-/** Run one layer's tests where nothing above it is: whether they pass. */
+/** Run one layer's tests where nothing above it is: whether they pass, and what they said. */
 async function alone(layer: string) {
   const names = Object.keys(LAYERS);
   const below = new Set(names.slice(0, names.indexOf(layer) + 1));
@@ -76,9 +76,10 @@ async function alone(layer: string) {
     const tests = its.filter((path) => path.endsWith(".test.ts") && layerOf(path) === layer);
     const run = Bun.spawn(["bun", "test", "--isolate", "--timeout", "30000", ...tests.map((path) => `./${path}`)], {
       cwd: dir,
-      stdio: ["ignore", "inherit", "inherit"],
+      stdio: ["ignore", "pipe", "pipe"],
     });
-    return (await run.exited) === 0;
+    const said = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text()]);
+    return { passed: (await run.exited) === 0, said: said.join("") };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -87,8 +88,15 @@ async function alone(layer: string) {
 if (import.meta.main) {
   const asked = process.argv.slice(2);
   // nothing is above the last, so the whole suite is its run
-  for (const layer of asked.length ? asked : Object.keys(LAYERS).slice(0, -1)) {
-    console.log(`\n${layer}, on its own`);
-    if (!(await alone(layer))) process.exit(1);
+  const layers = asked.length ? asked : Object.keys(LAYERS).slice(0, -1);
+  // side by side, as each has a folder of its own; what they said is told in their order
+  const runs = layers.map((layer) => [layer, alone(layer)] as const);
+  for (const [layer, run] of runs) {
+    const { passed, said } = await run;
+    if (passed) console.log(`${layer}, on its own: ${/Ran .*/.exec(said)?.[0]}`);
+    else {
+      console.log(`\n${layer}, on its own:\n${said}`);
+      process.exitCode = 1;
+    }
   }
 }

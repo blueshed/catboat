@@ -6,6 +6,12 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- `bun run verify` said 100% where PostgreSQL's tests were skipped, as Bun's coverage leaves out a file that no test loaded: 37
+  files of `src/` were in no report, and a new file with no test would have passed. A run of all the tests (`tests/run.ts`) now
+  says PostgreSQL wasn't tried, and fails where any other file wasn't loaded.
+- The tests run side by side, as do the layers, each worker with a PostgreSQL database of its own, and as many workers as the
+  server has connections for. `bun run test --changed` runs those a change reaches. A role a test tries a draft as has a pool
+  of two connections, not ten: `postgres-trial.test.ts` alone held 101, more than PostgreSQL allows unless it is told.
 - `src/` was 121 files side by side, a feature's told apart only by its name. It is five modules now, each in folders of a few
   files: `store/`, a database and what is asked of one; `runtime/`, the runtime loop of `docs/spec.md`; `features/`, what an
   app adds to it (people, files, the door, history and compute); `building/`, the building loop; and `app/`, all of it put

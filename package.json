@@ -17,7 +17,7 @@
     "blank:lists": "bun examples/assemblies/write.ts lists",
     "blank:out": "bun examples/assemblies/write.ts out",
     "blank:to-postgres": "bun examples/blank/to-postgres.ts",
-    "test": "bun test --isolate --timeout 30000",
+    "test": "bun tests/run.ts",
     "test:browser": "bun tests/browser/smoke.ts",
     "layers": "bun tests/core/layers.ts",
     "shinko": "bun tests/shinko/bring.ts",

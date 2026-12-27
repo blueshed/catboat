@@ -116,6 +116,23 @@ example). `tests/shinko` holds shinko's formula language (`src/features/compute/
 bun run verify
 ```
 
+While a change is being made, `bun run test --changed` runs the tests that its files reach, `bun run test tests/lists` those of a
+folder, and `bun run layers core` a layer's. `bun run test` is all of them, side by side (`tests/run.ts`).
+
+PostgreSQL's tests are skipped where `POSTGRES_URL` says none, and Bun's coverage leaves out a file no test loaded, so 100% there is
+of the rest: the run says so, and fails where a file left out isn't PostgreSQL's. GitHub runs them for each pull request. To run
+them here, in Docker, with connections enough for ten workers:
+
+```bash
+docker run -d --rm --name catboat-pg -p 5433:5432 -e POSTGRES_USER=catboat -e POSTGRES_PASSWORD=catboat postgres:17 -c max_connections=400
+```
+
+```bash
+POSTGRES_URL=postgres://catboat:catboat@127.0.0.1:5433/catboat bun run verify
+```
+
+`docker stop catboat-pg` takes it away.
+
 `bun run bench` measures writes in Lists and live pages. `bun tests/bench/run.ts` measures
 [application patterns](tests/bench/results.md) and live pages. For [presence and notifications](tests/bench/presence.md)
 alone, run `bun run bench presence`, optionally with `--people 16,64,256`.
