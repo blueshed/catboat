@@ -213,7 +213,7 @@ test("catboat_* namespace, app table/trigger freedom, link (token, who, agent) a
 
   // guest link (agent = 0) opens a page, never the door
   const s = catboat(db, "a key");
-  expect([s.who("guest-tok"), s.who("guest-tok", true)]).toEqual(["guest/1", null]);
+  expect([await s.whoHas("guest-tok"), await s.whoHas("guest-tok", true)]).toEqual(["guest/1", null]);
   db.close();
 
   // an app may say `link` itself: without what opens a page nobody would get in, so it stops

@@ -4,8 +4,7 @@ import type { BunRequest } from "bun";
 
 import type { Auth, AuthOn, Socket, Visitor } from "../../../runtime/who/auth.ts";
 import { LEASE_LOST } from "../../../runtime/who/closing.ts";
-import { of, type Step } from "../../../store/step.ts";
-import { ANYONE, type Who } from "../../../store/store.ts";
+import { ANYONE, type Soon, type Who } from "../../../store/store.ts";
 import { FencedError } from "../../../store/write.ts";
 import { guestLink, linksIn, wayOut } from "../links/links.ts";
 
@@ -37,42 +36,51 @@ export const byProvider =
   (on): Auth => {
     // a cookie no browser would keep signs nobody in: Bun says so of its name now
     new Bun.Cookie(provider.cookie, "");
-    const { sqlite, run, unavailable } = on;
+    const { sqlite, unavailable } = on;
     const store = on.store.links;
     const links = linksIn(on, guests);
     const signsIn = !!provider.routes?.["/sign-in"];
     const SHUT = [4401, signsIn ? "Sign in to come in." : "Your session ended."] as const;
 
-    function* whose(session: string, tx?: unknown): Step<Who | null> {
+    const known = (me: Who | null) => (me === ANYONE ? null : me);
+    const failed = (e: unknown) => {
+      if (e instanceof FencedError) throw e;
+      console.error(PROVIDER_FAILED);
+      return null;
+    };
+    /** Whose a session is: at once, but where the provider answers later. */
+    function whose(session: string, tx?: unknown): Soon<Who | null> {
       if (!session) return null;
+      if (!sqlite && provider.whoAsync)
+        return Promise.try(() => provider.whoAsync!(session, tx))
+          .then(known)
+          .catch(failed);
       try {
-        const me = yield* of(!sqlite && provider.whoAsync ? provider.whoAsync(session, tx) : provider.who(session));
-        return me === ANYONE ? null : me;
+        return known(provider.who(session));
       } catch (e) {
-        if (e instanceof FencedError) throw e;
-        console.error(PROVIDER_FAILED);
-        return null;
+        return failed(e);
       }
     }
     const whoseKept = (kept: string, tx?: unknown) => whose(store.unseal(kept) ?? "", tx);
 
-    function* visitor(req: BunRequest, guest: boolean): Step<Visitor> {
+    async function visitor(req: BunRequest, guest: boolean): Promise<Visitor> {
       const link = guestLink(req, guest && guests);
       if (link) {
         const kept = store.seal(link)!;
-        const me = yield* of(store.guestWhose(kept));
+        const me = await store.guestWhose(kept);
         if (me != null) return { me, token: link, kept, isGuest: true };
       }
       const token = req.cookies.get(provider.cookie) ?? "";
       const kept = store.seal(token)!;
-      return { me: yield* whoseKept(kept), token, kept, isGuest: false };
+      return { me: await whoseKept(kept), token, kept, isGuest: false };
     }
 
     /** A session keeps only the page of who it was opened for. */
-    function* current({ data: { link, who, guest } }: Socket, tx?: unknown): Step<Who | null> {
-      const isGuest = guest && guests;
-      const me = isGuest ? yield* of(store.guestWhose(link, tx)) : guest ? null : yield* whoseKept(link, tx);
-      return String(me) === String(who) ? me : null;
+    function current({ data: { link, who, guest } }: Socket, tx?: unknown): Soon<Who | null> {
+      if (guest && !guests) return null;
+      const still = (me: Who | null) => (String(me) === String(who) ? me : null);
+      const found = guest ? store.guestWhose(link, tx) : whoseKept(link, tx);
+      return found instanceof Promise ? found.then(still) : still(found);
     }
 
     /** Note that a page's session was used. What it was used for doesn't wait for it. */
@@ -100,7 +108,7 @@ export const byProvider =
       current,
       whoHas: (link, agent, tx) => (agent ? links.whoHas(link, true, tx) : whose(link ?? "", tx)),
       mayChange: store.authTouched,
-      renewed: () => of(null),
+      renewed: () => null,
       loaded: (session) => provider.touch?.(session),
       wrote,
       shut: SHUT,
@@ -113,7 +121,7 @@ export const byProvider =
         ...provider.routes,
         "/out": wayOut(provider.cookie, async (session) => {
           const kept = store.seal(session)!;
-          if (!cameBy.some(kept) && (await run(whose(session))) == null) return;
+          if (!cameBy.some(kept) && (await whose(session)) == null) return;
           await end(session);
           cameBy.shut(kept);
         }),

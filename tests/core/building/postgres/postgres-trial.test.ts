@@ -39,7 +39,7 @@ async function approve(b: Blank, id: number) {
     await tx`insert into catboat_assembly_seen (assembly, member, draft, version) values (${id}, 1, ${draft}, ${version})
              on conflict (assembly, member) do update set draft = excluded.draft, version = excluded.version`;
   });
-  return b.s.writeAsync(1, {
+  return b.s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
     key: id,
@@ -77,7 +77,7 @@ pgTest("a draft's SQL is tried by a role that can do nothing else in the databas
   await sql.unsafe(`revoke all on function "${theirs}".tell() from public`);
   const b = await blankPostgres(sql, { port: 0, schema, root: ROOT, trialSql });
   try {
-    await b.s.writeAsync(1, draft({ "a.sql": "create view a_one as select 1 as n" }));
+    await b.s.write(1, draft({ "a.sql": "create view a_one as select 1 as n" }));
     expect((await tested(schema, 1)).fails).toBe(0);
     const may = [
       ["alter role R createrole", "alter role R nocreaterole"],
@@ -94,14 +94,14 @@ pgTest("a draft's SQL is tried by a role that can do nothing else in the databas
     let n = 1;
     for (const [give, take] of may) {
       await sql.unsafe(give!);
-      await b.s.writeAsync(1, draft({ "a.sql": `create view a_one as select ${++n} as n` }, 1));
+      await b.s.write(1, draft({ "a.sql": `create view a_one as select ${++n} as n` }, 1));
       expect([give, (await tested(schema, 1, n)).tested]).toEqual([
         give,
         expect.stringContaining("POSTGRES_TRIAL_URL"),
       ]);
       await sql.unsafe(take!);
     }
-    await b.s.writeAsync(1, draft({ "a.sql": "create view a_one as select 0 as n" }, 1));
+    await b.s.write(1, draft({ "a.sql": "create view a_one as select 0 as n" }, 1));
     expect((await tested(schema, 1, n + 1)).fails).toBe(0);
   } finally {
     await b.stop();
@@ -122,13 +122,13 @@ pgTest(
         "a.sql": `create or replace function a_reads() returns void language plpgsql as $$ begin
         perform 1 from generate_series(1, 2) n, ${from}.secret; end $$;`,
       });
-      await b.s.writeAsync(1, draft(reads(theirs)));
+      await b.s.write(1, draft(reads(theirs)));
       const said = await tested(schema, 1);
       expect([said.fails, said.tested]).toEqual([
         1,
         expect.stringContaining("a.sql: an assembly doesn't name another schema"),
       ]);
-      await b.s.writeAsync(1, draft(reads(later), 1));
+      await b.s.write(1, draft(reads(later), 1));
       expect(await tested(schema, 1, 2)).toMatchObject({ fails: 0 });
       await sql.unsafe(`create schema "${later}"`);
       await expect(approve(b, 1)).rejects.toThrow(`\`${later}\` is one in this database`);
@@ -162,7 +162,7 @@ pgTest("what Postgres says of a failure is told without a value only a row holds
   try {
     await sql.unsafe(`create table "${schema}".entry (words text)`);
     // it runs while each is a number, and `cre` is no word of its SQL's, though `create` is
-    await b.s.writeAsync(
+    await b.s.write(
       1,
       draft({
         "a.migration.sql":
@@ -174,7 +174,7 @@ pgTest("what Postgres says of a failure is told without a value only a row holds
     p.send({ try: 1, open: "members" });
     expect(await p.refused()).toBe('a.migration.sql: invalid input syntax for type integer: "…"');
     await expect(approve(b, 1)).rejects.toThrow('a.migration.sql: invalid input syntax for type integer: "…"');
-    await b.s.writeAsync(
+    await b.s.write(
       1,
       draft(
         {
@@ -199,7 +199,7 @@ pgTest("an assembly named by no number is none", async () => {
     p.send({ try: "mine", open: "members" });
     expect(await p.refused()).toBe("that assembly isn't there to try: it is approved, or taken away");
     await expect(
-      b.s.writeAsync(1, {
+      b.s.write(1, {
         doc: "assemblies",
         kind: "an-assembly",
         key: "mine",
@@ -224,7 +224,7 @@ pgTest("a Preview whose page has gone is taken away, and one page's are made in 
   });
   const b = await blankPostgres(slow, { port: 0, schema, root: ROOT });
   try {
-    await b.s.writeAsync(1, draft({ "a-one.js": JS }));
+    await b.s.write(1, draft({ "a-one.js": JS }));
     expect((await tested(schema, 1)).fails).toBe(0);
     const before = new Set(await previews());
     const made = async () => (await previews()).filter((name) => !before.has(name));
@@ -270,7 +270,7 @@ pgTest("a Preview is any server's: its code, a file, and an agent that joins it"
   const p = await owner(a);
   const [migration, ...views] = NOTES.split(";\n");
   try {
-    await a.s.writeAsync(
+    await a.s.write(
       1,
       draft({
         "a-one.js": JS,
@@ -337,11 +337,11 @@ pgTest("a Preview goes on as its page does, once the page's link is replaced", a
   const schema = fresh();
   const b = await blankPostgres(sql, { port: 0, schema, root: ROOT });
   try {
-    await b.s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
+    await b.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
     const [bob] = await rows<{ member: number; token: string }>(
       `select member, token from "${schema}".catboat_link order by id desc limit 1`,
     );
-    await b.s.writeAsync(1, draft({ "a-one.js": JS }));
+    await b.s.write(1, draft({ "a-one.js": JS }));
     expect(await tested(schema, 1)).toMatchObject({ fails: 0 });
     const p = await owner(b, bob!.token);
     p.send({ try: 1, open: "code" });
@@ -396,7 +396,7 @@ pgTest("what a draft reads in Preview, and does as it is approved, is given a ti
   const LONG = "(select count(*) from entry e, generate_series(1, e.n))";
   try {
     await sql.unsafe(`create table "${schema}".entry (n bigint); insert into "${schema}".entry values (1)`);
-    await b.s.writeAsync(
+    await b.s.write(
       1,
       draft({
         "a.sql": `create view doc_long (who, doc, kind, key, fields) as
@@ -404,7 +404,7 @@ pgTest("what a draft reads in Preview, and does as it is approved, is given a ti
       }),
     );
     expect((await tested(schema, 1)).tested).toStartWith("It runs");
-    await b.s.writeAsync(1, draft({ "b.migration.sql": `create table counted as select ${LONG} as n` }));
+    await b.s.write(1, draft({ "b.migration.sql": `create table counted as select ${LONG} as n` }));
     expect((await tested(schema, 2)).tested).toStartWith("It runs");
     await sql.unsafe(`update "${schema}".entry set n = 100000000000`);
     p.send({ try: 1, open: "long" });
@@ -421,7 +421,7 @@ pgTest("a draft's scripts are read in a process of their own, given a time to en
   const schema = fresh();
   const b = await blankPostgres(sql, { port: 0, schema, root: ROOT, timeout: 1 });
   try {
-    await b.s.writeAsync(1, draft({ "a-one.js": JS }));
+    await b.s.write(1, draft({ "a-one.js": JS }));
     expect((await tested(schema, 1)).tested).toBe("It fails on a copy of the store: it didn't end in 0.001 seconds");
   } finally {
     await b.stop();
@@ -432,7 +432,7 @@ pgTest("a draft another server left is tried by Postgres's clock, not this serve
   const { blankPostgres } = await loadPg();
   const schema = fresh();
   const first = await blankPostgres(sql, { port: 0, schema, root: ROOT });
-  await first.s.writeAsync(1, draft({ "a-one.js": JS }));
+  await first.s.write(1, draft({ "a-one.js": JS }));
   await tested(schema, 1);
   await first.stop();
   await sql.unsafe(`update "${schema}".catboat_assembly set tested = null, fails = null,
@@ -458,7 +458,7 @@ pgTest(
     const b = await blankPostgres(sql, { port: 0, schema: fresh(), root: ROOT, trialSql, trail: true });
     try {
       // replacing `auditors` or `link` with wrong columns fails cleanly on Postgres (dependent views require their columns)
-      await b.s.writeAsync(1, draft({ "a.sql": `create or replace view auditors (who) as select who from asks;` }));
+      await b.s.write(1, draft({ "a.sql": `create or replace view auditors (who) as select who from asks;` }));
       const [{ id }] = (await rows<{ id: number }>(
         `select max(id)::int as id from "${b.store.schema}".catboat_assembly`,
       )) as [{ id: number }];
@@ -466,7 +466,7 @@ pgTest(
         fails: 1,
         tested: expect.stringContaining("cannot change name of view column"),
       });
-      await b.s.writeAsync(
+      await b.s.write(
         1,
         draft({ "b.sql": `create or replace view link (token, who) as select token, who from member_links;` }),
       );
@@ -492,21 +492,21 @@ pgTest("the whole app an agent is shown is one, in PostgreSQL's SQL", async () =
     // it is said first which SQL is written here, and SQLite's isn't shown beside it
     expect(instructions).toStartWith("## This app is on PostgreSQL");
     for (const lite of ["json_object(", "raise(abort"]) expect(instructions).not.toContain(lite);
-    await b.s.writeAsync(1, draft(shown(instructions)));
+    await b.s.write(1, draft(shown(instructions)));
     expect(await tested(b.store.schema, 1)).toMatchObject({ fails: 0 });
     await approve(b, 1);
-    await b.s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
-    const sam = (await b.s.readAsync(1, "members")).find((t) => t.fields?.name === "Sam")!.key as number;
+    await b.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+    const sam = (await b.s.read(1, "members")).find((t) => t.fields?.name === "Sam")!.key as number;
     const job = { doc: "jobs", kind: "a-job" };
-    await b.s.writeAsync(1, { ...job, fields: { words: " Sweep the stairs " } });
-    await b.s.writeAsync(sam, { ...job, key: 1, fields: { done: 1 } });
-    expect(await b.s.readAsync(1, "jobs")).toMatchObject([
+    await b.s.write(1, { ...job, fields: { words: " Sweep the stairs " } });
+    await b.s.write(sam, { ...job, key: 1, fields: { done: 1 } });
+    expect(await b.s.read(1, "jobs")).toMatchObject([
       { kind: "a-job", key: 1, fields: { words: "Sweep the stairs", done: 1, by: "Root", mine: 1 } },
     ]);
-    await expect(b.s.writeAsync(sam, { ...job, key: 1 })).rejects.toThrow("only who added a job takes it away");
-    await expect(b.s.writeAsync(sam, { ...job, fields: {} })).rejects.toThrow("a job needs words");
-    await b.s.writeAsync(1, { ...job, key: 1 });
-    expect(await b.s.readAsync(1, "jobs")).toEqual([]);
+    await expect(b.s.write(sam, { ...job, key: 1 })).rejects.toThrow("only who added a job takes it away");
+    await expect(b.s.write(sam, { ...job, fields: {} })).rejects.toThrow("a job needs words");
+    await b.s.write(1, { ...job, key: 1 });
+    expect(await b.s.read(1, "jobs")).toEqual([]);
   } finally {
     await b.stop();
   }
@@ -522,7 +522,7 @@ pgTest(
     select a.who, '${name}/' || a.member, 'a-note', to_jsonb(n.id), jsonb_build_object('words', n.words)
     from asks a join ${name} n on n.member = a.member;`;
     try {
-      await b.s.writeAsync(
+      await b.s.write(
         1,
         draft({
           "notes.migration.sql": `create table slow (id serial primary key, member integer, words text);

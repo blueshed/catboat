@@ -237,21 +237,21 @@ test.if(!!PG_URL)(
       expect(rawLink!.token).not.toContain("root-link");
 
       // Owner reads decrypted path in `doc_members`.
-      const members = await started.s.readAsync(1, "members");
+      const members = await started.s.read(1, "members");
       expect(members).toHaveLength(1);
       expect((members[0]!.fields as { path: string }).path).toBe("/in/root-link");
 
       // Invite Bob and create an agent link for Ann.
-      await started.s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
-      await started.s.writeAsync(1, { doc: "members", kind: "a-link", fields: { name: "Bot" } });
-      const afterInvite = await started.s.readAsync(1, "members");
+      await started.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
+      await started.s.write(1, { doc: "members", kind: "a-link", fields: { name: "Bot" } });
+      const afterInvite = await started.s.read(1, "members");
       const bob = afterInvite.find((t) => t.kind === "a-member" && (t.fields as { name: string }).name === "Bob")!;
       const bot = afterInvite.find((t) => t.kind === "a-link")!;
       const bobToken = (bob.fields as { path: string }).path.slice(4);
       const botToken = (bot.fields as { path: string }).path.slice(5);
-      expect(await started.s.whoAsync(bobToken)).toBe(2);
-      expect(await started.s.whoAsync(botToken, true)).toBe(`agent/${bot.key}`);
-      expect(await started.s.whoAsync(botToken, false)).toBeNull();
+      expect(await started.s.whoHas(bobToken)).toBe(2);
+      expect(await started.s.whoHas(botToken, true)).toBe(`agent/${bot.key}`);
+      expect(await started.s.whoHas(botToken, false)).toBeNull();
 
       // Start HTTP + WebSocket server with SSR page and MCP door.
       const shell = () =>
@@ -308,11 +308,11 @@ test.if(!!PG_URL)(
         expect((addedItem.fields as { text: string }).text).toBe("Oat milk");
         expect(await annWs.next()).toEqual({ doc: "list/1", done: 2 });
 
-        // Verify holdsAsync and calledAsync over nested JSONB, and a sorted doc read once
-        expect(await started.s.holdsAsync(1, "list/1", fileRef)).toBe(true);
-        expect(await started.s.holdsAsync(1, "list/1", "file:missing")).toBe(false);
-        expect(await started.s.calledAsync(1, "list/1", fileRef)).toBe("carton.png");
-        expect((await started.s.readAsync(1, "list/1")).length).toBe(2);
+        // Verify holds and called over nested JSONB, and a sorted doc read once
+        expect(await started.s.holds(1, "list/1", fileRef)).toBe(true);
+        expect(await started.s.holds(1, "list/1", "file:missing")).toBe(false);
+        expect(await started.s.called(1, "list/1", fileRef)).toBe("carton.png");
+        expect((await started.s.read(1, "list/1")).length).toBe(2);
 
         // Verify SSR fills <catboat-doc> with real Postgres data and matching rev!
         const ssrHtml = await (await fetch(srv.url.toString(), { headers: { cookie } })).text();
@@ -359,7 +359,7 @@ test.if(!!PG_URL)(
         expect(await annWs.next()).toEqual({ doc: "list/1", no: "nobody of that name", mark: 6 });
 
         // Read-only view (no INSTEAD OF trigger) -> Unchanged, not a server error.
-        await expect(started.s.writeAsync(1, { doc: "readonly", kind: "a-note", fields: { ok: 2 } })).rejects.toThrow(
+        await expect(started.s.write(1, { doc: "readonly", kind: "a-note", fields: { ok: 2 } })).rejects.toThrow(
           Unchanged,
         );
 
@@ -429,11 +429,11 @@ test.if(!!PG_URL)(
       const sB = catboat(storeB);
 
       // Invite Bob, create list 1, share with Bob.
-      await appA.s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
-      const bobRow = (await appA.s.readAsync(1, "members")).find((t) => (t.fields as { name: string }).name === "Bob")!;
+      await appA.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
+      const bobRow = (await appA.s.read(1, "members")).find((t) => (t.fields as { name: string }).name === "Bob")!;
       const bobLink = (bobRow.fields as { path: string }).path.slice(4);
-      await appA.s.writeAsync(1, { doc: "lists", kind: "a-list", fields: { name: "Shared" } });
-      await appA.s.writeAsync(1, { doc: "list/1", kind: "a-share", fields: { name: "Bob" } });
+      await appA.s.write(1, { doc: "lists", kind: "a-list", fields: { name: "Shared" } });
+      await appA.s.write(1, { doc: "list/1", kind: "a-share", fields: { name: "Bob" } });
 
       const srvA = Bun.serve({ port: 0, routes: appA.s.routes, websocket: appA.s.websocket });
       const srvB = Bun.serve({ port: 0, routes: sB.routes, websocket: sB.websocket });
@@ -449,8 +449,8 @@ test.if(!!PG_URL)(
         await Promise.all([wsA.next(), wsB.next()]);
 
         // Multi-instance presence: both Ann (on A) and Bob (on B) are present in Postgres.
-        const present = async (s: { readAsync: typeof sB.readAsync }, me: number) =>
-          (await s.readAsync(me, "members"))
+        const present = async (s: { read: typeof sB.read }, me: number) =>
+          (await s.read(me, "members"))
             .filter((t) => t.fields!.present)
             .map((t) => Number(t.key))
             .toSorted((a, b) => a - b);
@@ -610,8 +610,8 @@ test.if(!!PG_URL)(
       const { catboat } = await import("../../../../src/features/people/catboat.ts");
       const sB = catboat(storeB, "trial-secret");
 
-      await appA.s.writeAsync(1, { doc: "lists", kind: "a-list", fields: { name: "Shop" } });
-      await appA.s.writeAsync(1, { doc: "list/1", kind: "an-item", fields: { text: "Bread" } });
+      await appA.s.write(1, { doc: "lists", kind: "a-list", fields: { name: "Shop" } });
+      await appA.s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "Bread" } });
 
       const MIGRATION = `
         create table aisle (
@@ -652,12 +652,12 @@ test.if(!!PG_URL)(
         try {
           // 12 simultaneous writes to different JSON keys on the same item through a 3-connection pool, by an agent,
           // whose link is asked for again as each is kept
-          await smallCat.writeAsync(1, { doc: "members", kind: "a-link", fields: { name: "Bot" } });
-          const its = (await smallCat.readAsync(1, "members")).find((t) => t.kind === "a-link")!;
+          await smallCat.write(1, { doc: "members", kind: "a-link", fields: { name: "Bot" } });
+          const its = (await smallCat.read(1, "members")).find((t) => t.kind === "a-link")!;
           const link = (its.fields as { path: string }).path.split("/").at(-1)!;
-          const bot = (await smallCat.whoAsync(link, true))!;
+          const bot = (await smallCat.whoHas(link, true))!;
           const writes = Array.from({ length: 12 }, (_, idx) =>
-            smallCat.writeAsync(
+            smallCat.write(
               bot,
               { doc: "list/1", kind: "an-item", key: 1, fields: { meta: { [`k${idx}`]: idx } } },
               undefined,
@@ -665,12 +665,12 @@ test.if(!!PG_URL)(
             ),
           );
           await Promise.all(writes);
-          const merged = (await smallCat.readAsync(1, "list/1")).find((t) => t.kind === "an-item")!;
+          const merged = (await smallCat.read(1, "list/1")).find((t) => t.kind === "an-item")!;
           const meta = (merged.fields as { meta: Record<string, number> }).meta;
           for (let idx = 0; idx < 12; idx++) expect(meta[`k${idx}`]).toBe(idx);
 
           // Concurrent JSON Patch `test` ops serialize so only the first wins and the second refuses!
-          const p1 = smallCat.writeAsync(1, {
+          const p1 = smallCat.write(1, {
             doc: "list/1",
             kind: "an-item",
             key: 1,
@@ -679,7 +679,7 @@ test.if(!!PG_URL)(
               { op: "replace", path: "/text", value: "Sourdough" },
             ],
           });
-          const p2 = smallCat.writeAsync(1, {
+          const p2 = smallCat.write(1, {
             doc: "list/1",
             kind: "an-item",
             key: 1,
@@ -712,11 +712,11 @@ test.if(!!PG_URL)(
         },
         { ddl: true },
       );
-      await expect(appA.s.writeAsync(1, { doc: "simplero", kind: "a-ro", key: 1 })).rejects.toThrow("nothing changed");
+      await expect(appA.s.write(1, { doc: "simplero", kind: "a-ro", key: 1 })).rejects.toThrow("nothing changed");
       await expect(
-        appA.s.writeAsync(1, { doc: "simplero", kind: "a-ro", key: 1, fields: { label: "wiped" } }),
+        appA.s.write(1, { doc: "simplero", kind: "a-ro", key: 1, fields: { label: "wiped" } }),
       ).rejects.toThrow("nothing changed");
-      await expect(appA.s.writeAsync(1, { doc: "simplero", kind: "a-ro", fields: { label: "extra" } })).rejects.toThrow(
+      await expect(appA.s.write(1, { doc: "simplero", kind: "a-ro", fields: { label: "extra" } })).rejects.toThrow(
         "nothing changed",
       );
       const roRows = (await sqlA.unsafe(`select label from "${schema}".simple_ro`)) as { label: string }[];
@@ -733,7 +733,7 @@ test.if(!!PG_URL)(
           const res = await origAsk(...args);
           if (!injected && args[0] === "doc_list") {
             injected = true;
-            await sB.writeAsync(1, { doc: "list/1", kind: "an-item", key: 1, fields: { text: "Rye" } });
+            await sB.write(1, { doc: "list/1", kind: "an-item", key: 1, fields: { text: "Rye" } });
           }
           return res;
         };
@@ -1026,13 +1026,13 @@ test.if(!!PG_URL)(
       const s = catboat(store, "", undefined, undefined, { guestLinks: false });
       try {
         // With guestLinks: false, guest-token-42 is refused while member token r2 works!
-        expect(await s.whoAsync("r2")).toBe(1);
-        expect(await s.whoAsync("guest-token-42")).toBeNull();
-        expect(await s.hasAssembliesForAsync(1)).toBe(true);
-        expect(await s.hasViewAsync("nonexistent")).toBe(false);
-        expect(await s.readAsync(1, "nonexistent")).toEqual([]);
-        expect(await s.readAsync(1, "BAD!")).toEqual([]);
-        expect(await s.listAsync(1)).toContain("members");
+        expect(await s.whoHas("r2")).toBe(1);
+        expect(await s.whoHas("guest-token-42")).toBeNull();
+        expect(await s.hasAssembliesFor(1)).toBe(true);
+        expect(await s.hasView("nonexistent")).toBe(false);
+        expect(await s.read(1, "nonexistent")).toEqual([]);
+        expect(await s.read(1, "BAD!")).toEqual([]);
+        expect(await s.list(1)).toContain("members");
 
         // Rebuild docs view on an empty schema (0 doc_* views) creates an empty typed `docs` view.
         const emptySchema = freshSchema();
@@ -1054,12 +1054,12 @@ test.if(!!PG_URL)(
           key: 1,
           patch: [{ op: "replace", path: "/val", value: "file:xyz" }],
         });
-        expect(await s.holdsAsync(1, "intbox/1", "file:xyz")).toBe(true);
-        expect(await s.calledAsync(1, "intbox/1", "file:xyz")).toBe("intfile.txt");
+        expect(await s.holds(1, "intbox/1", "file:xyz")).toBe(true);
+        expect(await s.called(1, "intbox/1", "file:xyz")).toBe("intfile.txt");
         // Non-integer who/key on int-typed view cleanly returns empty / false / null / no-op.
-        expect(await s.readAsync("not-an-int", "intbox/1")).toEqual([]);
-        expect(await s.holdsAsync("not-an-int", "intbox/1", "file:xyz")).toBe(false);
-        expect(await s.calledAsync("not-an-int", "intbox/1", "file:xyz")).toBeNull();
+        expect(await s.read("not-an-int", "intbox/1")).toEqual([]);
+        expect(await s.holds("not-an-int", "intbox/1", "file:xyz")).toBe(false);
+        expect(await s.called("not-an-int", "intbox/1", "file:xyz")).toBeNull();
         expect(await write(store, { doc: "intbox/1", kind: "an-int", fields: { val: "x" } }, "not-an-int")).toEqual([]);
         expect(await write(store, { doc: "intbox/1", kind: "an-int", key: "bad", fields: { val: "x" } })).toEqual([]);
         // Same-value patch is a no-op; missing row patch is a no-op.
@@ -1088,11 +1088,11 @@ test.if(!!PG_URL)(
         await write(store, { doc: "jbbox/b", kind: "a-jb", fields: { id: "b", tag: "file:jb2" } });
         await write(store, { doc: "jbbox/a", kind: "a-jb", key: "a", fields: { tag: "file:jb1", extra: 1 } });
         await write(store, { doc: "txtbox", kind: "a-txt", key: "a", fields: { tag: "file:jb1", extra: 2 } });
-        const [jb, ...more] = await s.readAsync(1, "jbbox/a");
+        const [jb, ...more] = await s.read(1, "jbbox/a");
         expect(more).toEqual([]);
         expect((jb!.fields as { extra: number }).extra).toBe(2);
-        expect(await s.holdsAsync(1, "jbbox/a", "file:jb1")).toBe(true);
-        expect(await s.calledAsync(1, "jbbox/a", "file:jb1")).toBe("jb.png");
+        expect(await s.holds(1, "jbbox/a", "file:jb1")).toBe(true);
+        expect(await s.called(1, "jbbox/a", "file:jb1")).toBe("jb.png");
         for (let i = 0; i < 66; i++) {
           await store.mutate(async (tx) => {
             await tx`insert into hook_log (note) values (${`op-${i}`})`;
@@ -1100,14 +1100,14 @@ test.if(!!PG_URL)(
         }
 
         // Open 2 intbox docs + 2 jbbox docs + 2 members docs -> triggers UNNEST batched askParts for ALL 3 whoKinds!
-        await s.openAsync(1, "intbox/1");
-        await s.openAsync(1, "intbox/2");
-        await s.openAsync("not-an-int", "intbox/1");
-        await s.openAsync(1, "jbbox/a");
-        await s.openAsync(1, "jbbox/b");
-        await s.openAsync(1, "members");
-        await s.openAsync("agent/99", "members");
-        await s.changedAsync();
+        await s.open(1, "intbox/1");
+        await s.open(1, "intbox/2");
+        await s.open("not-an-int", "intbox/1");
+        await s.open(1, "jbbox/a");
+        await s.open(1, "jbbox/b");
+        await s.open(1, "members");
+        await s.open("agent/99", "members");
+        await s.changed();
 
         expect(hookEvents).toContain("around-before");
         expect(hookEvents).toContain("rec-after:intbox/1");
@@ -1153,7 +1153,7 @@ test.if(!!PG_URL)(
 
         // Presence heartbeat + own link replacement follow (`ownToken`) + close while socket still present!
         await write(store, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
-        const bobRow = (await s.readAsync(1, "members")).find((t) => (t.fields as { name: string }).name === "Bob")!;
+        const bobRow = (await s.read(1, "members")).find((t) => (t.fields as { name: string }).name === "Bob")!;
         const bobTok = (bobRow.fields as { path: string }).path.slice(4);
         const srvH = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
         try {
@@ -1208,7 +1208,7 @@ test.if(!!PG_URL)(
             who: () => null,
             routes: {},
           });
-          const pack = (await sealedCat.readAsync(1, "links"))[0]!.fields as {
+          const pack = (await sealedCat.read(1, "links"))[0]!.fields as {
             both: string;
             nested: { arr: string[] };
           };

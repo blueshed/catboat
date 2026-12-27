@@ -3,13 +3,12 @@
 import { Database } from "bun:sqlite";
 
 import { type LocalDocStore, registerHooks, type StoreHooks } from "../store.ts";
-import { RevokedError } from "../write.ts";
 import { asksOf } from "./hooks.ts";
 import { sqliteAuth } from "./who/auth.ts";
 import { seals } from "./who/seal.ts";
 import { touched } from "./write/touched.ts";
 import { watchers } from "./write/watchers.ts";
-import { executeWork, executeWrite, type Hooks, markPresent, storeHooks } from "./write/write.ts";
+import { executeWork, executeWrite, type Hooks, markPresent, stillTheirs, storeHooks } from "./write/write.ts";
 
 // a write and what it tells ask more than twenty statements: kept, none is worked out again at the next
 Database.MAX_QUERY_CACHE_SIZE = 200;
@@ -42,9 +41,10 @@ export function sqliteDocStore(db: Database, { secret }: SqliteDocStoreOptions =
   };
   storeHooks.set(store, added);
   const its: Pick<StoreHooks, "write" | "present"> = {
-    present: (who, here) => markPresent(db, who, here),
-    write(me, msg, skip, may) {
-      if (may && !may()) throw new RevokedError();
+    present: async (who, here) => markPresent(db, who, here),
+    // no `await` in it: who is writing, what they write and what is kept with it are one moment
+    async write(me, msg, skip, writer) {
+      stillTheirs(writer, me);
       const out = executeWrite(db, since, me, msg, added);
       if ("wrote" in out && out.wrote) notify(out.wrote, skip);
       return out;

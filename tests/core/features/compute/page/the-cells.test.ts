@@ -13,25 +13,25 @@ const { db, s } = computing("", { root: "alice" });
 const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
 
 type Shown = HTMLElement & { show(): void };
-const has = (name: string) => (s.read(1, "cells") as { key: string }[]).some((t) => t.key === name);
+const has = async (name: string) => ((await s.read(1, "cells")) as { key: string }[]).some((t) => t.key === name);
 /** Alice's cells written as another page of hers, or her agent, writes them: through the doc. */
 const me = {
-  set(path: string, value: unknown, { type }: { type?: string } = {}) {
+  async set(path: string, value: unknown, { type }: { type?: string } = {}) {
     const name = path.slice(2);
     const fields = { formula: null, json: JSON.stringify(value), ...(type && { type }) };
-    s.write(1, {
+    await s.write(1, {
       doc: "cells",
       kind: "a-cell",
-      ...(has(name) ? { key: name, fields } : { fields: { name, shared: [], ...fields } }),
+      ...((await has(name)) ? { key: name, fields } : { fields: { name, shared: [], ...fields } }),
     });
   },
-  def(path: string, formula: string, more: { type?: string } = {}) {
-    s.write(1, { doc: "cells", kind: "a-cell", fields: { name: path.slice(2), formula, shared: [], ...more } });
+  async def(path: string, formula: string, more: { type?: string } = {}) {
+    await s.write(1, { doc: "cells", kind: "a-cell", fields: { name: path.slice(2), formula, shared: [], ...more } });
   },
   rm: (path: string) => s.write(1, { doc: "cells", kind: "a-cell", key: path.slice(2), fields: null }),
-  types: () =>
+  types: async () =>
     Object.fromEntries(
-      (s.read(1, "cells") as { kind: string; key: string; fields: { type: string } }[]).map((t) => [
+      ((await s.read(1, "cells")) as { kind: string; key: string; fields: { type: string } }[]).map((t) => [
         t.key,
         t.fields.type,
       ]),
@@ -83,7 +83,7 @@ function save(fields: {
 /** Take cells away, as compute does, and wait for their cards to go: what a test left, cleared. */
 async function cleared(...names: string[]) {
   for (const name of names) {
-    me.rm(`~/${name}`);
+    await me.rm(`~/${name}`);
     await until(() => !listed().some(([n]) => n === name), `${name} cleared`);
   }
 }
@@ -206,7 +206,7 @@ test("what is written on a back is kept as the list changes around it, and a car
   // a card being changed: its words stay, and the cards around it are kept up
   button("Edit seats").click();
   $<HTMLTextAreaElement>("what").value = "{~/guests} * 3";
-  me.set("~/plan", { a: 2 });
+  await me.set("~/plan", { a: 2 });
   await until(() => cardOf("plan")?.[2] === "{1}a: 2", "kept up around it");
   expect([
     turned(),
@@ -218,17 +218,17 @@ test("what is written on a back is kept as the list changes around it, and a car
   const moved: Node[] = [];
   const watch = new MutationObserver((all) => all.forEach((m) => moved.push(...m.removedNodes)));
   watch.observe($("cells"), { childList: true });
-  me.set("~/guests", 5);
+  await me.set("~/guests", 5);
   await until(() => cardOf("guests")?.[2] === "5", "the one before it");
   watch.disconnect();
   expect([moved.length > 0, moved.some((n) => n.contains($("edit")))]).toEqual([true, false]);
   // guests is left as the tests after this find it
-  me.set("~/guests", "many");
+  await me.set("~/guests", "many");
   $("edit-up").click();
   // a new card: the same, at the top
   $("add").click();
   $<HTMLInputElement>("name").value = "half-written";
-  me.set("~/plan", { a: 3 });
+  await me.set("~/plan", { a: 3 });
   await until(() => cardOf("plan")?.[2] === "{1}a: 3", "kept up below it");
   expect([
     turned(),
@@ -238,14 +238,14 @@ test("what is written on a back is kept as the list changes around it, and a car
   $("edit-up").click();
   // the cell whose card is turned over is removed elsewhere: what is written there is kept, and it is said to be gone;
   // saved, it is added again, shared with whom it was; and what asked whether to remove it is closed
-  s.write(1, { doc: "cells", kind: "a-cell", key: "plan", fields: { shared: [7] } });
+  await s.write(1, { doc: "cells", kind: "a-cell", key: "plan", fields: { shared: [7] } });
   const plan = () => el.shadowRoot!.querySelector<HTMLElement>('a-cell[key="plan"]')!;
   await until(() => plan().dataset.shared === "[7]", "shared");
   button("Edit plan").click();
   $("remove-this").click();
   expect(open("removing")).toBe(true);
   const writing = $<HTMLTextAreaElement>("what").value;
-  me.rm("~/plan");
+  await me.rm("~/plan");
   await until(() => listed().length === 2, "gone");
   expect(open("removing")).toBe(false);
   expect([
@@ -261,12 +261,12 @@ test("what is written on a back is kept as the list changes around it, and a car
   ]);
   $<HTMLFormElement>("edit").requestSubmit();
   await until(() => turned() === undefined && listed().length === 3, "added again");
-  expect((s.read(1, "cells") as any[]).find((c) => c.key === "plan").fields.shared).toEqual([7]);
+  expect(((await s.read(1, "cells")) as any[]).find((c) => c.key === "plan").fields.shared).toEqual([7]);
   // gone as it is changed, and another added by its name: what is saved is what was turned over, refused, not the other's
   button("Edit plan").click();
-  me.rm("~/plan");
+  await me.rm("~/plan");
   await until(() => listed().length === 2, "gone again");
-  s.write(1, { doc: "cells", kind: "a-cell", fields: { name: "plan", json: '"words"', shared: ["*"] } });
+  await s.write(1, { doc: "cells", kind: "a-cell", fields: { name: "plan", json: '"words"', shared: ["*"] } });
   await until(() => listed().length === 3, "another by its name");
   const doc = el.shadowRoot!.querySelector<HTMLElement & { write(...said: unknown[]): Promise<string> }>(
     "catboat-doc",
@@ -281,7 +281,7 @@ test("what is written on a back is kept as the list changes around it, and a car
   ]);
   wrote.mockRestore();
   $("edit-up").click();
-  me.rm("~/plan");
+  await me.rm("~/plan");
   await until(() => listed().length === 2, "gone for good");
 });
 
@@ -300,13 +300,13 @@ test("what is written stays as the type is made a source and back", () => {
 });
 
 test("a cell another changes while its card is turned over is saved over only once that is said", async () => {
-  me.set("~/budget", 100);
-  me.def("~/half", "{~/budget} / 2");
+  await me.set("~/budget", 100);
+  await me.def("~/half", "{~/budget} / 2");
   await until(() => cardOf("half")?.[3] === "50", "both there");
   const said = () => $("editing-said").textContent;
   // an agent sets it as it is edited: what it is now is said, and is kept
   button("Edit budget").click();
-  me.set("~/budget", 120);
+  await me.set("~/budget", 120);
   await until(() => cardOf("half")?.[3] === "60", "changed elsewhere");
   save({ what: "90" });
   expect([said(), turned(), cardOf("half")?.[3]]).toEqual([
@@ -316,7 +316,7 @@ test("a cell another changes while its card is turned over is saved over only on
   ]);
   // changed again, it is said again; saved again, theirs is replaced
   const long = `1 + ${"1 + ".repeat(30)}1`;
-  s.write(1, { doc: "cells", kind: "a-cell", key: "budget", fields: { formula: long } });
+  await s.write(1, { doc: "cells", kind: "a-cell", key: "budget", fields: { formula: long } });
   await until(() => cardOf("half")?.[3] === "16", "changed again");
   $<HTMLFormElement>("edit").requestSubmit();
   expect(said()).toContain(`It is now: ${`= ${long}`.slice(0, 80)}…. Save again`);
@@ -324,16 +324,16 @@ test("a cell another changes while its card is turned over is saved over only on
   await until(() => cardOf("half")?.[3] === "45", "saved over");
   // a formula's answer changing isn't the formula changed: it is saved at once
   button("Edit half").click();
-  me.set("~/budget", 80);
+  await me.set("~/budget", 80);
   await until(() => cardOf("budget")?.[2] === "80", "what it reads");
   save({ what: "{~/budget} / 4" });
   await until(() => cardOf("half")?.[3] === "20", "saved at once");
   // a source is said in words, as its card says it
-  me.set("~/sources/tick", { kind: "cron", at: "0 9 * * 1", into: "~/tick" });
+  await me.set("~/sources/tick", { kind: "cron", at: "0 9 * * 1", into: "~/tick" });
   await until(() => listed().some(([n]) => n === "sources/tick"), "a source");
   button("Edit sources/tick").click();
-  me.set("~/sources/tick", { kind: "cron", at: "0 8 * * 1", into: "~/tick" });
-  me.set("~/budget", 70);
+  await me.set("~/sources/tick", { kind: "cron", at: "0 8 * * 1", into: "~/tick" });
+  await me.set("~/budget", 70);
   await until(() => cardOf("budget")?.[2] === "70", "both changed");
   $<HTMLFormElement>("edit").requestSubmit();
   expect(said()).toContain("It is now: sets the time at 0 8 * * 1, in UTC, into tick. Save again");
@@ -355,7 +355,7 @@ test("the way a cell shows is chosen on its back, kept with it, and drawn on its
     "number, shown as money",
     new Intl.NumberFormat(undefined, { style: "currency", currency: "EUR" }).format(71.73),
   ]);
-  expect(me.types().price).toBe("application/json; shows=money; currency=EUR");
+  expect((await me.types()).price).toBe("application/json; shows=money; currency=EUR");
   button("Edit price").click();
   expect([pressed("ways"), $<HTMLInputElement>("currency").value, $("money").hidden]).toEqual([
     ["number", "money*", "text"],
@@ -379,16 +379,16 @@ test("the way a cell shows is chosen on its back, kept with it, and drawn on its
   );
   expect(listed().find(([n]) => n === "menu")?.[1]).toBe("markdown, shown as markdown");
   // a way no element is defined for shows as a tree, and is offered as it is kept
-  me.set("~/odd", [1], { type: "application/json; shows=candles" });
+  await me.set("~/odd", [1], { type: "application/json; shows=candles" });
   await until(() => listed().some(([n]) => n === "odd"), "odd");
   expect(listed().find(([n]) => n === "odd")).toEqual(["odd", "json, shown as candles", "[1]0: 1"]);
   button("Edit odd").click();
   expect(pressed("ways")).toEqual(["tree", "line", "text", "candles*"]);
   $("edit-up").click();
   // a formula that keeps no way shows as what its value is
-  me.def("~/sum", "1 + 1");
-  me.def("~/words", '"a" + "b"');
-  me.def("~/both", "[1, 2]");
+  await me.def("~/sum", "1 + 1");
+  await me.def("~/words", '"a" + "b"');
+  await me.def("~/both", "[1, 2]");
   await until(() => listed().some(([n]) => n === "both"), "formulas");
   expect(["sum", "words", "both"].map((name) => listed().find(([n]) => n === name)?.[1])).toEqual([
     "formula, shown as number",
@@ -399,7 +399,7 @@ test("the way a cell shows is chosen on its back, kept with it, and drawn on its
 });
 
 test("a card saved as it was keeps its type whole; one still what it was keeps what its back doesn't show", async () => {
-  const type = (name: string) => me.types()[name];
+  const type = async (name: string) => (await me.types())[name];
   const saved = async (name: string, change: () => void = () => {}) => {
     button(`Edit ${name}`).click();
     change();
@@ -409,10 +409,10 @@ test("a card saved as it was keeps its type whole; one still what it was keeps w
   const way = (w: string) => el.shadowRoot!.querySelector<HTMLButtonElement>(`#ways [data-way="${w}"]`)!.click();
   // a formula shown as markdown, one that says it is markdown and no way, one with an option of an app's own, and one
   // that keeps no way
-  me.def("~/note", '"### " + "Tonight"', { type: "text/markdown; shows=markdown" });
-  me.def("~/told", '"### " + "Later"', { type: "text/markdown" });
-  me.set("~/shape", [1, 2], { type: "application/geo+json; shows=line; unit=kn" });
-  me.set("~/plain", 5, { type: "application/json" });
+  await me.def("~/note", '"### " + "Tonight"', { type: "text/markdown; shows=markdown" });
+  await me.def("~/told", '"### " + "Later"', { type: "text/markdown" });
+  await me.set("~/shape", [1, 2], { type: "application/geo+json; shows=line; unit=kn" });
+  await me.set("~/plain", 5, { type: "application/json" });
   await until(() => listed().some(([n]) => n === "plain"), "listed");
   // its owner sees it as whoever it is shared with does
   expect(listed().find(([n]) => n === "told")?.[1]).toBe("formula, shown as markdown");
@@ -421,18 +421,18 @@ test("a card saved as it was keeps its type whole; one still what it was keeps w
   for (const name of names) await saved(name);
   expect(names.map(type)).toEqual(before);
   await saved("shape", () => way("tree"));
-  expect(type("shape")).toBe("application/geo+json; shows=tree; unit=kn");
+  expect(await type("shape")).toBe("application/geo+json; shows=tree; unit=kn");
   // made something else, it is that alone
   button("Edit shape").click();
   save({ as: "text", what: "a" });
-  await until(() => type("shape") === "text/plain; shows=text", "text");
+  await until(async () => (await type("shape")) === "text/plain; shows=text", "text");
   await cleared(...names);
 });
 
 test("a card not up to date shows the last it had, and why; one shared with a member says their name", async () => {
   db.run(`insert into member (id, name, inviter) values (2, 'Brenda', 1)`);
-  me.set("~/wind", 12);
-  me.def("~/gale", "{~/wind} > 30");
+  await me.set("~/wind", 12);
+  await me.def("~/gale", "{~/wind} > 30");
   await until(() => listed().some(([n]) => n === "gale"), "listed");
   const small = (name: string, part: string) =>
     el.shadowRoot!.querySelector<HTMLElement>(`#cells li[data-name="${name}"] .${part}`)!;
@@ -448,10 +448,10 @@ test("a card not up to date shows the last it had, and why; one shared with a me
   expect(listed().find(([n]) => n === "wind")?.[2]).toBe("12");
   expect(small("wind", "with").textContent).toBe("shared with Brenda");
   // a source's own cell says why it can't go on, and no more
-  me.set("~/sources/odd", { kind: "odd", into: "~/x" });
+  await me.set("~/sources/odd", { kind: "odd", into: "~/x" });
   await until(() => small("sources/odd", "late")?.hidden === false, "a source that can't run");
   expect(small("sources/odd", "late").textContent).toBe(
-    (s.read(1, "cells") as any[]).find((c) => c.key === "sources/odd").fields.error,
+    ((await s.read(1, "cells")) as any[]).find((c) => c.key === "sources/odd").fields.error,
   );
   await cleared("wind", "gale", "sources/odd");
 });
@@ -563,7 +563,7 @@ test("a code cell is drawn as what it yields, worked out in a frame locked apart
   save({ name: "wave", as: "code", what: "for (let i = 0; i < 3; i++) yield i;" });
   await until(() => cardOf("wave"), "the code cell");
   expect(cardOf("wave")).toEqual(["wave", "code, shown as line", "for (let i = 0; i < 3; i++) yield i;", "running…"]);
-  expect(me.types().wave).toBe("text/javascript; shows=line");
+  expect((await me.types()).wave).toBe("text/javascript; shows=line");
   await until(frame, "its frame");
   expect([frame()!.getAttribute("sandbox"), frame()!.srcdoc]).toEqual([
     "allow-scripts",
@@ -598,7 +598,7 @@ test("a code cell is drawn as what it yields, worked out in a frame locked apart
     [undefined, "what came back isn't a list of numbers"],
     ["never", "it ran longer than 1 s"],
   ] as const) {
-    me.set("~/wave", `yield ${++n};`, { type: "text/javascript; shows=line" });
+    await me.set("~/wave", `yield ${++n};`, { type: "text/javascript; shows=line" });
     await until(() => drawn()?.[0] === "running…" && frame(), "running again");
     if (data !== "never") answer(data);
     await until(() => drawn()?.[0] !== "running…", "said why");
@@ -607,9 +607,9 @@ test("a code cell is drawn as what it yields, worked out in a frame locked apart
   }
   const frames = () => document.querySelectorAll('iframe[title="a code cell, running"]').length;
   // changed while it runs, the run it replaces stops at once: one frame runs, the latest
-  me.set("~/wave", "yield 1;", { type: "text/javascript; shows=line" });
+  await me.set("~/wave", "yield 1;", { type: "text/javascript; shows=line" });
   await until(frame, "running");
-  me.set("~/wave", "yield 2;", { type: "text/javascript; shows=line" });
+  await me.set("~/wave", "yield 2;", { type: "text/javascript; shows=line" });
   await until(() => cardOf("wave")?.[2] === "yield 2;", "the change");
   expect(frames()).toBe(1);
   // closed, the panel's code stops; opened again, it runs afresh
@@ -618,7 +618,7 @@ test("a code cell is drawn as what it yields, worked out in a frame locked apart
   expect(frames()).toBe(0);
   // and a cell changed while it is closed runs none
   const doc = el.shadowRoot!.querySelector<HTMLElement>("catboat-doc")!;
-  me.set("~/wave", "yield 4;", { type: "text/javascript; shows=line" });
+  await me.set("~/wave", "yield 4;", { type: "text/javascript; shows=line" });
   await until(() => doc.querySelector<HTMLElement>('[key="wave"]')!.dataset.json === '"yield 4;"', "told, closed");
   expect(frames()).toBe(0);
   el.show();
@@ -629,13 +629,13 @@ test("a code cell is drawn as what it yields, worked out in a frame locked apart
   answer({ series: [4, 5] });
   await until(() => drawn()?.[0] === "last 5, low 4, high 5", "drawn as it opens");
   // a value that isn't words is no code: it is shown, as JSON, and isn't run
-  me.set("~/wave", { a: 1 }, { type: "text/javascript; shows=line" });
+  await me.set("~/wave", { a: 1 }, { type: "text/javascript; shows=line" });
   await until(() => cardOf("wave")?.[2] === '{"a":1}', "the value");
   expect([drawn(), frames()]).toEqual([["code is words, and this cell holds something else"], 0]);
   button("Edit wave").click();
   expect($<HTMLTextAreaElement>("what").value).toBe('{"a":1}');
   $("edit-up").click();
-  me.rm("~/wave");
+  await me.rm("~/wave");
   await until(() => !cardOf("wave"), "the code cell gone");
 });
 
@@ -659,14 +659,14 @@ test("one is removed from its back once the dialog asks, and kept if not; one as
   // a source is named by no formula: what it is taken from is the cell it sets
   const said = () => $("removing").querySelector("p")!.textContent;
   expect(said()).toBe("A formula that names it will say why, until it is there again.");
-  me.set("~/sources/hourly", { kind: "cron", every: 3_600_000, into: "~/hour" });
-  await until(() => button("Edit sources/hourly") && has("hour"), "the source, and the cell it sets");
+  await me.set("~/sources/hourly", { kind: "cron", every: 3_600_000, into: "~/hour" });
+  await until(async () => button("Edit sources/hourly") && (await has("hour")), "the source, and the cell it sets");
   button("Edit sources/hourly").click();
   $("remove-this").click();
   expect(said()).toBe("The cell it sets keeps what it was last set to, and is set no more.");
   $("keep").click();
-  me.rm("~/sources/hourly");
-  me.rm("~/hour");
+  await me.rm("~/sources/hourly");
+  await me.rm("~/hour");
   await until(() => listed().length === 2, "the source gone");
   button("Edit seats").click();
   $("remove-this").click();

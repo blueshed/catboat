@@ -39,7 +39,8 @@ Bun.serve({
 ```
 
 `app(db, migrations, options)` puts the members round the app's SQL, and answers `s`, which reads and writes as a member would
-(`s.read(who, doc)`, `s.write(who, message)`) and has the routes and the websocket. All of its options may be left out:
+(`await s.read(who, doc)`, `await s.write(who, message)`) and has the routes and the websocket. What `s` is asked of the
+store answers a promise, on every database. All of its options may be left out:
 
 | Option | What it is |
 | --- | --- |
@@ -140,7 +141,6 @@ process.once("SIGTERM", () => void stop().finally(() => server.stop(true)));
 - **A string in place of the list**, or a function that gives one, is SQL run at every start. Its views and triggers are dropped
   first, so a table there says `create table if not exists`, and a function `create or replace`.
 - **Options** are `app()`'s, with `schema`, and `files` always as `{ store }`.
-- **Read and write with `await`**: `await s.readAsync(me, doc)`, `await s.writeAsync(me, message)`. `s.read` and `s.write` throw.
 - **The connection** is direct, or by a pooler in session mode. A pooler in transaction mode (PgBouncer's) loses
   `LISTEN`/`NOTIFY`, by which the servers tell each other. PostgreSQL is 16 or later.
 - **Files** go in a bucket where there is more than one server: `S3_BUCKET`, with `S3_ENDPOINT`, `S3_REGION`,

@@ -2,7 +2,6 @@
 // socket comes in. What a page is told from then on is by its socket.
 import type { BunRequest, HTMLBundle, Server } from "bun";
 
-import type { Step } from "../store/step.ts";
 import { type Who } from "../store/store.ts";
 import { FencedError } from "../store/write.ts";
 import type { OnStore } from "./on-store.ts";
@@ -45,14 +44,13 @@ type Asks = {
   auth: Auth;
   cameBy: CameBy;
   /** Read a doc to fill a page with. */
-  fill: (me: Who, doc: string) => Step<Whole>;
+  fill: (me: Who, doc: string) => Promise<Whole>;
   /** The route a page's socket comes in by; a guest page's takes the link in its address. */
   live: (guest: boolean) => (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
 };
 
 /** What an app gives `Bun.serve` to answer with: the routes of each of its pages (`page`), and its others (`routes`). */
 export function pageRoutes(on: OnStore, { auth, cameBy, fill, live }: Asks) {
-  const { run } = on;
   /** Whether any page takes a link in its address. */
   let hasGuest = false;
 
@@ -83,13 +81,13 @@ export function pageRoutes(on: OnStore, { auth, cameBy, fill, live }: Asks) {
     };
     const mark = guest ? "guest" : auth.signsIn ? "data-sign-in" : undefined;
     const serve = whileUp(on, async (req: BunRequest, s: Server<Socket["data"]>) => {
-      const { me, token, isGuest } = await run(auth.visitor(req, guest));
+      const { me, token, isGuest } = await auth.visitor(req, guest);
       if (me == null && !guest && auth.signsIn)
         return new Response(null, { status: 302, headers: { location: "/sign-in" } });
       if (me != null && token && !isGuest) await auth.loaded(token);
       const bundle = await bundled(s).catch((e: Error) => e);
       if (bundle instanceof Error) return new Response(bundle.message, { status: 503 });
-      const body = await filled(bundle, (doc) => (me == null || !doc ? undefined : run(fill(me, doc))), mark);
+      const body = await filled(bundle, (doc) => (me == null || !doc ? undefined : fill(me, doc)), mark);
       const headers = {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",

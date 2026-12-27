@@ -3,7 +3,6 @@ import { afterAll, expect, spyOn, test } from "bun:test";
 
 import { writingTo } from "../../../../src/runtime/socket/write.ts";
 import { NOTHING } from "../../../../src/store/invalidation.ts";
-import { of } from "../../../../src/store/step.ts";
 import { FencedError, No, type Outcome, RevokedError, Unchanged, type Write } from "../../../../src/store/write.ts";
 import { ANSWERS, auth, fake, page } from "../fake.ts";
 
@@ -22,34 +21,39 @@ function start(
   next: string | null = null,
 ) {
   const links: Record<string, number> = { a: 1, agent: 1 };
-  const on = fake(answers, { write: (_me, _msg, _skip, may) => answer(() => may?.(undefined, true)) });
+  const on = fake(answers, {
+    async write(me, _msg, _skip, writer) {
+      void writer?.renew?.(undefined);
+      return answer(() => writer && writer.who() === me);
+    },
+  });
   const told: unknown[] = [];
   const used: unknown[] = [];
   const teller = {
-    tellAll: (what: unknown, to: unknown) => (told.push([what, to]), TOLD),
+    tellAll: async (what: unknown, to: unknown) => (told.push([what, to]), TOLD),
     watcher: () => {},
   };
   const asked = auth({
-    current: (ws) => of(links[ws.data.link] ?? null),
-    whoHas: (link) => of(links[link!] ?? null),
-    renewed: () => of(next),
+    current: (ws) => links[ws.data.link] ?? null,
+    whoHas: (link) => links[link!] ?? null,
+    renewed: () => next,
     wrote: (ws) => void used.push(ws),
   });
-  return { on, links, told, used, write: writingTo(on, asked, teller) };
+  return { links, told, used, write: writingTo(on, asked, teller) };
 }
 
 test.each(ANSWERS)("a write kept is told, whose it is with it, and answers what was told, kept %s", async (answers) => {
-  const { on, told, write } = start(answers, () => ({ wrote: WROTE }));
-  expect(await on.run(write(1, add))).toEqual(TOLD);
+  const { told, write } = start(answers, () => ({ wrote: WROTE }));
+  expect(await write(1, add)).toEqual(TOLD);
   expect(told).toEqual([[WROTE, { writer: 1, by: undefined }]]);
 });
 
-test("a write refused, or that changed nothing, tells nobody", () => {
-  const says = (answer: () => Outcome, msg = add) => {
-    const { on, told, write } = start("at once", answer);
+test("a write refused, or that changed nothing, tells nobody", async () => {
+  const says = async (answer: () => Outcome, msg = add) => {
+    const { told, write } = start("at once", answer);
     let said: unknown;
     try {
-      void on.run(write(1, msg));
+      await write(1, msg);
     } catch (e) {
       said = e;
     }
@@ -59,40 +63,42 @@ test("a write refused, or that changed nothing, tells nobody", () => {
   const throws = (e: Error) => () => {
     throw e;
   };
-  expect(says(() => ({ no: "only its maker names a list" })).message).toBe("only its maker names a list");
-  expect(says(throws(new No("not now"))).message).toBe("not now");
+  expect((await says(() => ({ no: "only its maker names a list" }))).message).toBe("only its maker names a list");
+  expect((await says(throws(new No("not now")))).message).toBe("not now");
   // the store's own words name its tables
-  expect(says(throws(new Error("no such table: item"))).message).toBe("that couldn't be written");
-  expect(says(() => ({ wrote: null }))).toBeInstanceOf(Unchanged);
-  for (const e of [new FencedError(), new RevokedError()]) expect(says(throws(e))).toBe(e);
-  expect(says(() => ({ wrote: WROTE }), { ...add, patch: [] }).message).toBe("a write sends fields or patch, not both");
+  expect((await says(throws(new Error("no such table: item")))).message).toBe("that couldn't be written");
+  expect(await says(() => ({ wrote: null }))).toBeInstanceOf(Unchanged);
+  for (const e of [new FencedError(), new RevokedError()]) expect(await says(throws(e))).toBe(e);
+  expect((await says(() => ({ wrote: WROTE }), { ...add, patch: [] })).message).toBe(
+    "a write sends fields or patch, not both",
+  );
 });
 
 test.each(ANSWERS)(
   "whether the writer still may is asked as the write is kept: of an agent by its link, answered %s",
   async (answers) => {
     const may: unknown[] = [];
-    const { on, links, write } = start(answers, (its) => (may.push(its()), { wrote: WROTE }));
-    await on.run(write(1, add));
-    await on.run(write(1, add, undefined, "agent"));
+    const { links, write } = start(answers, (its) => (may.push(its()), { wrote: WROTE }));
+    await write(1, add);
+    await write(1, add, undefined, "agent");
     delete links.agent;
-    await on.run(write(1, add, undefined, "agent"));
+    await write(1, add, undefined, "agent");
     expect(await Promise.all(may)).toEqual([undefined, true, false]);
   },
 );
 
-test("a page whose own write replaced what it came with is given what it goes on with, if there is any", () => {
+test("a page whose own write replaced what it came with is given what it goes on with, if there is any", async () => {
   const { ws } = page(1, { link: "gone" });
   const may: unknown[] = [];
   const by = (next?: string) => start("at once", (its) => (may.push(its()), { wrote: WROTE }), next);
   const linked = by("a new one");
-  void linked.on.run(linked.write(1, add, ws));
+  await linked.write(1, add, ws);
   expect(ws.data.next).toBe("a new one");
   const signed = by();
-  void signed.on.run(signed.write(1, add, ws));
+  await signed.write(1, add, ws);
   expect(ws.data.next).toBeUndefined();
   ws.data.link = "a";
-  void linked.on.run(linked.write(1, add, ws));
+  await linked.write(1, add, ws);
   expect(may).toEqual([false, false, true]);
   expect(linked.used).toEqual([ws, ws]);
 });

@@ -46,7 +46,7 @@ when old.kind = 'a-note' begin
 end;
 `;
 
-test("records add, edit, remove across human, agent link, agent member and guest; snapshots survive removal", () => {
+test("records add, edit, remove across human, agent link, agent member and guest; snapshots survive removal", async () => {
   const db = new Database(":memory:");
   db.run(APP_TABLES);
   const t = trail(db, APP_SQL);
@@ -54,40 +54,42 @@ test("records add, edit, remove across human, agent link, agent member and guest
   t.serve(s);
 
   // invite Alice (human), Bot (agent member), and make an agent link for Root
-  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Alice" } });
-  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bot", agent: 1 } });
-  s.write(1, { doc: "members", kind: "a-link", fields: { name: "Writer" } });
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Alice" } });
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bot", agent: 1 } });
+  await s.write(1, { doc: "members", kind: "a-link", fields: { name: "Writer" } });
   const linkId = db.query<{ id: number }, []>(`select id from catboat_link where label = 'Writer'`).get()!.id;
   const alice = db.query<{ id: number }, []>(`select id from member where name = 'Alice'`).get()!.id;
   const bot = db.query<{ id: number }, []>(`select id from member where name = 'Bot'`).get()!.id;
   const agentWho = `agent/${linkId}`;
 
   // writes by human, agent link, agent member, and guest
-  s.write(alice, { doc: "notes", kind: "a-note", fields: { text: "milk" } });
+  await s.write(alice, { doc: "notes", kind: "a-note", fields: { text: "milk" } });
   const noteId = db.query<{ id: number }, []>(`select max(id) id from note`).get()!.id;
-  s.write(agentWho, { doc: "notes", kind: "a-note", fields: { text: "bread" } });
+  await s.write(agentWho, { doc: "notes", kind: "a-note", fields: { text: "bread" } });
   const breadId = db.query<{ id: number }, []>(`select max(id) id from note`).get()!.id;
-  s.write(agentWho, { doc: "notes", kind: "a-note", key: breadId, fields: { text: "sourdough" } });
-  s.write(bot, { doc: "notes", kind: "a-note", fields: { text: "auto" } });
+  await s.write(agentWho, { doc: "notes", kind: "a-note", key: breadId, fields: { text: "sourdough" } });
+  await s.write(bot, { doc: "notes", kind: "a-note", fields: { text: "auto" } });
   const autoId = db.query<{ id: number }, []>(`select max(id) id from note`).get()!.id;
-  s.write("guest/1", { doc: "notes", kind: "a-note", key: noteId, fields: { text: "oat milk" } });
-  s.write(alice, { doc: "notes", kind: "a-note", key: noteId, fields: null });
+  await s.write("guest/1", { doc: "notes", kind: "a-note", key: noteId, fields: { text: "oat milk" } });
+  await s.write(alice, { doc: "notes", kind: "a-note", key: noteId, fields: null });
 
   // refused add, refused edit, and no-op write record nothing
   const before = entries(db).length;
-  expect(() => s.write(alice, { doc: "notes", kind: "a-note", fields: { text: "   " } })).toThrow("a note needs text");
-  expect(() => s.write(agentWho, { doc: "notes", kind: "a-note", key: breadId, fields: { text: "SHOUT" } })).toThrow(
-    "no shouting",
+  await expect(s.write(alice, { doc: "notes", kind: "a-note", fields: { text: "   " } })).rejects.toThrow(
+    "a note needs text",
   );
-  expect(() =>
+  await expect(
+    s.write(agentWho, { doc: "notes", kind: "a-note", key: breadId, fields: { text: "SHOUT" } }),
+  ).rejects.toThrow("no shouting");
+  await expect(
     s.write(agentWho, { doc: "notes", kind: "a-note", key: breadId, fields: { text: "sourdough" } }),
-  ).toThrow(Unchanged);
-  expect(() => s.write(1, { doc: "trail", kind: "a-write", fields: { op: "add" } })).toThrow(Unchanged);
+  ).rejects.toThrow(Unchanged);
+  await expect(s.write(1, { doc: "trail", kind: "a-write", fields: { op: "add" } })).rejects.toThrow(Unchanged);
   expect(entries(db).length).toBe(before);
 
   // rotate the agent link and remove Alice: snapshots stay intact
-  s.write(1, { doc: "members", kind: "a-link", key: linkId, fields: { replace: 1 } });
-  s.write(1, { doc: "members", kind: "a-member", key: alice, fields: null });
+  await s.write(1, { doc: "members", kind: "a-link", key: linkId, fields: { replace: 1 } });
+  await s.write(1, { doc: "members", kind: "a-member", key: alice, fields: null });
 
   const all = entries(db).slice(3, 9);
   expect(all.map((e) => [e.who, e.by, e.by_name, e.via, e.op, e.doc, e.kind, e.key, e.fields])).toEqual([
@@ -100,19 +102,19 @@ test("records add, edit, remove across human, agent link, agent member and guest
   ]);
 
   // default doc_trail: visible to Root (newest first), hidden from agents and non-auditors
-  const rootTrail = s.read(1, "trail");
+  const rootTrail = await s.read(1, "trail");
   expect(rootTrail.length).toBe(entries(db).length);
   expect(Number(rootTrail[0]!.key)).toBeGreaterThan(Number(rootTrail.at(-1)!.key));
-  expect(s.read(bot, "trail")).toEqual([]);
-  expect(s.read(agentWho, "trail")).toEqual([]);
-  expect(s.read("guest/1", "trail")).toEqual([]);
+  expect(await s.read(bot, "trail")).toEqual([]);
+  expect(await s.read(agentWho, "trail")).toEqual([]);
+  expect(await s.read("guest/1", "trail")).toEqual([]);
 
   // query plan health is clean
   expect(health(db)).toContain("doc_trail: one part.");
   db.close();
 });
 
-test("an add whose thing is hidden from the writer, or makes two things of that kind, keeps key: null", () => {
+test("an add whose thing is hidden from the writer, or makes two things of that kind, keeps key: null", async () => {
   const db = new Database(":memory:");
   db.run(`create table dropbox (id integer primary key, text text not null, hidden integer default 0)`);
   const sql = `
@@ -131,11 +133,11 @@ test("an add whose thing is hidden from the writer, or makes two things of that 
   t.serve(s);
 
   // visible single add -> keeps its key
-  s.write(1, { doc: "box", kind: "a-drop", fields: { text: "one" } });
+  await s.write(1, { doc: "box", kind: "a-drop", fields: { text: "one" } });
   // hidden from the writer's own view -> key: null
-  s.write(1, { doc: "box", kind: "a-drop", fields: { text: "blind", hidden: 1 } });
+  await s.write(1, { doc: "box", kind: "a-drop", fields: { text: "blind", hidden: 1 } });
   // trigger adds two visible things of the same kind -> key: null
-  s.write(1, { doc: "box", kind: "a-drop", fields: { text: "twin", pair: 1 } });
+  await s.write(1, { doc: "box", kind: "a-drop", fields: { text: "twin", pair: 1 } });
 
   expect(entries(db).map((e) => [e.op, e.key, e.fields])).toEqual([
     ["add", 1, '{"text":"one"}'],
@@ -145,7 +147,7 @@ test("an add whose thing is hidden from the writer, or makes two things of that 
   db.close();
 });
 
-test("works without members (bare catboat with its own link view)", () => {
+test("works without members (bare catboat with its own link view)", async () => {
   const db = new Database(":memory:");
   db.run(`
     create table item (id integer primary key, name);
@@ -159,14 +161,14 @@ test("works without members (bare catboat with its own link view)", () => {
   const t = trail(db);
   const s = catboat(db);
   t.serve(s);
-  s.write("a1", { doc: "items", kind: "an-item", fields: { name: "tea" } });
+  await s.write("a1", { doc: "items", kind: "an-item", fields: { name: "tea" } });
   expect(entries(db).map((e) => [e.who, e.by, e.by_name, e.via, e.op, e.fields])).toEqual([
     ["a1", null, null, null, "add", '{"name":"tea"}'],
   ]);
   db.close();
 });
 
-test("maxFields truncation, custom redact, limit, custom auditors, and retention sweep", () => {
+test("maxFields truncation, custom redact, limit, custom auditors, and retention sweep", async () => {
   expect(() => trail(new Database(":memory:"), "", { limit: 0 })).toThrow("trail limit is a whole number above zero");
 
   const db = new Database(":memory:");
@@ -191,13 +193,13 @@ test("maxFields truncation, custom redact, limit, custom auditors, and retention
   t.serve(s);
 
   // second human member is now an auditor too
-  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
   const bob = db.query<{ id: number }, []>(`select id from member where name = 'Bob'`).get()!.id;
-  s.open(bob, "trail");
+  await s.open(bob, "trail");
 
-  s.write(1, { doc: "notes", kind: "a-note", fields: { text: "secret" } });
-  s.write(1, { doc: "notes", kind: "a-note", fields: { text: "drop-fields" } });
-  s.write(1, {
+  await s.write(1, { doc: "notes", kind: "a-note", fields: { text: "secret" } });
+  await s.write(1, { doc: "notes", kind: "a-note", fields: { text: "drop-fields" } });
+  await s.write(1, {
     doc: "notes",
     kind: "a-note",
     fields: { text: "a very long string that definitely exceeds thirty bytes" },
@@ -213,11 +215,11 @@ test("maxFields truncation, custom redact, limit, custom auditors, and retention
   });
 
   // limit: 2 bounds doc_trail to the 2 newest rows
-  expect(s.read(bob, "trail").length).toBe(2);
+  expect((await s.read(bob, "trail")).length).toBe(2);
 
   // one is past 30 days: the next start takes it, and of the rest keeps the last 3
   db.run(`update catboat_trail set at = '2020-01-01T00:00:00Z' where id = ?`, [all[3]!.id]);
-  s.write(1, { doc: "notes", kind: "a-note", fields: { text: "fresh" } });
+  await s.write(1, { doc: "notes", kind: "a-note", fields: { text: "fresh" } });
   t.serve(household(t.sql, { db }).s);
   expect(entries(db).map((e) => e.fields)).toEqual([all[1]!.fields, null, '{"text":"fresh"}']);
   db.close();
@@ -235,7 +237,7 @@ test("a sweep that finds the store locked says so, and is tried again in an hour
   db.run("pragma busy_timeout = 0");
   try {
     const { s } = keeping("", { db, trail: { keep: { rows: 1 } } });
-    for (const name of ["Sam", "Ann"]) s.write(1, { doc: "members", kind: "a-member", fields: { name } });
+    for (const name of ["Sam", "Ann"]) await s.write(1, { doc: "members", kind: "a-member", fields: { name } });
     const rows = () => db.query<{ n: number }, []>("select count(*) n from catboat_trail").get()!.n;
     const other = new Database(`${dir}/trail.sqlite`);
     other.run("begin immediate");

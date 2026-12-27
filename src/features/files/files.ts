@@ -14,16 +14,15 @@ import { readBounded } from "../../runtime/bounded.ts";
 import { hourly } from "../../runtime/hourly.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { here, whileUp } from "../../runtime/routes.ts";
-import { type InWrite } from "../../store/in-write.ts";
+import { type InWrite, of, type Step } from "../../store/in-write.ts";
 import { has, migrations } from "../../store/sqlite/migrations.ts";
-import { inSqlite } from "../../store/sqlite/write/in-write.ts";
-import { now, of, type Soon, type Step } from "../../store/step.ts";
+import { stepIn } from "../../store/sqlite/write/in-write.ts";
 import { ANYONE, isLocalDocStore, type Kept, type SqliteDocStore, type Store, type Who } from "../../store/store.ts";
 import { logged } from "../../store/write.ts";
-import { heldPass } from "../people/links/pass.ts";
+import { whosePass } from "../people/links/pass.ts";
 
 export { readBounded };
-export { addresses, heldPass, pass, paths } from "../people/links/pass.ts";
+export { addresses, heldPass, pass, paths, whosePass } from "../people/links/pass.ts";
 
 export type { Store };
 
@@ -127,13 +126,13 @@ type Bearer = { who: Who; copy?: Catboat };
 export type FileStore = {
   /** Do some work in a write of its own; or ask something, and write nothing. */
   write: <T>(work: (t: InWrite) => Step<T>) => Promise<T>;
-  read: <T>(work: (t: InWrite) => Step<T>) => Soon<T>;
+  read: <T>(work: (t: InWrite) => Step<T>) => Promise<T>;
   /** SQL for the `name` of each file some doc holds, as anyone sees it. */
   held: string;
   /** Sweep, where no other server is sweeping. */
   alone: (sweep: () => Promise<void>) => Promise<void>;
   /** Whose a pass to a file is, while it is good. */
-  bearer: (pass: string) => Soon<Bearer | undefined>;
+  bearer: (pass: string) => Promise<Bearer | undefined>;
 };
 
 /** The record of the files kept (`catboat_file`), and of those a sweep has copied (`catboat_sweeping`): its rules, once for
@@ -309,11 +308,11 @@ export function fileRoutes(
     const { name } = req.params;
     const none = () => (me == null ? shut() : no(404, "there is no such file"));
     if (!NAME.test(name)) return none();
-    const theirs = me != null && (await on.holdsAsync(me, doc, name));
-    if (!theirs && !(publicFiles && (await on.holdsAsync(ANYONE, doc, name)))) return none();
+    const theirs = me != null && (await on.holds(me, doc, name));
+    if (!theirs && !(publicFiles && (await on.holds(ANYONE, doc, name)))) return none();
     // called what the doc says to whom it is let out: a member's own words, or anyone's. Asked before the store is, as
     // a copy may be closed while it answers
-    const called = await on.calledAsync(theirs ? me : ANYONE, doc, name);
+    const called = await on.called(theirs ? me : ANYONE, doc, name);
     const key = keyOf(name);
     const kept = await openKept(store, key);
     if (!kept) return none();
@@ -349,7 +348,7 @@ export function fileRoutes(
       const at = new URL(req.url).searchParams;
       const pass = at.get("pass");
       const held = pass == null ? undefined : await its.bearer(pass);
-      const me = pass == null ? await s.whoOfAsync(req, guest ?? s.guest()) : (held?.who ?? null);
+      const me = pass == null ? await s.whoOf(req, guest ?? s.guest()) : (held?.who ?? null);
       if (req.method === "GET" || req.method === "HEAD") return await give(req, me, at.get("doc") ?? "", held?.copy);
       if (me == null) return shut();
       if (req.method === "PUT")
@@ -363,11 +362,11 @@ export function fileRoutes(
 export function files(s: Catboat, store: Store, options: FilesOptions = {}) {
   if (isLocalDocStore(s.store)) fileTables(s.db);
   return fileRoutes(s, store, options, {
-    write: (work) => (s.store as SqliteDocStore).mutate((db) => now(work(inSqlite(db)))),
-    read: (work) => now(work(inSqlite(s.db))),
+    write: (work) => (s.store as SqliteDocStore).mutate((db) => stepIn(db, work)),
+    read: async (work) => stepIn(s.db, work),
     held: `select distinct f.atom name from docs d, json_tree(d.fields) f where f.atom glob 'file:*'`,
     // a store on SQLite is one server's
     alone: (sweep) => sweep(),
-    bearer: (pass) => heldPass(s, pass, "file", "try"),
+    bearer: (pass) => whosePass(s, pass, "file", "try"),
   });
 }

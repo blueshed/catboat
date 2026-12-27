@@ -30,7 +30,7 @@ test("a document closed is told no more", async () => {
   const { db, s, ann, ben, doc } = await shopping();
   const list = { doc: "lists", kind: "a-list", key: 1 };
   db.run(`insert into share values (1, 2)`);
-  s.changed();
+  await s.changed();
   expect(await ben.next()).toEqual([{ ...list, fields: { name: "Shopping", by: "p1" } }]);
 
   // one never opened closes nothing

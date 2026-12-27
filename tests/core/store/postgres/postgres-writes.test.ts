@@ -5,7 +5,7 @@ import { expect, spyOn } from "bun:test";
 import { SQL } from "bun";
 import type { Store } from "catboat/files";
 
-import { hooksOf } from "../../../../src/store/store.ts";
+import { type Again, type DocViewPart, hooksOf } from "../../../../src/store/store.ts";
 import { loadPg, NOTES, onPostgres, pgTest, POSTGRES_URL, slowed } from "../../../pg.ts";
 import { until } from "../../../until.ts";
 
@@ -61,6 +61,18 @@ function served(app: App) {
   return { put, stop: () => server.stop(true).then(() => app.stop()) };
 }
 
+/** A view to ask again for nobody's doc: `heard` is given its parts, as they are in the snapshot. */
+const asking = (view: string, heard: (parts: DocViewPart[]) => void = () => {}): Again => ({
+  view,
+  docs: [],
+  parts: () => [],
+  heard: (parts) => (heard(parts), []),
+  heardWhole() {},
+  failed(e) {
+    throw e;
+  },
+});
+
 pgTest("a refusal is told in the app's words, and what Postgres says for itself isn't", async () => {
   const { postgresApp } = await loadPg();
   const app = await postgresApp(
@@ -80,7 +92,7 @@ pgTest("a refusal is told in the app's words, and what Postgres says for itself 
      create trigger item_add instead of insert on doc_items for each row execute function item_added();`,
     { schema: fresh(), root: ROOT },
   );
-  const add = (fields: object) => said(app.s.writeAsync(1, { doc: "items", kind: "an-item", fields: { ...fields } }));
+  const add = async (fields: object) => said(app.s.write(1, { doc: "items", kind: "an-item", fields: { ...fields } }));
   try {
     expect(await add({ raise: 1 })).toBe("not today");
     expect(await add({ price: 1, name: "" })).toBe("an item needs a name");
@@ -174,7 +186,7 @@ pgTest("a sweep that can't begin is said, and the server goes on", async () => {
   try {
     await until(() => error.mock.calls.length, "it is said");
     expect(error).toHaveBeenCalledWith("sweeping the files failed, to be tried again:", expect.any(String));
-    expect(await said(app.s.writeAsync(1, note("tea")))).toBe("");
+    expect(await said(app.s.write(1, note("tea")))).toBe("");
   } finally {
     error.mockRestore();
     await app.stop();
@@ -199,15 +211,15 @@ pgTest("a step back that couldn't be taken just then can be taken after", async 
   const schema = fresh();
   const app = await postgresApp(sql, NOTES, { schema, root: ROOT, undo: true });
   const step = { doc: "undo", kind: "the-undo", fields: { step: "undo" } };
-  const back = () => said(app.s.writeAsync(1, step));
+  const back = async () => said(app.s.write(1, step));
   const steps = async (n: number) =>
     until(
       async () => (await rows(`select 1 from "${schema}".catboat_undo where undone = 0`)).length === n,
       `${n} steps`,
     );
   try {
-    await app.s.writeAsync(1, note("a cup"));
-    await app.s.writeAsync(1, note("a jug"));
+    await app.s.write(1, note("a cup"));
+    await app.s.write(1, note("a jug"));
     const set = (body: string) =>
       sql.unsafe(
         `create or replace function "${schema}".busy() returns trigger language plpgsql as $$ begin ${body} end $$`,
@@ -221,7 +233,7 @@ pgTest("a step back that couldn't be taken just then can be taken after", async 
     expect(await back()).toBe("");
     expect((await rows(`select text from "${schema}".note`)).length).toBe(1);
     // one the data itself won't have is spent: the step before it is next
-    await app.s.writeAsync(1, note("a jug"));
+    await app.s.write(1, note("a jug"));
     await set("perform 1 / 0; return old;");
     for (const left of [1, 0]) {
       expect(await back()).toBe("that couldn't be written");
@@ -237,12 +249,12 @@ pgTest("steps that are spent are gone once the server has stopped, however many 
   const { postgresApp } = await loadPg();
   const schema = fresh();
   const app = await postgresApp(sql, NOTES, { schema, root: ROOT, undo: true });
-  await app.s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
-  for (const who of [1, 2]) await app.s.writeAsync(who, note("a cup"));
+  await app.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+  for (const who of [1, 2]) await app.s.write(who, note("a cup"));
   await sql.unsafe(`update "${schema}".note set text = 'a jug'`);
   const step = { doc: "undo", kind: "the-undo", fields: { step: "undo" } };
   const no = "that can't be undone any more";
-  expect(await Promise.all([1, 2].map((who) => said(app.s.writeAsync(who, step))))).toEqual([no, no]);
+  expect(await Promise.all([1, 2].map(async (who) => said(app.s.write(who, step))))).toEqual([no, no]);
   await app.stop();
   expect((await rows(`select 1 from "${schema}".catboat_undo`)).length).toBe(0);
 });
@@ -252,7 +264,7 @@ pgTest("a member named by no number is nobody", async () => {
   const app = await postgresApp(sql, NOTES, { schema: fresh(), root: ROOT, undo: true, trail: true });
   try {
     for (const fields of [null, { name: "Sam" }])
-      expect(await said(app.s.writeAsync(1, { doc: "members", kind: "a-member", key: "x", fields }))).toBe(
+      expect(await said(app.s.write(1, { doc: "members", kind: "a-member", key: "x", fields }))).toBe(
         "nothing changed",
       );
   } finally {
@@ -310,16 +322,18 @@ pgTest("a doc's view is read as Postgres writes it, and on the connection asking
   );
   try {
     const hooks = hooksOf(app.store)!;
-    expect((await app.s.readAsync(1, "marks")).map((t) => t.key)).toEqual([1, 2]);
+    expect((await app.s.read(1, "marks")).map((t) => t.key)).toEqual([1, 2]);
     expect((await hooks.partsOf("doc_marks")).length).toBe(2);
-    expect((await app.s.readAsync(1, "later")).length).toBe(1);
+    expect((await app.s.read(1, "later")).length).toBe(1);
 
     // a pool of one, nothing yet known of the view: read where it is asked, not on a second connection
     const { openPostgresDocStore } = await loadPg();
     const one = new SQL(POSTGRES_URL!, { max: 1 });
     const alone = await openPostgresDocStore(one, { schema: app.store.schema, listen: false });
     const its = hooksOf(alone)!;
-    expect(await its.snapshot((isolate) => isolate(async (tx) => (await its.partsOf("doc_notes", tx)).length))).toBe(1);
+    let count = 0;
+    await its.askAgain([asking("doc_notes", (parts) => (count = parts.length))]);
+    expect(count).toBe(1);
     await alone.close();
     await one.close();
   } finally {
@@ -332,19 +346,30 @@ pgTest("what a snapshot read of a view that has changed since isn't kept", async
   const app = await postgresApp(sql, NOTES, { schema: fresh(), root: ROOT });
   try {
     const hooks = hooksOf(app.store)!;
-    await hooks.snapshot((isolate) =>
-      isolate(async (tx) => {
-        await hooks.partsOf("doc_undone", tx); // the snapshot is of now
-        await app.store.mutate(
+    await app.store.mutate(
+      async (now) =>
+        void (await now.unsafe(`create view doc_slow (who, doc, kind, key, fields) as
+          select 1, 'slow', 'a-wait', 1, jsonb_build_object('waited', pg_sleep(1)::text)`)),
+      { ddl: true },
+    );
+    let changed: Promise<unknown> | undefined;
+    let sorted: boolean | undefined;
+    await hooks.askAgain([
+      // the snapshot is of now
+      asking("doc_undone", () => {
+        changed = app.store.mutate(
           async (now) => {
             await now.unsafe(`create or replace view doc_notes (who, doc, kind, key, fields, sort) as
               select a.who, 'notes', 'a-note', n.id, jsonb_build_object('text', n.text), n.text from asks a, note n`);
           },
           { ddl: true },
         );
-        expect((await hooks.partsOf("doc_notes", tx))[0]!.sort).toBe(false);
       }),
-    );
+      { ...asking("doc_slow"), docs: [{ who: 1, doc: "slow" }], parts: () => [0] },
+      asking("doc_notes", (parts) => (sorted = parts[0]!.sort)),
+    ]);
+    await changed;
+    expect(sorted).toBe(false);
     expect((await hooks.partsOf("doc_notes"))[0]!.sort).toBe(true);
   } finally {
     await app.stop();
@@ -375,7 +400,7 @@ pgTest("what changed is told at the next tick, not a minute later, wherever the 
     ws.send(JSON.stringify({ open: "notes" }));
     await until(() => heard.length, "the doc is opened");
     failing = 2;
-    await s.writeAsync(1, note("lost for a moment"));
+    await s.write(1, note("lost for a moment"));
     await until(() => heard.some((m) => m.includes("lost for a moment")), "it is told");
     expect(logged).toHaveBeenCalledWith("what changed couldn't be told:", "connection closed");
     // its views asked for anew, and that failing, before it was known which docs are behind: who may read is

@@ -223,7 +223,7 @@ it reads its code. Reading cells, it would be handed their values as it is run, 
 A `doc_` view has to say every name its docs have. It can say every `order/12` there is, and not every search, range of dates or
 page of results someone might ask for. Three ways to give those:
 
-1. **Read them beside catboat.** A route of the app's (`GET /search?q=…`, for whoever `s.who(…)` says is asking) runs a query. A search
+1. **Read them beside catboat.** A route of the app's (`GET /search?q=…`, for whoever `s.whoOf(req)` says is asking) runs a query. A search
    then costs a write nothing. But it isn't live, and an agent at the door doesn't have it.
 2. **Keep what each person asked for in the store**, a row for each person or each of their tabs, which the view reads. It is live,
    but every write asks an open search again. Calendar does this (`window/<tab>`).

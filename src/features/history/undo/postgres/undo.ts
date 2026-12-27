@@ -3,12 +3,12 @@
 import type { TransactionSQL } from "bun";
 
 import type { Catboat } from "../../../../runtime/loop.ts";
+import { soon } from "../../../../store/in-write.ts";
 import { evalAppSql, type PgAppSql } from "../../../../store/postgres/made.ts";
 import type { PostgresDocStore } from "../../../../store/postgres/postgres.ts";
 import { qi } from "../../../../store/postgres/sql.ts";
 import { inPostgres, keptOnPostgres } from "../../../../store/postgres/write/in-write.ts";
 import type { PgAround } from "../../../../store/postgres/write/write.ts";
-import { soon } from "../../../../store/step.ts";
 import { viewOf } from "../../../../store/store.ts";
 import { undoBy, undoing, type UndoOptions } from "../undo.ts";
 import undoRulesSql from "./undo.pg.rules.sql" with { type: "text" };

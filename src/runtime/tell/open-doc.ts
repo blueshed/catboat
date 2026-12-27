@@ -17,7 +17,8 @@ import {
 } from "../read/parts.ts";
 import { amended, delta, keep, type Kept, type Said } from "./compare.ts";
 
-/** One person's open doc: what its page was last told, when it was last asked (`gen`), and how many pages have it (`n`).
+/** One person's open doc: what its page was last told, the parts of its view
+ * that a write may have changed since (`stale`), and how many pages have it (`n`).
  * `kept` is there only where a thing holds another. */
 export type OpenDoc = {
   who: Who;
@@ -26,7 +27,7 @@ export type OpenDoc = {
   parts: Had[];
   rev: string;
   kept?: Kept;
-  gen: number;
+  stale: Set<number>;
   n: number;
 };
 
@@ -46,11 +47,14 @@ function remember(part: Part, was?: Had) {
 }
 
 /** What is kept of a doc as it is opened, and its top, to send. Open on another page already (`was`), it is one more. */
-export function opening(as: Who, doc: string, now: Whole, gen: number, was?: OpenDoc): [OpenDoc, Thing[]] {
+export function opening(as: Who, doc: string, now: Whole, was?: OpenDoc): [OpenDoc, Thing[]] {
   const kept = now.top.nested || now.mayHold ? keep(now.top) : undefined;
   if (!kept) now.parts.forEach((p, i) => remember(p, was?.parts[i]));
   const parts = now.parts.map((p) => p.had);
-  return [{ who: both(as)[0], doc, view: viewOf(doc), parts, rev: now.rev, kept, gen, n: (was?.n ?? 0) + 1 }, now.top];
+  return [
+    { who: both(as)[0], doc, view: viewOf(doc), parts, rev: now.rev, kept, stale: new Set(), n: (was?.n ?? 0) + 1 },
+    now.top,
+  ];
 }
 
 const placesOf = (parts: Had[]) => new Map(parts.flatMap((p) => [...(p.places ?? [])]));

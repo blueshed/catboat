@@ -66,14 +66,14 @@ const walker = (
 ) => {
   const write = async (who: number | string, cell: Record<string, unknown>): Promise<string> => {
     try {
-      await s.writeAsync(who, cell as never);
+      await s.write(who, cell as never);
       return "";
     } catch (e) {
       return (e as Error).message;
     }
   };
   const things = async (who: number | string, doc = "cells"): Promise<Thing[]> =>
-    (await s.readAsync(who, doc)) as unknown as Thing[];
+    (await s.read(who, doc)) as unknown as Thing[];
   return {
     s,
     run,
@@ -443,7 +443,7 @@ onBoth("a doc source reads the doc as an agent of its member may, again when wha
   });
   await run(`insert into note (text) values ('milk')`);
   const reads: string[] = [];
-  for (const way of ["read", "readAsync"] as const) {
+  for (const way of ["read"] as const) {
     const was = s[way].bind(s) as (who: string | number, doc: string) => never;
     s[way] = (who: string | number, doc: string) => (
       doc === "notes" && String(who).startsWith("compute/") && reads.push(String(who)),
@@ -805,9 +805,9 @@ pgTest(
     await sql.unsafe(
       `insert into "${schema}".catboat_compute_log (tbl, owner, name) values ('catboat_later', '1', '')`,
     );
-    await a.s.writeAsync(1, { doc: "cells", kind: "a-cell", fields: { name: "a", json: "1", shared: [] } });
-    await b.s.writeAsync(1, { doc: "cells", kind: "a-cell", fields: { name: "b", formula: "{~/a} + 1", shared: [] } });
-    const its = async () => (await a.s.readAsync(1, "cells")).map((t) => [t.key, (t.fields as { json: string }).json]);
+    await a.s.write(1, { doc: "cells", kind: "a-cell", fields: { name: "a", json: "1", shared: [] } });
+    await b.s.write(1, { doc: "cells", kind: "a-cell", fields: { name: "b", formula: "{~/a} + 1", shared: [] } });
+    const its = async () => (await a.s.read(1, "cells")).map((t) => [t.key, (t.fields as { json: string }).json]);
     await until(async () => (await its()).length === 2);
     expect(await its()).toEqual([
       ["a", "1"],
@@ -983,7 +983,7 @@ pgTest("a change the app's own SQL made that couldn't be worked out is worked ou
   expect((await cells(1)).f).toBe(2);
   await run(`drop trigger refuse on catboat_cell`);
   expect(
-    await s.writeAsync(1, { doc: "cells", kind: "a-cell", fields: { name: "m", json: "1", shared: [] } }),
+    await s.write(1, { doc: "cells", kind: "a-cell", fields: { name: "m", json: "1", shared: [] } }),
   ).toBeDefined();
   expect((await cells(1)).f).toBe(5);
 });
@@ -1138,13 +1138,13 @@ pgTest(
       net: { lookup: at, fetch: () => Promise.resolve(new Response("bad", { status: 500 })) },
     }));
     const troubleOf = async (key: string) =>
-      ((await a.s.readAsync(1, "cells")).find((c) => c.key === key)?.fields as { trouble?: string | null } | undefined)
+      ((await a.s.read(1, "cells")).find((c) => c.key === key)?.fields as { trouble?: string | null } | undefined)
         ?.trouble ?? null;
     await a.add(1, { name: "f", formula: '{~/rate} ?? "ok"' });
     const rate = { kind: "fetch", url: "https://q.example/", every: 60_000, into: "~/rate" };
     await a.add(1, { name: "sources/rate", json: JSON.stringify(rate) });
     await until(async () => (await troubleOf("f"))?.includes("500"), "failed");
-    await a.s.writeAsync(1, {
+    await a.s.write(1, {
       doc: "cells",
       kind: "a-cell",
       key: "sources/rate",
@@ -1156,18 +1156,18 @@ pgTest(
       name: "sources/odd",
       json: '{"kind":"fetch","url":"https://q.example/\\u0000","every":60000,"into":"~/x"}',
     });
-    await a.s.writeAsync(2, {
+    await a.s.write(2, {
       doc: "cells",
       kind: "a-cell",
       key: "sources/odd",
       fields: { json: '{"kind":"fetch","url":"https://q.example/\\ud800","every":60000,"into":"~/x"}' },
     });
-    await a.s.writeAsync(2, { doc: "cells", kind: "a-cell", key: "sources/odd", fields: null });
+    await a.s.write(2, { doc: "cells", kind: "a-cell", key: "sources/odd", fields: null });
     await a.add(2, {
       name: "sources/odd",
       json: '{"kind":"fetch","url":"https://q.example/\\u0000","every":60000,"into":"~/x"}',
     });
-    await a.s.writeAsync(1, { doc: "members", kind: "a-member", key: 2, fields: null });
-    expect((await a.s.readAsync(1, "members")).some((m) => m.key === 2)).toBe(false);
+    await a.s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
+    expect((await a.s.read(1, "members")).some((m) => m.key === 2)).toBe(false);
   },
 );

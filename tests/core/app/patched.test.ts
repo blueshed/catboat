@@ -114,14 +114,14 @@ test("end-to-end patch writes across catboat, WS, snapshot, MCP, trail, assembli
   });
 
   // validateWrite rejects mixed fields/patch and keyless patch.
-  expect(() => s.write(1, { doc: "notes", kind: "a-note", key: 1, fields: { title: "X" }, patch: [] })).toThrow(
+  await expect(s.write(1, { doc: "notes", kind: "a-note", key: 1, fields: { title: "X" }, patch: [] })).rejects.toThrow(
     "fields or patch, not both",
   );
-  expect(() => s.write(1, { doc: "notes", kind: "a-note", patch: [] })).toThrow("names the thing's key");
+  await expect(s.write(1, { doc: "notes", kind: "a-note", patch: [] })).rejects.toThrow("names the thing's key");
 
   // Patch precondition passes, replaces nested array, and distinguishes null from remove.
-  s.open(1, "notes");
-  s.write(1, {
+  await s.open(1, "notes");
+  await s.write(1, {
     doc: "notes",
     kind: "a-note",
     key: 1,
@@ -131,7 +131,7 @@ test("end-to-end patch writes across catboat, WS, snapshot, MCP, trail, assembli
       { op: "add", path: "/tags/-", value: "urgent" },
     ],
   });
-  expect(s.read(1, "notes")[0]!.fields).toMatchObject({ status: "done", tags: ["shop", "urgent"] });
+  expect((await s.read(1, "notes"))[0]!.fields).toMatchObject({ status: "done", tags: ["shop", "urgent"] });
   expect(
     db.query<{ op: string; fields: string }, []>(`select op, fields from catboat_trail order by id desc limit 1`).get(),
   ).toEqual({
@@ -149,7 +149,7 @@ test("end-to-end patch writes across catboat, WS, snapshot, MCP, trail, assembli
     path: "/title",
     value: `T${i}-padding-bytes`,
   }));
-  s.write(1, { doc: "notes", kind: "a-note", key: 1, patch: many });
+  await s.write(1, { doc: "notes", kind: "a-note", key: 1, patch: many });
   expect(
     JSON.parse(
       db.query<{ fields: string }, []>(`select fields from catboat_trail order by id desc limit 1`).get()!.fields,
@@ -157,7 +157,7 @@ test("end-to-end patch writes across catboat, WS, snapshot, MCP, trail, assembli
   ).toMatchObject({ _truncated: true, ops: 8 });
 
   // Stale `test` precondition refuses cleanly without modifying the row.
-  expect(() =>
+  await expect(
     s.write(1, {
       doc: "notes",
       kind: "a-note",
@@ -167,21 +167,21 @@ test("end-to-end patch writes across catboat, WS, snapshot, MCP, trail, assembli
         { op: "replace", path: "/title", value: "Clobbered" },
       ],
     }),
-  ).toThrow("it changed since you read it");
+  ).rejects.toThrow("it changed since you read it");
   // Missing row returns Unchanged.
-  expect(() => s.write(1, { doc: "notes", kind: "a-note", key: 999, patch: [] })).toThrow("nothing changed");
+  await expect(s.write(1, { doc: "notes", kind: "a-note", key: 999, patch: [] })).rejects.toThrow("nothing changed");
   // Patching a null-fields row is handled safely, and assemblies refuse `/approve` via patch.
   db.run(`insert into catboat_assembly (id, says, by, draft, tested, fails) values (1, 'x', 1, 1, 'ok', 0)`);
-  expect(() =>
+  await expect(
     s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       key: 1,
       patch: [{ op: "add", path: "/approve", value: { draft: 1, version: 0 } }],
     }),
-  ).toThrow("approve an assembly with fields");
+  ).rejects.toThrow("approve an assembly with fields");
   // Assembly `/code` patch redacts code values in trail.
-  s.write(1, {
+  await s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
     key: 1,
@@ -281,7 +281,7 @@ test("end-to-end patch writes across catboat, WS, snapshot, MCP, trail, assembli
     expect(await el.patchSelf([{ op: "test", path: "/status", value: "done" }])).toBe("it changed since you read it");
     // Thing.patch(null) dispatches dedicated "patch" event and never deletes via "write".
     expect(await el.patchSelf(null as unknown as PatchOp[])).toBe("a patch is an array of operations");
-    expect(s.read(1, "notes").some((x) => x.key === 1)).toBe(true);
+    expect((await s.read(1, "notes")).some((x) => x.key === 1)).toBe(true);
   } finally {
     await leave();
   }
@@ -398,7 +398,7 @@ test("copy bomb guard, direct move guard, null MCP exclusivity, test-only no-op,
     isError: true,
     content: [{ text: "edit_thing patch must be an array" }],
   });
-  expect(s.read(1, "notes").some((x) => x.key === 1)).toBe(true);
+  expect((await s.read(1, "notes")).some((x) => x.key === 1)).toBe(true);
 
   // tools/list exposes patch.items schema.
   const listRes = await fetch(`http://localhost:${server.port}/mcp/agent-tok`, {
@@ -430,7 +430,7 @@ test("copy bomb guard, direct move guard, null MCP exclusivity, test-only no-op,
   );
   // test op is uncapped; fields writes enforce the same depth cap.
   expect(() => validatePatch([{ op: "test", path: "/deep", value: deep }])).not.toThrow();
-  expect(() => s.write(1, { doc: "notes", kind: "a-note", key: 1, fields: { deep } })).toThrow(
+  await expect(s.write(1, { doc: "notes", kind: "a-note", key: 1, fields: { deep } })).rejects.toThrow(
     "value is nested too deeply (max depth 32)",
   );
   // Deepening move/copy cannot exceed depth 32.
@@ -482,9 +482,9 @@ test("copy bomb guard, direct move guard, null MCP exclusivity, test-only no-op,
 
   // Pure test-only patch skips UPDATE -> Unchanged and no spurious trail row.
   const trailBefore = db.query<{ n: number }, []>(`select count(*) n from catboat_trail`).get()!.n;
-  expect(() =>
+  await expect(
     s.write(1, { doc: "notes", kind: "a-note", key: 1, patch: [{ op: "test", path: "/status", value: "open" }] }),
-  ).toThrow("nothing changed");
+  ).rejects.toThrow("nothing changed");
   expect(db.query<{ n: number }, []>(`select count(*) n from catboat_trail`).get()!.n).toBe(trailBefore);
 
   // JSON 'null' row fields normalize to {} (not throwing parent error).
@@ -493,7 +493,7 @@ test("copy bomb guard, direct move guard, null MCP exclusivity, test-only no-op,
   ).not.toThrow("parent does not exist");
 
   // Assemblies allow test op on path "" and trail redacts without inventing value on remove/move.
-  s.write(1, {
+  await s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
     fields: { says: "Redacted", code: { "a.js": "export const x = 1;" } },
@@ -507,8 +507,8 @@ test("copy bomb guard, direct move guard, null MCP exclusivity, test-only no-op,
       ),
     "assembly settled",
   );
-  const asmFields = s.read(1, "assemblies").find((x) => x.key === asmId)!.fields!;
-  s.write(1, {
+  const asmFields = (await s.read(1, "assemblies")).find((x) => x.key === asmId)!.fields!;
+  await s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
     key: asmId,

@@ -58,7 +58,7 @@ const mine = (path: string) =>
 
 beforeAll(async () => {
   await approved(await grow("harbour"));
-  s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Peter" } });
+  await s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Peter" } });
   db.run(`insert into member (id, name, inviter) values (2, 'Ben', 1)`);
   await opened(`${at}/harbour`);
 });
@@ -119,8 +119,8 @@ test("set up, with no one aboard, we stay ashore", async () => {
   expect(document.querySelectorAll("#rows tr.error")).toHaveLength(0);
 });
 
-test("whether someone is aboard is theirs alone to say", () => {
-  expect(() => s.write(1, { doc: "crew", kind: "a-sailor", key: 2, fields: { aboard: 1 } })).toThrow(
+test("whether someone is aboard is theirs alone to say", async () => {
+  await expect(s.write(1, { doc: "crew", kind: "a-sailor", key: 2, fields: { aboard: 1 } })).rejects.toThrow(
     "only they say whether they are aboard",
   );
 });
@@ -131,7 +131,7 @@ test("the crew coming aboard, two of us, the wind under my limit: we sail", asyn
   await until(() => why() === "Two are needed aboard, and only one is.", "me aboard");
   expect($("#scene .aboard .person.me")).not.toBeNull();
   // Ben aboard, and not a word of how much wind he'll sail in: mine alone doesn't answer for both
-  s.write(2, { doc: "crew", kind: "a-sailor", key: 2, fields: { aboard: 1 } });
+  await s.write(2, { doc: "crew", kind: "a-sailor", key: 2, fields: { aboard: 1 } });
   await until(() => why() === "Waiting to hear the most wind Ben will sail in.", "Ben's limit, asked for");
   expect([says(), $("#verdict").dataset.go, $("#scene .flag").getAttribute("class")]).toEqual([
     "Listening for the wind…",
@@ -140,10 +140,10 @@ test("the crew coming aboard, two of us, the wind under my limit: we sail", asyn
   ]);
   // on his own page, his limit set up from Needs: he'll sail in more than I will. Mine is mine alone: he isn't offered it
   // in place of his own
-  expect(s.open(2, "needs").find((n) => n.key === "harbour/max_wind")!.fields!.shared).toEqual([]);
+  expect((await s.open(2, "needs")).find((n) => n.key === "harbour/max_wind")!.fields!.shared).toEqual([]);
   s.close(2, ["needs"]);
-  s.write(2, { doc: "needs", kind: "a-need", key: "harbour/max_wind", fields: { use: "mine" } });
-  s.write(2, { doc: "cells", kind: "a-cell", key: "harbour/max_wind", fields: { json: "22" } });
+  await s.write(2, { doc: "needs", kind: "a-need", key: "harbour/max_wind", fields: { use: "mine" } });
+  await s.write(2, { doc: "cells", kind: "a-cell", key: "harbour/max_wind", fields: { json: "22" } });
   await until(() => says() === "We sail", "we sail");
   expect(why()).toBe("12 knots, within Peter's 18.");
   expect($("#verdict").dataset.go).toBe("true");
@@ -187,8 +187,8 @@ test("the wind not heard again: the page doesn't say we sail, and says what the 
   const limit = (json: string) =>
     s.write(1, { doc: "cells", kind: "a-cell", key: "harbour/max_wind", fields: { json } });
   const flag = () => $("#scene .flag").getAttribute("class");
-  limit("30");
-  s.write(2, { doc: "cells", kind: "a-cell", key: "harbour/max_wind", fields: { json: "30" } });
+  await limit("30");
+  await s.write(2, { doc: "cells", kind: "a-cell", key: "harbour/max_wind", fields: { json: "30" } });
   await until(() => flag() === "flag go", "we sail");
   const reason = why();
   const old = ["We can't say", `The last answer was to sail: ${reason}`, "flag none", ""];
@@ -209,15 +209,15 @@ test("the wind not heard again: the page doesn't say we sail, and says what the 
   const { formula } = db
     .query<{ formula: string }, []>(`select formula from catboat_cell where member = 1 and path = 'harbour/verdict'`)
     .get()!;
-  verdict("({./wind}).bogus()");
+  await verdict("({./wind}).bogus()");
   await until(() => !$("#late").hidden, "an error, said");
   expect(shown()).toEqual(old);
   // and what a formula says is all that is said: the page adds nothing of its own
-  verdict("{ go: false, why: 'Wait for daylight.' }");
+  await verdict("{ go: false, why: 'Wait for daylight.' }");
   await until(() => why() === "Wait for daylight.", "my own rule");
   expect([says(), flag()]).toEqual(["Stay ashore", "flag stay"]);
-  verdict(formula);
-  limit("10");
+  await verdict(formula);
+  await limit("10");
   await until(() => why() === "24 knots is over Peter's 10. Fair again from 23:00.", "as it was");
 });
 
@@ -229,7 +229,7 @@ test("at night the night is drawn; and the page opened again keeps what I made m
   }
   await until(() => $("#scene svg").classList.contains("night"), "night");
   // a cell I took away stays away, and my limit stays mine: the page sets nothing up, and says what isn't
-  s.write(1, { doc: "cells", kind: "a-cell", key: "harbour/next", fields: null });
+  await s.write(1, { doc: "cells", kind: "a-cell", key: "harbour/next", fields: null });
   expect(mine("harbour/next")).toBeNull();
   const again = document.createElement("harbour-page");
   $("harbour-page").replaceWith(again);
@@ -243,13 +243,13 @@ test("at night the night is drawn; and the page opened again keeps what I made m
 
 test("the weather heard from Ben's in place of my own: the cell I keep reads his, and the workings say so", async () => {
   // Ben shares what his source hears; I take mine away, and use his where I keep the weather already
-  s.write(2, {
+  await s.write(2, {
     doc: "cells",
     kind: "a-cell",
     fields: { name: "harbour/weather", json: mine("harbour/weather")!.value, shared: ["*"] },
   });
-  s.write(1, { doc: "cells", kind: "a-cell", key: "sources/harbour-weather", fields: null });
-  s.write(1, { doc: "needs", kind: "a-need", key: "sources/harbour-weather", fields: { use: 2 } });
+  await s.write(1, { doc: "cells", kind: "a-cell", key: "sources/harbour-weather", fields: null });
+  await s.write(1, { doc: "needs", kind: "a-need", key: "sources/harbour-weather", fields: { use: 2 } });
   expect(db.query(`select formula from catboat_cell where member = 1 and path = 'harbour/weather'`).get()).toEqual({
     formula: "{/2/harbour/weather}",
   });

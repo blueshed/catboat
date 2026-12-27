@@ -17,7 +17,7 @@ test("atomic with assemblies approval and rollback; summarizes assembly code blo
   t.serve(s);
 
   // write an assembly with a large code object
-  s.write(1, {
+  await s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
     fields: {
@@ -34,11 +34,11 @@ test("atomic with assemblies approval and rollback; summarizes assembly code blo
   // mark it tested and approve it: approval is logged inside made()'s transaction
   const id = db.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
   db.run(`update catboat_assembly set tested = 'It runs.', fails = 0 where id = ?`, [id]);
-  s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approve: { draft: 1, version: 0 } } });
+  await s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approve: { draft: 1, version: 0 } } });
   expect(entries(db).at(-1)!.fields).toBe('{"approve":{"draft":1,"version":0}}');
 
   // an approval whose migration fails rolls back both the approval and the trail entry
-  s.write(1, {
+  await s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
     fields: {
@@ -49,9 +49,9 @@ test("atomic with assemblies approval and rollback; summarizes assembly code blo
   const badId = db.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
   db.run(`update catboat_assembly set tested = 'It runs.', fails = 0 where id = ?`, [badId]);
   const countBefore = entries(db).length;
-  expect(() =>
+  await expect(
     s.write(1, { doc: "assemblies", kind: "an-assembly", key: badId, fields: { approve: { draft: 1, version: 1 } } }),
-  ).toThrow("bad.migration.sql: no such table: nonexistent_table");
+  ).rejects.toThrow("bad.migration.sql: no such table: nonexistent_table");
   expect(entries(db).length).toBe(countBefore);
   await Bun.sleep(5);
   db.close();

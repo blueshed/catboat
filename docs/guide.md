@@ -218,6 +218,27 @@ one may not open it again. If an update stops at the start, the way on is a late
   views and triggers that 0.5.0 promoted out of `catboat_assembly_live` into run-once migrations, and puts its own built-in
   views in place — leaving those assembly views missing even if you start 0.5.0 again. Always roll back from the pre-upgrade
   copy.
+- **From 0.5 to 0.6, in code of your own that asks `s`.** The database is as it was, and so are an app's SQL, pages and door:
+  an app that only starts and serves changes nothing. What `s` is asked of the store answers a promise on SQLite too, as it
+  did on PostgreSQL, so your routes and tests await it:
+
+  | 0.5                                                                                  | 0.6                                                                    |
+  | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+  | `s.read(me, doc)`, `s.open(me, doc)`, `s.list(me)`                                   | `await s.read(me, doc)`, `await s.open(me, doc)`, `await s.list(me)`   |
+  | `s.write(me, message)`                                                               | `await s.write(me, message)`; refused, it rejects with the app's words |
+  | `s.changed()`                                                                        | `await s.changed()`, or as it was: every page is told a moment later   |
+  | `s.who(link, agent)`                                                                 | `await s.whoHas(link, agent)`                                          |
+  | `s.current(ws)`                                                                      | `await s.whoIs(ws)`                                                    |
+  | `heldPass(s, pass, …)` (`catboat/files`)                                             | `await whosePass(s, pass, …)`                                          |
+  | `s.readAsync`, `openAsync`, `writeAsync`, `listAsync`, `changedAsync`                | the same without `Async`                                               |
+  | `s.whoOfAsync`, `holdsAsync`, `calledAsync`, `hasViewAsync`, `hasAssembliesForAsync` | the same without `Async`                                               |
+  | `s.whoAsync(link, agent)`                                                            | `s.whoHas(link, agent)`                                                |
+  - The `Async` names still work in 0.6, and go in 0.7.
+  - `s.who`, `s.current` and `heldPass` throw, and say what to write in their place. Asked without `await`, `s.who(link) == null`
+    would never be true, and would let everyone in.
+  - TypeScript finds nearly every other call that lacks its `await`. In JavaScript, look for each name above.
+  - A provider of your own (`{ cookie, who, whoAsync? }`), `s.around`, `s.recorded` and `store.mutate` are as they were, but
+    that pages may be told of a `store.mutate` on SQLite just after it answers.
 
 ## Backing up a database
 

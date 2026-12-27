@@ -18,7 +18,6 @@ import type { Rows } from "../../store/in-write.ts";
 import { openPostgresDocStore, type PostgresDocStore } from "../../store/postgres/postgres.ts";
 import { qi, rowsPg } from "../../store/postgres/sql.ts";
 import { reading } from "../../store/postgres/transaction.ts";
-import { soon } from "../../store/step.ts";
 import { type Who } from "../../store/store.ts";
 import { logged, No } from "../../store/write.ts";
 import { isStill, keepSeen, mayJoin, previewing, previewRefuses, type Trying } from "../preview.ts";
@@ -266,7 +265,7 @@ export function previewingPg({ s, sql, trialSql, store, app, timeout, previewMin
           [value, Date.now()],
         )) as Kept[],
     );
-    if (!kept || !(await soon(isStill(rows, kept)))) return undefined;
+    if (!kept || !(await isStill(rows, kept))) return undefined;
     const who = await whoStill(store, s, kept, false);
     return who == null ? undefined : { ...kept, who };
   };
@@ -282,14 +281,14 @@ export function previewingPg({ s, sql, trialSql, store, app, timeout, previewMin
   /** The copy an agent joins by its trial's id: only one let in for the person who holds that Preview. */
   const lookup: Preview = async (agent, id) => {
     const kept = await previewBy("id", id);
-    if (kept && (await soon(mayJoin(rows, agent, kept.who)))) return { t: await appOn(kept), refuses: previewRefuses };
+    if (kept && (await mayJoin(rows, agent, kept.who))) return { t: await appOn(kept), refuses: previewRefuses };
   };
 
   return {
     endAll,
     letGo,
     lookup,
-    trial: (ws: Socket, m: Record<string, unknown>, me: Who) => doing.also(soon(trial(ws, m, me))),
+    trial: (ws: Socket, m: Record<string, unknown>, me: Who) => doing.also(trial(ws, m, me)),
     /** A file live in the Preview a pass opens. */
     tried: async (pass: string) => {
       const kept = await previewBy("pass", pass);

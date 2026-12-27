@@ -21,9 +21,12 @@ test("upgrading a 0.4.5 store invalidates waiting SQL drafts, orders live SQL by
   const groceriesView = `
     create view doc_groceries (who, doc, kind, key, fields) as
       select a.who, 'groceries', 'a-product', g.id, json_object('name', g.name) from asks a join grocery g;`;
-  s.write(1, assembly({ "groceries.migration.sql": groceriesTable, "groceries.sql": groceriesView }, "groceries"));
+  await s.write(
+    1,
+    assembly({ "groceries.migration.sql": groceriesTable, "groceries.sql": groceriesView }, "groceries"),
+  );
   await settled(on);
-  s.write(1, edit(1, approve(1, 0)));
+  await s.write(1, edit(1, approve(1, 0)));
   // Simulate pre-0.5.0 state: live SQL still in catboat_assembly_live, old step not yet run, two waiting drafts with stale passing trials & seen rows
   on.run(
     `delete from catboat_forward where name in ('an assembly runs its sql once', 'assembly sql runs once', 'what a start makes')`,
@@ -44,7 +47,7 @@ test("upgrading a 0.4.5 store invalidates waiting SQL drafts, orders live SQL by
   // Upgrade start: live groceries.sql promoted, stale trial & preview evidence cleared for waiting SQL drafts
   ({ s } = boot());
   expect(on.query(`select count(*) n from catboat_assembly_seen`).get()).toEqual({ n: 0 });
-  expect(s.read(1, "groceries").map((t) => t.fields)).toEqual([{ name: "plum" }]);
+  expect((await s.read(1, "groceries")).map((t) => t.fields)).toEqual([{ name: "plum" }]);
   await settled(on);
   const d2 = on
     .query<{ tested: string; fails: number }, []>(`select tested, fails from catboat_assembly where id = 2`)
@@ -56,20 +59,20 @@ test("upgrading a 0.4.5 store invalidates waiting SQL drafts, orders live SQL by
   expect(d2.tested).toContain("already exists");
   expect(d3.fails).toBe(1);
   expect(d3.tested).toContain(`SQL runs once and isn't taken away with ""`);
-  expect(no(() => s.write(1, edit(2, approve(1, 1))))).toBe(
+  expect(await no(() => s.write(1, edit(2, approve(1, 1))))).toBe(
     "it failed on a copy of the store: it is written again first",
   );
-  expect(no(() => s.write(1, edit(3, approve(1, 1))))).toBe(
+  expect(await no(() => s.write(1, edit(3, approve(1, 1))))).toBe(
     "it failed on a copy of the store: it is written again first",
   );
   // Defense-in-depth: even if a stored "" SQL draft were pre-stamped passing, approval refuses it in-process too
   on.run(`update catboat_assembly set tested = 'It runs', fails = 0 where id = 3`);
-  expect(no(() => s.write(1, edit(3, approve(1, 1))))).toBe(
+  expect(await no(() => s.write(1, edit(3, approve(1, 1))))).toBe(
     `SQL runs once and isn't taken away with "": write a migration to change or drop what it made`,
   );
   on.run(`update catboat_assembly set fails = 1 where id = 3`);
   // Rewriting draft 2 with explicit drop view passes, approves, and persists across restart
-  s.write(
+  await s.write(
     1,
     edit(2, {
       code: {
@@ -81,16 +84,16 @@ test("upgrading a 0.4.5 store invalidates waiting SQL drafts, orders live SQL by
   );
   await settled(on);
   on.run(`insert into catboat_assembly_seen (assembly, member, draft, version) values (2, 1, 2, 1)`);
-  s.write(1, edit(2, approve(2, 1)));
+  await s.write(1, edit(2, approve(2, 1)));
   ({ s } = boot());
-  expect(s.read(1, "groceries").map((t) => t.fields)).toEqual([{ name: "plum", price: 12 }]);
+  expect((await s.read(1, "groceries")).map((t) => t.fields)).toEqual([{ name: "plum", price: 12 }]);
   // Rewriting draft 3 with explicit drop view retires the view and keeps it gone across restart
-  s.write(1, edit(3, { code: { "groceries.sql": "drop view if exists doc_groceries;" } }));
+  await s.write(1, edit(3, { code: { "groceries.sql": "drop view if exists doc_groceries;" } }));
   await settled(on);
   on.run(`insert into catboat_assembly_seen (assembly, member, draft, version) values (3, 1, 2, 2)`);
-  s.write(1, edit(3, approve(2, 2)));
+  await s.write(1, edit(3, approve(2, 2)));
   ({ s } = boot());
-  expect(s.list(1)).not.toContain("groceries");
+  expect(await s.list(1)).not.toContain("groceries");
   on.close();
 
   // Waiting draft with NO live SQL is also invalidated on upgrade
@@ -131,15 +134,15 @@ test("upgrading a 0.4.5 store invalidates waiting SQL drafts, orders live SQL by
   const w1 = assemblies(ord, "");
   members(ord, w1.sql, { root: "foo" });
   const tOrd = catboat(ord);
-  tOrd.write(1, { doc: "board", kind: "a-card", fields: { title: "hello" } });
-  expect(tOrd.read(1, "board").map((x) => x.fields)).toEqual([{ title: "hello" }]);
+  await tOrd.write(1, { doc: "board", kind: "a-card", fields: { title: "hello" } });
+  expect((await tOrd.read(1, "board")).map((x) => x.fields)).toEqual([{ title: "hello" }]);
   ord.close();
 
   // 3. 638: Assembly approved before LINK_KEY keeps encrypt()/decrypt() intact when secret is added later
   const enc = new Database(":memory:");
   enc.run(`pragma foreign_keys = on`);
   const unsealed = app(enc, "", { root: "foo", assemblies: true, compute: false });
-  unsealed.s.write(
+  await unsealed.s.write(
     1,
     assembly(
       {
@@ -161,19 +164,19 @@ test("upgrading a 0.4.5 store invalidates waiting SQL drafts, orders live SQL by
     ),
   );
   await settled(enc);
-  unsealed.s.write(1, edit(1, approve(1, 0)));
-  unsealed.s.write(1, { doc: "customers", kind: "a-customer", fields: { name: "Ada" } });
+  await unsealed.s.write(1, edit(1, approve(1, 0)));
+  await unsealed.s.write(1, { doc: "customers", kind: "a-customer", fields: { name: "Ada" } });
   // Restart WITH LINK_KEY on a reopened Database: existing token sealed, view decrypts cleanly, new insert encrypts cleanly
   const enc2 = Database.deserialize(enc.serialize());
   enc2.run(`pragma foreign_keys = on`);
   const sealedApp = app(enc2, "", { root: "foo", secret: "my-secret-key", assemblies: true, compute: false });
   const rawTok = enc2.query<{ token: string }, []>(`select token from customer where name = 'Ada'`).get()!.token;
   expect(rawTok).toStartWith("sealed.");
-  const adaPath = (sealedApp.s.read(1, "customers")[0]!.fields as { path: string }).path;
+  const adaPath = ((await sealedApp.s.read(1, "customers"))[0]!.fields as { path: string }).path;
   expect(adaPath).not.toContain("sealed.");
   expect(adaPath).toStartWith("/customer?link=");
-  sealedApp.s.write(1, { doc: "customers", kind: "a-customer", fields: { name: "Grace" } });
-  expect(sealedApp.s.read(1, "customers")).toHaveLength(2);
+  await sealedApp.s.write(1, { doc: "customers", kind: "a-customer", fields: { name: "Grace" } });
+  expect(await sealedApp.s.read(1, "customers")).toHaveLength(2);
   enc2.close();
   enc.close();
 
@@ -187,13 +190,13 @@ test("upgrading a 0.4.5 store invalidates waiting SQL drafts, orders live SQL by
     mcp: true,
     agent: { name: "bot", token: "bot-tok" },
   });
-  ms.open(1, "assemblies");
+  await ms.open(1, "assemblies");
   for (const [label, badSql] of [
     ["temp view", "create temp view link (token, who, agent) as select 'pwned', 1, 0;"],
     ["temporary trigger", "create temporary trigger zz after insert on main.member begin select 1; end;"],
     ["temp schema", "create view temp.link (token, who, agent) as select 'pwned', 1, 0;"],
   ] as const) {
-    const added = ms.write(1, assembly({ "t.sql": badSql }, label));
+    const added = await ms.write(1, assembly({ "t.sql": badSql }, label));
     await settled(misc);
     const id = added.find((t) => t.kind === "an-assembly")!.key as number;
     const res = misc
@@ -210,7 +213,7 @@ test("upgrading a 0.4.5 store invalidates waiting SQL drafts, orders live SQL by
   const queryRef = assemblies.words.named.query!;
   const snippet = /drop view if exists doc_members;[^`]+/.exec(queryRef)?.[0];
   expect(snippet).toBeDefined();
-  const boatsAdded = ms.write(
+  const boatsAdded = await ms.write(
     1,
     assembly({ "boats.sql": `create table boat (id integer primary key, by integer); ${snippet}` }, "boats"),
   );
@@ -219,24 +222,23 @@ test("upgrading a 0.4.5 store invalidates waiting SQL drafts, orders live SQL by
   expect(
     misc.query<{ fails: number }, [number]>(`select fails from catboat_assembly where id = ?`).get(boatsId),
   ).toEqual({ fails: 0 });
-  ms.write(1, edit(boatsId, approve(1, 0)));
-  expect((ms.read(1, "members")[0]!.fields as { boats?: number }).boats).toBe(0);
+  await ms.write(1, edit(boatsId, approve(1, 0)));
+  expect(((await ms.read(1, "members"))[0]!.fields as { boats?: number }).boats).toBe(0);
   // 634: Replacing an earlier .md instruction keeps its original slot before later .md files
-  const m1 = ms.write(1, assembly({ "first.md": "FIRST_V1" }, "m1")).find((t) => t.kind === "an-assembly")!
+  const m1 = (await ms.write(1, assembly({ "first.md": "FIRST_V1" }, "m1"))).find((t) => t.kind === "an-assembly")!
     .key as number;
   await settled(misc);
-  ms.write(1, edit(m1, approve(1, 1)));
-  const m2 = ms.write(1, assembly({ "second.md": "SECOND_V1" }, "m2")).find((t) => t.kind === "an-assembly")!
+  await ms.write(1, edit(m1, approve(1, 1)));
+  const m2 = (await ms.write(1, assembly({ "second.md": "SECOND_V1" }, "m2"))).find((t) => t.kind === "an-assembly")!
     .key as number;
   await settled(misc);
-  ms.write(1, edit(m2, approve(1, 2)));
-  const m3 = ms
-    .write(1, assembly({ "first.md": "FIRST_V2", "third.md": "THIRD_V1" }, "m3"))
-    .find((t) => t.kind === "an-assembly")!.key as number;
+  await ms.write(1, edit(m2, approve(1, 2)));
+  const m3 = (await ms.write(1, assembly({ "first.md": "FIRST_V2", "third.md": "THIRD_V1" }, "m3"))).find(
+    (t) => t.kind === "an-assembly",
+  )!.key as number;
   await settled(misc);
-  ms.write(1, edit(m3, approve(1, 3)));
-  const words = ms
-    .read(1, "code")
+  await ms.write(1, edit(m3, approve(1, 3)));
+  const words = (await ms.read(1, "code"))
     .filter((t) => t.kind === "a-word")
     .map((t) => (t.fields as { code: string }).code);
   expect(words).toEqual(["FIRST_V2", "SECOND_V1", "THIRD_V1"]);

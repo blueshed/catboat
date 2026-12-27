@@ -92,8 +92,8 @@ pgTest(
     try {
       writerToken = sq.writer.slice("/mcp/".length);
       // Invite Ada and record her sealed sign-in link + an agent link for her.
-      sq.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Ada" } });
-      const membersBefore = sq.s.read(1, "members");
+      await sq.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Ada" } });
+      const membersBefore = await sq.s.read(1, "members");
       const ada = membersBefore.find((t) => t.kind === "a-member" && t.fields?.name === "Ada")!;
       adaToken = String(ada.fields!.path).slice("/in/".length);
       const adaId = ada.key as number;
@@ -102,7 +102,7 @@ pgTest(
         .query<{ token: string }, [number]>(`select token from catboat_link where member = ? and label is null`)
         .get(adaId)!;
       expect(storedAda.token).toStartWith("sealed.");
-      sq.s.write(adaId, { doc: "members", kind: "a-link", fields: { name: "AdaBot" } });
+      await sq.s.write(adaId, { doc: "members", kind: "a-link", fields: { name: "AdaBot" } });
 
       // Upload a file through Blank's `/file/:name` route.
       const origin = `http://127.0.0.1:${sq.server.port}`;
@@ -116,7 +116,7 @@ pgTest(
       expect(uploadedName).toStartWith("file:");
 
       // Approve a SQLite assembly with tables, FKs, named checks (incl. glob & trim), index, JS, CSS, and SQL.
-      sq.s.write(1, {
+      await sq.s.write(1, {
         doc: "assemblies",
         kind: "an-assembly",
         fields: {
@@ -150,7 +150,7 @@ pgTest(
       });
       const tested = await waitAssemblySqlite(sq.db);
       expect(tested.fails).toBe(0);
-      sq.s.write(1, {
+      await sq.s.write(1, {
         doc: "assemblies",
         kind: "an-assembly",
         key: tested.id,
@@ -158,8 +158,8 @@ pgTest(
       });
 
       // Write real app data on SQLite (with the uploaded file attached!).
-      sq.s.write(1, { doc: "notes", kind: "a-note", fields: { title: "First note", file: uploadedName } });
-      sq.s.write(adaId, { doc: "notes", kind: "a-note", fields: { title: "Ada note" } });
+      await sq.s.write(1, { doc: "notes", kind: "a-note", fields: { title: "First note", file: uploadedName } });
+      await sq.s.write(adaId, { doc: "notes", kind: "a-note", fields: { title: "Ada note" } });
     } finally {
       await sq.server.stop(true);
       await sq.s.drain();
@@ -234,13 +234,13 @@ pgTest(
       });
       try {
         // Existing sealed member and agent links work immediately without re-issuing.
-        expect(await pgBlank.s.whoAsync("root-mig-tok")).toBe(1);
-        expect(await pgBlank.s.whoAsync(adaToken)).toBe(2);
-        expect(await pgBlank.s.whoAsync(writerToken, true)).toStartWith("agent/");
+        expect(await pgBlank.s.whoHas("root-mig-tok")).toBe(1);
+        expect(await pgBlank.s.whoHas(adaToken)).toBe(2);
+        expect(await pgBlank.s.whoHas(writerToken, true)).toStartWith("agent/");
 
         // Identity sequences are synced: adding a new member gets id 3 cleanly.
-        await pgBlank.s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
-        const membersAfter = await pgBlank.s.readAsync(1, "members");
+        await pgBlank.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
+        const membersAfter = await pgBlank.s.read(1, "members");
         expect(membersAfter.some((t) => t.kind === "a-member" && t.fields?.name === "Bob" && t.key === 3)).toBe(true);
 
         // 4. Write translated PostgreSQL `notes.sql` into `outDir`, push via `blank:in`, test & approve!
@@ -271,7 +271,7 @@ pgTest(
         const pgTested = await waitAssemblyPg(sql, schema);
         expect(pgTested.fails).toBe(0);
         // SQLite was at version 1, so monotonic migration marker starts Postgres at version 1 -> approving bumps to 2!
-        await pgBlank.s.writeAsync(1, {
+        await pgBlank.s.write(1, {
           doc: "assemblies",
           kind: "an-assembly",
           key: pgTested.id,
@@ -283,17 +283,17 @@ pgTest(
         expect(verRow!.v).toBe(2);
 
         // Migrated rows + newly added row + migrated file download all work live on PostgreSQL!
-        const rootNotes = await pgBlank.s.readAsync(1, "notes");
+        const rootNotes = await pgBlank.s.read(1, "notes");
         expect(rootNotes).toHaveLength(1);
         expect(rootNotes[0]!.fields).toEqual({ title: "First note", file: uploadedName });
 
-        const adaNotes = await pgBlank.s.readAsync(2, "notes");
+        const adaNotes = await pgBlank.s.read(2, "notes");
         expect(adaNotes).toHaveLength(1);
         expect(adaNotes[0]!.fields).toEqual({ title: "Ada note", file: null });
 
         // Identity sequence on `note` is synced past migrated ids (no PK collision): adding a new note gets id > 2!
-        await pgBlank.s.writeAsync(1, { doc: "notes", kind: "a-note", fields: { title: "On Postgres!" } });
-        const rootNotes2 = await pgBlank.s.readAsync(1, "notes");
+        await pgBlank.s.write(1, { doc: "notes", kind: "a-note", fields: { title: "On Postgres!" } });
+        const rootNotes2 = await pgBlank.s.read(1, "notes");
         expect(rootNotes2).toHaveLength(2);
         const created = rootNotes2.find((n) => n.fields?.title === "On Postgres!")!;
         expect(Number(created.key)).toBeGreaterThan(2);
@@ -631,13 +631,13 @@ pgTest("the number of a member taken away before a move is given to nobody after
   const path = `${mkTmp("gone")}.sqlite`;
   const db = database(path);
   const { s } = app(db, "", { root: "foo" });
-  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Brenda" } });
-  s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Brenda" } });
+  await s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
   db.close();
   await sqliteToPostgres(path, sql, { schema });
   const moved = await postgresApp(sql, "", { schema, root: "foo" });
-  await moved.s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Cara" } });
-  const members = await moved.s.readAsync(1, "members");
+  await moved.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Cara" } });
+  const members = await moved.s.read(1, "members");
   expect(members.filter((m) => m.kind === "a-member").map((m) => Number(m.key))).toEqual([1, 3]);
   await moved.stop();
   await sql.close();

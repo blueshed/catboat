@@ -28,8 +28,23 @@ What each version of catboat changes, newest first; how a line is written is [CL
   `tests/core/exports.txt`, and one that goes or is declared another way fails the gate. `bun run exports` writes the file
   again (`tests/core/exports.ts`). Before, renaming `isStoreGone` passed every test on SQLite and the type check.
 - `catboat()` was one function of 731 lines that did every step of the runtime loop on the server. It now puts together the
-  files of `src/runtime/`, each a step, given what it asks by name and tried alone in `tests/core/runtime/` (551). An app
-  calls what it did, and is answered as it was.
+  files of `src/runtime/`, each a step, given what it asks by name and tried alone in `tests/core/runtime/` (551).
+- **Breaking, for an app's own code that asks `s`:** what `catboat()` is asked of its store answers a promise on every database:
+  `read`, `open`, `write`, `changed`, `list`, `holds`, `called`, `hasView`, `hasAssembliesFor` and `whoOf`. Before, SQLite answered some
+  of them at once, and each had an `Async` twin. The twins (`readAsync`, `openAsync`, `writeAsync`, `changedAsync`, `listAsync`,
+  `holdsAsync`, `calledAsync`, `hasViewAsync`, `hasAssembliesForAsync`, `whoAsync`, `whoOfAsync`) still work for this version, and go
+  in the next minor (646). `s.who(link)` is `s.whoHas(link)`, `s.current(ws)` is `s.whoIs(ws)`, and `heldPass()` is `whosePass()`:
+  the old three throw and say so, as each decides who comes in, and a promise is never null. No example changed, nor
+  does an app that only starts and serves. The guide lists each call (A database is brought forward). It closes 552.
+- The runtime loop is plain async functions (`src/runtime/`). Each of its steps was a generator, run one way for a store that
+  answered at once and another for one that didn't, and opening a doc was written twice. SQLite's part of the store is async
+  functions with no `await` in them, so a write and what is kept with it are still one transaction and one moment. What
+  is kept inside that transaction (undo, the trail, the record of files, an assembly as it is approved) is the one place that isn't
+  async, and `src/store/in-write.ts` says why. Previews and what a page says of assemblies are async too.
+- Writes from one server are kept and told one at a time, in the order they came, by `src/runtime/tell/turns.ts`. So on
+  PostgreSQL each write is answered with what it told itself: before, of several made at the same moment, some were answered
+  with nothing and others with their neighbour's. Twenty at the same moment take about 5 ms each there, where they took about 4.
+  `tests/core/app/postgres/at-once.test.ts` holds it on both databases.
 - `openPostgresDocStore()` was one function of 850 lines. It now puts together the files of `src/store/postgres/`: a transaction,
   the views, asking them, the write, who a link is, who is present, the accounts, and what is told between servers, which
   has tests that need no database (`tests/core/store/postgres/hear.test.ts`). What it asks PostgreSQL is what it asked (583, in part).

@@ -22,7 +22,7 @@ function setVal(el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, 
 }
 
 beforeAll(async () => {
-  app.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+  await app.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
   enter(`http://localhost:${app.server.port}/`);
   const html = await Bun.file(new URL("../../examples/calendar/index.html", import.meta.url)).text();
   document.body.innerHTML = html.slice(html.indexOf(">", html.indexOf("<body")) + 1, html.indexOf("<script"));

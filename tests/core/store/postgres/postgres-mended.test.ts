@@ -104,9 +104,9 @@ pgTest("an assembly drops a doc's view, and changes the table it read", async ()
   const { trialSql } = await trialRole();
   const b = await blankPostgres(sql, { port: 0, schema, root: "root-mended", trialSql });
   const live = async (key: number, code: Record<string, string>) => {
-    await b.s.writeAsync(1, draft(code));
+    await b.s.write(1, draft(code));
     await until(async () => (await drafts(schema))[key - 1]?.tested != null, "it is tried");
-    await b.s.writeAsync(1, {
+    await b.s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       key,
@@ -122,7 +122,7 @@ pgTest("an assembly drops a doc's view, and changes the table it read", async ()
     await live(2, {
       "title.sql": `drop view doc_jobs; alter table job drop column old; alter table job rename name to title; ${jobs("title")}`,
     });
-    expect(await b.s.readAsync(1, "jobs")).toEqual([{ kind: "a-job", key: 1, fields: { name: "paint" } }]);
+    expect(await b.s.read(1, "jobs")).toEqual([{ kind: "a-job", key: 1, fields: { name: "paint" } }]);
   } finally {
     await b.stop();
   }
@@ -308,12 +308,12 @@ pgTest("the reference's own view and writes: each adds to a list of theirs, and 
     { schema: fresh(), root: "root-mended" },
   );
   try {
-    await s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
+    await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
     await store.mutate(async (tx) => {
       await tx`insert into list (owner, name) values (1, 'Root’s'), (2, 'Bob’s')`;
     });
     const adds = (me: number, list: number) =>
-      s.writeAsync(me, { doc: "lists", kind: "an-item", fields: { list, name: `by ${me}` } });
+      s.write(me, { doc: "lists", kind: "an-item", fields: { list, name: `by ${me}` } });
     await adds(1, 1);
     await adds(2, 2);
     for (const [me, list] of [
@@ -323,7 +323,7 @@ pgTest("the reference's own view and writes: each adds to a list of theirs, and 
     ] as const)
       await expect(adds(me, list)).rejects.toThrow("that list isn't yours");
     // each list holds its items, inside it
-    const has = async (me: number) => JSON.stringify(await s.readAsync(me, "lists")).match(/by \d/g);
+    const has = async (me: number) => JSON.stringify(await s.read(me, "lists")).match(/by \d/g);
     expect([await has(1), await has(2)]).toEqual([["by 1"], ["by 2"]]);
   } finally {
     await stop();
@@ -475,10 +475,7 @@ pgTest("a SQLite Blank moved to Postgres keeps its links, who its agents were, a
   // LINK_KEY said for the first time as it moves: each link opens what it did, and is kept encrypted
   for (const secret of ["", "a secret said later", "a secret said later"]) {
     const { s, stop } = await postgresApp(sql, LINKS, { schema, root: "root-mended", secret });
-    expect([await s.whoAsync("sam-mended"), await s.whoAsync("customer-mended")].map(String)).toEqual([
-      "2",
-      "customer/1",
-    ]);
+    expect([await s.whoHas("sam-mended"), await s.whoHas("customer-mended")].map(String)).toEqual(["2", "customer/1"]);
     await stop();
   }
   // and a start without it, or with another, stops before anyone is locked out
@@ -522,7 +519,7 @@ pgTest(
     expect(await kept()).toEqual(before);
     // the same secret starts it again
     const { s, stop } = await start("a secret");
-    expect([String(await s.whoAsync("root-mended")), await kept()]).toEqual(["1", before]);
+    expect([String(await s.whoHas("root-mended")), await kept()]).toEqual(["1", before]);
     await stop();
   },
 );
@@ -639,7 +636,7 @@ pgTest("an assembly on PostgreSQL renames, disables triggers on, and drops an ap
   const heard: string[][] = [];
   const unwatch = b.store.watch((tables) => heard.push(tables));
   const tried = async (key: number, code: Record<string, string>) => {
-    await b.s.writeAsync(1, draft(code));
+    await b.s.write(1, draft(code));
     const [res] = await until(async () => {
       const all = await drafts(schema);
       return all[key - 1]?.tested != null ? [all[key - 1]!] : undefined;
@@ -649,7 +646,7 @@ pgTest("an assembly on PostgreSQL renames, disables triggers on, and drops an ap
   const live = async (key: number, code: Record<string, string>) => {
     const res = await tried(key, code);
     expect(res.fails).toBe(0);
-    await b.s.writeAsync(1, {
+    await b.s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       key,
@@ -685,7 +682,7 @@ pgTest("an assembly on PostgreSQL renames, disables triggers on, and drops an ap
       { tgname: "catboat_touched_extra2_u", tgenabled: "O" },
     ]);
     heard.length = 0;
-    await b.s.writeAsync(1, { doc: "extra", kind: "an-extra", fields: { what: "one" } });
+    await b.s.write(1, { doc: "extra", kind: "an-extra", fields: { what: "one" } });
     expect(heard).toContainEqual(["extra2"]);
 
     await live(3, { "disable.sql": `alter table extra2 disable trigger all;` });
@@ -696,7 +693,7 @@ pgTest("an assembly on PostgreSQL renames, disables triggers on, and drops an ap
       { tgname: "catboat_touched_extra2_u", tgenabled: "O" },
     ]);
     heard.length = 0;
-    await b.s.writeAsync(1, { doc: "extra", kind: "an-extra", fields: { what: "two" } });
+    await b.s.write(1, { doc: "extra", kind: "an-extra", fields: { what: "two" } });
     expect(heard).toContainEqual(["extra2"]);
 
     await sql.unsafe(`create function "${schema}".mine() returns trigger language plpgsql as $$ begin return new; end $$;
@@ -738,7 +735,7 @@ pgTest(
     const schema = fresh();
     const b = await blankPostgres(sql, { port: 0, schema, root: "root-mended", trialSql, timeout: 2000 });
     try {
-      await b.s.writeAsync(
+      await b.s.write(
         1,
         draft({
           "diary.sql": `create table diary (id integer generated by default as identity primary key, text text);
@@ -746,14 +743,14 @@ pgTest(
         }),
       );
       await until(async () => (await drafts(schema))[0]?.tested != null, "diary is tried");
-      await b.s.writeAsync(1, {
+      await b.s.write(1, {
         doc: "assemblies",
         kind: "an-assembly",
         key: 1,
         fields: { approve: { draft: 1, version: 0 } },
       });
 
-      await b.s.writeAsync(
+      await b.s.write(
         1,
         draft({
           "twice.sql": `create view doc_twice (who, doc, kind, key, fields) as
@@ -761,7 +758,7 @@ pgTest(
           from asks a, diary d, (values (1), (2)) n where d.id = 1;`,
         }),
       );
-      await b.s.writeAsync(1, draft({ "ok.css": "body { color: red; }" }));
+      await b.s.write(1, draft({ "ok.css": "body { color: red; }" }));
       const [d2, d3] = await until(async () => {
         const all = await drafts(schema);
         return all[1]?.tested != null && all[2]?.tested != null ? [all[1], all[2]] : undefined;
@@ -785,7 +782,7 @@ pgTest(
       { schema: schema2, root: "root-mended", assemblies: { trialSql, timeout: 2000 } },
     );
     try {
-      await started.s.writeAsync(1, draft({ "seed.sql": "insert into note values (1, 'one'), (1, 'two');" }));
+      await started.s.write(1, draft({ "seed.sql": "insert into note values (1, 'one'), (1, 'two');" }));
       const [d1] = await until(async () => {
         const all = await drafts(schema2);
         return all[0]?.tested != null ? [all[0]] : undefined;

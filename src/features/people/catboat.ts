@@ -45,7 +45,7 @@ export function catboat(
   source: Database | DocStore,
   secret?: string,
   provider?: Provider,
-  relay?: (change: Told) => void,
+  relay?: (change: Told) => void | Promise<void>,
   options: CatboatOptions = {},
 ) {
   const guests = options.guestLinks ?? envFlag("GUEST_LINKS");

@@ -10,11 +10,10 @@ import type { Database } from "bun:sqlite";
 
 import { hourly } from "../../../runtime/hourly.ts";
 import type { Catboat } from "../../../runtime/loop.ts";
-import { added, type Hand, type InWrite } from "../../../store/in-write.ts";
+import { added, type Hand, type InWrite, of, type Step } from "../../../store/in-write.ts";
 import type { PatchOp } from "../../../store/patch.ts";
 import { has, migrations, withoutViews } from "../../../store/sqlite/migrations.ts";
-import { inSqlite, keptOnSqlite } from "../../../store/sqlite/write/in-write.ts";
-import { now, of, type Step } from "../../../store/step.ts";
+import { keptOnSqlite, stepIn } from "../../../store/sqlite/write/in-write.ts";
 import { type SQL, type SqliteDocStore, type Who } from "../../../store/store.ts";
 import { type Write } from "../../../store/write.ts";
 import { OWN_DOCS } from "../own-docs.ts";
@@ -151,7 +150,7 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
     sql: (on: Database) => `${typeof sql === "string" ? sql : sql(on)}\n;\n${rules}`,
     serve(s: Catboat) {
       s.recorded(keptOnSqlite(trailing(options)));
-      trimming(s, options, (work) => (s.store as SqliteDocStore).mutate((on) => now(work(inSqlite(on)))));
+      trimming(s, options, (work) => (s.store as SqliteDocStore).mutate((on) => stepIn(on, work)));
     },
   };
 }

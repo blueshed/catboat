@@ -7,12 +7,18 @@
 import type { Database } from "bun:sqlite";
 
 import type { Catboat } from "../../../runtime/loop.ts";
-import { type InWrite } from "../../../store/in-write.ts";
+import { type InWrite, now, of } from "../../../store/in-write.ts";
 import { has, migrations } from "../../../store/sqlite/migrations.ts";
 import { inSqlite, keptOnSqlite } from "../../../store/sqlite/write/in-write.ts";
 import { applyWithHooks } from "../../../store/sqlite/write/write.ts";
-import { now, of, type Soon } from "../../../store/step.ts";
-import { type Around, isLocalDocStore, type SQL, type SqliteDocStore, type Who } from "../../../store/store.ts";
+import {
+  type Around,
+  isLocalDocStore,
+  type Soon,
+  type SQL,
+  type SqliteDocStore,
+  type Who,
+} from "../../../store/store.ts";
 import { type Write } from "../../../store/write.ts";
 import { OWN_DOCS } from "../own-docs.ts";
 import { keeping } from "./steps/keep.ts";
@@ -62,7 +68,7 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
           void db.run(`delete from catboat_undo where id in (select value from json_each(?))`, [JSON.stringify(ids)]);
         if (isLocalDocStore(store)) {
           gone(store.db);
-          queueMicrotask(() => s.changed());
+          queueMicrotask(() => void s.changed());
         }
         // one that couldn't be dropped is found over again when it is next come to
         else void Promise.allSettled([store.mutate(gone)]);

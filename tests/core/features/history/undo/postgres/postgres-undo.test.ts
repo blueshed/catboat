@@ -111,18 +111,18 @@ type History = { undo: number; redo: number; lastBy: string | null; nextBy: stri
 
 /** What a walk does and asks: a member's writes and steps, and the store's own SQL, with no schema said for it. */
 async function walker(s: Catboat, run: (text: string) => Promise<unknown>) {
-  const all = async (who: Who, doc: string) => await s.readAsync(who, doc);
+  const all = async (who: Who, doc: string) => await s.read(who, doc);
   const add = async (who: Who, name: string, kind = "a-note", doc = "notes", more: object = {}) =>
-    await s.writeAsync(who, { doc, kind, fields: { name, ...more } });
+    await s.write(who, { doc, kind, fields: { name, ...more } });
   const added = async (kind: string, name: string) => {
-    await s.writeAsync(1, { doc: "members", kind, fields: { name } });
+    await s.write(1, { doc: "members", kind, fields: { name } });
     return Number((await all(1, "members")).find((t) => t.kind === kind && t.fields?.name === name)!.key);
   };
   const link = { tide: await added("a-link", "Tide"), wind: await added("a-link", "Wind") };
   const sam = await added("a-member", "Sam");
   const step = async (who: Who, fields: object) => {
     try {
-      await s.writeAsync(who, { doc: "undo", kind: "the-undo", fields: { ...fields } });
+      await s.write(who, { doc: "undo", kind: "the-undo", fields: { ...fields } });
       return "";
     } catch (e) {
       return (e as Error).message;
@@ -138,9 +138,9 @@ async function walker(s: Catboat, run: (text: string) => Promise<unknown>) {
     tide: `agent/${link.tide}`,
     wind: `agent/${link.wind}`,
     rename: async (who: Who, from: string, to: string, kind = "a-note") =>
-      await s.writeAsync(who, { doc: "notes", kind, key: await keyOf(from), fields: { name: to } }),
+      await s.write(who, { doc: "notes", kind, key: await keyOf(from), fields: { name: to } }),
     drop: async (who: Who, name: string, kind = "a-note") =>
-      await s.writeAsync(who, { doc: "notes", kind, key: await keyOf(name), fields: null }),
+      await s.write(who, { doc: "notes", kind, key: await keyOf(name), fields: null }),
     undo: (who: Who, id?: number | null) => step(who, { step: "undo", id }),
     redo: (who: Who, id?: number | null) => step(who, { step: "redo", id }),
     names: async (who: Who = 1, doc = "notes") => (await all(who, doc)).map((t) => t.fields?.name).join(", "),
@@ -232,16 +232,16 @@ onBoth("a link taken away gives its steps to its member, a member takes theirs w
   const { tide, wind, link, sam } = w;
   await w.add(1, "milk");
   await w.rename(tide, "milk", "oat milk");
-  await w.s.writeAsync(1, { doc: "members", kind: "a-link", key: link.tide, fields: null });
+  await w.s.write(1, { doc: "members", kind: "a-link", key: link.tide, fields: null });
   expect([await w.history(1), await w.undo(1), await w.names()]).toEqual([[2, 0, "Tide", null], "", "milk"]);
   await w.add(wind, "tea");
   await w.run(`delete from catboat_link where id = ${link.wind}`);
   expect([await w.history(1), await w.undo(1), await w.names()]).toEqual([[2, 1, "Wind", "Tide"], "", "milk"]);
   await w.add(sam, "jam");
-  await w.s.writeAsync(sam, { doc: "members", kind: "a-link", fields: { name: "Reef" } });
-  const reef = (await w.s.readAsync(sam, "members")).find((t) => t.kind === "a-link")!.key;
+  await w.s.write(sam, { doc: "members", kind: "a-link", fields: { name: "Reef" } });
+  const reef = (await w.s.read(sam, "members")).find((t) => t.kind === "a-link")!.key;
   await w.add(`agent/${reef}`, "rice");
-  await w.s.writeAsync(1, { doc: "members", kind: "a-member", key: sam, fields: null });
+  await w.s.write(1, { doc: "members", kind: "a-member", key: sam, fields: null });
   // no one given that id, or Sam's, would find a step of theirs
   expect([await w.history(sam), await w.history(`agent/${reef}`), await w.history(1)]).toEqual([
     undefined,
@@ -264,7 +264,7 @@ onBoth(
       [2, 0, null, null],
       [1, 0, null, null],
     ]);
-    await w.s.writeAsync(1, { doc: "members", kind: "a-link", key: link.tide, fields: null });
+    await w.s.write(1, { doc: "members", kind: "a-link", key: link.tide, fields: null });
     expect(await w.history(1)).toEqual([3, 0, "Tide", null]);
     for (const n of [3, 2, 1]) expect([n, await w.undo(1)]).toEqual([n, ""]);
     expect([await w.undo(1), await w.names()]).toEqual(["nothing to undo", "jam, mine 1, Tide's 1, mine 2"]);
@@ -310,7 +310,7 @@ onBoth(
   "a cell given a formula, or a value, is undone to what it was and redone to what it was given, whatever it gave",
   async (w) => {
     const cell = (who: Who, name: string, fields: object, key?: string) =>
-      w.s.writeAsync(who, {
+      w.s.write(who, {
         doc: "cells",
         kind: "a-cell",
         key,
@@ -318,7 +318,7 @@ onBoth(
       });
     const guests = (json: string) => cell(w.sam, "guests", { json }, "guests");
     const seats = async () => {
-      const { json, formula } = (await w.s.readAsync(1, "cells")).find((t) => t.key === "seats")!.fields!;
+      const { json, formula } = (await w.s.read(1, "cells")).find((t) => t.key === "seats")!.fields!;
       return [json, formula];
     };
     const formula = `{/${w.sam}/guests} + 1`;
@@ -356,9 +356,9 @@ onBoth(
 onBoth("in a doc of each member's own, taking one away leaves another's of the same name theirs to undo", async (w) => {
   for (const who of [1, w.sam]) {
     await w.add(who, "motto", "a-word", "words", { said: "calm" });
-    await w.s.writeAsync(who, { doc: "words", kind: "a-word", key: "motto", fields: { said: "brave" } });
+    await w.s.write(who, { doc: "words", kind: "a-word", key: "motto", fields: { said: "brave" } });
   }
-  await w.s.writeAsync(1, { doc: "words", kind: "a-word", key: "motto", fields: null });
+  await w.s.write(1, { doc: "words", kind: "a-word", key: "motto", fields: null });
   expect([await w.undo(w.sam), await w.said(w.sam), await w.said(1)]).toEqual(["", "calm", ""]);
 });
 
@@ -373,11 +373,11 @@ pgTest("a store from before steps kept an agent's name is brought forward, its s
   const schema = fresh();
   const start = () => postgresApp(sql, PG, { schema, root: "root-undo", undo: true });
   const first = await start();
-  await first.s.writeAsync(1, { doc: "notes", kind: "a-note", fields: { name: "milk" } });
+  await first.s.write(1, { doc: "notes", kind: "a-note", fields: { name: "milk" } });
   await first.stop();
   await sql.unsafe(`alter table "${schema}".catboat_undo drop column by cascade`);
   const { s, stop } = await start();
-  expect((await s.readAsync(1, "undo"))[0]?.fields).toMatchObject({ undo: 1, last: "notes", lastBy: null });
+  expect((await s.read(1, "undo"))[0]?.fields).toMatchObject({ undo: 1, last: "notes", lastBy: null });
   await stop();
 });
 
@@ -425,7 +425,7 @@ onBoth("what an agent writes ends what could be redone of that thing, and of no 
 });
 
 onBoth("a thing whose store counts its changes is undone and redone all the way, and not past another's", async (w) => {
-  const turns = async () => (await w.s.readAsync(1, "notes")).map((t) => [t.fields?.name, t.fields?.turns]);
+  const turns = async () => (await w.s.read(1, "notes")).map((t) => [t.fields?.name, t.fields?.turns]);
   await w.add(1, "milk", "a-tally");
   await w.rename(1, "milk", "oat milk", "a-tally");
   // written as it is, it is counted, and no step
@@ -449,10 +449,10 @@ onBoth(
   "a cell made with a value, then given one formula after another, is undone to nothing and done again",
   async (w) => {
     const seats = async () => {
-      const { json, formula } = (await w.s.readAsync(1, "cells")).find((t) => t.key === "seats")?.fields ?? {};
+      const { json, formula } = (await w.s.read(1, "cells")).find((t) => t.key === "seats")?.fields ?? {};
       return [json, formula];
     };
-    const write = (fields: object, key?: string) => w.s.writeAsync(1, { doc: "cells", kind: "a-cell", key, fields });
+    const write = (fields: object, key?: string) => w.s.write(1, { doc: "cells", kind: "a-cell", key, fields });
     await write({ name: "seats", json: "2" });
     await write({ formula: "3 + 1" }, "seats");
     await write({ formula: "4 + 1" }, "seats");
@@ -477,15 +477,15 @@ onBoth(
     const one = <T>(of: T[]) => of[(seed = (seed * 48271) % 2147483647) % of.length]!;
     /** What was entered: not when, nor what a formula gives, which are the store's to set. */
     const entered = async () => ({
-      cells: (await w.s.readAsync(1, "cells"))
+      cells: (await w.s.read(1, "cells"))
         .filter((t) => t.kind === "a-cell")
         .map(({ key, fields }) => [key, fields!.formula ?? fields!.json, fields!.shared])
         .sort(),
-      notes: (await w.s.readAsync(1, "notes")).map((t) => `${t.kind} ${String(t.fields!.name)}`).sort(),
+      notes: (await w.s.read(1, "notes")).map((t) => `${t.kind} ${String(t.fields!.name)}`).sort(),
     });
     const write = async (who: Who) => {
       const doc = one(["cells", "cells", "notes"]);
-      const things = (await w.s.readAsync(1, doc)).filter((t) => t.kind !== "the-cells");
+      const things = (await w.s.read(1, doc)).filter((t) => t.kind !== "the-cells");
       const { key, kind } = one([...things, { key: undefined, kind: one(["a-note", "a-tally"]) }]);
       const name = one(["p", "q", "r"]);
       const cell = one<object>([
@@ -496,7 +496,7 @@ onBoth(
       const fields =
         key != null && one([true, false, false]) ? null : doc === "notes" ? { name } : key ? cell : { name, ...cell };
       // a name that is there already, or an edit that changes nothing, is refused
-      await w.s.writeAsync(who, { doc, kind: doc === "cells" ? "a-cell" : kind, key, fields }).catch(() => {});
+      await w.s.write(who, { doc, kind: doc === "cells" ? "a-cell" : kind, key, fields }).catch(() => {});
     };
     const all = [await entered()];
     // as many as are kept

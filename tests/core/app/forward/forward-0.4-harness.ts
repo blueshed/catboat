@@ -127,9 +127,9 @@ export async function settled(db: Database) {
   );
 }
 
-export const refused = (write: () => unknown) => {
+export const refused = async (write: () => unknown) => {
   try {
-    write();
+    await write();
   } catch (e) {
     return (e as Error).message;
   }
@@ -199,19 +199,19 @@ export async function createForwardHarness(prefix: string) {
 
   type Started = ReturnType<typeof start>;
 
-  function callers({ s }: Started) {
-    expect([s.who("foo"), s.who("sam-0316")]).toEqual([1, 2]);
-    expect([s.who("scout-0316", true), s.who("writer-0316", true), s.who("helper-0316", true)]).toEqual([
-      3,
-      "agent/2",
-      "agent/5",
-    ]);
-    expect([s.who("old-0316", true), s.who("nobody"), s.who("sam-0316", true), s.who("writer-0316")]).toEqual([
-      null,
-      null,
-      null,
-      null,
-    ]);
+  async function callers({ s }: Started) {
+    expect([await s.whoHas("foo"), await s.whoHas("sam-0316")]).toEqual([1, 2]);
+    expect([
+      await s.whoHas("scout-0316", true),
+      await s.whoHas("writer-0316", true),
+      await s.whoHas("helper-0316", true),
+    ]).toEqual([3, "agent/2", "agent/5"]);
+    expect([
+      await s.whoHas("old-0316", true),
+      await s.whoHas("nobody"),
+      await s.whoHas("sam-0316", true),
+      await s.whoHas("writer-0316"),
+    ]).toEqual([null, null, null, null]);
   }
 
   const CALLERS = [
@@ -235,27 +235,29 @@ export async function createForwardHarness(prefix: string) {
 
   async function walk(started: Started, kept = true) {
     const { s, db, at } = started;
-    const texts = (who: Who) => s.read(who, "notes").map((t) => t.fields!.text);
-    for (const [who] of CALLERS) expect(texts(who).slice(0, 2)).toEqual(["Shopping", "Sam's note"]);
+    const texts = async (who: Who) => (await s.read(who, "notes")).map((t) => t.fields!.text);
+    for (const [who] of CALLERS) expect((await texts(who)).slice(0, 2)).toEqual(["Shopping", "Sam's note"]);
     const row = (sql: string, ...args: (string | number)[]) => db.query(sql).get(...args);
     for (const [who, as, agent] of CALLERS) {
-      s.write(who, note(null, { text: `${who}'s` }));
+      await s.write(who, note(null, { text: `${who}'s` }));
       const { id } = row(`select max(id) id from note`) as { id: number };
       expect(row(`select text, by from note where id = ?`, id)).toEqual({ text: `${who}'s`, by: as });
       const another = as === 2 ? 1 : 2;
-      s.write(who, note(another, { done: 1 }));
+      await s.write(who, note(another, { done: 1 }));
       expect(row(`select done from note where id = ?`, another)).toEqual({ done: 1 });
-      expect(refused(() => s.write(who, note(another, null)))).toBe("only who wrote a note takes it away");
-      s.write(who, note(id, null));
+      expect(await refused(() => s.write(who, note(another, null)))).toBe("only who wrote a note takes it away");
+      await s.write(who, note(id, null));
       expect(row(`select 1 from note where id = ?`, id)).toBeNull();
       const name = `Guest ${++invited}`;
       const member = (key: number | null, fields: object | null) => ({ doc: "members", kind: "a-member", key, fields });
-      const tried = [
+      const tried = [];
+      for (const write of [
         () => s.write(who, member(null, { name })),
         () => s.write(who, member(another, { name: `${name}, renamed` })),
         () => s.write(who, member(1, null)),
         () => s.write(who, { doc: "members", kind: "a-link", fields: { name: `${name}'s agent` } }),
-      ].map(refused);
+      ])
+        tried.push(await refused(write));
       if (agent) {
         expect(tried).toEqual([
           "an agent doesn't invite",
@@ -268,7 +270,7 @@ export async function createForwardHarness(prefix: string) {
       expect(tried).toEqual([undefined, "you name only yourself", "you remove only those you invited", undefined]);
       const guest = row(`select id, inviter from member where name = ?`, name) as { id: number; inviter: number };
       expect(guest.inviter).toBe(as);
-      s.write(who, member(guest.id, null));
+      await s.write(who, member(guest.id, null));
       expect(row(`select 1 from member where id = ?`, guest.id)).toBeNull();
     }
     for (const link of ["old-0316", "nobody"]) {

@@ -118,7 +118,7 @@ test("a member's link replaced ends their sessions and closes their pages, and a
   await samSignsIn(desk);
   const page = await desk.page();
   await page({ open: "list/1" });
-  s.write(2, { doc: "members", kind: "a-member", key: 2, fields: { replace: 1 } });
+  await s.write(2, { doc: "members", kind: "a-member", key: 2, fields: { replace: 1 } });
   expect(await page()).toEqual({ closed: 4401, reason: "Sign in to come in." });
   expect(provider.who(desk.jar.get("session")!)).toBeNull();
   expect((await desk.go("/sign-in?as=sam")).status).toBe(302);
@@ -130,7 +130,7 @@ test("a member removed takes their account and sessions, and whoever has their i
   const desk = browser();
   await samSignsIn(desk);
   const session = desk.jar.get("session")!;
-  s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
+  await s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
   expect(db.query(`select * from catboat_account`).all()).toEqual([]);
   expect(db.query(`select * from catboat_session`).all()).toEqual([]);
   db.run(`insert into member (id, name, inviter) values (2, 'Pat', 1);
@@ -194,8 +194,8 @@ test("account mode locks store, expires invitations, hides bound links, shows ac
   expect(() => catboat(db, "a key")).toThrow("This store uses accounts (AUTH): refusing to start in link mode");
 
   // New person invitation expires after 7 days; agent invitation has no expiry.
-  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bea" } });
-  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bot", agent: 1 } });
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bea" } });
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bot", agent: 1 } });
   const bea = db
     .query<{ id: number; until: string | null }, []>(
       `select m.id, l.until from member m join catboat_link l on l.member = m.id where m.name = 'Bea'`,
@@ -211,9 +211,9 @@ test("account mode locks store, expires invitations, hides bound links, shows ac
   // Bound member hides path and shows account to self and inviter, never to agent or unrelated member.
   const samDesk = browser();
   await samSignsIn(samDesk);
-  const forRoot = s.read(1, "members").find((t) => t.kind === "a-member" && t.key === 2)!.fields!;
-  const forSam = s.read(2, "members").find((t) => t.kind === "a-member" && t.key === 2)!.fields!;
-  const forAgent = s.read("agent/3", "members").find((t) => t.kind === "a-member" && t.key === 2)!.fields!;
+  const forRoot = (await s.read(1, "members")).find((t) => t.kind === "a-member" && t.key === 2)!.fields!;
+  const forSam = (await s.read(2, "members")).find((t) => t.kind === "a-member" && t.key === 2)!.fields!;
+  const forAgent = (await s.read("agent/3", "members")).find((t) => t.kind === "a-member" && t.key === 2)!.fields!;
   expect([forRoot.path, forRoot.account, forSam.path, forSam.account, forAgent.account]).toEqual([
     null,
     "stand-in:sam",
@@ -223,23 +223,23 @@ test("account mode locks store, expires invitations, hides bound links, shows ac
   ]);
 
   // Rebind validation and execution: clears account & sessions, closes open page, rotates link with expiry.
-  expect(() => s.write(2, { doc: "members", kind: "a-member", key: 2, fields: { rebind: 1 } })).toThrow(
+  await expect(s.write(2, { doc: "members", kind: "a-member", key: 2, fields: { rebind: 1 } })).rejects.toThrow(
     "you re-invite only those you invited",
   );
-  expect(() => s.write(1, { doc: "members", kind: "a-member", key: 2, fields: { rebind: 2 } })).toThrow(
+  await expect(s.write(1, { doc: "members", kind: "a-member", key: 2, fields: { rebind: 2 } })).rejects.toThrow(
     "write { rebind: 1 } to re-invite a member",
   );
   const ws = await samDesk.page();
   await ws({ open: "list/1" });
-  s.write(1, { doc: "members", kind: "a-member", key: 2, fields: { rebind: 1 } });
+  await s.write(1, { doc: "members", kind: "a-member", key: 2, fields: { rebind: 1 } });
   expect(await ws()).toEqual({ closed: 4401, reason: "Sign in to come in." });
   expect(db.query(`select * from catboat_account where member = 2`).all()).toEqual([]);
-  const rebound = s.read(1, "members").find((t) => t.kind === "a-member" && t.key === 2)!.fields!;
+  const rebound = (await s.read(1, "members")).find((t) => t.kind === "a-member" && t.key === 2)!.fields!;
   expect([rebound.path, rebound.account]).toEqual([expect.stringMatching(/^\/in\/[0-9a-f]{32}$/), undefined]);
   const next = browser();
   await next.go(String(rebound.path));
   expect((await next.go("/sign-in?as=sam-new")).status).toBe(302);
-  expect(s.read(1, "members").find((t) => t.kind === "a-member" && t.key === 2)!.fields!.account).toBe(
+  expect((await s.read(1, "members")).find((t) => t.kind === "a-member" && t.key === 2)!.fields!.account).toBe(
     "stand-in:sam-new",
   );
 });
@@ -334,7 +334,7 @@ test("sessions accepts a DocStore directly with zero direct Database handle", as
     .split(";")[0]!
     .slice(8);
   expect(provider.who(tok)).toBe(1);
-  expect(s.list(1)).toContain("members");
+  expect(await s.list(1)).toContain("members");
 });
 
 test("guest links work beside a provider, isolate sessions, and refuse member/agent/spoofed identities", async () => {
@@ -401,10 +401,10 @@ test("guest links work beside a provider, isolate sessions, and refuse member/ag
   expect(await gws({ open: "guest/1" })).toEqual({ closed: 4401, reason: "Sign in to come in." });
 });
 
-test("an app's own table called member_account, as catboat's was before 0.4.0, is no store of accounts", () => {
+test("an app's own table called member_account, as catboat's was before 0.4.0, is no store of accounts", async () => {
   const db = storeAt();
   const sales = { sales: "create table member_account (sales); insert into member_account values (3)" };
-  for (let n = 0; n < 2; n++) expect(household(sales, { db }).s.who("foo")).toBe(1);
+  for (let n = 0; n < 2; n++) expect(await household(sales, { db }).s.whoHas("foo")).toBe(1);
   expect(db.query(`select sales from member_account`).values()).toEqual([[3]]);
   db.close();
 });
@@ -420,15 +420,15 @@ test("a store of accounts is refused by links and left as it was, rebind/replace
   expect(db.query<{ n: number }, []>(`select count(*) n from catboat_session`).get()!.n).toBe(1);
 
   // Rebind refused on agent members; replace refreshes 7-day expiry on unbound invites in account mode.
-  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bot", agent: 1 } });
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bot", agent: 1 } });
   const botId = db.query<{ id: number }, []>(`select id from member where name = 'Bot'`).get()!.id;
-  expect(() => s.write(1, { doc: "members", kind: "a-member", key: botId, fields: { rebind: 1 } })).toThrow(
+  await expect(s.write(1, { doc: "members", kind: "a-member", key: botId, fields: { rebind: 1 } })).rejects.toThrow(
     "an agent is not re-invited",
   );
-  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Ula" } });
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Ula" } });
   const ulaId = db.query<{ id: number }, []>(`select id from member where name = 'Ula'`).get()!.id;
   db.run(`update catboat_link set until = '2000-01-01T00:00:00Z' where member = ?`, [ulaId]);
-  s.write(1, { doc: "members", kind: "a-member", key: ulaId, fields: { replace: 1 } });
+  await s.write(1, { doc: "members", kind: "a-member", key: ulaId, fields: { replace: 1 } });
   const refreshed = db
     .query<{ until: string }, [number]>(`select until from catboat_link where member = ?`)
     .get(ulaId)!;
@@ -441,8 +441,8 @@ test("a store of accounts is refused by links and left as it was, rebind/replace
 
   // Rebind refused in link mode.
   const { s: ls } = household();
-  ls.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
-  expect(() => ls.write(1, { doc: "members", kind: "a-member", key: 2, fields: { rebind: 1 } })).toThrow(
+  await ls.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
+  await expect(ls.write(1, { doc: "members", kind: "a-member", key: 2, fields: { rebind: 1 } })).rejects.toThrow(
     "re-inviting needs account sign-in",
   );
 

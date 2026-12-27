@@ -16,31 +16,31 @@ test.each(ANSWERS)("a session says who, and a guest and an agent come by a link,
   const on = fake(answers, says);
   const signs = provider({ s1: 1, any: "anyone" });
   const { visitor, whoHas, current, renewed } = byProvider(signs)(on);
-  expect(await on.run(whoHas("s1"))).toBe(1);
-  expect(await on.run(whoHas(""))).toBeNull();
-  expect(await on.run(whoHas(null))).toBeNull();
-  expect(await on.run(whoHas("any"))).toBeNull(); // nobody signs in as anyone
-  expect(await on.run(whoHas("ann's agent", true))).toBe(1); // an agent has a link still
-  expect(await on.run(renewed(1))).toBeNull();
-  const guest = await on.run(visitor(request("/?link=guest", { session: "s1" }), true));
+  expect(await whoHas("s1")).toBe(1);
+  expect(await whoHas("")).toBeNull();
+  expect(await whoHas(null)).toBeNull();
+  expect(await whoHas("any")).toBeNull(); // nobody signs in as anyone
+  expect(await whoHas("ann's agent", true)).toBe(1); // an agent has a link still
+  expect(await renewed(1)).toBeNull();
+  const guest = await visitor(request("/?link=guest", { session: "s1" }), true);
   expect(guest).toEqual({ me: "g", token: "guest", kept: "sealed guest", isGuest: true });
-  const own = await on.run(visitor(request("/?link=no", { session: "s1" }), true));
+  const own = await visitor(request("/?link=no", { session: "s1" }), true);
   expect(own).toEqual({ me: 1, token: "s1", kept: "sealed s1", isGuest: false });
 
   // a page is its own who's alone, and a guest's as long as guests may come in
-  expect(await on.run(current(page(1, { link: "sealed s1" }).ws))).toBe(1);
-  expect(await on.run(current(page(2, { link: "sealed s1" }).ws))).toBeNull();
+  expect(await current(page(1, { link: "sealed s1" }).ws)).toBe(1);
+  expect(await current(page(2, { link: "sealed s1" }).ws)).toBeNull();
   const guests = page("g", { link: "sealed guest", guest: true }).ws;
-  expect(await on.run(current(guests))).toBe("g");
-  expect(await on.run(byProvider(signs, false)(on).current(guests))).toBeNull();
+  expect(await current(guests)).toBe("g");
+  expect(await byProvider(signs, false)(on).current(guests)).toBeNull();
 });
 
 test("a provider that fails lets nobody in, and its words aren't logged; a store that is another's now says so", async () => {
   const on = fake("later", says);
   const failing = (e: Error) => byProvider(provider({}, { whoAsync: () => Promise.reject(e) }))(on);
-  expect(await on.run(failing(new Error("session s1 is bad")).whoHas("s1"))).toBeNull();
+  expect(await failing(new Error("session s1 is bad")).whoHas("s1")).toBeNull();
   expect(error.mock.calls).toEqual([["the browser sign-in provider failed"]]);
-  expect(async () => on.run(failing(new FencedError()).whoHas("s1"))).toThrow(FencedError);
+  expect(async () => failing(new FencedError()).whoHas("s1")).toThrow(FencedError);
 });
 
 test("a session's use is noted, but not a guest's; what fails is logged, and a store that is another's closes the page", async () => {

@@ -76,14 +76,14 @@ export function mcp(
       return said(text, { text });
     }
     if (tool.name === "list_docs") {
-      const docs = (await on.listAsync(me)).filter((d) => !refuses("read_doc", d));
+      const docs = (await on.list(me)).filter((d) => !refuses("read_doc", d));
       return said(docs, { docs });
     }
     if (typeof a.doc !== "string") throw new Error("a doc is named in words");
     // a doc is its view's rows: one whose view answers nothing is empty, but one with no view is no doc
-    if (!(await on.hasViewAsync(a.doc))) throw new Error(`no doc called ${a.doc}: see list_docs`);
+    if (!(await on.hasView(a.doc))) throw new Error(`no doc called ${a.doc}: see list_docs`);
     if (tool.name === "read_doc") {
-      const things = await on.readAsync(me, a.doc);
+      const things = await on.read(me, a.doc);
       return said(things, { things }, store && on === s ? await imagesIn(things, store) : []);
     }
     const msg = writeOf(tool.name, properties, a);
@@ -99,7 +99,7 @@ export function mcp(
     const shut = () => fail(null, -32001, "That link opens nothing.", 404);
 
     const token = req.params.token;
-    const me = await s.whoAsync(token, true);
+    const me = await s.whoHas(token, true);
     if (me == null) return shut();
     // where this door is, as whoever asks sees it: a page of another site isn't let in
     const at = `${secure(req) ? "https" : "http"}://${new URL(req.url).host}`;
@@ -107,7 +107,7 @@ export function mcp(
     if (origin && origin !== at) return fail(null, -32001, "not from here", 403);
     const m = (await req.json().catch(() => null)) as Message | null;
     // asked again once the message has come: a link replaced while it was on its way opens nothing
-    if (String(await s.whoAsync(token, true)) !== String(me)) return shut();
+    if (String(await s.whoHas(token, true)) !== String(me)) return shut();
     if (!m || typeof m !== "object" || Array.isArray(m))
       return fail(null, -32700, "one JSON-RPC message at a time", 400);
     const fault = faultIn(req.headers, m);

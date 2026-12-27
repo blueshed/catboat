@@ -63,7 +63,7 @@ export async function whoStill(
   const plain = hooks.links.unseal(link);
   if (!plain) return undefined;
   const live = agent
-    ? await s.whoAsync(plain, true)
-    : ((s.guest() ? await hooks.links.guestWhose(link) : null) ?? (await s.whoAsync(plain, false)));
+    ? await s.whoHas(plain, true)
+    : ((s.guest() ? await hooks.links.guestWhose(link) : null) ?? (await s.whoHas(plain, false)));
   return live != null && String(live) === who ? live : undefined;
 }

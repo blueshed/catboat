@@ -100,11 +100,11 @@ test("one watcher that fails leaves the others to be told, and one that has stop
   error.mockRestore();
 });
 
-test("a store says which docs someone has, and what one of them holds", () => {
+test("a store says which docs someone has, and what one of them holds", async () => {
   const asks = hooksOf(store)!;
-  expect(asks.list("1")).toEqual(["list/1", "lists", "members"]);
-  expect([asks.hasView("list/1"), asks.hasView("nowhere")]).toEqual([true, false]);
-  expect([asks.holds(1, "list/1", "milk"), asks.holds(1, "list/1", "tea")]).toEqual([true, false]);
-  expect([asks.holds(1, "nowhere", "milk"), asks.called(1, "nowhere", "milk")]).toEqual([false, null]);
-  expect(asks.called(1, "lists", "Ann")).toBe("Food");
+  expect(await asks.list("1")).toEqual(["list/1", "lists", "members"]);
+  expect([await asks.hasView("list/1"), await asks.hasView("nowhere")]).toEqual([true, false]);
+  expect([await asks.holds(1, "list/1", "milk"), await asks.holds(1, "list/1", "tea")]).toEqual([true, false]);
+  expect([await asks.holds(1, "nowhere", "milk"), await asks.called(1, "nowhere", "milk")]).toEqual([false, null]);
+  expect(await asks.called(1, "lists", "Ann")).toBe("Food");
 });

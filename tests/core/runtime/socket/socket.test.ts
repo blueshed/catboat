@@ -3,7 +3,6 @@ import { afterAll, expect, spyOn, test } from "bun:test";
 
 import { OPEN, socketsOn } from "../../../../src/runtime/socket/socket.ts";
 import type { Socket } from "../../../../src/runtime/who/auth.ts";
-import { of } from "../../../../src/store/step.ts";
 import { FencedError, RevokedError } from "../../../../src/store/write.ts";
 import { ANSWERS, auth, fake, page } from "../fake.ts";
 
@@ -23,18 +22,18 @@ function start(answers: (typeof ANSWERS)[number]) {
   const on = fake(answers, { passing: (e) => (e as Error).message === "connection lost" });
   const sockets = socketsOn(on, {
     auth: auth({
-      *visitor() {
-        const me = yield* of(says.who);
+      async visitor() {
+        const me = await Promise.resolve(says.who);
         return { me, token: says.token, kept: says.token, isGuest: false };
       },
-      *current() {
-        return yield* of(says.who);
+      async current() {
+        return await Promise.resolve(says.who);
       },
       shut: SHUT,
       uninvited: "You need a link.",
     }),
-    *open(me, doc, _ws, then) {
-      yield* of(undefined);
+    async open(me, doc, _ws, then) {
+      await Promise.resolve();
       if (says.opens) throw says.opens;
       const now = { top: [{ kind: "an-item", key: 1, fields: {} }], rev: "~1" };
       did.push(["open", me, doc]);
@@ -44,9 +43,9 @@ function start(answers: (typeof ANSWERS)[number]) {
     close: (me, docs) => void did.push(["close", me, ...docs]),
     pages: { came: () => true, left: () => true, lost: (_ws, e) => void did.push(["lost", (e as Error).message]) },
     by: () => {},
-    changed: () => void did.push(["changed"]),
-    *write(me, msg) {
-      yield* of(undefined);
+    changed: async () => void did.push(["changed"]),
+    async write(me, msg) {
+      await Promise.resolve();
       if (says.writes) throw says.writes;
       did.push(["write", me, msg]);
       return [];
@@ -56,7 +55,7 @@ function start(answers: (typeof ANSWERS)[number]) {
   /** What a page is sent for a message. */
   const say = async (m: unknown, p = one) => {
     p.sent.length = 0;
-    sockets.websocket.message(p.ws, typeof m === "string" ? m : JSON.stringify(m));
+    await sockets.websocket.message(p.ws, typeof m === "string" ? m : JSON.stringify(m));
     await Bun.sleep(1);
     return [...p.sent];
   };

@@ -4,7 +4,6 @@ import { expect, spyOn, test } from "bun:test";
 
 import { previewing, type Trying } from "../../../src/building/preview.ts";
 import type { Rows } from "../../../src/store/in-write.ts";
-import { soon } from "../../../src/store/step.ts";
 
 test("a page that goes as its Preview is made is told so, and its copy is taken away", async () => {
   const told: unknown[] = [];
@@ -16,14 +15,14 @@ test("a page that goes as its Preview is made is told so, and its copy is taken 
     async make({ id }) {
       made.push(id);
       ws.readyState = WebSocket.CLOSED;
-      return { id, t: { store: {}, readAsync: () => [] } } as unknown as Trying;
+      return { id, t: { store: {}, read: () => [] } } as unknown as Trying;
     },
-    lasts: () => true,
+    lasts: async () => true,
     drop: ({ id }) => void dropped.push(id),
-    seen: () => {},
+    seen: async () => {},
     goes: () => true,
   });
-  await soon(trial(ws as never, { try: 1, open: "lists" }, 1));
+  await trial(ws as never, { try: 1, open: "lists" }, 1);
   expect([made.length, dropped, trying.size]).toEqual([1, made, 0]);
   expect(told).toEqual([
     { try: 1, doc: "lists", no: "the page has gone" },
@@ -38,14 +37,14 @@ test("a Preview the store fails at is refused in catboat's words, and what faile
   const { trial } = previewing({
     rows: (() => [{ draft: 1, tested: "It runs on a copy of the store", fails: 0, version: 0 }]) as Rows,
     make: () => Promise.reject(failed),
-    lasts: () => true,
+    lasts: async () => true,
     drop: () => {},
-    seen: () => {},
+    seen: async () => {},
     goes: () => true,
   });
   const logged = spyOn(console, "error").mockImplementation(() => {});
   try {
-    await soon(trial(ws as never, { try: 1, open: "lists" }, 1));
+    await trial(ws as never, { try: 1, open: "lists" }, 1);
     expect(logged.mock.calls).toEqual([["opening a preview failed:", failed.stack]]);
   } finally {
     logged.mockRestore();

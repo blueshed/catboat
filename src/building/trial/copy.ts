@@ -2,11 +2,11 @@
 import { Database } from "bun:sqlite";
 
 import { type Catboat } from "../../runtime/loop.ts";
+import { now } from "../../store/in-write.ts";
 import { has, inOne } from "../../store/sqlite/migrations.ts";
 import { quote } from "../../store/sqlite/sql.ts";
 import { enforceEncrypted } from "../../store/sqlite/who/links.ts";
 import { rowsIn } from "../../store/sqlite/write/in-write.ts";
-import { now } from "../../store/step.ts";
 import { type SqliteDocStore, type Who } from "../../store/store.ts";
 import { logged, No } from "../../store/write.ts";
 import { fit, forward, makeCopyLive } from "../sql.ts";

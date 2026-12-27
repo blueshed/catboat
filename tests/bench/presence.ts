@@ -72,9 +72,9 @@ async function run(c: Case, n: number) {
     routes: s.routes,
     websocket: {
       ...s.websocket,
-      message(ws, text) {
+      async message(ws, text) {
         if (text === "end") return void ws.send("end");
-        s.websocket.message(ws, text);
+        await s.websocket.message(ws, text);
         immediate = checks;
         if (started && later) admit(stay);
       },
@@ -173,8 +173,8 @@ async function run(c: Case, n: number) {
     start = performance.now();
     if (c.views === 1) pages[0]!.send(JSON.stringify({ ...edit, mark: 1 }));
     else {
-      if (c.views) s.write(1, edit);
-      else s.changed();
+      if (c.views) await s.write(1, edit);
+      else await s.changed();
       answer = performance.now() - start;
       immediate = checks;
       complete();

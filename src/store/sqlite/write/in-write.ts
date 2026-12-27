@@ -1,8 +1,7 @@
 // A store on SQLite inside one write (`src/store/in-write.ts`): it answers at once.
 import type { Database } from "bun:sqlite";
 
-import { type Hand, handOf, type InWrite, type Keeping, type Rows } from "../../in-write.ts";
-import { now } from "../../step.ts";
+import { type Hand, handOf, type InWrite, type Keeping, now, type Rows, type Step } from "../../in-write.ts";
 import { both, type Recorded, viewOf, type Who } from "../../store.ts";
 import { has } from "../migrations.ts";
 import { viewIn } from "../read/view.ts";
@@ -41,8 +40,11 @@ export const inSqlite = (on: Database): InWrite => ({
   hand: (me) =>
     has(on, "asks") ? (on.query<Hand, [Who, string]>(handOf("in (?, ?)")).get(...both(me)) ?? undefined) : undefined,
   write: (me, w) => applyWrite(on, viewOf(w.doc), me, w) > 0,
-  within: (work) => on.transaction(() => now(work(inSqlite(on))))(),
+  within: (work) => on.transaction(() => stepIn(on, work))(),
 });
+
+/** Take a step inside a write on SQLite, straight through. */
+export const stepIn = <T>(on: Database, work: (t: InWrite) => Step<T>): T => now(work(inSqlite(on)));
 
 /** What a store on SQLite is told to record, to keep it. */
 export const keptOnSqlite =

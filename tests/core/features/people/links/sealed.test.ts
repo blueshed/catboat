@@ -97,14 +97,14 @@ test("a secret is said once for a store: asked again it is the same, and said tw
   // said to the members, the join has it without being told
   const sealed = new Database(":memory:");
   members(sealed, sql, { secret: "a key", root: "foo" });
-  expect(catboat(sealed).who("foo")).toBe(1);
-  expect(catboat(sealed, "a key").who("foo")).toBe(1);
+  expect(await catboat(sealed).whoHas("foo")).toBe(1);
+  expect(await catboat(sealed, "a key").whoHas("foo")).toBe(1);
   // half an app sealing and half not would open nothing and say nothing: it says so, either way round
   expect(() => catboat(sealed, "another")).toThrow("this one was told two things");
   expect(() => catboat(sealed, "")).toThrow("this one was told two things");
   const open = new Database(":memory:");
   members(open, sql, { root: "foo" });
-  expect(catboat(open).who("foo")).toBe(1);
+  expect(await catboat(open).whoHas("foo")).toBe(1);
   expect(() => catboat(open, "a key")).toThrow("this one was told two things");
   // SQL as it reads with no key: `encrypt`/`decrypt` (and legacy `seal`/`unseal`) gone, whatever is inside left
   expect(plain("values (encrypt(lower(hex(randomblob(16)))), 1); select decrypt(l.token), reencrypt(x) from t")).toBe(
@@ -154,12 +154,12 @@ test("with no key said a link is kept as it is; a key said later seals each wher
   expect(plain.db.query(`select token from catboat_link where member = 1 and label is null`).get()).toEqual({
     token: "foo",
   });
-  expect(plain.s.who(token, true)).toBe("agent/2");
+  expect(await plain.s.whoHas(token, true)).toBe("agent/2");
   plain.db.close();
   // a key said for the first time: each link is sealed where it stands, and opens what it did
   const kept = start(file, "a key");
   expect(kept.db.query(`select count(*) n from catboat_link where token not like 'sealed.%'`).get()).toEqual({ n: 0 });
-  expect(kept.s.who(token, true)).toBe("agent/2");
+  expect(await kept.s.whoHas(token, true)).toBe("agent/2");
   expect(() => kept.db.run(`insert into catboat_link (token, member, label) values ('as it is', 1, 'plain')`)).toThrow(
     "a link is kept encrypted",
   );

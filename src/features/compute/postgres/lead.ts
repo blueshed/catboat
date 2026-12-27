@@ -69,7 +69,7 @@ export async function leads(s: Catboat, store: PostgresDocStore, copy: LiveCopy,
     },
     async read(who, doc) {
       const reads = readsOf(doc, await hooks.partsOf(viewOf(doc)));
-      return { things: await s.readAsync(who, doc), ...reads };
+      return { things: await s.read(who, doc), ...reads };
     },
   };
 

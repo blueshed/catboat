@@ -6,8 +6,7 @@ import type { Catboat } from "../../../runtime/loop.ts";
 import type { PostgresDocStore } from "../../../store/postgres/postgres.ts";
 import { valuesIn } from "../../../store/postgres/read/ask.ts";
 import { reading } from "../../../store/postgres/transaction.ts";
-import { inPostgres } from "../../../store/postgres/write/in-write.ts";
-import { soon } from "../../../store/step.ts";
+import { stepIn } from "../../../store/postgres/write/in-write.ts";
 import { hooksOf, type Who } from "../../../store/store.ts";
 import { addresses } from "../../people/links/pass.ts";
 import { issuePgPass, verifyPgPass } from "../../people/links/postgres/pass.ts";
@@ -35,8 +34,8 @@ export function postgresFiles(s: Catboat, store: PostgresDocStore, blobStore: St
     throw new Error("files need a pool of two connections or more: a sweep holds one, and writes on another");
   const read = reading(store.sql, store.schema);
   return fileRoutes(s, blobStore, options, {
-    write: (work) => store.mutate((tx) => soon(work(inPostgres(tx, store)))),
-    read: (work) => read((tx) => soon(work(inPostgres(tx, store)))),
+    write: (work) => store.mutate((tx) => stepIn(tx, store, work)),
+    read: (work) => read((tx) => stepIn(tx, store, work)),
     held: `${valuesIn("docs d where d.fields is not null")}
       select distinct v #>> '{}' as name from tree where jsonb_typeof(v) = 'string' and v #>> '{}' like 'file:%'`,
     // one server sweeps at a time: another, whose turn comes meanwhile, leaves it to the one that is. A server that stops

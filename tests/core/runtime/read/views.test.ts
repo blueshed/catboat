@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { LISTS } from "../../store/lists.ts";
 import { alone, pageOn } from "../alone.ts";
 
-test("a write goes through its own document's view: a pantry's item, ticked, is not a list's", () => {
+test("a write goes through its own document's view: a pantry's item, ticked, is not a list's", async () => {
   const db = new Database(":memory:");
   // a second doc whose things are of the same kind as a list's, with a rule of its own
   const pantry = `create table jar (id integer primary key, text, done default 0);
@@ -15,10 +15,10 @@ test("a write goes through its own document's view: a pantry's item, ticked, is 
       update jar set done = new.fields ->> 'done' where id = old.key;
     end;`;
   const s = alone(db, `${LISTS}\n${pantry}`);
-  s.write(1, { doc: "lists", kind: "a-list", fields: { name: "Shop" } });
-  s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "milk" } });
+  await s.write(1, { doc: "lists", kind: "a-list", fields: { name: "Shop" } });
+  await s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "milk" } });
   db.run(`insert into jar (text) values ('rice')`);
-  s.write(1, { doc: "pantry", kind: "an-item", key: 1, fields: { done: 1 } });
+  await s.write(1, { doc: "pantry", kind: "an-item", key: 1, fields: { done: 1 } });
   expect(db.query(`select text, done from item`).all()).toEqual([{ text: "milk", done: 0 }]);
   expect(db.query(`select text, done from jar`).all()).toEqual([{ text: "rice", done: 1 }]);
 });

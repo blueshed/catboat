@@ -62,8 +62,8 @@ async function run(c: Case) {
   const docOf = (p: number) => `list/${c.shared ? 1 : p}`;
   const opened = performance.now();
   for (let p = 1; p <= (c.open === "all" ? c.people : c.open === "one" ? 1 : c.open); p++) {
-    s.open(p, docOf(p));
-    if (c.members) s.open(p, "members");
+    await s.open(p, docOf(p));
+    if (c.members) await s.open(p, "members");
   }
   const opening = performance.now() - opened;
 
@@ -75,7 +75,7 @@ async function run(c: Case) {
   const until = performance.now() + 3000;
   for (let n = 0; n < 15 && (n < 3 || performance.now() < until); n++) {
     const t = performance.now();
-    told = s.write(1, { doc: docOf(1), kind: "an-item", key: id, fields: { done: n % 2 ? 0 : 1 } }).length;
+    told = (await s.write(1, { doc: docOf(1), kind: "an-item", key: id, fields: { done: n % 2 ? 0 : 1 } })).length;
     times.push(performance.now() - t);
     while (s.behind()) await Bun.sleep(0);
     alls.push(performance.now() - t);

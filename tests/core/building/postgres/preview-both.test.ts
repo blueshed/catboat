@@ -29,9 +29,9 @@ async function growing(s: Catboat, routes: object, preview: Preview, json: "json
   const told: Told[] = [];
   ws.onmessage = (e) => told.push(JSON.parse(String(e.data)) as Told);
   await until(() => ws.readyState === WebSocket.OPEN, "the page is live");
-  const drafts = () => s.readAsync(1, "assemblies");
+  const drafts = () => s.read(1, "assemblies");
   const write = (fields: object, key?: string | number) =>
-    s.writeAsync(1, { doc: "assemblies", kind: "an-assembly", key, fields });
+    s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields });
   /** Write an assembly, or one again, and wait for its trial: its key, and what the trial said. What it says it does is the
    * names of its files. */
   const draft = async (code: Record<string, string>, key?: number, fails = 0) => {
@@ -66,8 +66,8 @@ async function growing(s: Catboat, routes: object, preview: Preview, json: "json
         await fetch(`${at}/file/a.txt`, { method: "PUT", headers: { cookie: `link=${ROOT}`, origin: at }, body })
       ).text(),
     agent: async (): Promise<Who> => {
-      await s.writeAsync(1, { doc: "members", kind: "a-link", fields: { name: "Tide" } });
-      return `agent/${(await s.readAsync(1, "members")).find((t) => t.fields?.name === "Tide")!.key}`;
+      await s.write(1, { doc: "members", kind: "a-link", fields: { name: "Tide" } });
+      return `agent/${(await s.read(1, "members")).find((t) => t.fields?.name === "Tide")!.key}`;
     },
     /** A doc of one thing, its fields as SQL has them. */
     says: (doc: string, fields: string, more = "") => `create view doc_${doc} (who, doc, kind, key, fields) as
@@ -131,7 +131,7 @@ onBoth(
     const saw = { version: 2, names: 1, says: "saw.migration.sql, saw.sql" };
     expect((await g.open(key, "saw")).things![0]!.fields).toEqual(saw);
     await g.approve(key, 1);
-    expect((await g.s.readAsync(1, "saw"))[0]!.fields).toEqual(saw);
+    expect((await g.s.read(1, "saw"))[0]!.fields).toEqual(saw);
   },
 );
 
@@ -143,7 +143,7 @@ onBoth("an app's own rule hears each approval once, and a trial of the next hear
       ${g.says("log", "'approvals', (select count(*) from approval)")}`,
   });
   await g.approve(log.key, 0);
-  const approvals = async () => (await g.s.readAsync(1, "log"))[0]!.fields!.approvals;
+  const approvals = async () => (await g.s.read(1, "log"))[0]!.fields!.approvals;
   // the rule is made by the first approval, so it hears those after
   expect(await approvals()).toBe(0);
   for (const [i, color] of ["red", "blue"].entries()) {
@@ -190,7 +190,7 @@ onBoth(
       { name: "x", json: "1" },
       { name: "y", formula: "{~/x} + 1" },
     ])
-      await g.s.writeAsync(1, { doc: "cells", kind: "a-cell", fields });
+      await g.s.write(1, { doc: "cells", kind: "a-cell", fields });
     // one thing, said twice over once `y` is 3
     const twice = g.says(
       "twice",

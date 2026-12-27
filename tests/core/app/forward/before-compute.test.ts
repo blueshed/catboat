@@ -83,7 +83,7 @@ test("a number 0.4.5 gave a member who has gone is given to nobody after it, by 
   expect(db.query(`select 1 from sqlite_master where name = 'member_nick'`).all()).toHaveLength(1);
   db.run(`delete from catboat_link where member > 1; delete from member where id > 1`);
   const { s } = app(db, { ...cara, dan: "insert into member (name, inviter) values ('Dan', 1)" }, { root: "foo" });
-  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Eve" } });
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Eve" } });
   expect(names()).toEqual([
     [links + 2, "Dan", "integer primary key autoincrement", "D"],
     [links + 3, "Eve", "integer primary key autoincrement", "E"],

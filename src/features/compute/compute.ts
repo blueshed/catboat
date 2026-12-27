@@ -126,9 +126,9 @@ export function compute(s: Catboat, options: ComputeOptions = {}) {
       mutate: (work) => store.mutate(work as (on: Database) => never),
       watch: (hear) => s.store.watch(hear),
       fenced: () => !!store.fenced,
-      read(who, doc) {
+      async read(who, doc) {
         const reads = readsOf(doc, tracker().parts(viewOf(doc)));
-        return { things: s.read(who, doc), ...reads };
+        return { things: await s.read(who, doc), ...reads };
       },
     },
     options,

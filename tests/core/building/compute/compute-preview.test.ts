@@ -27,15 +27,15 @@ test("what an assembly's migration changes of the cells is worked out with it, i
     kind: "a-cell",
     fields: { name, shared: [], ...fields },
   });
-  t.write(1, cell("guests", { json: "1" }));
-  t.write(1, cell("seats", { formula: "{~/guests} * 2" }));
+  await t.write(1, cell("guests", { json: "1" }));
+  await t.write(1, cell("seats", { formula: "{~/guests} * 2" }));
   const key = "test-not-a-real-key";
-  t.write(1, {
+  await t.write(1, {
     doc: "credentials",
     kind: "a-credential",
     fields: { name: "k", host: "k.io", header: "X-K", value: key },
   });
-  t.write(
+  await t.write(
     1,
     assembly(
       {
@@ -54,15 +54,15 @@ test("what an assembly's migration changes of the cells is worked out with it, i
     unsubscribe() {},
   } as unknown as Parameters<typeof t.websocket.message>[0];
   sent.length = 0;
-  t.websocket.message(ws, JSON.stringify({ try: 1, open: "cells" }));
+  await t.websocket.message(ws, JSON.stringify({ try: 1, open: "cells" }));
   const tried = Object.fromEntries(
     sent.filter((m) => m.doc === "cells" && m.key != null).map((m) => [m.key, JSON.parse(m.fields.json)]),
   );
   expect(tried).toEqual({ guests: 3, seats: 6, seen: "" });
-  t.websocket.message(ws, JSON.stringify({ try: 1, shut: 1 }));
+  await t.websocket.message(ws, JSON.stringify({ try: 1, shut: 1 }));
   // approved, the live cells are worked out in the write that approves it
-  t.write(1, edit(1, approve(1, 0)));
-  const live = Object.fromEntries(t.read(1, "cells").map((c: any) => [c.key, JSON.parse(c.fields.json)]));
+  await t.write(1, edit(1, approve(1, 0)));
+  const live = Object.fromEntries((await t.read(1, "cells")).map((c: any) => [c.key, JSON.parse(c.fields.json)]));
   expect([live.guests, live.seats]).toEqual([3, 6]);
   await t.drain();
 });
@@ -76,7 +76,7 @@ test("a draft in Preview has the member's cells as they were, works its formulas
   const t = catboat(on);
   compute(t);
   w.serve(t, r);
-  t.write(1, assembly({ "home-page.js": "/* guests */" }, "A page of guests"));
+  await t.write(1, assembly({ "home-page.js": "/* guests */" }, "A page of guests"));
   await settled(on);
   const sent: Record<string, any>[] = [];
   const ws = {
@@ -87,9 +87,9 @@ test("a draft in Preview has the member's cells as they were, works its formulas
   } as unknown as Parameters<typeof t.websocket.message>[0];
   const say = (m: object) => t.websocket.message(ws, JSON.stringify(m));
   /** The draft's cells as its frame is told them, once it opens them. */
-  const tried = () => {
+  const tried = async () => {
     sent.length = 0;
-    say({ try: 1, open: "cells" });
+    await say({ try: 1, open: "cells" });
     return Object.fromEntries(
       sent.filter((m) => m.doc === "cells" && m.key != null).map((m) => [m.key, JSON.parse(m.fields.json)]),
     );
@@ -99,16 +99,16 @@ test("a draft in Preview has the member's cells as they were, works its formulas
     kind: "a-cell",
     fields: { name, shared: [], ...fields },
   });
-  t.write(1, cell("guests", { json: "3" }));
-  expect(tried()).toEqual({ guests: 3 });
-  say({ try: 1, ...cell("seats", { formula: "{~/guests} * 2" }) });
-  say({ try: 1, doc: "cells", kind: "a-cell", key: "guests", fields: { json: "5" } });
-  expect(tried()).toEqual({ guests: 5, seats: 10 });
+  await t.write(1, cell("guests", { json: "3" }));
+  expect(await tried()).toEqual({ guests: 3 });
+  await say({ try: 1, ...cell("seats", { formula: "{~/guests} * 2" }) });
+  await say({ try: 1, doc: "cells", kind: "a-cell", key: "guests", fields: { json: "5" } });
+  expect(await tried()).toEqual({ guests: 5, seats: 10 });
   // the live member's are as they were
-  expect(t.read(1, "cells").map((c) => c.key)).toEqual(["guests"]);
+  expect((await t.read(1, "cells")).map((c) => c.key)).toEqual(["guests"]);
   // shut, the copy goes; the next Preview begins again from the live cells
-  say({ try: 1, shut: 1 });
-  expect(tried()).toEqual({ guests: 3 });
+  await say({ try: 1, shut: 1 });
+  expect(await tried()).toEqual({ guests: 3 });
   await t.drain();
 });
 
@@ -123,7 +123,7 @@ test("in Preview, a formula added is undone and redone as the app undoes it", as
   compute(t);
   u.serve(t);
   w.serve(t, r);
-  t.write(1, assembly({ "home-page.js": "/* guests */" }, "A page of guests"));
+  await t.write(1, assembly({ "home-page.js": "/* guests */" }, "A page of guests"));
   await settled(on);
   const sent: Record<string, any>[] = [];
   const ws = {
@@ -133,23 +133,23 @@ test("in Preview, a formula added is undone and redone as the app undoes it", as
     unsubscribe() {},
   } as unknown as Parameters<typeof t.websocket.message>[0];
   const say = (m: object) => t.websocket.message(ws, JSON.stringify(m));
-  const tried = () => {
+  const tried = async () => {
     sent.length = 0;
-    say({ try: 1, open: "cells" });
+    await say({ try: 1, open: "cells" });
     return Object.fromEntries(
       sent.filter((m) => m.doc === "cells" && m.key != null).map((m) => [m.key, JSON.parse(m.fields.json)]),
     );
   };
-  const step = (which: string) => {
+  const step = async (which: string) => {
     sent.length = 0;
-    say({ try: 1, doc: "undo", kind: "the-undo", fields: { step: which } });
+    await say({ try: 1, doc: "undo", kind: "the-undo", fields: { step: which } });
     return sent.find((m) => m.no)?.no ?? "";
   };
-  t.write(1, { doc: "cells", kind: "a-cell", fields: { name: "guests", json: "3", shared: [] } });
-  say({ try: 1, doc: "cells", kind: "a-cell", fields: { name: "seats", formula: "{~/guests} * 2", shared: [] } });
-  expect(tried()).toEqual({ guests: 3, seats: 6 });
-  expect([step("undo"), tried()]).toEqual(["", { guests: 3 }]);
-  expect([step("redo"), tried()]).toEqual(["", { guests: 3, seats: 6 }]);
+  await t.write(1, { doc: "cells", kind: "a-cell", fields: { name: "guests", json: "3", shared: [] } });
+  await say({ try: 1, doc: "cells", kind: "a-cell", fields: { name: "seats", formula: "{~/guests} * 2", shared: [] } });
+  expect(await tried()).toEqual({ guests: 3, seats: 6 });
+  expect([await step("undo"), await tried()]).toEqual(["", { guests: 3 }]);
+  expect([await step("redo"), await tried()]).toEqual(["", { guests: 3, seats: 6 }]);
   await t.drain();
 });
 
@@ -165,18 +165,18 @@ test("Preview sets up what the draft needs, and shows each source's example as o
   const source = (into: string) => ({ kind: "fetch", url: "https://api.example.com/wind", every: 600_000, into });
   // the member has 16 sources of 20: the fifth needed is refused as it is set up, and the rest goes on
   for (let n = 0; n < 16; n++)
-    t.write(1, {
+    await t.write(1, {
       doc: "cells",
       kind: "a-cell",
       fields: { name: `sources/n${n}`, json: `{"kind":"cron","at":"0 9 * * 1","into":"~/n${n}"}`, shared: [] },
     });
-  t.write(1, { doc: "cells", kind: "a-cell", fields: { name: "wind/kept", json: '"mine"', shared: [] } });
+  await t.write(1, { doc: "cells", kind: "a-cell", fields: { name: "wind/kept", json: '"mine"', shared: [] } });
   // one that is live needs a cell that the draft does too
   const limit = { "wind/limit": { json: 18 } };
-  t.write(1, assembly({ "a.needs.json": JSON.stringify({ cells: limit }) }));
+  await t.write(1, assembly({ "a.needs.json": JSON.stringify({ cells: limit }) }));
   await settled(on);
-  t.write(1, edit(1, approve(1, 0)));
-  t.write(
+  await t.write(1, edit(1, approve(1, 0)));
+  await t.write(
     1,
     assembly({
       "wind.needs.json": JSON.stringify({
@@ -202,7 +202,7 @@ test("Preview sets up what the draft needs, and shows each source's example as o
     subscribe() {},
     unsubscribe() {},
   } as unknown as Parameters<typeof t.websocket.message>[0];
-  t.websocket.message(ws, JSON.stringify({ try: 2, open: "cells" }));
+  await t.websocket.message(ws, JSON.stringify({ try: 2, open: "cells" }));
   const tried = Object.fromEntries(
     sent.filter((m) => m.doc === "cells" && m.key != null).map((m) => [m.key, m.fields]),
   );
@@ -223,12 +223,9 @@ test("Preview sets up what the draft needs, and shows each source's example as o
     undefined,
     undefined,
   ]);
-  expect(
-    t
-      .read(1, "cells")
-      .map((c: any) => c.key)
-      .filter((k: string) => !/^sources\/n\d/.test(k)),
-  ).toEqual(["wind/kept"]);
-  t.websocket.message(ws, JSON.stringify({ try: 2, shut: 1 }));
+  expect((await t.read(1, "cells")).map((c: any) => c.key).filter((k: string) => !/^sources\/n\d/.test(k))).toEqual([
+    "wind/kept",
+  ]);
+  await t.websocket.message(ws, JSON.stringify({ try: 2, shut: 1 }));
   await t.drain();
 });

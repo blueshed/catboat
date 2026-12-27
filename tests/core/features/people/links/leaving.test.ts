@@ -55,8 +55,8 @@ for (const first of ["fred", "sam"]) {
     expect(replaced.closed).toBeUndefined();
     const changes = [replaced, await sam()];
     const mine = changes.find((m) => m.key === 2)!;
-    expect(s.who(mine.fields.path.slice(4))).toBe(2);
-    expect(s.who("sam")).toBeNull();
+    expect(await s.whoHas(mine.fields.path.slice(4))).toBe(2);
+    expect(await s.whoHas("sam")).toBeNull();
     expect(changes.find((m) => m.key === 3)!.fields.present).toBeNull();
     expect(await sam()).toEqual({ doc: "members", done: 7 });
     expect(await other()).toEqual(shut);
@@ -73,8 +73,8 @@ test("each departure can end another link before the write is published", async 
   db.run(`drop view link;
     create view link as select * from member_links l where exists
       (select 1 from catboat_present p where p.who = l.who + 1)`);
-  s.open(1, "note");
-  const told = s.write(1, edit);
+  await s.open(1, "note");
+  const told = await s.write(1, edit);
   expect(told.map((t) => [t.who, t.fields])).toEqual([[1, edit.fields]]);
   for (const next of pages) expect(await next()).toEqual(shut);
   expect(present()).toEqual([]);

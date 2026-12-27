@@ -5,13 +5,12 @@ import type { Database } from "bun:sqlite";
 
 import { settle } from "../features/compute/cells/settle.ts";
 import { every, type Fields } from "../runtime/page/attrs.ts";
-import { type Rows } from "../store/in-write.ts";
+import { now, of, type Rows, type Step } from "../store/in-write.ts";
 import { guardAssemblyMigration, has } from "../store/sqlite/migrations.ts";
 import { viewIn } from "../store/sqlite/read/view.ts";
 import { folded, statements, tokens, unquote } from "../store/sqlite/sql.ts";
 import { rowsIn } from "../store/sqlite/write/in-write.ts";
-import { now, of, type Soon, type Step } from "../store/step.ts";
-import { type Who } from "../store/store.ts";
+import { type Soon, type Who } from "../store/store.ts";
 import { No } from "../store/write.ts";
 
 /** How a statement begins that ends the transaction an assembly is run in, or opens another inside it, or reaches past

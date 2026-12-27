@@ -5,8 +5,7 @@
 import type { BunRequest, ServerWebSocket } from "bun";
 
 import type { Invalidation } from "../../store/invalidation.ts";
-import { of, type Soon, type Step } from "../../store/step.ts";
-import type { Who } from "../../store/store.ts";
+import type { Soon, Who } from "../../store/store.ts";
 import type { OnStore } from "../on-store.ts";
 
 /** A page's socket: the link or session it came with, as it is kept; who that is; and the docs it has open. `no` is why it
@@ -28,15 +27,16 @@ export type CameBy = { some: (kept: string) => boolean; shut: (kept: string) => 
 
 export type Auth = {
   /** Who a request comes in as; `guest`, to a page that takes a link in its address. */
-  visitor: (req: BunRequest, guest: boolean) => Step<Visitor>;
-  /** Who a page is now, asked at each message and before each change is told; or null, where it is to be shut out. */
-  current: (ws: Socket, tx?: unknown) => Step<Who | null>;
+  visitor: (req: BunRequest, guest: boolean) => Promise<Visitor>;
+  /** Who a page is now, asked at each message and before each change is told; or null, where it is to be shut out. On
+   * SQLite it and `whoHas` answer at once: they are asked in the same moment as a write is made. */
+  current: (ws: Socket, tx?: unknown) => Soon<Who | null>;
   /** Whose a link is: a person's opens a page, an agent's the door. */
-  whoHas: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Step<Who | null>;
+  whoHas: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Soon<Who | null>;
   /** Whether a write may have changed who anyone is. */
   mayChange: (what: Invalidation) => Soon<boolean>;
   /** What a page goes on with where its own write replaced what it came with. */
-  renewed: (who: Who, tx?: unknown) => Step<string | null>;
+  renewed: (who: Who, tx?: unknown) => Soon<string | null>;
   /** What someone came with was used: a page was loaded by it, or a write kept. */
   loaded: (token: string) => void | Promise<void>;
   wrote: (ws: Socket) => void;
@@ -62,11 +62,11 @@ export const everyone =
   () => {
     const home = () => Response.redirect("/", 303);
     return {
-      visitor: () => of({ me: who, token: "", kept: "", isGuest: false }),
-      current: () => of(who),
-      whoHas: () => of(who),
+      visitor: async () => ({ me: who, token: "", kept: "", isGuest: false }),
+      current: () => who,
+      whoHas: () => who,
       mayChange: () => false,
-      renewed: () => of(null),
+      renewed: () => null,
       loaded() {},
       wrote() {},
       shut: [4401, "This page is closed."],

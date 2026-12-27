@@ -19,9 +19,9 @@ function start(answers: (typeof ANSWERS)[number], views: Views) {
   /** Each part asked for, by its table. */
   const asked: string[] = [];
   const on = fake(answers, {
-    partsOf: (view) =>
+    partsOf: async (view) =>
       Object.keys(views[view] ?? {}).map((table) => ({ reads: new Set([table]), clock: false, sort: false })),
-    ask(view, which, its) {
+    async ask(view, which, its) {
       const parts = Object.entries(views[view]!);
       asked.push(...which.map((i) => parts[i]![0]));
       const text = (i: number) => {
@@ -32,37 +32,36 @@ function start(answers: (typeof ANSWERS)[number], views: Views) {
       const texts = () => new Map(which.map((i) => [i, text(i)]));
       return new Map(its.map(({ who, doc }) => [JSON.stringify([String(who), doc]), texts()]));
     },
-    snapshot: (work) => work((ask) => ask(undefined)),
   });
   const query = queryOn(on);
   const docs = openDocs(on, query);
   const open = async (who: number, doc: string) => {
-    const [o] = opening(who, doc, await on.run(query.whole(who, doc, docs.seen())), docs.gen());
+    const [o] = opening(who, doc, await query.whole(who, doc, docs.seen));
     docs.opened.set(JSON.stringify([String(who), doc]), o);
     asked.length = 0;
     return o;
   };
   /** What is told once these tables are written to. */
   const written = async (...tables: string[]) => {
-    await on.run(docs.mark({ ...NOTHING, tables }));
-    return on.run(docs.askAgain(docs.behind()));
+    await docs.mark({ ...NOTHING, tables });
+    return docs.askAgain(docs.behind());
   };
-  return { on, query, docs, asked, open, written };
+  return { query, docs, asked, open, written };
 }
 
 test.each(ANSWERS)(
   "a doc is read whole from each part of its view, and one with no view is empty, answered %s",
   async (answers) => {
-    const { on, query } = start(answers, {
+    const { query } = start(answers, {
       doc_list: { list: [["a-list", 1, { name: "Shop" }]], item: [["an-item", 2, { text: "bread" }]] },
     });
-    const { top, rev } = await on.run(query.whole(1, "list/1"));
+    const { top, rev } = await query.whole(1, "list/1");
     expect(top).toEqual([
       { kind: "a-list", key: 1, fields: { name: "Shop" } },
       { kind: "an-item", key: 2, fields: { text: "bread" } },
     ]);
     expect(rev).toStartWith("~");
-    expect((await on.run(query.whole(1, "nothing"))).top).toEqual([]);
+    expect((await query.whole(1, "nothing")).top).toEqual([]);
   },
 );
 
@@ -99,7 +98,7 @@ test.each(ANSWERS)(
 
 test.each(ANSWERS)("a doc told of agrees with one read afresh: its rev is the same, answered %s", async (answers) => {
   const views: Views = { doc_list: { item: [["an-item", 1, { text: "bread" }]] } };
-  const { on, query, open, written } = start(answers, views);
+  const { query, open, written } = start(answers, views);
   const o = await open(1, "list");
   for (const text of ["milk", "eggs", "bread"]) {
     views.doc_list!.item = [
@@ -108,18 +107,18 @@ test.each(ANSWERS)("a doc told of agrees with one read afresh: its rev is the sa
     ];
     const told = await written("item");
     expect(told.at(-1)!.rev).toBe(o.rev);
-    expect(o.rev).toBe((await on.run(query.whole(1, "list"))).rev);
+    expect(o.rev).toBe((await query.whole(1, "list")).rev);
   }
 });
 
 test.each(ANSWERS)("a view that has another part now is read whole, answered %s", async (answers) => {
   const views: Views = { doc_list: { list: [["a-list", 1, {}]] } };
-  const { on, query, docs, asked, open } = start(answers, views);
+  const { query, docs, asked, open } = start(answers, views);
   await open(1, "list");
   views.doc_list!.item = [["an-item", 2, {}]];
-  await on.run(docs.mark(NOTHING));
+  await docs.mark(NOTHING);
   expect(docs.behind()).toHaveLength(1); // though nothing written reached it
-  const told = await on.run(docs.askAgain(docs.behind()));
+  const told = await docs.askAgain(docs.behind());
   expect(asked).toEqual(["list", "item"]);
   expect(told.map((t) => t.kind)).toEqual(["an-item"]);
   expect(query.countOf("doc_list")).toBe(2);
@@ -132,7 +131,7 @@ test.each(ANSWERS)(
       doc_list: { item: [["an-item", 1, { n: 1 }]] },
       doc_note: { item: [["a-note", 1, { n: 1 }]] },
     };
-    const { on, docs, open, written } = start(answers, views);
+    const { docs, open, written } = start(answers, views);
     const [list] = [await open(1, "list"), await open(1, "note")];
     const { rev } = list;
     views.doc_list!.item = new Error("malformed JSON");
@@ -143,20 +142,21 @@ test.each(ANSWERS)(
 
     // the next write asks it again
     views.doc_list!.item = [["an-item", 1, { n: 2 }]];
-    await on.run(docs.mark(EVERYTHING));
+    await docs.mark(EVERYTHING);
     expect(docs.askable()).toHaveLength(2);
-    expect((await on.run(docs.askAgain(docs.behind()))).map((t) => t.doc)).toEqual(["list"]);
+    expect((await docs.askAgain(docs.behind())).map((t) => t.doc)).toEqual(["list"]);
   },
 );
 
 test("what is kept of a doc can be put back as it was", async () => {
   const views: Views = { doc_list: { item: [["an-item", 1, { n: 1 }]] } };
-  const { docs, open, written } = start("at once", views);
+  const { docs, open } = start("at once", views);
   const o = await open(1, "list");
   const { rev } = o;
-  const putBack = asTheyAre([o]);
   views.doc_list!.item = [["an-item", 1, { n: 2 }]];
-  await written("item");
+  await docs.mark({ ...NOTHING, tables: ["item"] });
+  const putBack = asTheyAre([o]);
+  await docs.askAgain([o]);
   expect(o.rev).not.toBe(rev);
   putBack();
   expect([o.rev, docs.isBehind(o)]).toEqual([rev, true]);

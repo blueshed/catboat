@@ -435,7 +435,7 @@ test("a file a doc says to `anyone` is given to whoever asks: with no link, as a
   const photo = await ask(await leaflet("cover.png", [137, 80, 78, 71, 7], 1), "?doc=public");
   expect([photo.status, photo.headers.get("content-disposition")]).toEqual([200, "inline"]);
   // a member is given it, though the doc isn't said to them
-  expect(await shelf.holdsAsync(1, "public", name)).toBe(false);
+  expect(await shelf.holds(1, "public", name)).toBe(false);
   expect((await ask(name, "?doc=public", root)).status).toBe(200);
   // and what is said to them is kept by their browser, as it was
   const own = await ask(name, "?doc=resources", root);
@@ -504,7 +504,7 @@ test("a file is called what its doc says beside it, to whom it is let out; a doc
   // a name is of what it is said beside: not of what holds that
   expect(await called("?doc=shelf")).toBe("attachment");
   // and a doc there isn't calls it nothing
-  expect(await shelf.calledAsync(1, "nothing", name)).toBeNull();
+  expect(await shelf.called(1, "nothing", name)).toBeNull();
 
   // held twice, it is called by the first of its names in order, whichever was put there first; one with none is passed by
   const twice = library.query(`insert into resource (file, open, name) values (?, 1, ?)`);
@@ -566,7 +566,7 @@ test("`anyone` reads files and nothing else, and is nobody's who: not a member's
   // such a link signs nobody in, its page is filled with nothing, and its agent's opens no door
   expect((await fetch(`${at}/in/theirs`, { redirect: "manual" })).status).toBe(401);
   expect(await (await fetch(at, { headers: theirs })).text()).toBe(`<catboat-doc doc="public"></catboat-doc>`);
-  expect([shelf.who("theirs"), shelf.who("their-agents", true)]).toEqual([null, null]);
+  expect([await shelf.whoHas("theirs"), await shelf.whoHas("their-agents", true)]).toEqual([null, null]);
   // and a member's who is a number
   expect(() => library.run(`insert into member (id, name) values ('anyone', 'Anyone')`)).toThrow();
 });

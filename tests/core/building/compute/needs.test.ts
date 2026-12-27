@@ -159,35 +159,37 @@ test("the sources that every needs file says are ones a member can run together"
 
 test("an assembly whose needs can't be set up fails its trial by their name; one whose can is made live with them", async () => {
   const { db, s, last, settled, read } = makeAssemblyStore("", true);
-  s.write(1, assembly({ "harbour.needs.json": JSON.stringify({ cells: { "harbour/x": { formula: "1 +" } } }) }));
+  await s.write(1, assembly({ "harbour.needs.json": JSON.stringify({ cells: { "harbour/x": { formula: "1 +" } } }) }));
   await settled();
-  expect(last().tested).toStartWith("It fails on a copy of the store: harbour.needs.json: harbour/x: its formula: ");
-  expect(last().fails).toBe(1);
-  s.write(1, edit(last().key, null));
-  s.write(1, assembly({ "harbour.needs.json": JSON.stringify(HARBOUR) }));
+  expect((await last()).tested).toStartWith(
+    "It fails on a copy of the store: harbour.needs.json: harbour/x: its formula: ",
+  );
+  expect((await last()).fails).toBe(1);
+  await s.write(1, edit((await last()).key, null));
+  await s.write(1, assembly({ "harbour.needs.json": JSON.stringify(HARBOUR) }));
   await settled();
-  expect(last().fails).toBe(0);
-  s.write(1, edit(last().key, approve(last().draft, last().version)));
+  expect((await last()).fails).toBe(0);
+  await s.write(1, edit((await last()).key, approve((await last()).draft, (await last()).version)));
   expect(db.query(`select name from catboat_assembly_live`).all()).toEqual([{ name: "harbour.needs.json" }]);
   // a page is given its code, and no needs file is any of it
-  expect(read(1, "code").filter((t) => t.key === "harbour.needs.json")).toEqual([]);
+  expect((await read(1, "code")).filter((t) => t.key === "harbour.needs.json")).toEqual([]);
   // what a member may do without for one file, and not for another, they may not do without
-  const optional = () => read(1, "needs").find((t) => t.key === "harbour/notes")!.optional;
-  expect(optional()).toBe(true);
-  s.write(1, assembly({ "notes.needs.json": JSON.stringify({ cells: { "harbour/notes": { json: "" } } }) }));
+  const optional = async () => (await read(1, "needs")).find((t) => t.key === "harbour/notes")!.optional;
+  expect(await optional()).toBe(true);
+  await s.write(1, assembly({ "notes.needs.json": JSON.stringify({ cells: { "harbour/notes": { json: "" } } }) }));
   await settled();
-  s.write(1, edit(last().key, approve(last().draft, last().version)));
-  expect(optional()).toBe(false);
+  await s.write(1, edit((await last()).key, approve((await last()).draft, (await last()).version)));
+  expect(await optional()).toBe(false);
 });
 
 test("an assembly that needs a name another live one needs to be something else fails its trial, and says whose", async () => {
   const { db, s, last, settled } = makeAssemblyStore("", true);
   const tried = async (code: Record<string, object>) => {
-    s.write(1, assembly(Object.fromEntries(Object.entries(code).map(([n, c]) => [n, JSON.stringify(c)]))));
+    await s.write(1, assembly(Object.fromEntries(Object.entries(code).map(([n, c]) => [n, JSON.stringify(c)]))));
     await settled();
-    const { key, draft, version, fails, tested } = last();
-    if (fails) s.write(1, edit(key, null));
-    else s.write(1, edit(key, approve(draft, version)));
+    const { key, draft, version, fails, tested } = await last();
+    if (fails) await s.write(1, edit(key, null));
+    else await s.write(1, edit(key, approve(draft, version)));
     return fails ? tested : "";
   };
   const no = (name: string, file: string) =>
@@ -297,10 +299,10 @@ test("the formulas an assembly needs are worked out from its values and its sour
 test("an assembly with a formula that can't be worked out from its examples fails its trial; one live already is its own", async () => {
   const { db, s, last, settled } = makeAssemblyStore("", true);
   const tried = async (name: string, cells: object) => {
-    s.write(1, assembly({ [name]: JSON.stringify({ cells }) }));
+    await s.write(1, assembly({ [name]: JSON.stringify({ cells }) }));
     await settled();
-    const { key, draft, version, fails, tested } = last();
-    s.write(1, edit(key, fails ? null : approve(draft, version)));
+    const { key, draft, version, fails, tested } = await last();
+    await s.write(1, edit(key, fails ? null : approve(draft, version)));
     return tested;
   };
   const players = { "7": { pos: 1 } };
@@ -368,24 +370,24 @@ test("a source's need may say an example of what it brings, and no other's may",
 
 test("an agent member is shown no needs, and Preview sets up only what its assembly requires", async () => {
   const { s, last, settled } = makeAssemblyStore("", true);
-  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bot", agent: 1 } });
-  const bot = s.read(1, "members").find((m) => (m.fields as { name: string }).name === "Bot")!.key as number;
-  s.write(1, assembly({ "a.needs.json": JSON.stringify({ cells: { x: { json: 1, optional: true } } }) }));
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bot", agent: 1 } });
+  const bot = (await s.read(1, "members")).find((m) => (m.fields as { name: string }).name === "Bot")!.key as number;
+  await s.write(1, assembly({ "a.needs.json": JSON.stringify({ cells: { x: { json: 1, optional: true } } }) }));
   await settled();
-  let row = last();
-  s.write(1, edit(row.key, approve(row.draft, row.version)));
-  expect(s.read(1, "needs").map((t) => t.key)).toEqual(["x"]);
-  expect(s.read(bot, "needs")).toEqual([]);
+  let row = await last();
+  await s.write(1, edit(row.key, approve(row.draft, row.version)));
+  expect((await s.read(1, "needs")).map((t) => t.key)).toEqual(["x"]);
+  expect(await s.read(bot, "needs")).toEqual([]);
   // Preview of an optional need skips it even if another file requires the same cell
   const things = [{ key: "x", fields: { met: false, optional: false } }];
   expect(toSetUp(things, [JSON.stringify({ cells: { x: { json: 1, optional: true } } })])).toEqual([]);
   expect(toSetUp(things, [JSON.stringify({ cells: { x: { json: 1 } } })])).toEqual(["x"]);
   // taking the need away leaves a `left` row for a member who kept it, and still nothing for an agent member
-  s.write(1, { doc: "needs", kind: "a-need", key: "x", fields: { use: "mine" } });
-  s.write(1, assembly({ "a.needs.json": "" }));
+  await s.write(1, { doc: "needs", kind: "a-need", key: "x", fields: { use: "mine" } });
+  await s.write(1, assembly({ "a.needs.json": "" }));
   await settled();
-  row = last();
-  s.write(1, edit(row.key, approve(row.draft, row.version)));
-  expect(s.read(1, "needs").map((t) => [t.key, (t.fields as { left?: boolean }).left])).toEqual([["x", true]]);
-  expect(s.read(bot, "needs")).toEqual([]);
+  row = await last();
+  await s.write(1, edit(row.key, approve(row.draft, row.version)));
+  expect((await s.read(1, "needs")).map((t) => [t.key, (t.fields as { left?: boolean }).left])).toEqual([["x", true]]);
+  expect(await s.read(bot, "needs")).toEqual([]);
 });

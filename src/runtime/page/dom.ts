@@ -1,6 +1,5 @@
 // The DOM (docs/spec.md, runtime 4), as the server draws it: each `<catboat-doc>` of a page filled with an element for each
 // thing in its doc. A browser draws a thing by the same mapping (`attrs.ts`).
-import type { Soon } from "../../store/step.ts";
 import type { Thing } from "../read/json.ts";
 import type { Whole } from "../read/parts.ts";
 import { attrs, element, split } from "./attrs.ts";
@@ -14,7 +13,7 @@ function html({ kind, key, fields }: Thing): string {
 }
 
 /** A page with each of its docs filled in, as `read` gives it. `mark` is an attribute each doc is given. */
-export const filled = (page: string, read: (doc: string) => Soon<Whole> | undefined, mark?: string) =>
+export const filled = (page: string, read: (doc: string) => Promise<Whole> | undefined, mark?: string) =>
   new HTMLRewriter()
     .on("catboat-doc", {
       async element(el) {

@@ -5,7 +5,6 @@ import type { Database } from "bun:sqlite";
 import { loop, type LoopOptions } from "../../../src/runtime/loop.ts";
 import { type AuthOn, everyone } from "../../../src/runtime/who/auth.ts";
 import { sqliteDocStore } from "../../../src/store/sqlite/sqlite.ts";
-import { of } from "../../../src/store/step.ts";
 import type { Who } from "../../../src/store/store.ts";
 
 /** The loop on a store with this many people in `member`, numbered from 1, and with an app's `sql`. */
@@ -21,11 +20,11 @@ export const linked =
   (who: (link: string) => Who | null = (link) => Number(link) || null): AuthOn =>
   (on) => ({
     ...everyone()(on),
-    visitor(req) {
+    async visitor(req) {
       const token = req.cookies.get("link") ?? "";
-      return of({ me: who(token), token, kept: token, isGuest: false });
+      return { me: who(token), token, kept: token, isGuest: false };
     },
-    current: (ws) => of(who(ws.data.link)),
+    current: (ws) => who(ws.data.link),
     mayChange: () => true,
     shut: [4401, "That link opens nothing."],
     uninvited: "This page wants a link.",

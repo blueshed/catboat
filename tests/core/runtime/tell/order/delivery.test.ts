@@ -37,10 +37,10 @@ test("opened and published places follow SQL order across text outside the basic
       .all()
       .map(({ id }) => id);
   try {
-    page.hear({ things: service.open(1, "board") } as never);
+    page.hear({ things: await service.open(1, "board") } as never);
     expect(order()).toEqual(wanted());
     for (const place of ["\uFFFF", "\u{10001}", "", "z", "😀z"]) {
-      service.write(1, { doc: "board", kind: "an-item", key: 1, fields: { place } });
+      await service.write(1, { doc: "board", kind: "an-item", key: 1, fields: { place } });
       expect(order()).toEqual(wanted());
     }
   } finally {
@@ -111,7 +111,7 @@ test.each([1, 7, 31])("published trees match an independent SQL model after ever
     return Math.floor((state / 2 ** 32) * max);
   };
   try {
-    for (const [who, page] of pages) page.hear({ things: service.open(who, "board") } as never);
+    for (const [who, page] of pages) page.hear({ things: await service.open(who, "board") } as never);
     for (let step = 0; step < 200; step++) {
       const id = 1 + random(12);
       const exists = db.query("select 1 from node where id = ?").get(id);
@@ -130,7 +130,7 @@ test.each([1, 7, 31])("published trees match an independent SQL model after ever
                   ? { note: random(2) ? `note ${step}` : null }
                   : { text: `value ${step} <&"` };
       try {
-        service.write(1, { doc: "edit", kind: "a-node", ...(exists ? { key: id } : {}), fields });
+        await service.write(1, { doc: "edit", kind: "a-node", ...(exists ? { key: id } : {}), fields });
         changes.add(!exists ? "add" : fields === null ? "remove" : Object.keys(fields)[0]!);
       } catch (error) {
         expect(error).toBeInstanceOf(Unchanged);

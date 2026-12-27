@@ -3,7 +3,6 @@ import { afterAll, expect, spyOn, test } from "bun:test";
 
 import type { Auth } from "../../../../src/runtime/who/auth.ts";
 import { pagesOn } from "../../../../src/runtime/who/pages.ts";
-import { of } from "../../../../src/store/step.ts";
 import { type StoreHooks, type Who } from "../../../../src/store/store.ts";
 import { FencedError } from "../../../../src/store/write.ts";
 import { ANSWERS, auth, fake, page } from "../fake.ts";
@@ -18,17 +17,17 @@ function start(answers: (typeof ANSWERS)[number], links: Record<string, Who>, mo
   const says: Partial<StoreHooks> = {
     presence: true,
     read: (work) => work(undefined),
-    present: (who, isHere) => void here.push([who, isHere]),
+    present: async (who, isHere) => void here.push([who, isHere]),
   };
   const on = fake(answers, says, { db: { run: () => {} } as never });
   const its = auth({
-    current: (ws) => of(links[ws.data.link] ?? null),
-    renewed: (who) => of(Object.keys(links).find((l) => links[l] === who) ?? null),
+    current: (ws) => links[ws.data.link] ?? null,
+    renewed: (who) => Object.keys(links).find((l) => links[l] === who) ?? null,
     mayChange: () => true,
     shut: SHUT,
     ...more,
   });
-  return { on, pages: pagesOn(on, its), here };
+  return { pages: pagesOn(on, its), here };
 }
 
 test.each(ANSWERS)("someone is present from their first page to their last, kept %s", async (answers) => {
@@ -48,20 +47,20 @@ test.each(ANSWERS)(
   "a page whose link is gone is closed, and the page that replaced its own goes on, asked %s",
   async (answers) => {
     const links: Record<string, Who> = { a: 1, b: 2 };
-    const { on, pages } = start(answers, links);
+    const { pages } = start(answers, links);
     const [ann, other, ben] = [page(1, { link: "a" }), page(1, { link: "a" }), page(2, { link: "b" })];
     for (const p of [ann, other, ben]) pages.came(p.ws);
     delete links.a;
     links["a new one"] = 1;
-    await on.run(pages.check(undefined, ann.ws));
+    await pages.check(undefined, ann.ws);
     expect([ann.closed, other.closed, ben.closed]).toEqual([[], [[...SHUT]], []]);
     expect(ann.ws.data.link).toBe("a new one");
   },
 );
 
-test("when one page goes, those whose link asked it to be there are checked again, and someone is said to have left", () => {
+test("when one page goes, those whose link asked it to be there are checked again, and someone is said to have left", async () => {
   const links: Record<string, Who> = { b: 2 };
-  const { on, pages } = start("at once", links);
+  const { pages } = start("at once", links);
   const [ann, ben] = [page(1, { link: "a" }), page(2, { link: "b" })];
   for (const { ws } of [ann, ben]) pages.came(ws);
   // Ben's link opens while Ann is here; a socket says it has closed as it is closed
@@ -71,20 +70,20 @@ test("when one page goes, those whose link asked it to be there are checked agai
     delete links.b;
     pages.left(ann.ws);
   };
-  expect(on.run(pages.check())).toBe(true);
+  expect(await pages.check()).toBe(true);
   expect(ben.closed).toEqual([[...SHUT]]);
-  expect(on.run(pages.check())).toBe(false);
+  expect(await pages.check()).toBe(false);
 });
 
-test("nothing is asked where a write changed nobody's way in, or no page is here", () => {
+test("nothing is asked where a write changed nobody's way in, or no page is here", async () => {
   let asked = 0;
   const mayChange = () => (asked++, false);
-  const { on, pages } = start("at once", {}, { mayChange });
-  expect(on.run(pages.check())).toBe(false);
+  const { pages } = start("at once", {}, { mayChange });
+  expect(await pages.check()).toBe(false);
   expect(asked).toBe(0);
   const ann = page(1, { link: "gone" });
   pages.came(ann.ws);
-  expect(on.run(pages.check())).toBe(false);
+  expect(await pages.check()).toBe(false);
   expect([asked, ann.closed]).toEqual([1, []]);
 });
 
@@ -92,19 +91,19 @@ test.each(ANSWERS)(
   "a page that can't be checked is closed to come back, and the rest are checked, asked %s",
   async (answers) => {
     const fails: Record<string, Error> = { a: new Error("no answer"), b: new FencedError() };
-    const { on, pages } = start(
+    const { pages } = start(
       answers,
       {},
       {
-        *current({ data: { link } }) {
+        async current({ data: { link } }) {
           if (fails[link]) throw fails[link];
-          return yield* of(3);
+          return await Promise.resolve(3);
         },
       },
     );
     const all = [page(1, { link: "a" }), page(2, { link: "b" }), page(3, { link: "c" })];
     for (const { ws } of all) pages.came(ws);
-    await on.run(pages.check());
+    await pages.check();
     expect(all.map((p) => p.closed[0]?.[0])).toEqual([1011, 1001, undefined]);
     expect(error.mock.lastCall).toEqual(["a page couldn't be checked:", "no answer"]);
   },

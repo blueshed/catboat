@@ -10,11 +10,11 @@ import type { PostgresRemake } from "../../features/people/members/postgres/post
 import { hourly } from "../../runtime/hourly.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { type Socket } from "../../runtime/who/auth.ts";
+import { soon } from "../../store/in-write.ts";
 import { evalAppSql, type PgAppSql } from "../../store/postgres/made.ts";
 import type { PostgresDocStore } from "../../store/postgres/postgres.ts";
 import { checkIdent, rowsPg } from "../../store/postgres/sql.ts";
 import { reading } from "../../store/postgres/transaction.ts";
-import { soon } from "../../store/step.ts";
 import { type Who } from "../../store/store.ts";
 import { logged, No } from "../../store/write.ts";
 import { PREVIEW_MINUTES } from "../preview.ts";
@@ -268,7 +268,7 @@ export function postgresAssemblies(
 
       s.hear({
         message(ws, m, me) {
-          return soon(heard(ws, m, me, { trial: previews.trial, passOf: passes.of }));
+          return heard(ws, m, me, { trial: previews.trial, passOf: passes.of });
         },
         close(ws) {
           passes.end(ws);

@@ -76,7 +76,7 @@ async function testBlankPreviewAndPopover(view: Bun.WebView, consoleErrors: stri
   const origin = `http://localhost:${srv.server.port}`;
   try {
     // Assembly with SQL, a component, a canvas, and a Blob Worker that verifies `connect-src 'none'` blocks fetch().
-    srv.s.write(1, {
+    await srv.s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       fields: {
@@ -289,7 +289,7 @@ async function testPreviewGoesNowhere(view: Bun.WebView, dir: string) {
   };
   try {
     for (const go of Object.values(ways))
-      srv.s.write(1, {
+      await srv.s.write(1, {
         doc: "assemblies",
         kind: "an-assembly",
         fields: {
@@ -374,7 +374,7 @@ async function testPreviewOnPostgres(view: Bun.WebView, consoleErrors: string[],
   });
   const origin = `http://localhost:${started.server.port}`;
   try {
-    await started.s.writeAsync(1, {
+    await started.s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       fields: {
@@ -460,7 +460,7 @@ async function testPreviewAgainAndMoved(view: Bun.WebView, dir: string) {
     `import { define } from "catboat/thing"; define("${tag}", class extends HTMLElement {
       connectedCallback() { this.setAttribute("data-catboat-page", ""); if (!this.firstChild) this.innerHTML = '${holds}'; } });`;
   try {
-    write("assemblies", "an-assembly", null, {
+    await write("assemblies", "an-assembly", null, {
       says: "Notes, in an order, and a page about them.",
       code: {
         "note.migration.sql": `create table note (id integer primary key, text text not null, at integer not null);
@@ -476,7 +476,7 @@ async function testPreviewAgainAndMoved(view: Bun.WebView, dir: string) {
         "about-page.js": page("about-page", "<main><h1>About</h1></main>"),
       },
     });
-    write("assemblies", "an-assembly", null, { says: "A colour.", code: { "look.css": "h1 { color: teal; }" } });
+    await write("assemblies", "an-assembly", null, { says: "A colour.", code: { "look.css": "h1 { color: teal; }" } });
     await waitFor(
       async () =>
         srv.db.query<{ n: number }, []>(`select count(tested) n from catboat_assembly`).get()!.n === 2 || null,
@@ -508,7 +508,7 @@ async function testPreviewAgainAndMoved(view: Bun.WebView, dir: string) {
       at.dispatchEvent(new Event("change"));
     })()`);
     await says("It runs on the page at /about.");
-    write("assemblies", "an-assembly", 2, { approve: { draft: 1, version: 0 } });
+    await write("assemblies", "an-assembly", 2, { approve: { draft: 1, version: 0 } });
     await says("Another assembly has been approved");
     await press("again");
     await says("It runs on the page at /about.");
@@ -525,7 +525,7 @@ async function testPreviewAgainAndMoved(view: Bun.WebView, dir: string) {
       view.evaluate<string>(`[...document.querySelectorAll("a-note")].map((el) => el.dataset.text).join()`);
     await waitFor(async () => (await order()) === "one,two,three" || null, "the notes in their order");
     await view.evaluate(`void document.querySelector("a-note").shadowRoot.querySelector("input").focus()`);
-    write("notes", "a-note", 1, { at: 9 });
+    await write("notes", "a-note", 1, { at: 9 });
     await waitFor(async () => (await order()) === "two,three,one" || null, "the first note moved to the end");
     const writing = await view.evaluate<string>(`document.activeElement.dataset?.text ?? "nothing"`);
     assert(writing === "one", `a note moved while it is written in keeps the keys, but ${writing} has them`);
@@ -670,15 +670,16 @@ async function dragsByFinger(view: Bun.WebView, thing: string, starts: string) {
   await waitFor(async () => (await all()) !== was, `an ${thing} dragged by a finger`, 3_000);
 }
 
+type Started<T> = T | Promise<T>;
 async function smokeApp(
   view: Bun.WebView,
   consoleErrors: string[],
   name: string,
-  start: () => { server: { port?: number; stop: (close?: boolean) => void }; db: { close: () => void } },
+  start: () => Started<{ server: { port?: number; stop: (close?: boolean) => void }; db: { close: () => void } }>,
   extra?: (view: Bun.WebView) => Promise<void>,
   finger?: (view: Bun.WebView) => Promise<void>,
 ) {
-  const started = start();
+  const started = await start();
   const origin = `http://localhost:${started.server.port}`;
   try {
     consoleErrors.length = 0;
@@ -1098,16 +1099,16 @@ async function main() {
       view,
       consoleErrors,
       "blank",
-      () => {
+      async () => {
         const started = blank(":memory:", { port: 0, root: "foo", store: folder(`${dir}/blank`) });
         writes = started.s;
         // compute in use: a cell shown as a line, as the harbour's wind is
-        started.s.write(1, {
+        await started.s.write(1, {
           doc: "cells",
           kind: "a-cell",
           fields: { name: "wind", json: "[12, 15, 9, 18]", type: "application/json; shows=line", shared: [] },
         });
-        started.s.write(1, {
+        await started.s.write(1, {
           doc: "cells",
           kind: "a-cell",
           fields: { name: "sources/week", json: '{"kind":"cron","at":"0 9 * * 1","into":"~/week"}', shared: [] },
@@ -1122,7 +1123,7 @@ async function main() {
           ],
           ["code-loops", "for (;;) {}"],
         ])
-          started.s.write(1, {
+          await started.s.write(1, {
             doc: "cells",
             kind: "a-cell",
             fields: { name, json: JSON.stringify(code), type: "text/javascript; shows=line", shared: [] },
@@ -1239,7 +1240,7 @@ async function main() {
         const mine = `document.getElementById("cells").shadowRoot`;
         const save = `Math.round(${mine}.querySelector("#edit .does").getBoundingClientRect().top)`;
         for (const [name, json] of Object.entries({ a: "1", b: "2", z: "3" }))
-          writes!.write(1, { doc: "cells", kind: "a-cell", fields: { name, json, shared: [] } });
+          await writes!.write(1, { doc: "cells", kind: "a-cell", fields: { name, json, shared: [] } });
         await view.evaluate(`document.getElementById("compute-btn").click()`);
         await waitFor(() => view.evaluate(`!!${mine}.querySelector('[aria-label="Edit z"]')`), "the cells written");
         await view.evaluate(`(() => {
@@ -1256,7 +1257,7 @@ async function main() {
         const lines = `${mine}.querySelectorAll("show-line svg").length`;
         const [before, had] = await view.evaluate<[number, number]>(`[${save}, ${lines}]`);
         const drawn = { json: "[1,5,2,8]", type: "application/json; shows=line" };
-        for (const key of ["a", "b"]) writes!.write(1, { doc: "cells", kind: "a-cell", key, fields: drawn });
+        for (const key of ["a", "b"]) await writes!.write(1, { doc: "cells", kind: "a-cell", key, fields: drawn });
         await waitFor(() => view.evaluate(`${lines} === ${had + 2}`), "two lines drawn");
         const after = await view.evaluate<{ top: number; keys: string }>(
           `({ top: ${save}, keys: ${mine}.activeElement?.id ?? "nowhere" })`,

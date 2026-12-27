@@ -32,36 +32,40 @@ const db = new Database(":memory:");
 db.run(`create table if not exists item (id integer primary key, text, place real, done integer default 0);`);
 const s = alone(db, sql);
 db.run(`insert into item (id, text, place, done) values (1, 'milk', 1, 0), (2, 'bread', 2, 1), (3, 'eggs', 3, 0)`);
-const keys = () => s.open(1, "list").map((t) => t.key);
-const write = (key: number | null, fields: object) =>
-  s.write(1, { doc: "list", kind: "an-item", key, fields }).map(({ key, fields, after }) => ({ key, fields, after }));
+const keys = async () => (await s.open(1, "list")).map((t) => t.key);
+const write = async (key: number | null, fields: object) =>
+  (await s.write(1, { doc: "list", kind: "an-item", key, fields })).map(({ key, fields, after }) => ({
+    key,
+    fields,
+    after,
+  }));
 
-test("opened, a doc's things come in their places, whichever part says them", () => {
-  expect(keys()).toEqual([1, 2, 3]);
+test("opened, a doc's things come in their places, whichever part says them", async () => {
+  expect(await keys()).toEqual([1, 2, 3]);
 });
 
-test("a thing whose place changes is told after the thing it now follows, and the doc's order is its places", () => {
+test("a thing whose place changes is told after the thing it now follows, and the doc's order is its places", async () => {
   // eggs to the front: told first of all (after none)
-  expect(write(3, { place: 0 })).toEqual([{ key: 3, fields: {}, after: null }]);
-  expect(keys()).toEqual([3, 1, 2]);
+  expect(await write(3, { place: 0 })).toEqual([{ key: 3, fields: {}, after: null }]);
+  expect(await keys()).toEqual([3, 1, 2]);
   // milk between eggs and bread, and its words changed with it: after eggs
-  expect(write(1, { place: 0.5, text: "oat milk" })).toEqual([
+  expect(await write(1, { place: 0.5, text: "oat milk" })).toEqual([
     { key: 1, fields: { text: "oat milk" }, after: ["an-item", 3] },
   ]);
   // bread's words, its place kept: told without a place
-  expect(write(2, { text: "rye" })).toEqual([{ key: 2, fields: { text: "rye" }, after: undefined }]);
+  expect(await write(2, { text: "rye" })).toEqual([{ key: 2, fields: { text: "rye" }, after: undefined }]);
   // bread done no more: it moves from one part to the other, its place kept, so it isn't moved on the page
-  expect(write(2, { done: 0 })).toEqual([{ key: 2, fields: { done: null }, after: undefined }]);
+  expect(await write(2, { done: 0 })).toEqual([{ key: 2, fields: { done: null }, after: undefined }]);
 });
 
-test("a new thing in the middle is told after the one before it", () => {
-  expect(write(null, { text: "jam", place: 0.7 })).toEqual([
+test("a new thing in the middle is told after the one before it", async () => {
+  expect(await write(null, { text: "jam", place: 0.7 })).toEqual([
     { key: 4, fields: { text: "jam" }, after: ["an-item", 1] },
   ]);
-  expect(keys()).toEqual([3, 1, 4, 2]);
+  expect(await keys()).toEqual([3, 1, 4, 2]);
 });
 
-test("where a thing holds another, one at the top whose place changes is told where it goes, though nothing else changed", () => {
+test("where a thing holds another, one at the top whose place changes is told where it goes, though nothing else changed", async () => {
   // aisles in their places, each holding its items
   const shop = new Database(":memory:");
   shop.run(`create table if not exists aisle (id integer primary key, name, place real);
@@ -83,15 +87,15 @@ test("where a thing holds another, one at the top whose place changes is told wh
   );
   shop.run(`insert into aisle values (1, 'dairy', 1), (2, 'bakery', 2), (3, 'fruit', 3);
     insert into item values (1, 'milk', 1)`);
-  expect(t.open(1, "shop").map((x) => x.key)).toEqual([1, 2, 3]);
-  const told = (key: number, fields: object) =>
-    t.write(1, { doc: "shop", kind: "an-aisle", key, fields }).map(({ key, after }) => ({ key, after }));
+  expect((await t.open(1, "shop")).map((x) => x.key)).toEqual([1, 2, 3]);
+  const told = async (key: number, fields: object) =>
+    (await t.write(1, { doc: "shop", kind: "an-aisle", key, fields })).map(({ key, after }) => ({ key, after }));
   // fruit first, and dairy, with what it holds, last
-  expect(told(3, { place: 0 })).toEqual([{ key: 3, after: null }]);
-  expect(told(1, { place: 9 })).toEqual([{ key: 1, after: ["an-aisle", 2] }]);
-  expect(t.open(1, "shop").map((x) => x.key)).toEqual([3, 2, 1]);
+  expect(await told(3, { place: 0 })).toEqual([{ key: 3, after: null }]);
+  expect(await told(1, { place: 9 })).toEqual([{ key: 1, after: ["an-aisle", 2] }]);
+  expect((await t.open(1, "shop")).map((x) => x.key)).toEqual([3, 2, 1]);
   // renamed where it stands: told without a place
-  expect(told(2, { name: "bread" })).toEqual([{ key: 2, after: undefined }]);
+  expect(await told(2, { name: "bread" })).toEqual([{ key: 2, after: undefined }]);
 });
 
 let doc: CatboatDoc;

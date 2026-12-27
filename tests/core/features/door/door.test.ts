@@ -15,7 +15,7 @@ const door = (s: Catboat) => ({ "/mcp/:token": mcp(s, "Lists, each its maker's."
 test("a link replaced while a message to the door is on its way opens nothing when it comes", async () => {
   const { s, at, peter } = await friends(door);
   const link = await peter.say({ doc: "members", kind: "a-link", fields: { name: "claude" } });
-  const whose = spyOn(s, "whoAsync");
+  const whose = spyOn(s, "whoHas");
   let send!: (text: string) => void;
   const body = new ReadableStream<Uint8Array>({
     start: (c) => void (send = (text) => (c.enqueue(new TextEncoder().encode(text)), c.close())),

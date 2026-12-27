@@ -22,15 +22,15 @@ export function started(name: string, options: Partial<BlankOptions> = {}) {
   /** An assembly written through the door is answered before it is tried: what it says a moment after, once it is. */
   const tried = (told: string) => {
     const [{ key }] = JSON.parse(told) as [{ key: number }];
-    return until(() => {
-      const fields = app.s.read(1, "assemblies").find((t) => t.key === key)!.fields as Record<string, any>;
+    return until(async () => {
+      const fields = (await app.s.read(1, "assemblies")).find((t) => t.key === key)!.fields as Record<string, any>;
       return fields.tested != null && { key, ...fields };
     }, "the assembly, tried") as Promise<Record<string, any>>;
   };
   /** Once it is tried, approved by the first member, as at their page. */
   const approved = async (told: string) => {
     const { key, draft, version } = await tried(told);
-    app.s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approve: { draft, version } } });
+    await app.s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approve: { draft, version } } });
   };
   const door = at + app.writer;
   /** A folder of `examples/assemblies/`, written in through the door as `blank:in` does: what the door said. */

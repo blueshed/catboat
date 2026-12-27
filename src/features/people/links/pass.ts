@@ -4,6 +4,7 @@
 import { randomBytes } from "node:crypto";
 
 import type { Catboat } from "../../../runtime/loop.ts";
+import { gone } from "../../../runtime/old-names.ts";
 import type { Who } from "../../../store/store.ts";
 
 /** What a pass opens: files, the code of an app's page, or the copy of the store an assembly is tried on. */
@@ -11,7 +12,7 @@ type PassScope = "file" | "code" | "try";
 
 /** A pass given: who it is for, whether what gave it holds still (`holds`), when it ends, what it opens, and the copy
  * of the app it is for, if it is a copy's. */
-type Given = { who: Who; holds: () => boolean; until: number; scope: PassScope; copy?: Catboat };
+type Given = { who: Who; holds: () => boolean | Promise<boolean>; until: number; scope: PassScope; copy?: Catboat };
 /** The passes given, for each app. Kept here and nowhere else: a start forgets them. */
 const given = new WeakMap<Catboat, Map<string, Given>>();
 const passes = (s: Catboat) => given.get(s) ?? given.set(s, new Map()).get(s)!;
@@ -22,7 +23,7 @@ const passes = (s: Catboat) => given.get(s) ?? given.set(s, new Map()).get(s)!;
 export function pass(
   s: Catboat,
   who: Who,
-  holds: () => boolean,
+  holds: () => boolean | Promise<boolean>,
   minutes = 10,
   copy?: Catboat,
   scope: PassScope = "file",
@@ -36,10 +37,13 @@ export function pass(
 }
 
 /** What a pass was given for, while it is good, if it opens one of these. */
-export function heldPass(s: Catboat, token: string, ...scopes: PassScope[]) {
+export async function whosePass(s: Catboat, token: string, ...scopes: PassScope[]) {
   const held = passes(s).get(token);
-  return held && held.until > Date.now() && held.holds() && scopes.includes(held.scope) ? held : undefined;
+  return held && held.until > Date.now() && scopes.includes(held.scope) && (await held.holds()) ? held : undefined;
 }
+
+/** @deprecated `whosePass`, awaited: it asks before something is given, so the old name fails where it is called. */
+export const heldPass = gone("heldPass(…)", "whosePass(…)") as (s: Catboat, ...given: string[]) => never;
 
 /** Where a pass keeps a file and reads one: `NAME` is the file's name, and `DOC` the doc that holds it. */
 export const addresses = (at: string, { pass, until }: { pass: string; until: number }) => ({
@@ -55,5 +59,5 @@ export const paths =
   (me: Who, at: string, link: string) =>
     addresses(
       at,
-      pass(s, me, () => s.who(link, true) === me, minutes),
+      pass(s, me, async () => (await s.whoHas(link, true)) === me, minutes),
     );

@@ -26,8 +26,8 @@ const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
 const write = (who: number, key: string | null, fields: object | null) =>
   s.write(who, { doc: "cells", kind: "a-cell", ...(key && { key }), fields });
 const add = (who: number, name: string, fields: object) => write(who, null, { name, shared: [], ...fields });
-const cell = (name: string) =>
-  (s.read(1, "cells") as { key: string; fields: Record<string, any> }[]).find((c) => c.key === name)?.fields;
+const cell = async (name: string) =>
+  ((await s.read(1, "cells")) as { key: string; fields: Record<string, any> }[]).find((c) => c.key === name)?.fields;
 let el: HTMLElement;
 const $ = <T extends HTMLElement = HTMLElement>(part: string) => el.shadowRoot!.querySelector<T>(part)!;
 /** Put one element on the page. */
@@ -79,8 +79,8 @@ test("a cell that isn't there is said not to be, and added by its name; then it 
   save();
   await until(() => $("output")?.textContent === "3", "added");
   expect([turned(), $("header small").textContent]).toEqual([false, "number, shown as number"]);
-  add(1, "seats", { formula: "{~/guests} * 2" });
-  write(1, "guests", { json: "4" });
+  await add(1, "seats", { formula: "{~/guests} * 2" });
+  await write(1, "guests", { json: "4" });
   await until(() => $("output").textContent === "4", "kept up");
   // the page names another
   el.setAttribute("name", "seats");
@@ -88,14 +88,14 @@ test("a cell that isn't there is said not to be, and added by its name; then it 
   expect(el.shadowRoot!.querySelectorAll("#cells li").length).toBe(1);
   // off the page, nothing more is drawn; put back, it is as it is now
   el.remove();
-  write(1, "guests", { json: "5" });
+  await write(1, "guests", { json: "5" });
   document.body.append(el);
   await until(() => $("output")?.textContent === "10", "back");
 });
 
 test("another member's is what they share, to read alone; one they don't share is said so", async () => {
-  add(2, "wind", { json: "12", shared: ["*"] });
-  add(2, "own", { json: "1" });
+  await add(2, "wind", { json: "12", shared: ["*"] });
+  await add(2, "own", { json: "1" });
   place(`<the-cell name="wind" of="2"></the-cell>`);
   await until(() => $("output")?.textContent === "12", "theirs");
   expect([$('[aria-label="Edit wind"]').hidden, $(".with").textContent]).toEqual([true, "a member's, shared with you"]);
@@ -112,7 +112,7 @@ test("another member's is what they share, to read alone; one they don't share i
 });
 
 test("Compute lists what others share after the member's own, each with whose it is and how a formula names it", async () => {
-  add(2, "sources/hour", { json: '{"kind":"cron","at":"0 9 * * 1","into":"~/hour"}', shared: [1] });
+  await add(2, "sources/hour", { json: '{"kind":"cron","at":"0 9 * * 1","into":"~/hour"}', shared: [1] });
   place<HTMLElement & { show(): void }>("<the-cells></the-cells>").show();
   const cards = () =>
     [...el.shadowRoot!.querySelectorAll("#cells li")].map((li) =>
@@ -126,12 +126,12 @@ test("Compute lists what others share after the member's own, each with whose it
     ["wind", "{/2/wind}", "12", "Ben's, shared with you"],
   ]);
   // each is read, and written by no one but its member
-  expect(() => s.write(1, { doc: "cells/*", kind: "a-cell", key: "/2/wind", fields: { json: "1" } })).toThrow(
+  await expect(s.write(1, { doc: "cells/*", kind: "a-cell", key: "/2/wind", fields: { json: "1" } })).rejects.toThrow(
     "a cell is changed by its member, in their own cells",
   );
-  write(2, "wind", { shared: [] });
+  await write(2, "wind", { shared: [] });
   await until(() => cards().length === 3, "taken back");
-  write(2, "sources/hour", null);
+  await write(2, "sources/hour", null);
 });
 
 test("a source is written by a field for each part of its kind, and shown as what it does; each kind opens as it was", async () => {
@@ -190,7 +190,7 @@ test("a source is written by a field for each part of its kind, and shown as wha
     $<HTMLInputElement>("#name").value = kind === "bag" ? "sources/bag" : kind;
     save();
     await until(() => cell(`sources/${kind}`), kind);
-    expect(JSON.parse(cell(`sources/${kind}`)!.json)).toEqual(entry);
+    expect(JSON.parse((await cell(`sources/${kind}`))!.json)).toEqual(entry);
     const li = () => $(`li[data-name="sources/${kind}"]`);
     await until(() => li()?.querySelector("output"), "its card");
     expect([li().querySelector("small")!.textContent, li().querySelector("output")!.textContent]).toEqual([
@@ -202,15 +202,15 @@ test("a source is written by a field for each part of its kind, and shown as wha
     expect([$("#as").hidden, $<HTMLInputElement>("[data-field=kind]").value]).toEqual([true, kind]);
     save();
     await until(() => !turned(), "saved as it was");
-    expect(JSON.parse(cell(`sources/${kind}`)!.json)).toEqual(entry);
-    write(1, `sources/${kind}`, null);
+    expect(JSON.parse((await cell(`sources/${kind}`))!.json)).toEqual(entry);
+    await write(1, `sources/${kind}`, null);
     await until(() => !li(), "gone");
   }
   // an entry no source is said by is JSON, to be put right
-  add(1, "sources/odd", { json: '{"kind":"odd"}' });
+  await add(1, "sources/odd", { json: '{"kind":"odd"}' });
   await until(() => $('li[data-name="sources/odd"]'), "odd");
   expect($('li[data-name="sources/odd"] small').textContent).toBe("json, shown as tree");
-  write(1, "sources/odd", null);
+  await write(1, "sources/odd", null);
   // what isn't a number, or JSON, is said on the back
   const refused = async (fields: Record<string, string>, said: string) => {
     $("#add").click();
@@ -240,30 +240,33 @@ test("a fetch says when what it feeds was last set, and is run at once by Run no
   const li = () => $('li[data-name="sources/rate"]');
   await until(() => li() && !li().querySelector<HTMLElement>(".fed")!.hidden, "fetched");
   expect(net.asked).toEqual(["GET /rate"]);
-  const at = new Date(cell("rate")!.at as string).toLocaleString();
+  const at = new Date((await cell("rate"))!.at as string).toLocaleString();
   expect(li().querySelector(".fed")!.textContent).toBe(`rate last set ${at}`);
   $('[aria-label="Edit sources/rate"]').click();
   expect(["when", "unit"].map((f) => $<HTMLInputElement>(`[data-field="${f}"]`).value)).toEqual(["2", "hours"]);
   // kept to a schedule, it waits for it
   say({ unit: "schedule", when: "0 9 * * 1" });
   save();
-  await until(() => cell("sources/rate")!.json.includes("0 9") && !turned(), "on a schedule, and turned back");
+  await until(
+    async () => (await cell("sources/rate"))!.json.includes("0 9") && !turned(),
+    "on a schedule, and turned back",
+  );
   await Bun.sleep(20);
   expect(net.asked.length).toBe(1);
   const pressed = $('[aria-label="Run sources/rate now"]');
   pressed.focus();
   pressed.click();
-  await until(() => cell("rate")!.json === '{"n":2}' && !pressed.isConnected, "run at once");
+  await until(async () => (await cell("rate"))!.json === '{"n":2}' && !pressed.isConnected, "run at once");
   // its card is drawn again as that comes, and the keys stay on its button
   expect(el.shadowRoot!.activeElement?.getAttribute("aria-label")).toBe("Run sources/rate now");
   // left, a card drawn again takes them back from nowhere
   const again = $('[aria-label="Run sources/rate now"]');
   again.blur();
-  write(1, "sources/rate", { shared: ["*"] });
+  await write(1, "sources/rate", { shared: ["*"] });
   await until(() => !again.isConnected, "drawn again");
   expect(el.shadowRoot!.activeElement ?? null).toBeNull();
   // the entry says what it said, and one that fails says why, on its card
-  expect(JSON.parse(cell("sources/rate")!.json).at).toBe("0 9 * * 1");
+  expect(JSON.parse((await cell("sources/rate"))!.json).at).toBe("0 9 * * 1");
   net.status = 500;
   $('[aria-label="Run sources/rate now"]').click();
   await until(() => !li().querySelector<HTMLElement>(".late")!.hidden, "why");
@@ -278,14 +281,14 @@ test("a fetch says when what it feeds was last set, and is run at once by Run no
 
 test("a post is run at once only once a dialog has asked, as it may be charged for again", async () => {
   net.status = 200;
-  s.write(1, {
+  await s.write(1, {
     doc: "credentials",
     kind: "a-credential",
     fields: { name: "claude", host: "a.example", header: "X-Key", value: "test-not-a-real-key", posts: true },
   });
-  add(1, "ask", { json: '"wind?"' });
+  await add(1, "ask", { json: '"wind?"' });
   const post = { kind: "post", url: "https://a.example/ask", from: "~/ask", into: "~/answer", credential: "claude" };
-  add(1, "sources/post", { json: JSON.stringify(post) });
+  await add(1, "sources/post", { json: JSON.stringify(post) });
   const times = db.query<{ asked: number }, []>(`select asked from catboat_cell where path = 'sources/post'`);
   const asked = () => times.get()!.asked;
   const run = '[aria-label="Run sources/post now"]';
@@ -303,7 +306,7 @@ test("a post is run at once only once a dialog has asked, as it may be charged f
   expect(dialog().open).toBe(false);
   await until(() => asked() === 1, "asked to run");
   await until(() => db.query(`select 1 from catboat_cell where path = 'answer'`).get(), "answered");
-  for (const name of ["sources/post", "answer", "ask"]) write(1, name, null);
+  for (const name of ["sources/post", "answer", "ask"]) await write(1, name, null);
 });
 
 test("a page that names a source that isn't there adds it as one", async () => {
@@ -315,8 +318,8 @@ test("a page that names a source that isn't there adds it as one", async () => {
   say({ kind: "cron", unit: "hours", when: "1", into: "tick" });
   save();
   await until(() => cell("sources/tick"), "added");
-  expect(JSON.parse(cell("sources/tick")!.json)).toEqual({ kind: "cron", every: 3_600_000, into: "~/tick" });
-  write(1, "sources/tick", null);
+  expect(JSON.parse((await cell("sources/tick"))!.json)).toEqual({ kind: "cron", every: 3_600_000, into: "~/tick" });
+  await write(1, "sources/tick", null);
   // one deeper is a cell like another
   place(`<the-cell name="sources/tick/notes"></the-cell>`);
   await until(() => !$("#none").hidden, "missing");
@@ -327,23 +330,23 @@ test("a page that names a source that isn't there adds it as one", async () => {
     ["sources/spaced", { kind: "fetch", url: "https://a.example/x ", every: 60_000, into: "~/spaced" }],
     ["sources/ms", { kind: "fetch", url: "https://a.example/ms", every: 1001, into: "~/ms" }],
   ] as const) {
-    add(1, key, { json: JSON.stringify(entry) });
+    await add(1, key, { json: JSON.stringify(entry) });
     place(`<the-cell name="${key}"></the-cell>`);
     await until(() => $(`[aria-label="Edit ${key}"]`), "shown");
     expect($(`[aria-label="Run ${key} now"]`).hidden).toBe(false);
     $(`[aria-label="Edit ${key}"]`).click();
     expect(!!$("edit-json")).toBe(true);
-    write(1, key, null);
+    await write(1, key, null);
   }
   // an untouched Save on a post whose keys are in another order keeps the exact original JSON (and doesn't drop an in-flight post)
   const ordered = '{"kind":"post","url":"https://a.example/ask","from":"~/ask","into":"~/ans","credential":"k"}';
-  add(1, "sources/ord", { json: ordered });
+  await add(1, "sources/ord", { json: ordered });
   place(`<the-cell name="sources/ord"></the-cell>`);
   await until(() => $('[aria-label="Edit sources/ord"]'), "shown");
   $('[aria-label="Edit sources/ord"]').click();
   expect(!!$("edit-source")).toBe(true);
   save();
   await until(() => !turned(), "closed");
-  expect(cell("sources/ord")!.json).toBe(ordered);
-  write(1, "sources/ord", null);
+  expect((await cell("sources/ord"))!.json).toBe(ordered);
+  await write(1, "sources/ord", null);
 });

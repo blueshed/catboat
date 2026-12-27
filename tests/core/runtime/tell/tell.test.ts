@@ -6,9 +6,8 @@ import type { openDocs } from "../../../../src/runtime/tell/delta.ts";
 import type { OpenDoc } from "../../../../src/runtime/tell/open-doc.ts";
 import { telling } from "../../../../src/runtime/tell/tell.ts";
 import { EVERYTHING, type Invalidation, merged, NOTHING } from "../../../../src/store/invalidation.ts";
-import { of } from "../../../../src/store/step.ts";
 import { until } from "../../../until.ts";
-import { ANSWERS, fake } from "../fake.ts";
+import { ANSWERS, fake, pass } from "../fake.ts";
 
 const error = spyOn(console, "error").mockImplementation(() => {});
 afterEach(() => {
@@ -29,8 +28,8 @@ function start(answers: (typeof ANSWERS)[number], people: number, view = (_: num
   let fails: Error | undefined;
   const docs = {
     opened: new Map(lists.map((o) => [String(o.who), o])),
-    *mark(what: Invalidation) {
-      yield* of(undefined);
+    async mark(what: Invalidation) {
+      await Promise.resolve();
       marked.push(what);
       for (const o of lists) behind.add(o);
     },
@@ -41,14 +40,14 @@ function start(answers: (typeof ANSWERS)[number], people: number, view = (_: num
     on,
     docs,
     {
-      *check() {
-        yield* of(undefined);
+      async check() {
+        await Promise.resolve();
         return false;
       },
     },
     {
-      *deliver(its) {
-        yield* of(undefined);
+      async deliver(its) {
+        await Promise.resolve();
         if (!its.length) return [];
         if (fails) throw fails;
         for (const o of its) behind.delete(o);
@@ -69,7 +68,7 @@ test.each(ANSWERS)("whoever wrote is told first, answered %s", async (answers) =
 
 test("where many others are to be told, the write is answered before they are, and none is left out", async () => {
   const { teller, told, behind } = start("at once", 40, (i) => `doc_${i % 2}`);
-  void teller.tellAll(wrote("item"), { writer: 1 });
+  await teller.tellAll(wrote("item"), { writer: 1 });
   expect(told).toEqual([[1]]);
   await until(() => !behind.size, "everyone told");
   expect(told.flat().sort((a, b) => a - b)).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
@@ -98,26 +97,26 @@ test("what couldn't be told is told a second later, what another connection wrot
   teller.keepTime();
   teller.keepTime(); // one clock, however many open
   failWith(new Error("no answer"));
-  void teller.tellAll(wrote("item"));
+  await teller.tellAll(wrote("item"));
   expect(error.mock.calls).toEqual([["what changed couldn't be told:", "no answer"]]);
   failWith();
-  jest.advanceTimersByTime(1000);
+  await pass(1000);
   expect([told, marked.at(-1)!.tables]).toEqual([[[1]], ["item"]]);
 
-  jest.advanceTimersByTime(1000);
+  await pass(1000);
   expect(marked).toHaveLength(2); // there was nothing more to tell
   Object.assign(others, { are: true, wrote: wrote("theirs") });
-  jest.advanceTimersByTime(1000);
+  await pass(1000);
   expect(marked.at(-1)!.tables).toEqual(["theirs"]);
   Object.assign(others, { are: false, wrote: NOTHING });
 
   jest.setSystemTime(Date.now() + 60_000);
-  jest.advanceTimersByTime(1000);
+  await pass(1000);
   expect(marked.at(-1)!.clock).toBe(true);
   // none open, nothing is asked
   docs.opened.clear();
   const had = marked.length;
-  jest.advanceTimersByTime(3000);
+  await pass(3000);
   expect(marked).toHaveLength(had);
   await teller.stop();
 });
@@ -125,8 +124,8 @@ test("what couldn't be told is told a second later, what another connection wrot
 test("a store that is closed is asked no more, and says nothing of it", async () => {
   const { teller, failWith, marked } = start("at once", 1);
   failWith(new RangeError("Cannot use a closed database"));
-  teller.changed();
-  await teller.changedAsync();
+  await teller.changed();
+  await teller.changed();
   expect(marked).toHaveLength(2);
   expect(error).not.toHaveBeenCalled();
 });

@@ -1,7 +1,6 @@
 // The pages that are here, each by its socket (docs/spec.md, runtime 7): who is `present`, and shutting out a page whose
 // link or session opens nothing any more, before it is told of another change.
 import { EVERYTHING } from "../../store/invalidation.ts";
-import { of, type Step } from "../../store/step.ts";
 import { both, type Who } from "../../store/store.ts";
 import { FencedError } from "../../store/write.ts";
 import type { OnStore } from "../on-store.ts";
@@ -12,7 +11,7 @@ import { LEASE_LOST, NOT_ASKED } from "./closing.ts";
 export const gone = (ws: Socket) => ws.readyState > WebSocket.OPEN;
 
 /** The pages open on a store. Nobody is `present` in it yet. */
-export function pagesOn({ store, local, run, unavailable }: OnStore, { current, mayChange, renewed, shut }: Auth) {
+export function pagesOn({ store, local, unavailable }: OnStore, { current, mayChange, renewed, shut }: Auth) {
   const { presence } = store;
   if (presence && local) local.db.run(`delete from catboat_present`);
 
@@ -23,24 +22,21 @@ export function pagesOn({ store, local, run, unavailable }: OnStore, { current, 
   let leftMeanwhile = false;
   /** Close each page whose link or session opens nothing now; but one whose own write replaced its link (`by`) goes on with
    * the new one. A page that can't be checked is closed to come back. Whether anyone left. */
-  function* check(what = EVERYTHING, by?: Socket): Step<boolean> {
-    if (!pages.size || !(yield* of(mayChange(what)))) return false;
-    function* checkOne(ws: Socket, tx: unknown): Step<void> {
+  async function check(what = EVERYTHING, by?: Socket): Promise<boolean> {
+    if (!pages.size || !(await mayChange(what))) return false;
+    async function checkOne(ws: Socket, tx: unknown): Promise<void> {
       try {
-        if ((yield* current(ws, tx)) != null) return;
-        const next = ws.data.next ?? (ws === by && (yield* renewed(ws.data.who, tx)));
+        if ((await current(ws, tx)) != null) return;
+        const next = ws.data.next ?? (ws === by && (await renewed(ws.data.who, tx)));
         ws.data.next = undefined;
         if (next) {
           ws.data.link = next;
-          if ((yield* current(ws, tx)) != null) return;
+          if ((await current(ws, tx)) != null) return;
         }
         ws.close(...shut);
       } catch (e) {
         lost(ws, e);
       }
-    }
-    function* checkEach(all: Socket[], tx: unknown): Step<void> {
-      for (const ws of all) if (!gone(ws)) yield* checkOne(ws, tx);
     }
     let left = false;
     checking = true;
@@ -49,7 +45,9 @@ export function pagesOn({ store, local, run, unavailable }: OnStore, { current, 
       do {
         leftMeanwhile = false;
         const all = [...pages];
-        yield* of(store.read((tx) => run(checkEach(all, tx))));
+        await store.read(async (tx) => {
+          for (const ws of all) if (!gone(ws)) await checkOne(ws, tx);
+        });
         left ||= leftMeanwhile;
       } while (leftMeanwhile);
     } catch (e) {
@@ -71,8 +69,7 @@ export function pagesOn({ store, local, run, unavailable }: OnStore, { current, 
    * told: a store in this process has nobody else to say it, and `check` tells what it changed itself. */
   function present(ws: Socket, isHere: boolean): boolean {
     if (!presence || unavailable()) return false;
-    const told = Promise.try(() => store.present(both(ws.data.who)[0], isHere));
-    told.catch((e) => {
+    store.present(both(ws.data.who)[0], isHere).catch((e) => {
       if (e instanceof FencedError) ws.close(...LEASE_LOST);
       else console.error("who is here couldn't be kept:", (e as Error).message);
     });

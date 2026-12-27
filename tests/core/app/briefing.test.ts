@@ -45,8 +45,8 @@ test("blank's door keeps assemblies.md inline, lists its references by name, and
   const r = members(fresh, w.sql, { root: "foo" });
   const t = catboat(fresh);
   w.serve(t, r);
-  t.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
-  const path = t.read(1, "members").find((x) => x.kind === "a-link")!.fields!.path as string;
+  await t.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
+  const path = (await t.read(1, "members")).find((x) => x.kind === "a-link")!.fields!.path as string;
   const server = Bun.serve({ port: 0, routes: { "/mcp/:token": mcp(t, briefing(assemblies.told, true)) } });
   const told = async (args: object) => {
     const res = await fetch(`${server.url.origin}${path}`, {

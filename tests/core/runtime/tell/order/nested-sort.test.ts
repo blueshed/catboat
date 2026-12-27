@@ -43,19 +43,19 @@ test("a sorted doc transitioning between nested and flat computes moved deltas a
 
     // Transition flat -> nested (exercises o.parts.flatMap in src/runtime/tell/open-doc.ts)
     on.run(`insert into child_t (id, grp, name) values (10, 1, 'one')`);
-    s.changed();
+    await s.changed();
     await until(() => inbox.some((m) => m.kind === "a-group" && m.key === 1));
     inbox.length = 0;
 
     // Reorder while nested (exercises sort-order move check callback on nested delta)
     on.run(`update group_t set ord = 3 where id = 1`);
-    s.changed();
+    await s.changed();
     await until(() => inbox.some((m) => m.kind === "a-group" && m.after !== undefined));
     inbox.length = 0;
 
     // Transition nested -> flat (exercises non-nested keep() in src/runtime/tell/compare.ts)
     on.run(`delete from child_t`);
-    s.changed();
+    await s.changed();
     await until(() => inbox.some((m) => m.kind === "a-group" && m.key === 1));
     expect(inbox.find((m) => m.kind === "a-group" && m.key === 1)).toMatchObject({ some: 1, holds: 1 });
     ws.close();

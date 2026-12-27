@@ -1,6 +1,5 @@
 // The steps kept in `catboat_undo`, asked for and changed inside one write.
-import type { InWrite, Thing } from "../../../../store/in-write.ts";
-import { of, type Step } from "../../../../store/step.ts";
+import { type InWrite, of, type Step, type Thing } from "../../../../store/in-write.ts";
 import { both, type Who } from "../../../../store/store.ts";
 import { type Named, setBeside, type UndoStep } from "./step.ts";
 

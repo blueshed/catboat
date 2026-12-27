@@ -72,15 +72,15 @@ test("a write the app refuses is said, in the app's words, to the page that aske
 
 test("what is written straight to the database is told once the loop is asked to", async () => {
   db.run(`insert into item values (3, 1, 'jam', 0)`);
-  s.changed();
+  await s.changed();
   await until(() => item(3), "the new item");
   expect(item(3).dataset.text).toBe("jam");
 });
 
-test("a doc is read, written, and told of from code as from a page", () => {
-  expect(s.list(1)).toEqual(["list/1", "lists", "members"]);
-  expect(s.read(1, "lists")).toEqual([{ kind: "a-list", key: 1, fields: { name: "Food", by: "p1" } }]);
-  const told = s.write(1, { doc: "list/1", kind: "an-item", key: 3, fields: null });
+test("a doc is read, written, and told of from code as from a page", async () => {
+  expect(await s.list(1)).toEqual(["list/1", "lists", "members"]);
+  expect(await s.read(1, "lists")).toEqual([{ kind: "a-list", key: 1, fields: { name: "Food", by: "p1" } }]);
+  const told = await s.write(1, { doc: "list/1", kind: "an-item", key: 3, fields: null });
   expect(told).toMatchObject([{ who: 1, doc: "list/1", kind: "an-item", key: 3, fields: null }]);
 });
 

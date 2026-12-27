@@ -91,7 +91,7 @@ test("a server opens its own store again, as `bun --hot` has it do; in memory, n
   expect(existsSync(":memory:.lock")).toBe(false);
 });
 
-test("an app's SQL may read the files' tables, where it keeps files", () => {
+test("an app's SQL may read the files' tables, where it keeps files", async () => {
   const db = database(":memory:");
   const kept = `create table picture (id integer primary key, file references catboat_file (name));
     create view doc_pictures (who, doc, kind, key, fields) as
@@ -99,11 +99,11 @@ test("an app's SQL may read the files' tables, where it keeps files", () => {
       from asks a, picture p left join catboat_file f on f.name = p.file;
     insert into picture values (1, null);`;
   const { s } = app(db, { pictures: kept }, { root: "first", files: folder(`${dir}/pictures`) });
-  expect(s.read(1, "pictures")).toEqual([{ kind: "a-picture", key: 1, fields: { file: null } }]);
+  expect(await s.read(1, "pictures")).toEqual([{ kind: "a-picture", key: 1, fields: { file: null } }]);
   db.close();
 });
 
-test("an app's own links are encrypted whatever their table is called", () => {
+test("an app's own links are encrypted whatever their table is called", async () => {
   const db = database(":memory:");
   db.run(
     `create table "the ""guests""" (id integer primary key, token); insert into "the ""guests""" values (1, 'sam')`,
@@ -115,7 +115,7 @@ test("an app's own links are encrypted whatever their table is called", () => {
     { root: "first", secret: "a key" },
   );
   expect(db.query(`select token like 'sealed.%' sealed from "the ""guests"""`).get()).toEqual({ sealed: 1 });
-  expect(s.who("sam")).toBe("guest/1");
+  expect(await s.whoHas("sam")).toBe("guest/1");
   db.close();
 });
 
@@ -162,14 +162,14 @@ test("unified app() wires owner, trail, files (inheriting guest from s.page), an
     });
     expect(uploaded.status).toBe(201);
     const file = await uploaded.text();
-    s.write(1, { doc: "note/1", kind: "a-note", fields: { text: "first", file } });
-    s.write(1, { doc: "members", kind: "a-link", fields: { name: "bot" } });
+    await s.write(1, { doc: "note/1", kind: "a-note", fields: { text: "first", file } });
+    await s.write(1, { doc: "members", kind: "a-link", fields: { name: "bot" } });
     expect(db.query<{ n: number }, []>(`select count(*) n from catboat_trail`).get()).toEqual({ n: 2 });
 
     // guest reads the file using ?link=guest-tok because s.page(..., { guest: true }) marked the store
     expect((await fetch(`${at}/file/${file}?doc=note%2F1&link=guest-tok`)).status).toBe(200);
     // mcp endpoint opens at /mcp/:token with a valid agent token and lists file_path tool
-    const agentPath = s.read(1, "members").find((t) => t.kind === "a-link")!.fields!.path as string;
+    const agentPath = (await s.read(1, "members")).find((t) => t.kind === "a-link")!.fields!.path as string;
     const res = await fetch(`${at}${agentPath}`, {
       method: "POST",
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),

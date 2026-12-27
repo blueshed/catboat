@@ -196,7 +196,7 @@ test("multi-file v0.3.16 fixture exercises set-aside, carries, waiting draft bum
     expect(waitingFiles.get("extra.migration.sql")).toContain("create table if not exists item_tag");
 
     // Edit ONLY the flagged files in the set-aside draft to valid 0.4 code (leaving carried x-item.js untouched)
-    srv.s.write(1, {
+    await srv.s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       key: draft.id,
@@ -247,12 +247,12 @@ button[disabled] { opacity: 0.4; }
       subscribe() {},
       unsubscribe() {},
     } as unknown as Parameters<typeof srv.s.websocket.message>[0];
-    srv.s.websocket.message(ws, JSON.stringify({ try: draft.id, open: "items" }));
-    srv.s.websocket.message(ws, JSON.stringify({ try: draft.id, seen: 1 }));
-    srv.s.websocket.message(ws, JSON.stringify({ try: draft.id, shut: 1 }));
+    await srv.s.websocket.message(ws, JSON.stringify({ try: draft.id, open: "items" }));
+    await srv.s.websocket.message(ws, JSON.stringify({ try: draft.id, seen: 1 }));
+    await srv.s.websocket.message(ws, JSON.stringify({ try: draft.id, shut: 1 }));
 
     // Approve, verify live app and that seed.step.sql did NOT re-run
-    srv.s.write(1, {
+    await srv.s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       key: draft.id,
@@ -272,7 +272,7 @@ button[disabled] { opacity: 0.4; }
         .map((r) => r.name),
     ).toEqual(["app-page.js", "items.css", "old-item.js", "x-item.js"]);
 
-    srv.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
+    await srv.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
     await settled(srv.db);
     // what it puts back is 0.3.x code: tried like any assembly, it fails there
     const reverting = srv.db

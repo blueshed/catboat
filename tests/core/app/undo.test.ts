@@ -73,13 +73,13 @@ test("CB-03 Acceptance Test 08: Ann undoes and redoes Tea while Bo raises Milk t
 
   try {
     // Seed members (Ann = 1, Bo = 2) + Bo's agent link, and Shopping (Coffee, Milk, Bread, Tea) + Holiday (Tickets)
-    s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bo" } });
+    await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bo" } });
     const bo = db.query<{ id: number }, []>(`select id from member where name = 'Bo'`).get()!.id;
     const boLink = db
       .query<{ token: string }, [number]>(`select token from catboat_link where member = ? and label is null`)
       .get(bo)!.token;
-    s.write(bo, { doc: "members", kind: "a-link", fields: { name: "BoMCP" } });
-    const boAgentPath = s.read(bo, "members").find((t) => t.kind === "a-link")!.fields!.path as string;
+    await s.write(bo, { doc: "members", kind: "a-link", fields: { name: "BoMCP" } });
+    const boAgentPath = (await s.read(bo, "members")).find((t) => t.kind === "a-link")!.fields!.path as string;
 
     db.run(`insert into list (id, name) values (1, 'Shopping'), (2, 'Holiday')`);
     db.run(`insert into share (list, member) values (1, 1), (1, ?), (2, 1)`, [bo]);
@@ -99,7 +99,7 @@ test("CB-03 Acceptance Test 08: Ann undoes and redoes Tea while Bo raises Milk t
     boWs.ws.send(JSON.stringify({ open: "list/1" }));
     await ann.next(1);
     await boWs.next(1);
-    expect(s.list(1)).not.toContain("undo");
+    expect(await s.list(1)).not.toContain("undo");
 
     // Ann raises Tea to High (key 4)
     ann.ws.send(JSON.stringify({ doc: "list/1", kind: "an-item", key: 4, fields: { priority: "High" }, mark: 1 }));
@@ -115,8 +115,8 @@ test("CB-03 Acceptance Test 08: Ann undoes and redoes Tea while Bo raises Milk t
       after: null,
     });
     await boWs.next(1);
-    expect(s.list(1)).toContain("undo");
-    expect(s.list(bo)).not.toContain("undo");
+    expect(await s.list(1)).toContain("undo");
+    expect(await s.list(bo)).not.toContain("undo");
 
     // Bo raises Milk (key 2) to High through MCP
     const mcpRes = await fetch(`${at}${boAgentPath}`, {
@@ -173,7 +173,7 @@ test("CB-03 Acceptance Test 08: Ann undoes and redoes Tea while Bo raises Milk t
       some: 1,
       after: ["an-item", 3],
     });
-    expect(s.read(1, "list/1").map((t) => t.fields!.text)).toEqual(["Milk", "Coffee", "Bread", "Tea"]);
+    expect((await s.read(1, "list/1")).map((t) => t.fields!.text)).toEqual(["Milk", "Coffee", "Bread", "Tea"]);
 
     // Ann redoes her edit (Tea Normal -> High, placed AFTER Milk because Milk's key is 2 < 4)
     ann.ws.send(JSON.stringify({ doc: "undo", kind: "the-undo", fields: { step: "redo" }, mark: 3 }));
@@ -197,21 +197,25 @@ test("CB-03 Acceptance Test 08: Ann undoes and redoes Tea while Bo raises Milk t
       some: 1,
       after: ["an-item", 2],
     });
-    expect(s.read(1, "list/1").map((t) => t.fields!.text)).toEqual(["Milk", "Tea", "Coffee", "Bread"]);
-    expect(s.read(bo, "list/1").map((t) => t.fields!.text)).toEqual(["Milk", "Tea", "Coffee", "Bread"]);
+    expect((await s.read(1, "list/1")).map((t) => t.fields!.text)).toEqual(["Milk", "Tea", "Coffee", "Bread"]);
+    expect((await s.read(bo, "list/1")).map((t) => t.fields!.text)).toEqual(["Milk", "Tea", "Coffee", "Bread"]);
 
     // Non-conflicting concurrent edit on SAME item: Bo ticks Tea done=1; Ann undoes priority High->Normal
-    s.write(bo, { doc: "list/1", kind: "an-item", key: 4, fields: { done: 1 } });
-    s.write(1, { doc: "undo", kind: "the-undo", key: 1, fields: { step: "undo" } });
-    expect(s.read(1, "list/1").find((t) => t.key === 4)?.fields).toEqual({ text: "Tea", done: 1, priority: "Normal" });
+    await s.write(bo, { doc: "list/1", kind: "an-item", key: 4, fields: { done: 1 } });
+    await s.write(1, { doc: "undo", kind: "the-undo", key: 1, fields: { step: "undo" } });
+    expect((await s.read(1, "list/1")).find((t) => t.key === 4)?.fields).toEqual({
+      text: "Tea",
+      done: 1,
+      priority: "Normal",
+    });
 
     // Conflicting concurrent edit on SAME field: Bo sets Tea priority Low; Ann's redo refuses and is spent
-    s.write(bo, { doc: "list/1", kind: "an-item", key: 4, fields: { priority: "Low" } });
-    expect(() => s.write(1, { doc: "undo", kind: "the-undo", fields: { step: "redo" } })).toThrow(
+    await s.write(bo, { doc: "list/1", kind: "an-item", key: 4, fields: { priority: "Low" } });
+    await expect(s.write(1, { doc: "undo", kind: "the-undo", fields: { step: "redo" } })).rejects.toThrow(
       "that can't be redone any more",
     );
-    expect(s.read(1, "list/1").find((t) => t.key === 4)?.fields?.priority).toBe("Low");
-    expect(s.read(1, "undo")).toEqual([]);
+    expect((await s.read(1, "list/1")).find((t) => t.key === 4)?.fields?.priority).toBe("Low");
+    expect(await s.read(1, "undo")).toEqual([]);
 
     // doc_undo query plan seeks index catboat_undo_who without full table scan
     expect(health(db, new Set(["doc_undo"]))).toContain("doc_undo: one part, no sort.");
@@ -244,10 +248,10 @@ test("snapshotApp({ undo: true, trail: true }) persists undo ledger and rolls ba
     },
   });
   try {
-    await started.s.writeAsync(1, { doc: "list/1", kind: "an-item", fields: { text: "Tea" } });
-    const id = started.s.read(1, "list/1")[0]!.key as number;
-    await started.s.writeAsync(1, { doc: "list/1", kind: "an-item", key: id, fields: { priority: "High" } });
-    expect(started.s.read(1, "undo")[0]?.fields).toEqual({
+    await started.s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "Tea" } });
+    const id = (await started.s.read(1, "list/1"))[0]!.key as number;
+    await started.s.write(1, { doc: "list/1", kind: "an-item", key: id, fields: { priority: "High" } });
+    expect((await started.s.read(1, "undo"))[0]?.fields).toEqual({
       undo: 2,
       redo: 0,
       last: "list/1",
@@ -257,17 +261,17 @@ test("snapshotApp({ undo: true, trail: true }) persists undo ledger and rolls ba
       lastId: expect.any(Number),
       nextId: null,
     });
-    await started.s.writeAsync(1, UNDO);
-    expect(started.s.read(1, "list/1")[0]?.fields?.priority).toBe("Normal");
-    await started.s.writeAsync(1, REDO);
-    expect(started.s.read(1, "list/1")[0]?.fields?.priority).toBe("High");
+    await started.s.write(1, UNDO);
+    expect((await started.s.read(1, "list/1"))[0]?.fields?.priority).toBe("Normal");
+    await started.s.write(1, REDO);
+    expect((await started.s.read(1, "list/1"))[0]?.fields?.priority).toBe("High");
     // Conflict rolls back the target, deletes the spent undo step, and skips writing a trail row
     const trailBefore = started.s.db.query<{ n: number }, []>(`select count(*) n from catboat_trail`).get()!.n;
     started.s.db.run(`update item set priority = 'Low' where id = ?`, [id]);
-    await expect(started.s.writeAsync(1, UNDO)).rejects.toThrow("that can't be undone any more");
+    await expect(started.s.write(1, UNDO)).rejects.toThrow("that can't be undone any more");
     expect(started.s.db.query<{ n: number }, []>(`select count(*) n from catboat_trail`).get()!.n).toBe(trailBefore);
-    await until(() => started.s.read(1, "undo")[0]?.fields?.undo === 1, "the step is dropped");
-    expect(started.s.read(1, "undo")[0]?.fields).toEqual({
+    await until(async () => (await started.s.read(1, "undo"))[0]?.fields?.undo === 1, "the step is dropped");
+    expect((await started.s.read(1, "undo"))[0]?.fields).toEqual({
       undo: 1,
       redo: 0,
       last: "list/1",
@@ -284,7 +288,7 @@ test("snapshotApp({ undo: true, trail: true }) persists undo ledger and rolls ba
   // Reopen snapshot and verify spent step stayed deleted
   const reopened = await snapshotApp(objects, PRIORITY_SQL, { root: "foo", undo: true, trail: true, signals: false });
   try {
-    expect(reopened.s.read(1, "undo")[0]?.fields).toEqual({
+    expect((await reopened.s.read(1, "undo"))[0]?.fields).toEqual({
       undo: 1,
       redo: 0,
       last: "list/1",
@@ -321,16 +325,21 @@ test("Blank Preview clears live undo history and runs independent undo/redo insi
       "assembly tested",
     );
     const asmId = db.query<{ id: number }, []>(`select id from catboat_assembly where id = 1`).get()!.id;
-    s.write(1, { doc: "assemblies", kind: "an-assembly", key: asmId, fields: { approve: { draft: 1, version: 0 } } });
+    await s.write(1, {
+      doc: "assemblies",
+      kind: "an-assembly",
+      key: asmId,
+      fields: { approve: { draft: 1, version: 0 } },
+    });
     // Create a live list (un-reversible: a-list has no delete trigger) and item so live catboat_undo has 1 row
-    s.write(1, { doc: "lists", kind: "a-list", fields: { name: "Live" } });
-    s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "Milk" } });
+    await s.write(1, { doc: "lists", kind: "a-list", fields: { name: "Live" } });
+    await s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "Milk" } });
     const liveUndoCount = db.query<{ n: number }, []>(`select count(*) n from catboat_undo`).get()!.n;
     expect(liveUndoCount).toBe(1);
-    const liveItems = () => s.read(1, "list/1").filter((t) => t.kind === "an-item");
+    const liveItems = async () => (await s.read(1, "list/1")).filter((t) => t.kind === "an-item");
 
     // Propose a second trivial assembly to preview
-    s.write(1, {
+    await s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       fields: { says: "Note", code: { "note.css": "body { --note: 1; }" } },
@@ -355,7 +364,7 @@ test("Blank Preview clears live undo history and runs independent undo/redo insi
     await asmDoc.say({ try: 2, doc: "undo", kind: "the-undo", fields: { step: "redo" }, mark: 13 });
     await until(() => tried.some((m) => m.done === 13), "trial redo done");
     expect(db.query<{ n: number }, []>(`select count(*) n from catboat_undo`).get()!.n).toBe(liveUndoCount);
-    expect(liveItems().map((t) => t.fields!.text)).toEqual(["Milk"]);
+    expect((await liveItems()).map((t) => t.fields!.text)).toEqual(["Milk"]);
     removeEventListener("try", hear);
 
     // Exercise <the-undo> & <catboat-doc>.undo()/redo() in the live DOM
@@ -378,34 +387,34 @@ test("Blank Preview clears live undo history and runs independent undo/redo insi
     prevented.preventDefault();
     window.dispatchEvent(prevented);
     await Bun.sleep(20);
-    expect(liveItems().map((t) => t.fields!.text)).toEqual(["Milk"]);
+    expect((await liveItems()).map((t) => t.fields!.text)).toEqual(["Milk"]);
     input.remove();
 
     // Ctrl+Z triggers undo
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, cancelable: true }));
-    await until(() => liveItems().length === 0, "undone by Ctrl+Z");
+    await until(async () => (await liveItems()).length === 0, "undone by Ctrl+Z");
     await until(() => !redoBtn.disabled, "redo enabled");
 
     // Ctrl+Shift+Z triggers redo
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Z", ctrlKey: true, shiftKey: true, cancelable: true }));
-    await until(() => liveItems().length === 1, "redone by Ctrl+Shift+Z");
+    await until(async () => (await liveItems()).length === 1, "redone by Ctrl+Shift+Z");
     await until(() => !undoBtn.disabled, "undo enabled");
 
     // Click undo & redo buttons and direct doc.undo() / doc.redo()
     undoBtn.click();
-    await until(() => liveItems().length === 0, "undone by button");
+    await until(async () => (await liveItems()).length === 0, "undone by button");
     await until(() => !redoBtn.disabled, "redo enabled");
     redoBtn.click();
-    await until(() => liveItems().length === 1, "redone by button");
+    await until(async () => (await liveItems()).length === 1, "redone by button");
     expect(await undoDoc.undo()).toBe("");
-    expect(liveItems().length).toBe(0);
+    expect((await liveItems()).length).toBe(0);
     await until(() => !redoBtn.disabled, "redo enabled for Ctrl+Y");
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "y", ctrlKey: true, cancelable: true }));
-    await until(() => liveItems().length === 1, "redone by Ctrl+Y");
+    await until(async () => (await liveItems()).length === 1, "redone by Ctrl+Y");
     expect(await undoDoc.undo()).toBe("");
-    expect(liveItems().length).toBe(0);
+    expect((await liveItems()).length).toBe(0);
     expect(await undoDoc.redo()).toBe("");
-    expect(liveItems().length).toBe(1);
+    expect((await liveItems()).length).toBe(1);
     await until(() => !undoBtn.disabled, "undo enabled for checkbox");
 
     // Checkbox and <select> are non-text controls so Ctrl+Z still triggers undo; text <input> blocks it.
@@ -414,7 +423,7 @@ test("Blank Preview clears live undo history and runs independent undo/redo insi
     checkbox.dispatchEvent(
       new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, composed: true, cancelable: true }),
     );
-    await until(() => liveItems().length === 0, "undone from checkbox");
+    await until(async () => (await liveItems()).length === 0, "undone from checkbox");
     checkbox.remove();
     await until(() => !redoBtn.disabled, "redo enabled");
     const select = document.body.appendChild(document.createElement("select"));
@@ -428,7 +437,7 @@ test("Blank Preview clears live undo history and runs independent undo/redo insi
         cancelable: true,
       }),
     );
-    await until(() => liveItems().length === 1, "redone from select");
+    await until(async () => (await liveItems()).length === 1, "redone from select");
     select.remove();
     await until(() => !undoBtn.disabled, "undo enabled");
 
@@ -443,7 +452,7 @@ test("Blank Preview clears live undo history and runs independent undo/redo insi
     dlg.close();
     dlg.remove();
     await Bun.sleep(20);
-    expect(liveItems().length).toBe(1);
+    expect((await liveItems()).length).toBe(1);
 
     // Each button says whose change is next, where it is an agent's.
     const steps = { undo: 2, redo: 1, last: "list/1", next: "list/1" };

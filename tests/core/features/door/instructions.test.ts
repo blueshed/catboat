@@ -17,8 +17,8 @@ test("an app's words for its door are its `instructions` document, as the asker 
   members(db, sql, { root: "foo" });
   const s = catboat(db);
   // Root makes a link for an agent, as the members' panel does: the agent reads as Root
-  s.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
-  const path = s.open(1, "members").find((t) => t.kind === "a-link")!.fields!.path as string;
+  await s.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
+  const path = (await s.open(1, "members")).find((t) => t.kind === "a-link")!.fields!.path as string;
   s.close(1, ["members"]);
   const skill = async (said: string) => {
     const server = Bun.serve({ port: 0, routes: { "/mcp/:token": mcp(s, said) } });
@@ -45,7 +45,7 @@ test("an app's words for its door are its `instructions` document, as the asker 
   expect(await skill("Lists, shared.")).toEndWith("## This app\n\nLists, shared.\n");
   expect(await skill("")).not.toContain("## This app");
   // read, it is closed again: nobody is left hearing it
-  expect(s.list(1)).toContain("members");
+  expect(await s.list(1)).toContain("members");
 });
 
 test("review 042: read_instructions lists server references by heading and returns each whole by name", async () => {
@@ -54,8 +54,8 @@ test("review 042: read_instructions lists server references by heading and retur
   const db = new Database(":memory:");
   members(db, sql, { root: "foo" });
   const s = catboat(db);
-  s.write(1, { doc: "members", kind: "a-link", fields: { name: "agent" } });
-  const path = s.read(1, "members").find((t) => t.kind === "a-link")!.fields!.path as string;
+  await s.write(1, { doc: "members", kind: "a-link", fields: { name: "agent" } });
+  const path = (await s.read(1, "members")).find((t) => t.kind === "a-link")!.fields!.path as string;
   const reference = "# One reference\n\nIts words, whole.";
   const server = Bun.serve({
     port: 0,
@@ -124,8 +124,8 @@ test("todo 305: add_thing on code redirects to assemblies only when assemblies i
      create view doc_assemblies (who, doc, kind, key, fields) as select a.who, 'assemblies', 'an-assembly', 1, '{}' from asks a where 0`,
   );
   const s = catboat(db);
-  s.write(1, { doc: "members", kind: "a-link", fields: { name: "agent" } });
-  const annPath = s.read(1, "members").find((t) => t.kind === "a-link")!.fields!.path as string;
+  await s.write(1, { doc: "members", kind: "a-link", fields: { name: "agent" } });
+  const annPath = (await s.read(1, "members")).find((t) => t.kind === "a-link")!.fields!.path as string;
   const server = Bun.serve({ port: 0, routes: { "/mcp/:token": mcp(s) } });
   const addCode = async (url: string) => {
     const body = await (

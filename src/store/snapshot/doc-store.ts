@@ -9,9 +9,9 @@ import { enforceEncrypted } from "../sqlite/who/links.ts";
 import { seals } from "../sqlite/who/seal.ts";
 import { type Touched, touched } from "../sqlite/write/touched.ts";
 import { watchers } from "../sqlite/write/watchers.ts";
-import { executeWork, executeWrite, type Hooks, markPresent, storeHooks } from "../sqlite/write/write.ts";
+import { executeWork, executeWrite, type Hooks, markPresent, stillTheirs, storeHooks } from "../sqlite/write/write.ts";
 import { registerHooks, type SqliteDocStore, type StoreHooks } from "../store.ts";
-import { type Outcome, RevokedError } from "../write.ts";
+import { type Outcome } from "../write.ts";
 import type { SnapshotStore } from "./snapshot.ts";
 
 /** Stops a snapshot's commit where there is nothing to keep, and carries why. */
@@ -64,10 +64,10 @@ export function snapshotDocStore(snapshot: SnapshotStore, { secret }: SqliteDocS
   };
   const its: Pick<StoreHooks, "write" | "present"> = {
     present: (who, here) => store.mutate((db) => markPresent(db, who, here)),
-    async write(me, msg, skip, may) {
+    async write(me, msg, skip, writer) {
       try {
         const out = await commit((copy, since) => {
-          if (may && !may()) throw new RevokedError();
+          stillTheirs(writer, me);
           const out = executeWrite(copy, since, me, msg, added);
           if ("no" in out || !out.wrote) throw new Skip(out);
           return { wrote: out.wrote };

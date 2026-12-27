@@ -48,11 +48,11 @@ test("when half of 256 pages leave together, each survivor is checked just once 
   });
   for (let i = 1; i <= 256; i++) await page(String(i));
   checks = 0;
-  s.changed();
+  await s.changed();
   expect(checks).toBe(256);
   keep = 128;
   checks = 0;
-  s.changed();
+  await s.changed();
   expect(present()).toEqual(Array.from({ length: 128 }, (_, i) => i + 1));
   expect(checks).toBe(256 + 128);
 });
@@ -66,11 +66,11 @@ for (const join of [false, true]) {
     await sam({ open: "people" });
     await sam({ open: "note" });
     await fred({ open: "note" });
-    for (let who = 4; who <= 40; who++) s.open(who, "note");
-    s.write(1, edit);
+    for (let who = 4; who <= 40; who++) await s.open(who, "note");
+    await s.write(1, edit);
     expect(s.behind()).toBe(39);
     here = false;
-    if (join) s.open(2, "note");
+    if (join) await s.open(2, "note");
     expect(await fred()).toEqual(shut);
     while (s.behind()) await Bun.sleep(0);
     // the turn that tells the note checks the pages first: Fred's going may be told before it
@@ -96,12 +96,12 @@ for (const stay of [true, false]) {
     const phone = await page("phone");
     const fred = await page("fred");
     await desk({ open: "note" });
-    for (let who = 4; who <= 40; who++) s.open(who, "note");
+    for (let who = 4; who <= 40; who++) await s.open(who, "note");
     // Put the first page behind in the same turn, just before the second joins it.
     s.hear({
-      message(ws, m) {
+      async message(ws, m) {
         if (ws.data.link === "phone" && m.open === "note") {
-          s.write(1, edit);
+          await s.write(1, edit);
           here = false;
         }
         return false;
@@ -111,7 +111,7 @@ for (const stay of [true, false]) {
     const joined = await phone({ open: "note" });
     expect(await fred()).toEqual(shut);
     if (stay) {
-      expect(joined.things).toEqual(s.read(2, "note"));
+      expect(joined.things).toEqual(await s.read(2, "note"));
       expect((await desk()).rev).toBe(joined.rev);
     } else {
       expect(joined).toEqual(shut);
@@ -147,7 +147,7 @@ test("a delayed turn checks each page once, however many views it tells", async 
       checks = 0;
       // the writer's three docs are told at once; the 57 others, three views of them, in turns after: one, with
       // time for all three views; three, with time for one view each. The pages are checked once a turn
-      s.write(1, { ...edit, fields: { text } });
+      await s.write(1, { ...edit, fields: { text } });
       expect([checks, s.behind()]).toEqual([20, 57]);
       while (s.behind()) await Bun.sleep(0);
       expect(checks).toBe(20 + 20 * turns);

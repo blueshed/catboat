@@ -1,9 +1,47 @@
-// A store as it is inside one write, to what catboat keeps there: the trail (`trail.ts`), undo (`undo.ts`) and the record of
-// files (`files.ts`). What each keeps is said once, as steps (`step.ts`), and each database answers in its own `in-write.ts`: SQLite at
-// once, PostgreSQL later. SQL given to `rows` is read by both.
-import { of, type Soon, type Step } from "./step.ts";
-import type { Who } from "./store.ts";
+// What catboat keeps with a write, in the write's own transaction: the trail (`trail.ts`), undo (`undo.ts`), the record of files
+// (`files.ts`), and an assembly as it is approved (`src/building/sql.ts`). SQL given to `rows` is read by both databases.
+//
+// This is the one place that isn't plain async. A transaction on SQLite is the whole connection's: were its work to wait, even for
+// what is there already, whatever else the server did meanwhile would be written in it, and taken back with it. So what is kept is
+// said once, as a step (`function*`), which asks by `yield* of(...)`; SQLite runs it straight through (`now`), and PostgreSQL
+// waits for each answer (`soon`). Each database does so in its own `in-write.ts`.
+//
+//   function* first(t: InWrite, who: Who): Step<string | undefined> {
+//     const [row] = yield* of(t.rows<{ doc: string }>(`select doc from docs where who = $1`, who));
+//     return row?.doc;
+//   }
+import type { Soon, Who } from "./store.ts";
 import type { Write } from "./write.ts";
+
+export type Step<T> = Generator<unknown, T, unknown>;
+
+/** Ask something inside a step: `yield* of(...)`. */
+export function* of<T>(answer: Soon<T>): Step<T> {
+  return (yield answer) as T;
+}
+
+/** Run a step whose every answer is there already. */
+export function now<T>(step: Step<T>): T {
+  let at = step.next();
+  while (!at.done) at = step.next(at.value);
+  return at.value;
+}
+
+/** Run a step, waiting for each answer; one that fails is thrown inside the step, where it asked. */
+export async function soon<T>(step: Step<T>): Promise<T> {
+  let at = step.next();
+  while (!at.done) {
+    let answer: unknown;
+    try {
+      answer = await at.value;
+    } catch (e) {
+      at = step.throw(e);
+      continue;
+    }
+    at = step.next(answer);
+  }
+  return at.value;
+}
 
 /** Things of a kind, in a doc; and one of them. */
 export type Of = Pick<Write, "doc" | "kind">;

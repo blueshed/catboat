@@ -1,7 +1,6 @@
 // When what was written is told (docs/spec.md, runtime 8 to 10): after each write, the writer first; and, while a doc is
 // open, each second and each minute, for what was written by other means and what reads the clock.
 import { EVERYTHING, type Invalidation, merged, NOTHING } from "../../store/invalidation.ts";
-import { now, type Soon, soon, type Step } from "../../store/step.ts";
 import { type Watcher, type Who } from "../../store/store.ts";
 import { isStoreGone } from "../../store/write.ts";
 import type { OnStore } from "../on-store.ts";
@@ -11,6 +10,7 @@ import type { Told } from "./compare.ts";
 import type { openDocs } from "./delta.ts";
 import type { OpenDoc } from "./open-doc.ts";
 import type { publishing } from "./publish.ts";
+import { turns } from "./turns.ts";
 
 /** How many other docs are told of a write before it is answered. More are told after, a view at a time, for a few ms
  * (`TURN`) before whatever else is waiting has its go. */
@@ -27,20 +27,22 @@ export function telling(
   { check }: Pick<ReturnType<typeof pagesOn>, "check">,
   { deliver }: Pick<ReturnType<typeof publishing>, "deliver">,
 ) {
+  const { inTurn, isBusy, done } = turns();
+
   /** What was written to a store in this process and not told yet: by code, or by another connection. */
   const written = () => local?.touched.take() ?? NOTHING;
 
   /** Tell every page what was written, whoever wrote it (`writer`, by their page `by`) first. */
-  function* tell(what: Invalidation, { writer, by }: By = {}): Step<Told[]> {
+  async function tell(what: Invalidation, { writer, by }: By = {}): Promise<Told[]> {
     if (unavailable()) return [];
-    const left = yield* check(what, by);
-    yield* docs.mark(left ? merged(what, written()) : what);
+    const left = await check(what, by);
+    await docs.mark(left ? merged(what, written()) : what);
     const isTheirs = (o: OpenDoc) => writer != null && String(o.who) === String(writer);
     const late = docs.behind();
     const others = late.filter((o) => !isTheirs(o));
-    const told = yield* deliver(late.filter(isTheirs));
+    const told = await deliver(late.filter(isTheirs));
     if (sqlite && others.length > AT_ONCE) tellTheRest();
-    else told.push(...(yield* deliver(others)));
+    else told.push(...(await deliver(others)));
     return told;
   }
 
@@ -54,44 +56,39 @@ export function telling(
     console.error("what changed couldn't be told:", (e as Error).message);
     untold = merged(untold ?? NOTHING, what);
   }
-  const orNotTold = (f: () => void) => {
+  const orNotTold = async (work: () => Promise<unknown>) => {
     try {
-      f();
+      await work();
     } catch (e) {
       notTold(e, NOTHING);
     }
   };
 
-  let last: Promise<unknown> = Promise.resolve();
-  let turns = 0;
-  /** On PostgreSQL, what is told is worked out one at a time: nothing else is asked or told of an open doc meanwhile. */
-  function inTurn<T>(f: () => Promise<T>): Promise<T> {
-    turns++;
-    const next = last.then(f).finally(() => turns--);
-    last = next.catch(() => {});
-    return next;
-  }
+  /** Tell what was written, in turn: nothing else is asked or told of an open doc meanwhile. It doesn't fail (`notTold`). */
+  const tellAll = (what: Invalidation, to?: By): Promise<Told[]> =>
+    inTurn(() => tell(what, to)).catch((e) => (notTold(e, what), []));
 
-  /** Tell what was written, now on SQLite and in turn on PostgreSQL. It doesn't fail (`notTold`). */
-  function tellAll(what: Invalidation, to?: By): Soon<Told[]> {
-    const none = (e: unknown): Told[] => (notTold(e, what), []);
-    if (!sqlite) return inTurn(() => soon(tell(what, to))).catch(none);
-    try {
-      return now(tell(what, to));
-    } catch (e) {
-      return none(e);
-    }
-  }
+  /** Tell the docs open now what code wrote straight to the database, if anything. */
+  const catchUp = async () => {
+    if (docs.opened.size && local && !local.touched.still()) await tellAll(written());
+  };
+
   let waiting: Invalidation | undefined;
-  /** The same, for what nobody waits for. On PostgreSQL, what comes in one go is told together. */
+  /** The same, for what nobody waits for: what comes in one go is told together. */
   function tellSoon(what: Invalidation) {
-    if (sqlite) return void tellAll(what);
     if (!waiting)
       queueMicrotask(() => {
         void tellAll(waiting!);
         waiting = undefined;
       });
     waiting = merged(waiting ?? NOTHING, what);
+  }
+
+  /** Close each page that may hear no more. Whoever goes changes who is present, for the docs that say it. */
+  async function shutOut() {
+    if (!(await check())) return;
+    await docs.mark(written());
+    tellTheRest();
   }
 
   let resting = true;
@@ -101,19 +98,19 @@ export function telling(
     resting = false;
     setTimeout(() => {
       resting = true;
-      const until = performance.now() + TURN;
-      orNotTold(() => {
-        // whoever has gone since changes who is present
-        if (now(check())) now(docs.mark(written()));
-        const late = docs.askable();
-        for (const its of Map.groupBy(late, (o) => o.view).values()) {
-          now(deliver(its));
-          if (performance.now() > until) break;
-        }
-        // until none is: one asked may find its view has other parts now, which leaves more behind
-        if (late.length) tellTheRest();
-      });
+      void orNotTold(() => inTurn(tellSome));
     });
+  }
+  async function tellSome() {
+    const until = performance.now() + TURN;
+    await shutOut();
+    const late = docs.askable();
+    for (const its of Map.groupBy(late, (o) => o.view).values()) {
+      await deliver(its);
+      if (performance.now() > until) break;
+    }
+    // until none is: one asked may find its view has other parts now, which leaves more behind
+    if (late.length) tellTheRest();
   }
 
   const watcher: Watcher = (tables, what) =>
@@ -132,7 +129,7 @@ export function telling(
     if (!docs.opened.size || unavailable()) return rest();
     const clock = Date.now() - minute >= MINUTE;
     if (clock) minute = Date.now();
-    orNotTold(() => {
+    void orNotTold(async () => {
       if (!clock && !untold && !local?.touched.others()) return;
       const what = merged(untold ?? NOTHING, written());
       untold = undefined;
@@ -141,16 +138,13 @@ export function telling(
   }
 
   return {
-    written,
-    tell,
     tellAll,
-    tellTheRest,
+    catchUp,
+    shutOut,
     inTurn,
-    /** Whether anything is being told, or waits its turn. */
-    isBusy: () => turns > 0,
-    /** Something was written that no watcher is told of: by code, straight to the database. */
-    changed: () => orNotTold(() => tellSoon(local ? written() : EVERYTHING)),
-    changedAsync: async () => void (await tellAll(local ? written() : EVERYTHING)),
+    isBusy,
+    /** Something was written that no watcher is told of: by code, straight to the database. Answered once it is told. */
+    changed: () => orNotTold(async () => tellAll(local ? written() : EVERYTHING)),
     /** What the store tells of a write; and one of catboat's own is told by who made it instead (`tellAll`). */
     watcher,
     /** A doc is open: tell it what comes by other means too, until none is. */
@@ -164,7 +158,7 @@ export function telling(
     async stop() {
       rest();
       unwatch();
-      await last;
+      await done();
     },
   };
 }

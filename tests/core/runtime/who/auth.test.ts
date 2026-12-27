@@ -10,10 +10,10 @@ test.each(ANSWERS)(
     const on = fake(answers, {});
     const auth = everyone("ann")(on);
     const { ws } = page("ann");
-    expect(await on.run(auth.visitor({} as never, true))).toEqual({ me: "ann", token: "", kept: "", isGuest: false });
-    expect(await on.run(auth.current(ws))).toBe("ann");
-    expect(await on.run(auth.whoHas("any link", true))).toBe("ann");
-    expect(await on.run(auth.renewed("ann"))).toBeNull();
+    expect(await auth.visitor({} as never, true)).toEqual({ me: "ann", token: "", kept: "", isGuest: false });
+    expect(await auth.current(ws)).toBe("ann");
+    expect(await auth.whoHas("any link", true)).toBe("ann");
+    expect(await auth.renewed("ann")).toBeNull();
     expect(auth.mayChange({ whole: true, blind: false, tables: [] })).toBe(false);
     expect([auth.loaded(""), auth.wrote(ws)]).toEqual([undefined, undefined]);
   },

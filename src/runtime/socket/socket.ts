@@ -2,7 +2,6 @@
 // open or close, or a write.
 import type { BunRequest, Server } from "bun";
 
-import { now, of, soon, type Step } from "../../store/step.ts";
 import { docKey, viewOf, type Who } from "../../store/store.ts";
 import { FencedError, No, RevokedError, type Write } from "../../store/write.ts";
 import type { OnStore } from "../on-store.ts";
@@ -49,7 +48,7 @@ function messageIn(text: string | Buffer): Record<string, unknown> | undefined {
 const send = (ws: Socket, said: object) => void ws.send(JSON.stringify(said));
 
 export function socketsOn(on: OnStore, asks: Asks) {
-  const { store, local, run, unavailable } = on;
+  const { store, unavailable } = on;
   const { auth, open, close, pages, by, changed, write } = asks;
   const { visitor, current, shut, uninvited } = auth;
   const hearers: Hearer[] = [];
@@ -60,25 +59,25 @@ export function socketsOn(on: OnStore, asks: Asks) {
     whileUp(on, async (req: BunRequest, s: Server<Socket["data"]>) => {
       by(s);
       if (!here(req)) return new Response("not from here", { status: 403 });
-      const { me, token, kept, isGuest } = await run(visitor(req, guest));
+      const { me, token, kept, isGuest } = await visitor(req, guest);
       const no = me == null ? (token ? shut[1] : uninvited) : undefined;
       if (!s.upgrade(req, { data: { link: kept, who: me ?? "", docs: [], no, ...(isGuest && { guest: true }) } }))
         return new Response(null, { status: 400 });
     });
 
   /** A message from a page: `{ open }` or `{ close }` a doc, or a write, `{ doc, kind, key, fields }`. */
-  function* message(ws: Socket, text: string | Buffer): Step<void> {
+  async function message(ws: Socket, text: string | Buffer): Promise<void> {
     if (gone(ws)) return;
-    const me = yield* current(ws);
+    const me = await current(ws);
     if (gone(ws)) return;
     if (me == null) return ws.close(...shut);
     const m = messageIn(text);
     if (!m) return send(ws, { no: "that isn't a message" });
-    for (const h of hearers) if (yield* of(h.message(ws, m, me))) return;
+    for (const h of hearers) if (await h.message(ws, m, me)) return;
     if (gone(ws)) return;
     if (typeof m.close === "string") closeDoc(ws, me, m.close);
-    else if (typeof m.open === "string") yield* openDoc(ws, me, m.open, m.rev);
-    else yield* writeDoc(ws, me, m);
+    else if (typeof m.open === "string") await openDoc(ws, me, m.open, m.rev);
+    else await writeDoc(ws, me, m);
   }
 
   function closeDoc(ws: Socket, me: Who, doc: string) {
@@ -91,7 +90,7 @@ export function socketsOn(on: OnStore, asks: Asks) {
   }
 
   /** Open a doc for a page. It is sent whole, unless the page has it as it is (`rev`), filled in as it was served. */
-  function* openDoc(ws: Socket, me: Who, doc: string, rev: unknown): Step<void> {
+  async function openDoc(ws: Socket, me: Who, doc: string, rev: unknown): Promise<void> {
     if (ws.data.docs.length >= OPEN) return send(ws, { doc, no: "too many docs are open on this page" });
     const hear = (now: Opened) => {
       ws.data.docs.push(doc);
@@ -100,7 +99,7 @@ export function socketsOn(on: OnStore, asks: Asks) {
       else if (rev !== now.rev) send(ws, { doc, rev: now.rev, things: now.top });
     };
     try {
-      yield* open(me, doc, ws, hear);
+      await open(me, doc, ws, hear);
     } catch (e) {
       if (e instanceof FencedError || store.passing?.(e)) throw e;
       console.error(`${viewOf(doc)} couldn't be asked:`, (e as Error).message);
@@ -110,13 +109,13 @@ export function socketsOn(on: OnStore, asks: Asks) {
 
   /** A write from a page. It may carry a `mark`, a number of the page's own, and is answered with it: done, or refused. What
    * changed is told before that. */
-  function* writeDoc(ws: Socket, me: Who, m: Record<string, unknown>): Step<void> {
+  async function writeDoc(ws: Socket, me: Who, m: Record<string, unknown>): Promise<void> {
     const mark = typeof m.mark === "number" ? m.mark : undefined;
     try {
       // a message that isn't quite a write is refused: taken for one, an edit without its key would add a thing
       if ("fields" in m === "patch" in m || Object.keys(m).some((name) => !WRITE.has(name)))
         throw new No("a write names doc, kind and fields or patch (and key when editing or deleting)");
-      yield* write(me, m as Write, ws);
+      await write(me, m as Write, ws);
       if (mark !== undefined) send(ws, { doc: m.doc, done: mark });
     } catch (e) {
       if (e instanceof FencedError) throw e;
@@ -137,19 +136,19 @@ export function socketsOn(on: OnStore, asks: Asks) {
       open(ws: Socket) {
         if (unavailable()) return ws.close(...LEASE_LOST);
         if (ws.data.no) return ws.close(shut[0], ws.data.no);
-        if (pages.came(ws)) changed();
+        if (pages.came(ws)) void changed();
       },
       message(ws: Socket, text: string | Buffer) {
         if (unavailable()) return ws.close(...LEASE_LOST);
-        if (local) return now(message(ws, text));
         const before = lastHeard.get(ws) ?? Promise.resolve();
-        const heard = before.then(() => soon(message(ws, text))).catch((e: unknown) => pages.lost(ws, e));
+        const heard = before.then(() => message(ws, text)).catch((e: unknown) => pages.lost(ws, e));
         lastHeard.set(ws, heard);
+        return heard;
       },
       close(ws: Socket) {
         for (const h of hearers) h.close(ws);
         close(ws.data.who, ws.data.docs);
-        if (pages.left(ws)) changed();
+        if (pages.left(ws)) void changed();
       },
     },
   };

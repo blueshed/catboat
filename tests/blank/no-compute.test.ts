@@ -40,7 +40,7 @@ test("an app with a doc called cells keeps it: Blank starts without compute, say
     "Compute is off: the app has a doc of its own called cells, which compute has too. Rename the app's doc (its view doc_cells), and the next start has compute.",
   ]);
   warned.mockRestore();
-  expect(b.s.read(1, "cells")).toMatchObject([{ kind: "a-room", key: 1, fields: { n: 7 } }]);
+  expect(await b.s.read(1, "cells")).toMatchObject([{ kind: "a-room", key: 1, fields: { n: 7 } }]);
   for (const path of ["/", "/somewhere"]) {
     const page = await html(b, path);
     expect(page).toContain('id="shell-members"');
@@ -56,8 +56,8 @@ test("an app with a doc called cells keeps it: Blank starts without compute, say
     create view doc_rooms (who, doc, kind, key, fields) as select who, 'rooms', 'a-room', 1, json_object('n', 7) from asks;`);
   await stop(b);
   const after = start();
-  expect(after.s.read(1, "rooms")).toMatchObject([{ kind: "a-room" }]);
-  expect(after.s.read(1, "cells")).toEqual([]);
+  expect(await after.s.read(1, "rooms")).toMatchObject([{ kind: "a-room" }]);
+  expect(await after.s.read(1, "cells")).toEqual([]);
   const whole = await html(after);
   for (const id of PARTS) expect(whole).toContain(`id="${id}"`);
   await stop(after);
@@ -66,7 +66,7 @@ test("an app with a doc called cells keeps it: Blank starts without compute, say
 test("told compute: false, a store that had compute still opens a draft in Preview", async () => {
   const b = start(false);
   expect(b.db.query(`select 1 from sqlite_master where name = 'catboat_cell'`).get()).not.toBeNull();
-  b.s.write(1, {
+  await b.s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
     key: null,
@@ -119,9 +119,12 @@ const doorOf = (b: ReturnType<typeof blank>) => {
       await until(() => one(id).tested, "the draft, tried");
       return { id, ...one(id) };
     },
-    approve: (id: number) => {
-      const { draft, version } = b.s.read(1, "assemblies").find((t) => t.key === id)!.fields as Record<string, number>;
-      b.s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approve: { draft, version } } });
+    approve: async (id: number) => {
+      const { draft, version } = (await b.s.read(1, "assemblies")).find((t) => t.key === id)!.fields as Record<
+        string,
+        number
+      >;
+      await b.s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approve: { draft, version } } });
     },
   };
 };
@@ -142,7 +145,7 @@ test("where compute is off an agent is told so, and an assembly that needs it is
   expect(await on.told()).not.toContain("Compute is off here");
   const boat = await on.add({ "a-boat.js": CELL, "boat.needs.json": NEEDS });
   expect(boat.fails).toBe(0);
-  on.approve(boat.id);
+  await on.approve(boat.id);
   await settled(b);
   await stop(b);
 
@@ -159,7 +162,7 @@ test("where compute is off an agent is told so, and an assembly that needs it is
   // the boat is live from before, so it is no reason to refuse another; and its needs file can be taken away
   const last = await add({ "boat.needs.json": "" });
   expect(last.fails).toBe(0);
-  approve(last.id);
+  await approve(last.id);
   expect(off.db.query(`select name from catboat_assembly_live where name glob '*boat*'`).all()).toEqual([
     { name: "a-boat.js" },
   ]);

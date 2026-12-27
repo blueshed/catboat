@@ -7,8 +7,7 @@ import type { TransactionSQL } from "bun";
 import { EVERYTHING, NOTHING } from "../../invalidation.ts";
 import { applyPatch, deepEqual } from "../../patch.ts";
 import type { sealer } from "../../sqlite/who/seal.ts";
-import type { Soon } from "../../step.ts";
-import { both, viewOf, type Watcher, type Who } from "../../store.ts";
+import { both, viewOf, type Watcher, type Who, type Writer } from "../../store.ts";
 import { isAppRefusal, type Outcome, RevokedError, type Write } from "../../write.ts";
 import { bindWho, type ColKind, parseIntWho, type ViewMeta, type viewsIn } from "../read/views.ts";
 import { qi } from "../sql.ts";
@@ -192,20 +191,15 @@ export function writingIn(
     return out;
   }
 
-  async function commitWrite(
-    me: Who,
-    msg: Write,
-    skip: Watcher,
-    may?: (tx?: unknown, wrote?: boolean) => Soon<boolean>,
-  ): Promise<Outcome> {
+  async function commitWrite(me: Who, msg: Write, skip: Watcher, writer?: Writer): Promise<Outcome> {
     let tables: string[];
     try {
       ({ tables } = await writing(
         async (tx) => {
-          if (may && !(await may(tx))) throw new RevokedError();
+          if (writer && String(await writer.who(tx)) !== String(me)) throw new RevokedError();
           const meta = await inspectView(viewOf(msg.doc), tx);
           const written = await runHooked(tx, meta, me, msg, arounds, recorders);
-          if (written.includes("catboat_link")) await may?.(tx, true);
+          if (written.includes("catboat_link")) await writer?.renew?.(tx);
           const [ddl] = (await tx`select coalesce(current_setting('catboat.ddl', true), '') as d`) as { d: string }[];
           return { tables: ddl!.d === "1" ? ["*"] : written };
         },

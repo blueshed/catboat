@@ -152,6 +152,10 @@ export async function openPostgresDocStore(
     close,
   };
 
+  const partsOf = async (view: string, tx?: unknown) => {
+    const meta = await inspectView(view, tx);
+    return meta ? meta.parts.map(({ reads, clock, sort }) => ({ reads, clock, sort })) : [];
+  };
   registerHooks(store, {
     ...asking,
     passing: isPassing,
@@ -177,22 +181,22 @@ export async function openPostgresDocStore(
         const a = (await tx`select 1 from asks where who::text = ${String(me)} limit 1`) as unknown[];
         return a.length > 0;
       }),
-    partsOf: async (view, tx) => {
-      const meta = await inspectView(view, tx);
-      return meta ? meta.parts.map(({ reads, clock, sort }) => ({ reads, clock, sort })) : [];
-    },
+    partsOf,
     invalidateParts: views.invalidate,
     ask: askParts,
-    snapshot: (work) =>
+    askAgain: (its) =>
       sql.begin("read only isolation level repeatable read", async (tx) => {
         await tx.unsafe(begins);
         const asOfNow = views.snapshot();
-        return work((fn) =>
-          tx.savepoint((sp) => {
-            asOfNow(sp);
-            return fn(sp);
-          }),
-        );
+        for (const it of its)
+          await tx
+            .savepoint(async (sp) => {
+              asOfNow(sp);
+              const parts = await partsOf(it.view, sp);
+              const rest = it.heard(parts, await askParts(it.view, it.parts(parts), it.docs, sp));
+              if (rest.length) it.heardWhole(parts, await askParts(it.view, [...parts.keys()], rest, sp), rest);
+            })
+            .catch(it.failed);
       }),
     read: (work) => runRead(async (tx) => work(tx)),
     present: async (me, online) => {

@@ -1,8 +1,7 @@
 // A store on PostgreSQL inside one write (`src/store/in-write.ts`): it answers later.
 import type { TransactionSQL } from "bun";
 
-import { type Hand, handOf, type InWrite, type Keeping } from "../../in-write.ts";
-import { soon } from "../../step.ts";
+import { type Hand, handOf, type InWrite, type Keeping, soon, type Step } from "../../in-write.ts";
 import { both, viewOf } from "../../store.ts";
 import type { PostgresDocStore } from "../postgres.ts";
 import { qi, rowsPg } from "../sql.ts";
@@ -36,9 +35,13 @@ export const inPostgres = (tx: TransactionSQL, store: PostgresDocStore): InWrite
       )[0],
     hand: async (me) => (await rows<Hand>(handOf("= $1"), String(me)))[0],
     write: (me, w) => store.applyInTx(tx, me, w),
-    within: (work) => tx.savepoint((sp) => soon(work(inPostgres(sp, store)))),
+    within: (work) => tx.savepoint((sp) => stepIn(sp, store, work)),
   };
 };
+
+/** Take a step inside a write on PostgreSQL, waiting for each answer. */
+export const stepIn = <T>(tx: TransactionSQL, store: PostgresDocStore, work: (t: InWrite) => Step<T>): Promise<T> =>
+  soon(work(inPostgres(tx, store)));
 
 /** What a store on PostgreSQL is told to record, to keep it. */
 export const keptOnPostgres =

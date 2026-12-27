@@ -7,10 +7,10 @@ import { RevokedError, Unchanged, type Write } from "../../store/write.ts";
 
 /** Why a write did nothing, from what the doc holds for the agent, who can't see a page: so they know what to do next. */
 async function whyNothing(on: Catboat, me: Who, name: string, { doc, kind, key }: Write, things: Thing[]) {
-  if (!things.length && !(await on.listAsync(me)).includes(doc))
+  if (!things.length && !(await on.list(me)).includes(doc))
     return `no doc called ${doc} is yours to write: see list_docs`;
   if (name === "add_thing")
-    return doc === "code" && (await on.hasAssembliesForAsync(me))
+    return doc === "code" && (await on.hasAssembliesFor(me))
       ? "nothing was added: code is read, not written; a change to the app is an an-assembly added to assemblies"
       : `nothing was added: ${doc} takes no such ${kind} from you`;
   // it may stand at the top, or be held inside a thing there
@@ -45,15 +45,15 @@ export async function write(
   msg: Write,
 ) {
   const isMe = (who: Who | null) => String(who) === String(me);
-  const things = await on.openAsync(me, msg.doc);
+  const things = await on.open(me, msg.doc);
   try {
     // a Preview's copy is written in a transaction of its own, which can't ask the live app: it is asked before
-    if (on !== live && !isMe(await live.whoAsync(link, true))) throw new RevokedError();
-    const told = (await on.writeAsync(me, msg, undefined, on === live ? link : undefined)).filter(
+    if (on !== live && !isMe(await live.whoHas(link, true))) throw new RevokedError();
+    const told = (await on.write(me, msg, undefined, on === live ? link : undefined)).filter(
       (t) => isMe(t.who) && t.doc === msg.doc,
     );
     // a page puts some of a thing's fields where it has the rest; an agent has none, so it is answered the thing whole
-    const now = told.some((t) => t.some) ? every(await on.readAsync(me, msg.doc)) : [];
+    const now = told.some((t) => t.some) ? every(await on.read(me, msg.doc)) : [];
     const whole = new Map(now.map(([t]) => [pair(t.kind, t.key), t.fields]));
     return told.map(({ kind, key, fields, some }) => ({
       kind,

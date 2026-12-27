@@ -53,7 +53,8 @@ select token, 'customer/' || id, 0 from customer;
   (`guest: true`, [the server](server.md#pages)).
 - Say a link with `decrypt(token)`: `'/customer?link=' || decrypt(c.token)`.
 - Tell an agent no link, by asking `agent`: `'path', iif(u.agent, null, …)`.
-- `s.who(link)` answers whose a person's or a customer's link is, and `s.who(link, true)` whose an agent's is.
+- `await s.whoHas(link)` answers whose a person's or a customer's link is, or null, and `await s.whoHas(link, true)` whose an
+  agent's is. `await s.whoOf(req)` answers who a request comes in as.
 
 ## Encrypted links
 

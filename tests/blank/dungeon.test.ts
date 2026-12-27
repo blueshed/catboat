@@ -24,8 +24,8 @@ beforeAll(async () => {
   await approved(await grow("dungeon"));
   // before anyone is in, the master takes away the last piece the dungeon starts with
   const { id } = db.query<{ id: number }, []>(`select id from catboat_link where label is not null`).get()!;
-  s.write(`agent/${id}`, { doc: "dungeon", kind: "a-piece", key: last(), fields: null });
-  s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Peter" } });
+  await s.write(`agent/${id}`, { doc: "dungeon", kind: "a-piece", key: last(), fields: null });
+  await s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Peter" } });
 
   await opened(`${at}/dungeon`);
   await until(() => $("#hero > my-hero")?.shadowRoot, "who am I");

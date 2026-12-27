@@ -190,5 +190,12 @@ The runtime loop's steps on the server (`docs/spec.md`) are in `src/runtime/`, a
 | 10, the publish                 | `tell/publish.ts`, and when a write is told in `tell/tell.ts`                                           |
 
 Phases 4, 5, 11 and 12 are the page's, in `src/runtime/page/`: `attrs.ts` and `dom.ts` (shared with the server),
-`catboat-doc.ts` and `thing.ts`. A step is tried alone with a store that isn't one (`tests/core/runtime/fake.ts`), answering
+`catboat-doc.ts` and `thing.ts`.
+
+The loop is plain async: every store answers a promise, and the loop doesn't ask which store it has to read that answer. What
+is written from one server is kept and told one write at a time, in the order it came, and `tell/turns.ts` alone holds it so.
+The one place that isn't async is what is kept inside a write, as SQLite's transaction can't wait: `src/store/in-write.ts`
+says why, and how it is written.
+
+A step is tried alone with a store that isn't one (`tests/core/runtime/fake.ts`), answering
 at once and later; what a page is told, with a store of its own and nothing else (`tests/core/runtime/alone.ts`).

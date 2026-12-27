@@ -28,11 +28,11 @@ test("on a sealed store, a copy's links are sealed too, and open to the copy's o
     [tell, "opens the copy's"],
     [tell.replace(/select raise\(abort, 'opens the copy''s'\)[^;]*;/, ""), "opens neither"],
   ]) {
-    t.write(1, assembly({ "tell.migration.sql": q! }));
+    await t.write(1, assembly({ "tell.migration.sql": q! }));
     await settled(on);
-    const [d] = t.open(1, "assemblies");
+    const [d] = await t.open(1, "assemblies");
     expect(d!.fields!.tested).toBe(`It fails on a copy of the store: tell.migration.sql: ${said}`);
-    t.write(1, edit(Number(d!.key), null));
+    await t.write(1, edit(Number(d!.key), null));
     await settled(on);
   }
   on.close();
@@ -40,13 +40,13 @@ test("on a sealed store, a copy's links are sealed too, and open to the copy's o
 
 test("one that fails on a copy says how, and isn't approved until it is written again", async () => {
   const { db, s, last, settled: wait } = makeAssemblyStore();
-  s.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
+  await s.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
   const AGENT = "agent/2";
   const fails = async (code: Record<string, string>) => {
-    s.write(AGENT, assembly(code));
+    await s.write(AGENT, assembly(code));
     await wait();
-    const { key: id, tested } = last();
-    s.write(AGENT, edit(id, null));
+    const { key: id, tested } = await last();
+    await s.write(AGENT, edit(id, null));
     await wait();
     return tested;
   };
@@ -116,20 +116,20 @@ test("one that fails on a copy says how, and isn't approved until it is written 
   ).toBe(
     `It fails on a copy of the store: its SQL: "link" does not have the columns catboat expects (token, who, agent)`,
   );
-  s.write(AGENT, assembly({ "x.js": "let (" }));
+  await s.write(AGENT, assembly({ "x.js": "let (" }));
   // while it is tried, it isn't approved; tried and failed, it isn't either
-  expect(no(() => s.write(1, edit(last().key, approve(1, last().version))))).toBe(
+  expect(await no(async () => s.write(1, edit((await last()).key, approve(1, (await last()).version))))).toBe(
     "it is being tested on a copy of the store: look again in a moment",
   );
   await wait();
-  expect(no(() => s.write(1, edit(last().key, approve(1, last().version))))).toBe(
+  expect(await no(async () => s.write(1, edit((await last()).key, approve(1, (await last()).version))))).toBe(
     "it failed on a copy of the store: it is written again first",
   );
   // written again, it is tried again
-  s.write(AGENT, edit(last().key, { code: { "x.js": "let y = 1" } }));
+  await s.write(AGENT, edit((await last()).key, { code: { "x.js": "let y = 1" } }));
   await wait();
-  expect(last().tested).toStartWith(RUNS);
-  s.write(AGENT, edit(last().key, null));
+  expect((await last()).tested).toStartWith(RUNS);
+  await s.write(AGENT, edit((await last()).key, null));
   await wait();
 
   // and should the store itself refuse what the copy let in, nothing of it is kept
@@ -139,9 +139,11 @@ test("one that fails on a copy says how, and isn't approved until it is written 
     `insert into catboat_assembly_code (assembly, name, code) values ((select max(id) from catboat_assembly), 'y.migration.sql', 'select * from nope')`,
   );
   const id = (db.query(`select max(id) id from catboat_assembly`).get() as { id: number }).id;
-  expect(no(() => s.write(1, edit(id, approve(1, last().version))))).toBe("y.migration.sql: no such table: nope");
+  expect(await no(async () => s.write(1, edit(id, approve(1, (await last()).version))))).toBe(
+    "y.migration.sql: no such table: nope",
+  );
   expect(db.query(`select approved from catboat_assembly where id = ?`).get(id)).toEqual({ approved: null });
-  s.write(1, edit(id, null));
+  await s.write(1, edit(id, null));
   await settled(db);
   db.close();
 });
@@ -164,18 +166,20 @@ test("an assembly's SQL writes no file behind a parameter, whose brackets SQLite
       rmSync(file);
 
       const refused = `x.migration.sql: an assembly doesn't say \`${mark}\` outside quotes: nothing gives its SQL a parameter`;
-      s.write(1, assembly({ "x.migration.sql": code }));
+      await s.write(1, assembly({ "x.migration.sql": code }));
       await wait();
-      expect([existsSync(file), last().tested]).toEqual([false, `It fails on a copy of the store: ${refused}`]);
+      expect([existsSync(file), (await last()).tested]).toEqual([false, `It fails on a copy of the store: ${refused}`]);
       // one tried before this was so is refused as it is approved
-      db.run(`update catboat_assembly set tested = 'It runs', fails = 0 where id = ?`, [last().key]);
-      expect(no(() => s.write(1, edit(last().key, approve(1, last().version))))).toBe(refused);
+      db.run(`update catboat_assembly set tested = 'It runs', fails = 0 where id = ?`, [(await last()).key]);
+      expect(await no(async () => s.write(1, edit((await last()).key, approve(1, (await last()).version))))).toBe(
+        refused,
+      );
       expect(existsSync(file)).toBe(false);
-      s.write(1, edit(last().key, null));
+      await s.write(1, edit((await last()).key, null));
       await wait();
     }
   // in quotes and comments they are words as any other, and a name may hold a `$`
-  s.write(
+  await s.write(
     1,
     assembly({
       "x.migration.sql": `create table a$b ([c:d] text default '$.x'); -- @a(' or #1
@@ -183,7 +187,7 @@ test("an assembly's SQL writes no file behind a parameter, whose brackets SQLite
     }),
   );
   await wait();
-  expect(last().tested).toStartWith(RUNS);
+  expect((await last()).tested).toStartWith(RUNS);
   db.close();
 });
 
@@ -228,14 +232,14 @@ test("an assembly's SQL reaches no file but the store it is run on, tried or app
     // a comment isn't closed by the star that opened it
     ["x.sql", `/*/ ; select ' */ ${attach}; ${change}; -- '`, "attach"],
   ] as const) {
-    s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code: { [name]: q } } });
+    await s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code: { [name]: q } } });
     await settled(live);
-    const { key, fields } = s.read(1, "assemblies").at(-1)! as { key: number; fields: Record<string, unknown> };
+    const { key, fields } = (await s.read(1, "assemblies")).at(-1)! as { key: number; fields: Record<string, unknown> };
     expect([q, fields.tested]).toEqual([q, `It fails on a copy of the store: ${name}: ${no_(word)}`]);
     // one tried before this was so is refused as it is approved
     live.run(`update catboat_assembly set tested = 'It runs', fails = 0 where id = ?`, [key]);
-    expect(no(() => s.write(1, edit(key, approve(1, fields.version as number))))).toEndWith(no_(word));
-    s.write(1, edit(key, null));
+    expect(await no(() => s.write(1, edit(key, approve(1, fields.version as number))))).toEndWith(no_(word));
+    await s.write(1, edit(key, null));
     await settled(live);
     expect(root()).toEqual({ name: "Root" });
     expect(made()).toEqual(before);
@@ -243,27 +247,27 @@ test("an assembly's SQL reaches no file but the store it is run on, tried or app
     expect(live.query(`pragma soft_heap_limit`).get()).toEqual({ soft_heap_limit: 0 });
   }
   // each live SQL file is checked individually: an unclosed comment in a.sql fails before b.sql is ever joined
-  s.write(1, {
+  await s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
     fields: { code: { "a.sql": "create view v as select 1; /*", "b.sql": `*/ ${attach}; ${change}` } },
   });
   await settled(live);
-  expect((s.read(1, "assemblies").at(-1)!.fields as { tested: string }).tested).toBe(
+  expect(((await s.read(1, "assemblies")).at(-1)!.fields as { tested: string }).tested).toBe(
     "It fails on a copy of the store: a.sql: a comment `/*` is never closed by `*/`",
   );
-  s.write(1, edit(s.read(1, "assemblies").at(-1)!.key as number, null));
+  await s.write(1, edit((await s.read(1, "assemblies")).at(-1)!.key as number, null));
   // and a comment left open would take in what is run after it, the assemblies' own rules
-  s.write(1, {
+  await s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
     fields: { code: { "z.sql": "create view v as select 1; /*" } },
   });
   await settled(live);
-  expect((s.read(1, "assemblies").at(-1)!.fields as { tested: string }).tested).toBe(
+  expect(((await s.read(1, "assemblies")).at(-1)!.fields as { tested: string }).tested).toBe(
     "It fails on a copy of the store: z.sql: a comment `/*` is never closed by `*/`",
   );
-  s.write(1, edit(s.read(1, "assemblies").at(-1)!.key as number, null));
+  await s.write(1, edit((await s.read(1, "assemblies")).at(-1)!.key as number, null));
   // and the words are SQL's to use where they begin nothing: a name, a quoted word, a trigger's body
   const logTables = `create table if not exists log (id integer primary key, "commit", vacuum_at, note default '; attach ');`;
   const logTrigger = `-- ; commit
@@ -271,15 +275,15 @@ test("an assembly's SQL reaches no file but the store it is run on, tried or app
       update log set note = case when note = ';' then 'begin' else note end where id = new.id;
       select raise(rollback, 'no') where new.note = 'attach';
     end;`;
-  s.write(1, {
+  await s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
     fields: { code: { "log.migration.sql": logTables, "log.sql": logTrigger } },
   });
   await settled(live);
-  const last = s.read(1, "assemblies").at(-1)!;
+  const last = (await s.read(1, "assemblies")).at(-1)!;
   expect((last.fields as { tested: string }).tested).toStartWith(RUNS);
-  s.write(1, edit(last.key as number, approve(1, (last.fields as { version: number }).version)));
+  await s.write(1, edit(last.key as number, approve(1, (last.fields as { version: number }).version)));
   live.run(`insert into log (id) values (1)`);
   expect(live.query(`select note from log`).get()).toEqual({ note: "; attach " });
   await settled(live);
@@ -292,12 +296,12 @@ test("nothing approved, there is nothing to take back", async () => {
   const r = members(fresh, w.sql, { root: "foo" });
   const t = catboat(fresh);
   w.serve(t, r);
-  expect(no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } }))).toBe(
+  expect(await no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } }))).toBe(
     "nothing has been approved to revert",
   );
   expect(w.words).toBe(assemblies.words);
   // what an agent is told of the app is its instructions doc, as the one who asks reads it
-  t.write(
+  await t.write(
     1,
     assembly({
       "instructions.sql": `create view doc_instructions (who, doc, kind, key, fields) as
@@ -305,9 +309,9 @@ test("nothing approved, there is nothing to take back", async () => {
     }),
   );
   await settled(fresh);
-  t.write(1, edit(1, approve(1, 0)));
+  await t.write(1, edit(1, approve(1, 0)));
   await settled(fresh);
-  expect(t.open(1, "instructions").map((x) => x.fields)).toEqual([{ text: "Words of the app." }]);
+  expect((await t.open(1, "instructions")).map((x) => x.fields)).toEqual([{ text: "Words of the app." }]);
   fresh.close();
 });
 
@@ -317,36 +321,38 @@ test("an assembly is tried for what it breaks of the web components there, not w
   const r = members(on, w.sql, { root: "foo" });
   const t = catboat(on);
   w.serve(t, r);
-  const tested = () => t.open(1, "assemblies").at(-1)!.fields!.tested as string;
-  t.write(1, assembly({ "fields.js": "export const x = 1;", "use.js": `import { x } from "./fields.js";` }));
+  const tested = async () => (await t.open(1, "assemblies")).at(-1)!.fields!.tested as string;
+  await t.write(1, assembly({ "fields.js": "export const x = 1;", "use.js": `import { x } from "./fields.js";` }));
   await settled(on);
-  t.write(1, edit(1, approve(1, 0)));
+  await t.write(1, edit(1, approve(1, 0)));
   await settled(on);
   // what another imports from is taken away, or no longer exports what it imports
-  t.write(1, assembly({ "fields.js": "" }));
+  await t.write(1, assembly({ "fields.js": "" }));
   await settled(on);
-  expect(tested()).toBe(
+  expect(await tested()).toBe(
     "It fails on a copy of the store: use.js imports from fields.js, and there is no such web component",
   );
-  t.write(1, edit(2, { code: { "fields.js": "export const y = 1;" } }));
+  await t.write(1, edit(2, { code: { "fields.js": "export const y = 1;" } }));
   await settled(on);
-  expect(tested()).toBe(`It fails on a copy of the store: use.js: No matching export in "fields.js" for import "x"`);
-  t.write(1, edit(2, null));
+  expect(await tested()).toBe(
+    `It fails on a copy of the store: use.js: No matching export in "fields.js" for import "x"`,
+  );
+  await t.write(1, edit(2, null));
   await settled(on);
   // one broken already, as a store from before may hold, is no other assembly's fault
   on.run(
     `insert into catboat_assembly_code (assembly, name, code) values (1, 'old.js', 'import "./gone.js";');
      insert into catboat_assembly_live (name, assembly) values ('old.js', 1)`,
   );
-  t.write(1, assembly({ "new.css": "p{}" }));
+  await t.write(1, assembly({ "new.css": "p{}" }));
   await settled(on);
-  expect(tested()).toStartWith(RUNS);
+  expect(await tested()).toStartWith(RUNS);
   // and a circle there already hides no new one through the same web component
   on.run(`insert into catboat_assembly_code (assembly, name, code) values (1, 'a.js', 'import "./b.js";'), (1, 'b.js', 'import "./a.js";');
     insert into catboat_assembly_live (name, assembly) values ('a.js', 1), ('b.js', 1)`);
-  t.write(1, assembly({ "a.js": 'import "./b.js";\nimport "./c.js";', "c.js": 'import "./a.js";' }));
+  await t.write(1, assembly({ "a.js": 'import "./b.js";\nimport "./c.js";', "c.js": 'import "./a.js";' }));
   await settled(on);
-  expect(tested()).toBe(
+  expect(await tested()).toBe(
     "It fails on a copy of the store: a.js imports from c.js imports from a.js, in a circle: none of them would run",
   );
   on.close();
@@ -355,11 +361,11 @@ test("an assembly is tried for what it breaks of the web components there, not w
 test("an assembly drops a doc's view, and changes the table it read", async () => {
   const { s, last, settled: wait } = makeAssemblyStore();
   const live = async (code: Record<string, string>) => {
-    s.write(1, assembly(code));
+    await s.write(1, assembly(code));
     await wait();
-    const { key, tested, draft, version } = last();
+    const { key, tested, draft, version } = await last();
     expect(tested).toStartWith(RUNS);
-    s.write(1, edit(Number(key), approve(Number(draft), Number(version))));
+    await s.write(1, edit(Number(key), approve(Number(draft), Number(version))));
     await wait();
   };
   const jobs = (name: string) => `create view doc_jobs (who, doc, kind, key, fields) as
@@ -370,7 +376,7 @@ test("an assembly drops a doc's view, and changes the table it read", async () =
   await live({
     "title.sql": `drop view doc_jobs; alter table job rename column name to title; ${jobs("title")}`,
   });
-  expect(s.read(1, "jobs")).toEqual([{ kind: "a-job", key: 1, fields: { name: "paint" } }]);
+  expect(await s.read(1, "jobs")).toEqual([{ kind: "a-job", key: 1, fields: { name: "paint" } }]);
 });
 
 test("on a store whose links are sealed, an assembly's migrations read them on the copy", async () => {
@@ -379,17 +385,20 @@ test("on a store whose links are sealed, an assembly's migrations read them on t
   const r = members(sealed, w.sql, { root: "foo", secret: "a long key, said once" });
   const t = catboat(sealed, "a long key, said once");
   w.serve(t, r);
-  t.write(1, assembly({ "links.migration.sql": "create table seen as select decrypt(token) link from catboat_link" }));
+  await t.write(
+    1,
+    assembly({ "links.migration.sql": "create table seen as select decrypt(token) link from catboat_link" }),
+  );
   await settled(sealed);
-  expect(t.open(1, "assemblies")[0]!.fields!.tested).toStartWith("It runs");
+  expect((await t.open(1, "assemblies"))[0]!.fields!.tested).toStartWith("It runs");
   // and one that would keep a link as it is is refused there, as approving it would be
   const kept = (token: string) => `insert into catboat_link (token, member, label) values (${token}, 1, 'an agent''s')`;
-  t.write(1, edit(1, { code: { "links.migration.sql": kept("'as it is'") } }));
+  await t.write(1, edit(1, { code: { "links.migration.sql": kept("'as it is'") } }));
   await settled(sealed);
-  expect(t.read(1, "assemblies")[0]!.fields!.tested).toContain("a link is kept encrypted");
-  t.write(1, edit(1, { code: { "links.migration.sql": kept("encrypt('as it is')") } }));
+  expect((await t.read(1, "assemblies"))[0]!.fields!.tested).toContain("a link is kept encrypted");
+  await t.write(1, edit(1, { code: { "links.migration.sql": kept("encrypt('as it is')") } }));
   await settled(sealed);
-  expect(t.read(1, "assemblies")[0]!.fields!.tested).toStartWith("It runs");
+  expect((await t.read(1, "assemblies"))[0]!.fields!.tested).toStartWith("It runs");
   sealed.close();
 });
 
@@ -399,16 +408,16 @@ test("assembly migrations with encrypt() defaults keep encrypt() so sealing late
   const r = members(on, w.sql, { root: "foo" });
   const t = catboat(on);
   w.serve(t, r);
-  t.write(
+  await t.write(
     1,
     assembly({
       "guest.sql": `create table guest (id integer primary key, token unique default (encrypt(lower(hex(randomblob(16))))));`,
     }),
   );
   await settled(on);
-  const [a] = t.read(1, "assemblies");
+  const [a] = await t.read(1, "assemblies");
   expect(a!.fields!.tested).toStartWith(RUNS);
-  t.write(1, edit(a!.key as number, approve(a!.fields!.draft as number, a!.fields!.version as number)));
+  await t.write(1, edit(a!.key as number, approve(a!.fields!.draft as number, a!.fields!.version as number)));
   await settled(on);
   // unsealed store runs default cleanly as plain hex, and preserves encrypt() in schema for later LINK_KEY
   on.run(`insert into guest default values`);
@@ -432,9 +441,9 @@ test("a non-approver trying to approve is told who approves, and MCP trial looku
   const { db, a, s } = makeAssemblyStore("create view approvers (member) as select 1;");
   try {
     // Invite a second member (id 2, not in approvers) and create agent links for Root (id 1) and Sam (id 2)
-    s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
-    s.write(1, { doc: "members", kind: "a-link", fields: { name: "Root Agent" } });
-    s.write(2, { doc: "members", kind: "a-link", fields: { name: "Sam Agent" } });
+    await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+    await s.write(1, { doc: "members", kind: "a-link", fields: { name: "Root Agent" } });
+    await s.write(2, { doc: "members", kind: "a-link", fields: { name: "Sam Agent" } });
     const links = db
       .query<{ member: number; label: string; token: string }, []>(
         `select member, label, decrypt(token) token from catboat_link where label is not null order by id`,
@@ -443,7 +452,7 @@ test("a non-approver trying to approve is told who approves, and MCP trial looku
     const rootAgentTok = links.find((l) => l.member === 1)!.token;
     const samAgentTok = links.find((l) => l.member === 2)!.token;
 
-    s.write(
+    await s.write(
       1,
       assembly({
         "notes.migration.sql": `create table note (id integer primary key, text text); insert into note (text) values ('hi');`,
@@ -452,8 +461,8 @@ test("a non-approver trying to approve is told who approves, and MCP trial looku
       }),
     );
     await settled(db);
-    const draft = s.read(1, "assemblies")[0]!;
-    expect(no(() => s.write(2, edit(draft.key as number, approve(1, 0))))).toBe(
+    const draft = (await s.read(1, "assemblies"))[0]!;
+    expect(await no(() => s.write(2, edit(draft.key as number, approve(1, 0))))).toBe(
       "what is everyone's is approved by Root",
     );
 
@@ -496,7 +505,7 @@ test("a non-approver trying to approve is told who approves, and MCP trial looku
         subscribe() {},
         unsubscribe() {},
       } as unknown as Parameters<typeof s.websocket.message>[0];
-      s.websocket.message(ws, JSON.stringify({ try: draft.key, open: "notes" }));
+      await s.websocket.message(ws, JSON.stringify({ try: draft.key, open: "notes" }));
       const trialId = frames.find((f) => typeof f.trial === "string")?.trial as string;
       expect(trialId).toBeTruthy();
 
@@ -526,7 +535,7 @@ test("a non-approver trying to approve is told who approves, and MCP trial looku
       expect(wrongOwner.isError).toBe(true);
       expect(wrongOwner.content[0]!.text).toContain("This trial ended or is unavailable");
 
-      s.websocket.message(ws, JSON.stringify({ try: draft.key, shut: 1 }));
+      await s.websocket.message(ws, JSON.stringify({ try: draft.key, shut: 1 }));
     } finally {
       await srv.stop(true);
     }

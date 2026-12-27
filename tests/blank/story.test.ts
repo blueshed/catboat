@@ -17,8 +17,8 @@ import { opened, reopened, started } from "./started.ts";
 const { dir, file, db, server, s, writer, at, door, grow } = started("story");
 const $ = <T extends HTMLElement = HTMLElement>(q: string) => document.querySelector(q) as T;
 const all = (q: string) => [...document.querySelectorAll(q)];
-const mine = (me: number, doc: string) => {
-  const things = s.open(me, doc);
+const mine = async (me: number, doc: string) => {
+  const things = await s.open(me, doc);
   s.close(me, [doc]);
   return things;
 };
@@ -57,7 +57,7 @@ test("the page is blank: nothing of lists is in it, and a refusal is said", asyn
   await until(() => avatar().includes("--hue") && avatar().includes("present"), "who's in, in their colour, and here");
   expect(avatar()).toBe(`<span title="Root" part="avatar present" style="--hue: var(--m1);">R</span>`);
   expect([$("#assemblies-btn").hidden, $("#trail-btn").hidden]).toEqual([true, true]);
-  expect(s.list(1)).toEqual(["code", "members"]);
+  expect(await s.list(1)).toEqual(["code", "members"]);
   void $<CatboatDoc>("#assemblies").write("an-assembly", null, { code: { Lists: "" } });
   await until(() => $("#no").textContent, "the refusal");
   expect($("#no").textContent).toBe("code is named as lists.sql, an-item.js, lists.css, lists.md or lists.needs.json");
@@ -144,15 +144,18 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   // invited from the corner, before the page has anything else
   type(part<HTMLInputElement>($("#shell-members"), "invite"), "Sam");
   await until(() => all("#members > a-member").length === 2, "Sam");
-  const theirs = (me: number) =>
-    mine(me, "code").filter((v) => !["a-table", "a-view", "a-trigger", "a-change", "a-plan"].includes(v.kind));
-  expect([theirs(2), mine(2, "assemblies").length, mine(2, "trail")]).toEqual([[], 1, []]);
+  const theirs = async (me: number) =>
+    (await mine(me, "code")).filter((v) => !["a-table", "a-view", "a-trigger", "a-change", "a-plan"].includes(v.kind));
+  expect([await theirs(2), (await mine(2, "assemblies")).length, await mine(2, "trail")]).toEqual([[], 1, []]);
   // Sam may not approve it, and isn't offered it; nor may the agent that wrote it
-  expect([mine(2, "assemblies")[0]!.fields!.approves, mine(1, "assemblies")[0]!.fields!.approves]).toEqual([0, 1]);
+  expect([
+    (await mine(2, "assemblies"))[0]!.fields!.approves,
+    (await mine(1, "assemblies"))[0]!.fields!.approves,
+  ]).toEqual([0, 1]);
   expect($("#assemblies > an-assembly").getAttribute("data-approves")).toBe("1");
-  expect(() =>
+  await expect(
     s.write(2, { doc: "assemblies", kind: "an-assembly", key: 1, fields: { approve: { draft: 1, version: 0 } } }),
-  ).toThrow("what is everyone's is approved by Root");
+  ).rejects.toThrow("what is everyone's is approved by Root");
   expect(
     await agent("edit_thing", {
       doc: "assemblies",
@@ -167,7 +170,7 @@ test("nobody else has it, and nothing of it is kept, until the first member appr
   await until(() => !$("#assemblies > an-assembly") && $("#new-list"), "the assembly, approved, and drawn");
   // and the way in is gone: the page is lists'
   expect($("#start").hidden).toBe(true);
-  expect(theirs(2).length).toBe(9);
+  expect((await theirs(2)).length).toBe(9);
   // and what it says it does is said on the page, as a notice, at its top
   const says = db.query<{ says: string }, []>(`select says from catboat_assembly where id = 1`).get()!.says;
   expect($("#said").textContent).toBe(says);
@@ -203,7 +206,7 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
   await until(() => customElements.get("an-aisle") && $("#list > an-item"), "the page, loaded again");
   // milk put in dairy, by the aisle's name: an aisle is made, and milk is in it
   const milk = $("#list > an-item");
-  s.write(1, { doc: "list/1", kind: "an-item", key: 1, fields: { aisle: "dairy" } });
+  await s.write(1, { doc: "list/1", kind: "an-item", key: 1, fields: { aisle: "dairy" } });
   await until(() => $("#list > an-aisle > an-item"), "milk, in dairy");
   // moved from the top into what holds it, the same element, and never told gone
   expect($("#list > an-item")).toBeNull();
@@ -238,30 +241,26 @@ test("aisles: an aisle holds its items, in one assembly; an item is put in one, 
   list.setAttribute("doc", "list/1");
   await until(() => $("#list > an-aisle > an-item"), "the list, again");
   expect([...list.querySelectorAll("an-item")].map((i) => i.parentElement!.localName)).toEqual(["an-aisle"]);
-  expect(
-    mine(2, "code")
-      .filter((v) => v.kind !== "a-table")
-      .map((v) => v.key),
-  ).toContain("an-aisle.js");
+  expect((await mine(2, "code")).filter((v) => v.kind !== "a-table").map((v) => v.key)).toContain("an-aisle.js");
   // an aisle's name is one of its list's: another isn't given it, and ticking an item leaves it where it is
-  s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "bread" } });
-  s.write(1, { doc: "list/1", kind: "an-item", key: 2, fields: { aisle: "Bakery" } });
-  expect(() => s.write(1, { doc: "list/1", kind: "an-aisle", key: 2, fields: { name: "Chilled" } })).toThrow(
+  await s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "bread" } });
+  await s.write(1, { doc: "list/1", kind: "an-item", key: 2, fields: { aisle: "Bakery" } });
+  await expect(s.write(1, { doc: "list/1", kind: "an-aisle", key: 2, fields: { name: "Chilled" } })).rejects.toThrow(
     "this list has an aisle of that name",
   );
-  s.write(1, { doc: "list/1", kind: "an-item", key: 2, fields: { done: 1 } });
-  const aisleOf = (key: number) =>
-    mine(1, "list/1")
+  await s.write(1, { doc: "list/1", kind: "an-item", key: 2, fields: { done: 1 } });
+  const aisleOf = async (key: number) =>
+    (await mine(1, "list/1"))
       .filter((t) => t.kind === "an-aisle")
       .find((t) => (t.fields!.items as { key: number }[]).some((i) => i.key === key))?.fields!.name;
-  expect([aisleOf(1), aisleOf(2)]).toEqual(["Chilled", "Bakery"]);
+  expect([await aisleOf(1), await aisleOf(2)]).toEqual(["Chilled", "Bakery"]);
   // named nothing, it is in none
-  s.write(1, { doc: "list/1", kind: "an-item", key: 2, fields: { aisle: null } });
-  expect(aisleOf(2)).toBeUndefined();
-  s.write(1, { doc: "list/1", kind: "an-item", key: 2, fields: null });
+  await s.write(1, { doc: "list/1", kind: "an-item", key: 2, fields: { aisle: null } });
+  expect(await aisleOf(2)).toBeUndefined();
+  await s.write(1, { doc: "list/1", kind: "an-item", key: 2, fields: null });
   // lists written again would take all of this off the page: it is refused, and nothing is written
   await expect(write(door)).rejects.toThrow("there is a page at / already, and Lists would replace it");
-  expect(mine(1, "assemblies")).toEqual([]);
+  expect(await mine(1, "assemblies")).toEqual([]);
   // aisles updates agent instructions for grouping & ungrouping while preserving lists' instructions
   const afterAisles = await agent("read_instructions", {});
   expect(afterAisles).toContain("Aisles group items inside a list");
@@ -360,14 +359,14 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
     ["5", "1"],
   ]);
   // nothing waits on what waits on it
-  expect(() =>
+  await expect(
     s.write(1, {
       doc: "task/1",
       kind: "a-step",
       key: Number(brick("Fill kettle").getAttribute("key")),
       fields: { join: Number(brick("Brew").getAttribute("key")) },
     }),
-  ).toThrow("that would have it wait on itself");
+  ).rejects.toThrow("that would have it wait on itself");
   // run: done as it is ready, in any order, a step tapped anywhere; nothing is selected, and none opens
   modes("run");
   expect(mode()).toBe("run");
@@ -441,30 +440,31 @@ test("tasks: a wall of steps; next waits on the one selected, while on what it w
   expect(mode()).toBe("run");
   // how a step is done is read while running it
   const kettle = Number(brick("Fill kettle").getAttribute("key"));
-  s.write(1, { doc: "task/1", kind: "a-step", key: kettle, fields: { how: "Cold water, to the line" } });
+  await s.write(1, { doc: "task/1", kind: "a-step", key: kettle, fields: { how: "Cold water, to the line" } });
   await until(() => part(brick("Fill kettle"), "said-how").textContent, "how, said");
   expect(part(brick("Fill kettle"), "said-how").textContent).toBe("Cold water, to the line");
   expect(part(brick("Fill kettle"), "said-how").getAttribute("part")).toBe("said-how some");
   // a step is next of, or while, one in this task, each
-  const other = s.open(1, "task/2").find((t) => t.kind === "a-step")!.key as number;
+  const other = (await s.open(1, "task/2")).find((t) => t.kind === "a-step")!.key as number;
   s.close(1, ["task/2"]);
-  expect(() =>
+  await expect(
     s.write(1, { doc: "task/1", kind: "a-step", fields: { name: "Stray", next: kettle, while: other } }),
-  ).toThrow("that step isn't in this task");
+  ).rejects.toThrow("that step isn't in this task");
   // a refusal goes when a task or a step is written again
   $("#no").textContent = "an earlier refusal";
   type($<HTMLInputElement>("#new-task"), "Lawn");
   expect($("#no").textContent).toBe("");
   // a member who made a task, and ticked a step, can leave: their task is their inviter's, and
   // what they ticked stays done
-  const luke = s
-    .write(1, { doc: "members", kind: "a-member", fields: { name: "Luke" } })
-    .find((t) => t.kind === "a-member")!.key as number;
-  const mow = s.write(luke, { doc: "tasks", kind: "a-task", fields: { name: "Mow" } }).find((t) => t.kind === "a-task")!
-    .key as number;
-  s.write(luke, { doc: "task/1", kind: "a-step", key: kettle, fields: { done: 1 } });
+  const luke = (await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Luke" } })).find(
+    (t) => t.kind === "a-member",
+  )!.key as number;
+  const mow = (await s.write(luke, { doc: "tasks", kind: "a-task", fields: { name: "Mow" } })).find(
+    (t) => t.kind === "a-task",
+  )!.key as number;
+  await s.write(luke, { doc: "task/1", kind: "a-step", key: kettle, fields: { done: 1 } });
   s.close(luke, ["tasks", "task/1"]);
-  s.write(1, { doc: "members", kind: "a-member", key: luke, fields: null });
+  await s.write(1, { doc: "members", kind: "a-member", key: luke, fields: null });
   expect(db.query("select maker from task where id = ?").get(mow)).toEqual({ maker: 1 });
   expect(db.query("select done, done_by from brick where id = ?").get(kettle)).toEqual({ done: 1, done_by: null });
   await until(
@@ -537,26 +537,26 @@ test("a library: a leaflet its assembly says to `anyone` is given to whoever has
   while ((await ask(pass)) !== 401) await Bun.sleep(5);
 
   // approved, a leaflet a member puts there is anyone's, whatever they come with; taken away, it is nobody's
-  s.write(1, {
+  await s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
     key,
     fields: { approve: { draft: fields.draft, version: fields.version } },
   });
   expect(await ask()).toBe(401);
-  s.write(1, { doc: "library", kind: "a-resource", fields: { file, name: "Autumn term" } });
+  await s.write(1, { doc: "library", kind: "a-resource", fields: { file, name: "Autumn term" } });
   expect((await asked()).headers.get("content-disposition")).toBe(named);
   expect([await ask(), await ask("&link=foo"), await ask("&link=nobody"), await ask(pass)]).toEqual([
     200, 200, 200, 200,
   ]);
-  s.write(1, { doc: "library", kind: "a-resource", key: 1, fields: null });
+  await s.write(1, { doc: "library", kind: "a-resource", key: 1, fields: null });
   expect([await ask(), await ask("&link=foo")]).toEqual([401, 404]);
 });
 
 test("started again, the store has what was written, and the writer's link is the one it was", async () => {
   const again = blank(file, { port: 0, root: "foo", store: folder(dir) });
   expect(again.writer).toBe(writer);
-  expect(again.s.open(1, "list/1").find((t) => t.kind === "an-aisle")?.fields).toMatchObject({
+  expect((await again.s.open(1, "list/1")).find((t) => t.kind === "an-aisle")?.fields).toMatchObject({
     name: "Chilled",
     items: [{ kind: "an-item", key: 1, fields: { text: "oat milk" } }],
   });
@@ -567,7 +567,7 @@ test("started again, the store has what was written, and the writer's link is th
   for (const _ of [1, 2]) {
     const told = blank(file, { port: 0, root: "foo", store: folder(dir), writer: "quill" });
     await told.server.stop(true);
-    whose.push([told.writer, told.s.who("quill", true)]);
+    whose.push([told.writer, await told.s.whoHas("quill", true)]);
     told.db.close();
   }
   expect(whose[0]![1]).toStartWith("agent/");
@@ -583,22 +583,22 @@ test("the writer's link said anew replaces the one before, and an end given it i
   // given an end that has passed, the said link still starts, and opens again
   const first = await start("quill");
   first.db.run(`update catboat_link set until = '2000-01-01T00:00:00Z' where label = 'Writer'`);
-  expect(first.s.who("quill", true)).toBeNull();
+  expect(await first.s.whoHas("quill", true)).toBeNull();
   first.db.close();
   const again = await start("quill");
-  expect(again.s.who("quill", true)).toStartWith("agent/");
+  expect(await again.s.whoHas("quill", true)).toStartWith("agent/");
   again.db.close();
   // another said: the one before opens nothing, and the first member's links show the new one alone
   const rotated = await start("quill-2");
-  expect([rotated.s.who("quill", true), rotated.writer]).toEqual([null, "/mcp/quill-2"]);
-  expect(rotated.s.who("quill-2", true)).toStartWith("agent/");
-  const links = rotated.s.read(1, "members").filter((t) => t.kind === "a-link");
+  expect([await rotated.s.whoHas("quill", true), rotated.writer]).toEqual([null, "/mcp/quill-2"]);
+  expect(await rotated.s.whoHas("quill-2", true)).toStartWith("agent/");
+  const links = (await rotated.s.read(1, "members")).filter((t) => t.kind === "a-link");
   expect(links.map((t) => t.fields?.path)).toEqual(["/mcp/quill-2"]);
   // none said, and the one before ended: another is made, that opens
   rotated.db.run(`update catboat_link set until = '2000-01-01T00:00:00Z' where label = 'Writer'`);
   rotated.db.close();
   const unsaid = await start("");
-  expect(unsaid.s.who(unsaid.writer.slice("/mcp/".length), true)).toStartWith("agent/");
+  expect(await unsaid.s.whoHas(unsaid.writer.slice("/mcp/".length), true)).toStartWith("agent/");
   unsaid.db.close();
 });
 

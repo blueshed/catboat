@@ -34,9 +34,8 @@ beforeAll(async () => {
   await opened(`${at}/headcount`);
 });
 
-test("an agent is told of it, in the words beside its files", () => {
-  const told = s
-    .read(1, "code")
+test("an agent is told of it, in the words beside its files", async () => {
+  const told = (await s.read(1, "code"))
     .filter((t) => t.kind === "a-word")
     .map((t) => [t.key, String(t.fields!.code).slice(0, 27)]);
   expect(told).toEqual([["headcount.md", "A headcount at /headcount: "]]);
@@ -72,7 +71,7 @@ test("one more and one fewer, each written, and none below none", async () => {
 test("who else brings how many, in their colour, and nothing of who hasn't said", async () => {
   db.run("insert into member (id, name, inviter) values (2, 'Ben', 1), (3, 'Cy', 1)");
   for (const who of [2, 3])
-    s.write(who, {
+    await s.write(who, {
       doc: "cells",
       kind: "a-cell",
       key: null,
@@ -84,7 +83,7 @@ test("who else brings how many, in their colour, and nothing of who hasn't said"
     ["2", "4"],
   ]);
   expect(document.querySelector<HTMLElement>("#others li")!.dataset.colour).toBe("2");
-  s.write(2, { doc: "cells", kind: "a-cell", key: "guests", fields: { json: "0" } });
+  await s.write(2, { doc: "cells", kind: "a-cell", key: "guests", fields: { json: "0" } });
   await until(() => $("sum").textContent === "2" && shares().length === 1, "none of Ben's");
 });
 

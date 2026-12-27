@@ -20,6 +20,10 @@ ignorePatterns = ["feedback/", "coverage/", "skills/", "tests/blank/before/"]
 [lint]
 typeAware = true
 
+[lint.rules]
+# what a store is asked answers a promise on every database, and SQLite's has nothing to wait for
+"@typescript-eslint/require-await" = "off"
+
 [[lint.overrides]]
 files = ["tests/**"]
 
@@ -31,7 +35,6 @@ files = ["tests/**"]
 "@typescript-eslint/no-unsafe-argument" = "off"
 "@typescript-eslint/no-unsafe-return" = "off"
 "@typescript-eslint/no-explicit-any" = "off"
-"@typescript-eslint/require-await" = "off"
 
 [[lint.overrides]]
 # shinko's formula language, brought from blueshed/shinko by `bun run shinko` and changed only there. An interpreter's

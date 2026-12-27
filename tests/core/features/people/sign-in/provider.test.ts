@@ -127,7 +127,7 @@ test("the same member by link and by provider sees the same lists and writes by 
 test("a refused browser gets no data even with a real link, and an agent still comes by a link of its own", async () => {
   const { s, accepted, visit, page } = start();
   accepted.set("public", ANYONE);
-  expect(s.who("public")).toBeNull();
+  expect(await s.whoHas("public")).toBeNull();
   // no link signs a browser in; and nor does a session, in an address or at `/in`
   expect((await visit("second", "/in/second")).status).toBe(401);
   expect((await visit("desk", "/in/desk")).status).toBe(401);
@@ -136,7 +136,7 @@ test("a refused browser gets no data even with a real link, and an agent still c
   expect(await (await visit(null, "/carry?link=desk")).text()).not.toContain("rev=");
   expect(await (await page("second"))()).toEqual(shut);
   expect(await (await page(null, "/_live/carry?link=desk"))()).toEqual(shut);
-  expect([s.who("helper", true), s.who("desk", true)]).toEqual(["agent/3", null]);
+  expect([await s.whoHas("helper", true), await s.whoHas("desk", true)]).toEqual(["agent/3", null]);
 });
 
 test("a message from a browser the provider has stopped accepting writes nothing", async () => {
@@ -145,21 +145,21 @@ test("a message from a browser the provider has stopped accepting writes nothing
   const before = await next({ open: "list/1" });
   accepted.delete("desk");
   expect(await next(add)).toEqual(shut);
-  expect(s.read(2, "list/1")).toEqual(before.things);
+  expect(await s.read(2, "list/1")).toEqual(before.things);
 });
 
 test("a provider error gives a browser no link or filled docs and leaves an agent's alone", async () => {
   const { s, accepted, visit, page } = start();
   const logged = errors();
   accepted.set("", 2);
-  expect(s.who("")).toBeNull();
+  expect(await s.whoHas("")).toBeNull();
   accepted.set("second", new Error("could not check second"));
   accepted.set("helper", new Error("must not check helper"));
   const home = await visit("second");
   expect(home.status).toBe(200);
   expect(await home.text()).not.toContain("rev=");
   expect(await (await page("second"))()).toEqual(shut);
-  expect(s.who("helper", true)).toBe("agent/3");
+  expect(await s.whoHas("helper", true)).toBe("agent/3");
   expect(logged.mock.calls).toEqual(Array(2).fill(["the browser sign-in provider failed"]));
 });
 
@@ -170,7 +170,7 @@ test("a provider error at a message closes the page without writing", async () =
   const before = await desk({ open: "list/1" });
   accepted.set("desk", new Error("could not check desk"));
   expect(await desk({ ...add, mark: 1 })).toEqual(shut);
-  expect(s.read(2, "list/1")).toEqual(before.things);
+  expect(await s.read(2, "list/1")).toEqual(before.things);
   expect(logged.mock.calls).toEqual([["the browser sign-in provider failed"]]);
 });
 
@@ -230,11 +230,11 @@ for (const join of [false, true]) {
     const { s, accepted, page } = start();
     const next = await page("desk");
     await next({ open: "list/1" });
-    for (let who = 3; who <= 40; who++) s.open(who, "list/1");
-    s.write(1, add);
+    for (let who = 3; who <= 40; who++) await s.open(who, "list/1");
+    await s.write(1, add);
     expect(s.behind()).toBe(39);
     accepted.delete("desk");
-    if (join) s.open(2, "list/1");
+    if (join) await s.open(2, "list/1");
     expect(await next()).toEqual(shut);
   });
 }
@@ -243,8 +243,8 @@ test("a person's link that expires before delayed delivery closes the page befor
   const { s, page } = start(true);
   const next = await page("second");
   await next({ open: "list/1" });
-  for (let who = 3; who <= 40; who++) s.open(who, "list/1");
-  s.write(1, add);
+  for (let who = 3; who <= 40; who++) await s.open(who, "list/1");
+  await s.write(1, add);
   expect(s.behind()).toBe(39);
   s.db.run("update catboat_link set until = '2000-01-01T00:00:00Z' where member = 2 and label is null");
   expect(await next()).toEqual(shut);
@@ -264,7 +264,7 @@ test("someone signs in where the provider waits on others, and is then known by 
   const cookie = signed.headers.getSetCookie()[0]!;
   expect(cookie).toContain("HttpOnly");
   const session = /^session=([^;]+)/.exec(cookie)![1]!;
-  expect(s.who(session)).toBe(2);
+  expect(await s.whoHas(session)).toBe(2);
   expect(await (await visit(session)).text()).toContain("Shared");
   expect((await (await page(session))({ open: "list/1" })).doc).toBe("list/1");
 });

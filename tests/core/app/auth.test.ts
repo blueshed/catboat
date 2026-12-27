@@ -143,10 +143,7 @@ test("pre-account/startup invite expiry, ROOT_TOKEN rotation clears binding, exp
       ('exp-age', 1, ?, ?, 'sid-age')`,
     [now, now - 31 * 60_000, now - 9 * 3_600_000, now],
   );
-  const sids = s
-    .read(1, "members")
-    .filter((t) => t.kind === "a-session")
-    .map((t) => t.key);
+  const sids = (await s.read(1, "members")).filter((t) => t.kind === "a-session").map((t) => t.key);
   expect(sids).not.toContain("sid-idle");
   expect(sids).not.toContain("sid-age");
   expect(sids.length).toBe(2);
@@ -169,7 +166,7 @@ test("pre-account/startup invite expiry, ROOT_TOKEN rotation clears binding, exp
   lDb.run(`insert into member (id, name, inviter) values (2, 'Blocked', 1);
     insert into catboat_link (token, member) values ('blocked-tok', 2)`);
   const ls = catboat(lDb, undefined, undefined, undefined, { guestLinks: false });
-  expect([ls.who("root-link"), ls.who("blocked-tok")]).toEqual([1, null]);
+  expect([await ls.whoHas("root-link"), await ls.whoHas("blocked-tok")]).toEqual([1, null]);
   lDb.close();
 });
 
@@ -210,7 +207,7 @@ test("guestLinks and publicFiles options and env vars disable guests and public 
     expect([envS.guest(), envS.publicFiles()]).toEqual([false, false]);
     // GUEST_LINKS=0 in link mode also blocks guest tokens via /in/:link.
     envDb.run(`insert into guest_pass (id, token) values (9, 'guest-nine')`);
-    expect(envS.who("guest-nine")).toBeNull();
+    expect(await envS.whoHas("guest-nine")).toBeNull();
     envDb.close();
   } finally {
     if (wasG === undefined) delete process.env.GUEST_LINKS;

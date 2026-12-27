@@ -78,44 +78,38 @@ Write: type Write = {
 
 both: const both: (v: string | number) => [string | number, string];
 
-catboat: function catboat(source: Database | DocStore, secret?: string, provider?: Provider, relay?: (change: Told) => void, options?: CatboatOptions): {
+catboat: function catboat(source: Database | DocStore, secret?: string, provider?: Provider, relay?: (change: Told) => void | Promise<void>, options?: CatboatOptions): {
+    read: (me: Who, doc: string) => Promise<Held[]>;
+    open: (me: Who, doc: string) => Promise<Held[]>;
+    close: (me: Who, docs: string[]) => void;
+    write: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+    changed: () => Promise<void>;
+    list: (who: Who) => Promise<string[]>;
+    holds: (who: Who, doc: string, value: string) => Promise<boolean>;
+    called: (who: Who, doc: string, value: string) => Promise<string | null>;
+    hasView: (doc: string) => Promise<boolean>;
+    hasAssembliesFor: (who: Who) => Promise<boolean>;
+    whoHas: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+    whoOf: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+    whoIs: (ws: Socket) => Promise<Who | null>;
+    guest: () => boolean;
+    publicFiles: () => boolean;
     around: (f: Around) => void;
     recorded: (f: Recorded) => void;
     hear: (h: Hearer) => undefined;
-    changed: () => void;
-    changedAsync: () => Promise<undefined>;
-    behind: () => number;
+    store: DocStore;
+    readonly db: Database;
+    unavailable: () => boolean;
     heard: () => {
         who: Who;
         doc: string;
         n: number;
         rev: string;
     }[];
+    behind: () => number;
+    closeAll: (code?: number, reason?: string) => void;
     onStop: (f: () => void | Promise<void>) => undefined;
     drain: () => Promise<void>;
-    readonly db: Database;
-    store: DocStore;
-    unavailable: () => boolean;
-    closeAll: (code?: number, reason?: string) => void;
-    who: (link: string | null | undefined, agent?: boolean) => Who | null;
-    whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
-    whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
-    current: (ws: Socket) => Who | null;
-    guest: () => boolean;
-    publicFiles: () => boolean;
-    list: (me: Who) => string[];
-    listAsync: (me: Who) => Promise<string[]>;
-    holdsAsync: (me: Who, doc: string, value: string) => Promise<boolean>;
-    calledAsync: (me: Who, doc: string, value: string) => Promise<string | null>;
-    hasViewAsync: (doc: string) => Promise<boolean>;
-    hasAssembliesForAsync: (me: Who) => Promise<boolean>;
-    read: (me: Who, doc: string) => Held[];
-    readAsync: (me: Who, doc: string) => Promise<Held[]>;
-    open: (me: Who, doc: string) => Held[];
-    openAsync: (me: Who, doc: string) => Promise<Held[]>;
-    close: (me: Who, docs: string[]) => void;
-    write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
-    writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
     page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
         fresh?: boolean | undefined;
         guest?: boolean | undefined;
@@ -136,9 +130,23 @@ catboat: function catboat(source: Database | DocStore, secret?: string, provider
     };
     websocket: {
         open(ws: Socket): void;
-        message(ws: Socket, text: string | Buffer): void;
+        message(ws: Socket, text: string | Buffer): void | Promise<void>;
         close(ws: Socket): void;
     };
+} & {
+    readAsync: (me: Who, doc: string) => Promise<Held[]>;
+    openAsync: (me: Who, doc: string) => Promise<Held[]>;
+    writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+    changedAsync: () => Promise<void>;
+    listAsync: (who: Who) => Promise<string[]>;
+    holdsAsync: (who: Who, doc: string, value: string) => Promise<boolean>;
+    calledAsync: (who: Who, doc: string, value: string) => Promise<string | null>;
+    hasViewAsync: (doc: string) => Promise<boolean>;
+    hasAssembliesForAsync: (who: Who) => Promise<boolean>;
+    whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+    whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+    who: (link: string | null | undefined, agent?: boolean) => never;
+    current: (ws: unknown) => never;
 };
 
 here: const here: (req: Request) => boolean;
@@ -179,43 +187,37 @@ SnapshotAppOptions: type SnapshotAppOptions = AppOptions & {
 
 app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
     s: {
+        read: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string) => Promise<Held[]>;
+        close: (me: Who, docs: string[]) => void;
+        write: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        changed: () => Promise<void>;
+        list: (who: Who) => Promise<string[]>;
+        holds: (who: Who, doc: string, value: string) => Promise<boolean>;
+        called: (who: Who, doc: string, value: string) => Promise<string | null>;
+        hasView: (doc: string) => Promise<boolean>;
+        hasAssembliesFor: (who: Who) => Promise<boolean>;
+        whoHas: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+        whoOf: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+        whoIs: (ws: Socket) => Promise<Who | null>;
+        guest: () => boolean;
+        publicFiles: () => boolean;
         around: (f: Around) => void;
         recorded: (f: Recorded) => void;
         hear: (h: Hearer) => undefined;
-        changed: () => void;
-        changedAsync: () => Promise<undefined>;
-        behind: () => number;
+        store: DocStore;
+        readonly db: Database;
+        unavailable: () => boolean;
         heard: () => {
             who: Who;
             doc: string;
             n: number;
             rev: string;
         }[];
+        behind: () => number;
+        closeAll: (code?: number, reason?: string) => void;
         onStop: (f: () => void | Promise<void>) => undefined;
         drain: () => Promise<void>;
-        readonly db: Database;
-        store: DocStore;
-        unavailable: () => boolean;
-        closeAll: (code?: number, reason?: string) => void;
-        who: (link: string | null | undefined, agent?: boolean) => Who | null;
-        whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
-        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
-        current: (ws: Socket) => Who | null;
-        guest: () => boolean;
-        publicFiles: () => boolean;
-        list: (me: Who) => string[];
-        listAsync: (me: Who) => Promise<string[]>;
-        holdsAsync: (me: Who, doc: string, value: string) => Promise<boolean>;
-        calledAsync: (me: Who, doc: string, value: string) => Promise<string | null>;
-        hasViewAsync: (doc: string) => Promise<boolean>;
-        hasAssembliesForAsync: (me: Who) => Promise<boolean>;
-        read: (me: Who, doc: string) => Held[];
-        readAsync: (me: Who, doc: string) => Promise<Held[]>;
-        open: (me: Who, doc: string) => Held[];
-        openAsync: (me: Who, doc: string) => Promise<Held[]>;
-        close: (me: Who, docs: string[]) => void;
-        write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
-        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
         page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
             fresh?: boolean | undefined;
             guest?: boolean | undefined;
@@ -236,9 +238,23 @@ app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
         };
         websocket: {
             open(ws: Socket): void;
-            message(ws: Socket, text: string | Buffer): void;
+            message(ws: Socket, text: string | Buffer): void | Promise<void>;
             close(ws: Socket): void;
         };
+    } & {
+        readAsync: (me: Who, doc: string) => Promise<Held[]>;
+        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        changedAsync: () => Promise<void>;
+        listAsync: (who: Who) => Promise<string[]>;
+        holdsAsync: (who: Who, doc: string, value: string) => Promise<boolean>;
+        calledAsync: (who: Who, doc: string, value: string) => Promise<string | null>;
+        hasViewAsync: (doc: string) => Promise<boolean>;
+        hasAssembliesForAsync: (who: Who) => Promise<boolean>;
+        whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+        who: (link: string | null | undefined, agent?: boolean) => never;
+        current: (ws: unknown) => never;
     };
     remake: ((on: Database) => void) & {
         ready: (on: Database) => undefined;
@@ -280,43 +296,37 @@ snapshotApp: function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
         serve: (s: Catboat) => void;
     } | undefined;
     s: {
+        read: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string) => Promise<Held[]>;
+        close: (me: Who, docs: string[]) => void;
+        write: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        changed: () => Promise<void>;
+        list: (who: Who) => Promise<string[]>;
+        holds: (who: Who, doc: string, value: string) => Promise<boolean>;
+        called: (who: Who, doc: string, value: string) => Promise<string | null>;
+        hasView: (doc: string) => Promise<boolean>;
+        hasAssembliesFor: (who: Who) => Promise<boolean>;
+        whoHas: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+        whoOf: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+        whoIs: (ws: Socket) => Promise<Who | null>;
+        guest: () => boolean;
+        publicFiles: () => boolean;
         around: (f: Around) => void;
         recorded: (f: Recorded) => void;
         hear: (h: Hearer) => undefined;
-        changed: () => void;
-        changedAsync: () => Promise<undefined>;
-        behind: () => number;
+        store: DocStore;
+        readonly db: Database;
+        unavailable: () => boolean;
         heard: () => {
             who: Who;
             doc: string;
             n: number;
             rev: string;
         }[];
+        behind: () => number;
+        closeAll: (code?: number, reason?: string) => void;
         onStop: (f: () => void | Promise<void>) => undefined;
         drain: () => Promise<void>;
-        readonly db: Database;
-        store: DocStore;
-        unavailable: () => boolean;
-        closeAll: (code?: number, reason?: string) => void;
-        who: (link: string | null | undefined, agent?: boolean) => Who | null;
-        whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
-        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
-        current: (ws: Socket) => Who | null;
-        guest: () => boolean;
-        publicFiles: () => boolean;
-        list: (me: Who) => string[];
-        listAsync: (me: Who) => Promise<string[]>;
-        holdsAsync: (me: Who, doc: string, value: string) => Promise<boolean>;
-        calledAsync: (me: Who, doc: string, value: string) => Promise<string | null>;
-        hasViewAsync: (doc: string) => Promise<boolean>;
-        hasAssembliesForAsync: (me: Who) => Promise<boolean>;
-        read: (me: Who, doc: string) => Held[];
-        readAsync: (me: Who, doc: string) => Promise<Held[]>;
-        open: (me: Who, doc: string) => Held[];
-        openAsync: (me: Who, doc: string) => Promise<Held[]>;
-        close: (me: Who, docs: string[]) => void;
-        write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
-        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
         page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
             fresh?: boolean | undefined;
             guest?: boolean | undefined;
@@ -337,9 +347,23 @@ snapshotApp: function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
         };
         websocket: {
             open(ws: Socket): void;
-            message(ws: Socket, text: string | Buffer): void;
+            message(ws: Socket, text: string | Buffer): void | Promise<void>;
             close(ws: Socket): void;
         };
+    } & {
+        readAsync: (me: Who, doc: string) => Promise<Held[]>;
+        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        changedAsync: () => Promise<void>;
+        listAsync: (who: Who) => Promise<string[]>;
+        holdsAsync: (who: Who, doc: string, value: string) => Promise<boolean>;
+        calledAsync: (who: Who, doc: string, value: string) => Promise<string | null>;
+        hasViewAsync: (doc: string) => Promise<boolean>;
+        hasAssembliesForAsync: (who: Who) => Promise<boolean>;
+        whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+        who: (link: string | null | undefined, agent?: boolean) => never;
+        current: (ws: unknown) => never;
     };
     store: SqliteDocStore;
     snapshot: SnapshotStore;
@@ -701,43 +725,37 @@ openPostgresDocStore: function openPostgresDocStore(sql: SQL, { schema, secret, 
 
 postgresApp: function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, { schema, root, secret, owner, channel, instance, heartbeatMs, signIn, session, trail: trailOpt, undo: undoOpt, files: filesOpt, mcp, compute: computeOpt, assemblies: grows, agent, guestLinks, publicFiles, }: PostgresAppOptions): Promise<{
     s: {
+        read: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string) => Promise<Held[]>;
+        close: (me: Who, docs: string[]) => void;
+        write: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        changed: () => Promise<void>;
+        list: (who: Who) => Promise<string[]>;
+        holds: (who: Who, doc: string, value: string) => Promise<boolean>;
+        called: (who: Who, doc: string, value: string) => Promise<string | null>;
+        hasView: (doc: string) => Promise<boolean>;
+        hasAssembliesFor: (who: Who) => Promise<boolean>;
+        whoHas: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+        whoOf: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+        whoIs: (ws: Socket) => Promise<Who | null>;
+        guest: () => boolean;
+        publicFiles: () => boolean;
         around: (f: Around) => void;
         recorded: (f: Recorded) => void;
         hear: (h: Hearer) => undefined;
-        changed: () => void;
-        changedAsync: () => Promise<undefined>;
-        behind: () => number;
+        store: DocStore;
+        readonly db: Database;
+        unavailable: () => boolean;
         heard: () => {
             who: Who;
             doc: string;
             n: number;
             rev: string;
         }[];
+        behind: () => number;
+        closeAll: (code?: number, reason?: string) => void;
         onStop: (f: () => void | Promise<void>) => undefined;
         drain: () => Promise<void>;
-        readonly db: Database;
-        store: DocStore;
-        unavailable: () => boolean;
-        closeAll: (code?: number, reason?: string) => void;
-        who: (link: string | null | undefined, agent?: boolean) => Who | null;
-        whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
-        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
-        current: (ws: Socket) => Who | null;
-        guest: () => boolean;
-        publicFiles: () => boolean;
-        list: (me: Who) => string[];
-        listAsync: (me: Who) => Promise<string[]>;
-        holdsAsync: (me: Who, doc: string, value: string) => Promise<boolean>;
-        calledAsync: (me: Who, doc: string, value: string) => Promise<string | null>;
-        hasViewAsync: (doc: string) => Promise<boolean>;
-        hasAssembliesForAsync: (me: Who) => Promise<boolean>;
-        read: (me: Who, doc: string) => Held[];
-        readAsync: (me: Who, doc: string) => Promise<Held[]>;
-        open: (me: Who, doc: string) => Held[];
-        openAsync: (me: Who, doc: string) => Promise<Held[]>;
-        close: (me: Who, docs: string[]) => void;
-        write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
-        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
         page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
             fresh?: boolean | undefined;
             guest?: boolean | undefined;
@@ -758,9 +776,23 @@ postgresApp: function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, { sch
         };
         websocket: {
             open(ws: Socket): void;
-            message(ws: Socket, text: string | Buffer): void;
+            message(ws: Socket, text: string | Buffer): void | Promise<void>;
             close(ws: Socket): void;
         };
+    } & {
+        readAsync: (me: Who, doc: string) => Promise<Held[]>;
+        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        changedAsync: () => Promise<void>;
+        listAsync: (who: Who) => Promise<string[]>;
+        holdsAsync: (who: Who, doc: string, value: string) => Promise<boolean>;
+        calledAsync: (who: Who, doc: string, value: string) => Promise<string | null>;
+        hasViewAsync: (doc: string) => Promise<boolean>;
+        hasAssembliesForAsync: (who: Who) => Promise<boolean>;
+        whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+        who: (link: string | null | undefined, agent?: boolean) => never;
+        current: (ws: unknown) => never;
     };
     store: PostgresDocStore;
     remake: PostgresRemake;
@@ -890,10 +922,10 @@ withoutViews: function withoutViews(on: Database, work: () => void): void;
 
 FileStore: type FileStore = {
     write: <T>(work: (t: InWrite) => Step<T>) => Promise<T>;
-    read: <T>(work: (t: InWrite) => Step<T>) => Soon<T>;
+    read: <T>(work: (t: InWrite) => Step<T>) => Promise<T>;
     held: string;
     alone: (sweep: () => Promise<void>) => Promise<void>;
-    bearer: (pass: string) => Soon<Bearer | undefined>;
+    bearer: (pass: string) => Promise<Bearer | undefined>;
 };
 
 FilesOptions: type FilesOptions = {
@@ -929,11 +961,11 @@ files: function files(s: Catboat, store: Store, options?: FilesOptions): {
 
 folder: const folder: (path: string) => Store;
 
-heldPass: function heldPass(s: Catboat, token: string, ...scopes: PassScope[]): Given | undefined;
+heldPass: const heldPass: (s: Catboat, ...given: string[]) => never;
 
 openKept: function openKept(store: Store, key: string): Promise<Kept | null>;
 
-pass: function pass(s: Catboat, who: Who, holds: () => boolean, minutes?: number, copy?: Catboat, scope?: PassScope): {
+pass: function pass(s: Catboat, who: Who, holds: () => boolean | Promise<boolean>, minutes?: number, copy?: Catboat, scope?: PassScope): {
     pass: string;
     until: number;
 };
@@ -945,6 +977,8 @@ paths: const paths: (s: Catboat, minutes?: number) => (me: Who, at: string, link
 };
 
 readBounded: function readBounded(stream: ReadableStream<Uint8Array>, max: number): Promise<Buffer | null>;
+
+whosePass: function whosePass(s: Catboat, token: string, ...scopes: PassScope[]): Promise<Given | undefined>;
 
 # catboat/patch
 
@@ -1441,43 +1475,37 @@ blank: function blank(file?: string, options?: BlankOptions): {
         next?: string;
     }>;
     s: {
+        read: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string) => Promise<Held[]>;
+        close: (me: Who, docs: string[]) => void;
+        write: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        changed: () => Promise<void>;
+        list: (who: Who) => Promise<string[]>;
+        holds: (who: Who, doc: string, value: string) => Promise<boolean>;
+        called: (who: Who, doc: string, value: string) => Promise<string | null>;
+        hasView: (doc: string) => Promise<boolean>;
+        hasAssembliesFor: (who: Who) => Promise<boolean>;
+        whoHas: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+        whoOf: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+        whoIs: (ws: Socket) => Promise<Who | null>;
+        guest: () => boolean;
+        publicFiles: () => boolean;
         around: (f: Around) => void;
         recorded: (f: Recorded) => void;
         hear: (h: Hearer) => undefined;
-        changed: () => void;
-        changedAsync: () => Promise<undefined>;
-        behind: () => number;
+        store: DocStore;
+        readonly db: Database;
+        unavailable: () => boolean;
         heard: () => {
             who: Who;
             doc: string;
             n: number;
             rev: string;
         }[];
+        behind: () => number;
+        closeAll: (code?: number, reason?: string) => void;
         onStop: (f: () => void | Promise<void>) => undefined;
         drain: () => Promise<void>;
-        readonly db: Database;
-        store: DocStore;
-        unavailable: () => boolean;
-        closeAll: (code?: number, reason?: string) => void;
-        who: (link: string | null | undefined, agent?: boolean) => Who | null;
-        whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
-        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
-        current: (ws: Socket) => Who | null;
-        guest: () => boolean;
-        publicFiles: () => boolean;
-        list: (me: Who) => string[];
-        listAsync: (me: Who) => Promise<string[]>;
-        holdsAsync: (me: Who, doc: string, value: string) => Promise<boolean>;
-        calledAsync: (me: Who, doc: string, value: string) => Promise<string | null>;
-        hasViewAsync: (doc: string) => Promise<boolean>;
-        hasAssembliesForAsync: (me: Who) => Promise<boolean>;
-        read: (me: Who, doc: string) => Held[];
-        readAsync: (me: Who, doc: string) => Promise<Held[]>;
-        open: (me: Who, doc: string) => Held[];
-        openAsync: (me: Who, doc: string) => Promise<Held[]>;
-        close: (me: Who, docs: string[]) => void;
-        write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
-        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
         page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
             fresh?: boolean | undefined;
             guest?: boolean | undefined;
@@ -1498,9 +1526,23 @@ blank: function blank(file?: string, options?: BlankOptions): {
         };
         websocket: {
             open(ws: Socket): void;
-            message(ws: Socket, text: string | Buffer): void;
+            message(ws: Socket, text: string | Buffer): void | Promise<void>;
             close(ws: Socket): void;
         };
+    } & {
+        readAsync: (me: Who, doc: string) => Promise<Held[]>;
+        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        changedAsync: () => Promise<void>;
+        listAsync: (who: Who) => Promise<string[]>;
+        holdsAsync: (who: Who, doc: string, value: string) => Promise<boolean>;
+        calledAsync: (who: Who, doc: string, value: string) => Promise<string | null>;
+        hasViewAsync: (doc: string) => Promise<boolean>;
+        hasAssembliesForAsync: (who: Who) => Promise<boolean>;
+        whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+        who: (link: string | null | undefined, agent?: boolean) => never;
+        current: (ws: unknown) => never;
     };
     writer: string;
 };
@@ -1515,43 +1557,37 @@ blankSnapshot: function blankSnapshot(objects: ObjectStore, options?: BlankSnaps
         next?: string;
     }>;
     s: {
+        read: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string) => Promise<Held[]>;
+        close: (me: Who, docs: string[]) => void;
+        write: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        changed: () => Promise<void>;
+        list: (who: Who) => Promise<string[]>;
+        holds: (who: Who, doc: string, value: string) => Promise<boolean>;
+        called: (who: Who, doc: string, value: string) => Promise<string | null>;
+        hasView: (doc: string) => Promise<boolean>;
+        hasAssembliesFor: (who: Who) => Promise<boolean>;
+        whoHas: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+        whoOf: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+        whoIs: (ws: Socket) => Promise<Who | null>;
+        guest: () => boolean;
+        publicFiles: () => boolean;
         around: (f: Around) => void;
         recorded: (f: Recorded) => void;
         hear: (h: Hearer) => undefined;
-        changed: () => void;
-        changedAsync: () => Promise<undefined>;
-        behind: () => number;
+        store: DocStore;
+        readonly db: Database;
+        unavailable: () => boolean;
         heard: () => {
             who: Who;
             doc: string;
             n: number;
             rev: string;
         }[];
+        behind: () => number;
+        closeAll: (code?: number, reason?: string) => void;
         onStop: (f: () => void | Promise<void>) => undefined;
         drain: () => Promise<void>;
-        readonly db: Database;
-        store: DocStore;
-        unavailable: () => boolean;
-        closeAll: (code?: number, reason?: string) => void;
-        who: (link: string | null | undefined, agent?: boolean) => Who | null;
-        whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
-        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
-        current: (ws: Socket) => Who | null;
-        guest: () => boolean;
-        publicFiles: () => boolean;
-        list: (me: Who) => string[];
-        listAsync: (me: Who) => Promise<string[]>;
-        holdsAsync: (me: Who, doc: string, value: string) => Promise<boolean>;
-        calledAsync: (me: Who, doc: string, value: string) => Promise<string | null>;
-        hasViewAsync: (doc: string) => Promise<boolean>;
-        hasAssembliesForAsync: (me: Who) => Promise<boolean>;
-        read: (me: Who, doc: string) => Held[];
-        readAsync: (me: Who, doc: string) => Promise<Held[]>;
-        open: (me: Who, doc: string) => Held[];
-        openAsync: (me: Who, doc: string) => Promise<Held[]>;
-        close: (me: Who, docs: string[]) => void;
-        write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
-        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
         page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
             fresh?: boolean | undefined;
             guest?: boolean | undefined;
@@ -1572,9 +1608,23 @@ blankSnapshot: function blankSnapshot(objects: ObjectStore, options?: BlankSnaps
         };
         websocket: {
             open(ws: Socket): void;
-            message(ws: Socket, text: string | Buffer): void;
+            message(ws: Socket, text: string | Buffer): void | Promise<void>;
             close(ws: Socket): void;
         };
+    } & {
+        readAsync: (me: Who, doc: string) => Promise<Held[]>;
+        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        changedAsync: () => Promise<void>;
+        listAsync: (who: Who) => Promise<string[]>;
+        holdsAsync: (who: Who, doc: string, value: string) => Promise<boolean>;
+        calledAsync: (who: Who, doc: string, value: string) => Promise<string | null>;
+        hasViewAsync: (doc: string) => Promise<boolean>;
+        hasAssembliesForAsync: (who: Who) => Promise<boolean>;
+        whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+        who: (link: string | null | undefined, agent?: boolean) => never;
+        current: (ws: unknown) => never;
     };
     writer: string;
     store: SqliteDocStore;
@@ -1632,43 +1682,37 @@ BlankPostgresOptions: type BlankPostgresOptions = BlankOptions & Omit<PostgresAp
 
 blankPostgres: function blankPostgres(sql: SQL, options?: BlankPostgresOptions): Promise<{
     s: {
+        read: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string) => Promise<Held[]>;
+        close: (me: Who, docs: string[]) => void;
+        write: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        changed: () => Promise<void>;
+        list: (who: Who) => Promise<string[]>;
+        holds: (who: Who, doc: string, value: string) => Promise<boolean>;
+        called: (who: Who, doc: string, value: string) => Promise<string | null>;
+        hasView: (doc: string) => Promise<boolean>;
+        hasAssembliesFor: (who: Who) => Promise<boolean>;
+        whoHas: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+        whoOf: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+        whoIs: (ws: Socket) => Promise<Who | null>;
+        guest: () => boolean;
+        publicFiles: () => boolean;
         around: (f: Around) => void;
         recorded: (f: Recorded) => void;
         hear: (h: Hearer) => undefined;
-        changed: () => void;
-        changedAsync: () => Promise<undefined>;
-        behind: () => number;
+        store: DocStore;
+        readonly db: Database;
+        unavailable: () => boolean;
         heard: () => {
             who: Who;
             doc: string;
             n: number;
             rev: string;
         }[];
+        behind: () => number;
+        closeAll: (code?: number, reason?: string) => void;
         onStop: (f: () => void | Promise<void>) => undefined;
         drain: () => Promise<void>;
-        readonly db: Database;
-        store: DocStore;
-        unavailable: () => boolean;
-        closeAll: (code?: number, reason?: string) => void;
-        who: (link: string | null | undefined, agent?: boolean) => Who | null;
-        whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
-        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
-        current: (ws: Socket) => Who | null;
-        guest: () => boolean;
-        publicFiles: () => boolean;
-        list: (me: Who) => string[];
-        listAsync: (me: Who) => Promise<string[]>;
-        holdsAsync: (me: Who, doc: string, value: string) => Promise<boolean>;
-        calledAsync: (me: Who, doc: string, value: string) => Promise<string | null>;
-        hasViewAsync: (doc: string) => Promise<boolean>;
-        hasAssembliesForAsync: (me: Who) => Promise<boolean>;
-        read: (me: Who, doc: string) => Held[];
-        readAsync: (me: Who, doc: string) => Promise<Held[]>;
-        open: (me: Who, doc: string) => Held[];
-        openAsync: (me: Who, doc: string) => Promise<Held[]>;
-        close: (me: Who, docs: string[]) => void;
-        write: (me: Who, msg: Write, by?: Socket, link?: string) => Told[];
-        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
         page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
             fresh?: boolean | undefined;
             guest?: boolean | undefined;
@@ -1689,9 +1733,23 @@ blankPostgres: function blankPostgres(sql: SQL, options?: BlankPostgresOptions):
         };
         websocket: {
             open(ws: Socket): void;
-            message(ws: Socket, text: string | Buffer): void;
+            message(ws: Socket, text: string | Buffer): void | Promise<void>;
             close(ws: Socket): void;
         };
+    } & {
+        readAsync: (me: Who, doc: string) => Promise<Held[]>;
+        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        changedAsync: () => Promise<void>;
+        listAsync: (who: Who) => Promise<string[]>;
+        holdsAsync: (who: Who, doc: string, value: string) => Promise<boolean>;
+        calledAsync: (who: Who, doc: string, value: string) => Promise<string | null>;
+        hasViewAsync: (doc: string) => Promise<boolean>;
+        hasAssembliesForAsync: (who: Who) => Promise<boolean>;
+        whoAsync: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Promise<Who | null>;
+        whoOfAsync: (req: BunRequest, guest?: boolean) => Promise<Who | null>;
+        who: (link: string | null | undefined, agent?: boolean) => never;
+        current: (ws: unknown) => never;
     };
     store: PostgresDocStore;
     remake: PostgresRemake;

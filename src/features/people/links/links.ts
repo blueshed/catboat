@@ -5,9 +5,8 @@ import type { BunRequest } from "bun";
 
 import type { OnStore } from "../../../runtime/on-store.ts";
 import { here, secure } from "../../../runtime/routes.ts";
-import type { Auth, AuthOn, Visitor } from "../../../runtime/who/auth.ts";
+import type { Auth, AuthOn } from "../../../runtime/who/auth.ts";
 import { NO_LINK } from "../../../store/sqlite/who/seal.ts";
-import { of, type Step } from "../../../store/step.ts";
 
 export const USES_ACCOUNTS = "This store uses accounts (AUTH): refusing to start in link mode";
 
@@ -15,7 +14,7 @@ const YEAR = 365 * 24 * 3600;
 
 /** Whose a link is: a person's, or, for an agent, the door's. */
 export const linksIn = ({ store: { links: store } }: OnStore, guests: boolean) => {
-  const whose = (kept: string, agent = false, tx?: unknown) => of(store.who(kept, agent, guests, tx));
+  const whose = (kept: string, agent = false, tx?: unknown) => store.who(kept, agent, guests, tx);
   return {
     whose,
     whoHas: (link: string | null | undefined, agent = false, tx?: unknown) => whose(store.seal(link ?? "")!, agent, tx),
@@ -42,7 +41,6 @@ export const wayOut =
 export const byLinks =
   (guests = true): AuthOn =>
   (on): Auth => {
-    const { run } = on;
     const store = on.store.links;
     if (store.hasAccountMode) throw new Error(USES_ACCOUNTS);
     if (!store.hasValidLink) throw new Error(NO_LINK);
@@ -51,15 +49,15 @@ export const byLinks =
 
     return {
       /** A guest page takes the link in its address first, then the browser's cookie. */
-      *visitor(req, guest): Step<Visitor> {
+      async visitor(req, guest) {
         const token = guestLink(req, guest && guests) ?? req.cookies.get("link") ?? "";
         const kept = store.seal(token)!;
-        return { me: yield* whose(kept), token, kept, isGuest: false };
+        return { me: await whose(kept), token, kept, isGuest: false };
       },
       current: (ws, tx) => whose(ws.data.link, false, tx),
       whoHas,
       mayChange: store.authTouched,
-      renewed: (who, tx) => of(store.ownToken(who, tx)),
+      renewed: store.ownToken,
       loaded() {},
       wrote() {},
       shut: SHUT,
@@ -70,7 +68,7 @@ export const byLinks =
         /** `/in/<link>`: a person's own link signs this browser in as them. */
         "/in/:link": async (req) => {
           const { link } = req.params;
-          if ((await run(whoHas(link))) == null) return new Response(SHUT[1], { status: 401 });
+          if ((await whoHas(link)) == null) return new Response(SHUT[1], { status: 401 });
           req.cookies.set("link", link, {
             httpOnly: true,
             sameSite: "lax",

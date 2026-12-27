@@ -56,29 +56,28 @@ function start() {
   db.run(`insert into course (id, name, about, going) values (1, 'Newbury', ?, 'Good')`, [ABOUT]);
   db.run(`insert into runner (id, name, odds, course, list) values (1, 'Denman', '4/1', 1, 'jumps')`);
   /** What is told of the day once this is done, but for the tick. */
-  const told = (sql: string) => {
+  const told = async (sql: string) => {
     db.run(sql);
-    return s
-      .write(1, { doc: "day", kind: "a-tick", key: 1, fields: {} })
+    return (await s.write(1, { doc: "day", kind: "a-tick", key: 1, fields: {} }))
       .filter((t) => t.kind !== "a-tick")
       .map(({ who: _, doc: __, rev: ___, ...t }) => t);
   };
   return { db, s, told };
 }
 
-test("a thing that changed is told by the fields that changed, and no other", () => {
+test("a thing that changed is told by the fields that changed, and no other", async () => {
   const { s, told } = start();
-  s.open(1, "day");
+  await s.open(1, "day");
   const course = { kind: "a-course", key: 1, some: 1 as const };
   const denman = { kind: "a-runner", key: 1, fields: { name: "Denman", odds: "4/1" } };
-  expect(told(`update course set going = 'Soft'`)).toEqual([{ ...course, fields: { going: "Soft" } }]);
+  expect(await told(`update course set going = 'Soft'`)).toEqual([{ ...course, fields: { going: "Soft" } }]);
   // one inside it is told by itself, and what holds it isn't
-  expect(told(`update runner set odds = '3/1'`)).toEqual([
+  expect(await told(`update runner set odds = '3/1'`)).toEqual([
     { kind: "a-runner", key: 1, some: 1, held: 1, fields: { odds: "3/1" } },
   ]);
-  expect(told(`update runner set odds = '4/1'`)).toHaveLength(1);
+  expect(await told(`update runner set odds = '4/1'`)).toHaveLength(1);
   // where what it holds changes, every field that holds any, each thing in it whole
-  expect(told(`insert into runner (id, name, course, list) values (2, 'Kauto', 1, 'flat')`)).toEqual([
+  expect(await told(`insert into runner (id, name, course, list) values (2, 'Kauto', 1, 'flat')`)).toEqual([
     {
       ...course,
       holds: 1,
@@ -86,23 +85,28 @@ test("a thing that changed is told by the fields that changed, and no other", ()
     },
   ]);
   // a field that held a thing and holds words now, and then says nothing
-  expect(told(`update course set lead = 1`)[0]!.fields).toMatchObject({ lead: denman });
-  expect(told(`update course set lead = null, word = 'none'`)[0]).toMatchObject({ holds: 1, fields: { lead: "none" } });
-  expect(told(`update course set word = null`)).toEqual([{ ...course, fields: { lead: null } }]);
+  expect((await told(`update course set lead = 1`))[0]!.fields).toMatchObject({ lead: denman });
+  expect((await told(`update course set lead = null, word = 'none'`))[0]).toMatchObject({
+    holds: 1,
+    fields: { lead: "none" },
+  });
+  expect(await told(`update course set word = null`)).toEqual([{ ...course, fields: { lead: null } }]);
   // two fields that are one attribute are told together: which is it depends on both
-  expect(told(`update course set upper = 'A', lower = 'b'`)[0]!.fields).toEqual({ Note: "A", note: "b" });
-  expect(told(`update course set upper = 'C'`)[0]!.fields).toEqual({ Note: "C", note: "b" });
+  expect((await told(`update course set upper = 'A', lower = 'b'`))[0]!.fields).toEqual({ Note: "A", note: "b" });
+  expect((await told(`update course set upper = 'C'`))[0]!.fields).toEqual({ Note: "C", note: "b" });
   // a thing whose place alone changed says none of its fields
-  told(`insert into course (id, name, plain, place) values (2, 'Ascot', 1, 2)`);
-  expect(told(`update course set place = 3 where id = 1`)).toEqual([{ ...course, fields: {}, after: ["a-course", 2] }]);
+  await told(`insert into course (id, name, plain, place) values (2, 'Ascot', 1, 2)`);
+  expect(await told(`update course set place = 3 where id = 1`)).toEqual([
+    { ...course, fields: {}, after: ["a-course", 2] },
+  ]);
 });
 
-test("a thing whose fields are in another order is told whole, as its element's children and attributes are by that order", () => {
+test("a thing whose fields are in another order is told whole, as its element's children and attributes are by that order", async () => {
   const { s, told } = start();
-  told(`insert into runner (id, name, course, list) values (2, 'Kauto', 1, 'flat')`);
-  told(`update course set upper = 'A', lower = 'b'`);
-  s.open(1, "day");
-  const [turned] = told(`update course set turned = 1`);
+  await told(`insert into runner (id, name, course, list) values (2, 'Kauto', 1, 'flat')`);
+  await told(`update course set upper = 'A', lower = 'b'`);
+  await s.open(1, "day");
+  const [turned] = await told(`update course set turned = 1`);
   expect(turned).not.toHaveProperty("some");
   expect(Object.keys(turned!.fields!)).toEqual(["name", "about", "going", "note", "Note", "jumps", "flat", "lead"]);
 });
@@ -117,19 +121,19 @@ test("a field of any name is told as gone, `__proto__` too", () => {
   expect(JSON.stringify(amended(t, was, is))).toBe(`{"kind":"an-item","key":1,"fields":{"__proto__":null},"some":1}`);
 });
 
-test("one new to the doc is told whole; a field it no longer has is told as null", () => {
+test("one new to the doc is told whole; a field it no longer has is told as null", async () => {
   const { s, told } = start();
-  s.open(1, "day");
-  const [ascot] = told(`insert into course (id, name, about, plain, place) values (2, 'Ascot', 'Royal', 1, 2)`);
+  await s.open(1, "day");
+  const [ascot] = await told(`insert into course (id, name, about, plain, place) values (2, 'Ascot', 'Royal', 1, 2)`);
   expect(ascot).toMatchObject({ key: 2, fields: { name: "Ascot", about: "Royal" } });
   expect(ascot).not.toHaveProperty("some");
-  expect(told(`update course set about = null where id = 2`)[0]).toEqual({
+  expect((await told(`update course set about = null where id = 2`))[0]).toEqual({
     kind: "a-course",
     key: 2,
     some: 1,
     fields: { about: null },
   });
-  expect(told(`delete from course where id = 2`)).toEqual([{ kind: "a-course", key: 2, fields: null }]);
+  expect(await told(`delete from course where id = 2`)).toEqual([{ kind: "a-course", key: 2, fields: null }]);
 });
 
 /** Something done to the day, at random. */
@@ -180,26 +184,26 @@ afterAll(async () => {
 const seeds = Number(process.env.SEEDS ?? 3);
 test.each(Array.from({ length: seeds }, (_, n) => n + 1))(
   "a page told only what changed is what a page opened then is (seed %i)",
-  (seed) => {
+  async (seed) => {
     let x = seed;
     const r = (n: number) => ((x = (Math.imul(x, 1103515245) + 12345) >>> 0), Math.floor((x / 2 ** 32) * n));
     const { db, s } = start();
-    const page = () => {
+    const page = async () => {
       const doc = document.createElement("catboat-doc") as CatboatDoc;
-      doc.hear({ things: s.read(1, "day") } as never);
+      doc.hear({ things: await s.read(1, "day") } as never);
       return doc;
     };
-    const doc = page();
-    s.open(1, "day");
+    const doc = await page();
+    await s.open(1, "day");
     const did: string[] = [];
     for (let n = 0; n < 150; n++) {
       did.length = 0;
       for (let k = 0; k <= r(3); k++) did.push(some(r));
       for (const it of did) db.run(it);
-      const told = s.write(1, { doc: "day", kind: "a-tick", key: 1, fields: {} });
+      const told = await s.write(1, { doc: "day", kind: "a-tick", key: 1, fields: {} });
       for (const t of told) doc.hear(JSON.parse(JSON.stringify(t)));
-      if (seen(doc) !== seen(page()))
-        expect({ n, did, told, doc: seen(doc) }).toEqual({ n, did, told, doc: seen(page()) });
+      if (seen(doc) !== seen(await page()))
+        expect({ n, did, told, doc: seen(doc) }).toEqual({ n, did, told, doc: seen(await page()) });
       expect(doc.getAttribute("rev")).toBe(s.heard().find((h) => h.doc === "day")!.rev);
     }
   },
@@ -211,26 +215,26 @@ test("a page told of a change to a thing it hasn't asks for the doc again, whole
     document.body.innerHTML = `<catboat-doc doc="day"></catboat-doc>`;
     const doc = document.querySelector("catboat-doc") as CatboatDoc;
     await until(() => doc.querySelector("a-course"));
-    const going = (going: string) => {
+    const going = async (going: string) => {
       db.run(`update course set going = ?`, [going]);
-      s.write(1, { doc: "day", kind: "a-tick", key: 1, fields: {} });
+      await s.write(1, { doc: "day", kind: "a-tick", key: 1, fields: {} });
     };
     // taken away by another hand, then changed: it is there again, all of it, and hears what comes after
     doc.querySelector("a-course")!.remove();
-    going("Soft");
+    await going("Soft");
     await until(() => doc.querySelector("a-course")?.getAttribute("data-going") === "Soft");
     expect(doc.querySelector("a-course")!.getAttribute("data-about")).toBe(ABOUT);
-    going("Heavy");
+    await going("Heavy");
     await until(() => doc.querySelector("a-course")!.getAttribute("data-going") === "Heavy");
     // one held inside another too, and what is said meanwhile isn't taken for the whole
-    const odds = (odds: string) => {
+    const odds = async (odds: string) => {
       db.run(`update runner set odds = ?`, [odds]);
-      s.write(1, { doc: "day", kind: "a-tick", key: 1, fields: {} });
+      await s.write(1, { doc: "day", kind: "a-tick", key: 1, fields: {} });
     };
     doc.querySelector("a-runner")!.remove();
     const heard = spyOn(doc, "hear");
-    odds("5/1");
-    odds("6/1");
+    await odds("5/1");
+    await odds("6/1");
     await until(() => heard.mock.calls.some(([said]) => said.things));
     const [first, second, whole] = heard.mock.calls
       .map(([said]) => said)
@@ -241,7 +245,7 @@ test("a page told of a change to a thing it hasn't asks for the doc again, whole
       doc.getAttribute("rev")!,
     ]);
     expect(doc.querySelector("a-course > a-runner")!.getAttribute("data-odds")).toBe("6/1");
-    odds("7/1");
+    await odds("7/1");
     await until(() => doc.querySelector("a-runner")!.getAttribute("data-odds") === "7/1");
     // a page left open since before: its rev is as revs were
     const old = new WebSocket(new URL("/live", server.url));

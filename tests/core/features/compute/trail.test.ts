@@ -6,10 +6,10 @@ import { computing } from "./computing.ts";
 
 test("a cell written by a patch, as undo writes one, is kept by how many changes it was, never what it holds", async () => {
   const { db, s } = computing("", { trail: true, undo: true });
-  s.write(1, { doc: "cells", kind: "a-cell", fields: { name: "pin", json: "4321", shared: [] } });
-  s.write(1, { doc: "cells", kind: "a-cell", key: "pin", fields: { json: "8765" } });
-  s.write(1, { doc: "undo", kind: "the-undo", fields: { step: "undo" } });
-  expect(s.read(1, "cells").find((t) => t.key === "pin")!.fields!.json).toBe("4321");
+  await s.write(1, { doc: "cells", kind: "a-cell", fields: { name: "pin", json: "4321", shared: [] } });
+  await s.write(1, { doc: "cells", kind: "a-cell", key: "pin", fields: { json: "8765" } });
+  await s.write(1, { doc: "undo", kind: "the-undo", fields: { step: "undo" } });
+  expect((await s.read(1, "cells")).find((t) => t.key === "pin")!.fields!.json).toBe("4321");
   expect(entries(db).map((e) => [e.op, JSON.parse(e.fields!)])).toEqual([
     ["add", { name: "pin", shared: [] }],
     ["edit", {}],

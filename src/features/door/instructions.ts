@@ -42,13 +42,13 @@ export function reading(words: string, named: Record<string, string>) {
       );
     }
     const index = [...references].map(([n, { about }]) => `- \`${n}\`: ${about}`);
-    const wordsOf = (await on.hasAssembliesForAsync(me))
-      ? (await on.readAsync(me, "code"))
+    const wordsOf = (await on.hasAssembliesFor(me))
+      ? (await on.read(me, "code"))
           .filter((t) => t.kind === "a-word")
           .map((t) => (t.fields as { code?: string } | null)?.code?.trim())
       : [];
     const told = [
-      ...(await on.readAsync(me, "instructions")).map((t) => (t.fields as { text?: string } | null)?.text),
+      ...(await on.read(me, "instructions")).map((t) => (t.fields as { text?: string } | null)?.text),
       ...wordsOf,
       words,
       index.length &&

@@ -42,14 +42,14 @@ async function waiting(db: typeof one.db) {
 /** Approve what is waiting in a store, as its first member, on the version it shows. */
 async function approve({ s, db }: typeof one) {
   const { id, draft } = await waiting(db);
-  const { version } = s.read(1, "assemblies").find((t) => t.key === id)!.fields as { version: number };
-  s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approve: { draft, version } } });
+  const { version } = (await s.read(1, "assemblies")).find((t) => t.key === id)!.fields as { version: number };
+  await s.write(1, { doc: "assemblies", kind: "an-assembly", key: id, fields: { approve: { draft, version } } });
 }
 
 test("what is everyone's in a store is taken out to a folder, a file for each name, and nothing else", async () => {
   expect(kept(one.file).code).toEqual({});
   // a SQL-free assembly (styles, script, and words)
-  one.s.write(1, {
+  await one.s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
     fields: {
@@ -79,13 +79,13 @@ test("a folder's code is what an assembly may hold: its SQL, scripts and looks",
 });
 
 test("written into another store through its door, it is tried there, and is everyone's once approved", async () => {
-  expect(other.s.read(1, "code").some((t) => t.key === "a-person.js")).toBe(false);
+  expect((await other.s.read(1, "code")).some((t) => t.key === "a-person.js")).toBe(false);
   expect(JSON.parse(await carried(other.door, dir))).toMatchObject([{ kind: "an-assembly" }]);
   const { says, tested } = await waiting(other.db);
   expect(says).toBe("A roster of who's in.");
   expect(tested).toContain("It runs on a copy of the store");
   await approve(other);
-  expect(other.s.read(1, "code").some((t) => t.key === "a-person.js")).toBe(true);
+  expect((await other.s.read(1, "code")).some((t) => t.key === "a-person.js")).toBe(true);
   expect(kept(other.file).code).toEqual(kept(one.file).code);
 });
 
@@ -95,18 +95,15 @@ test("what it says of itself is said as given", async () => {
 });
 
 test("where each style and script stands goes with them: written into a fresh store as one assembly, z.css approved before a.css stands before it; a folder that doesn't say is written in by name", async () => {
-  const order = ({ s }: typeof one) =>
-    ["a-style", "a-component"].map((kind) =>
-      s
-        .read(1, "code")
-        .filter((t) => t.kind === kind)
-        .map((t) => t.key),
-    );
+  const order = async ({ s }: typeof one) => {
+    const code = await s.read(1, "code");
+    return ["a-style", "a-component"].map((kind) => code.filter((t) => t.kind === kind).map((t) => t.key));
+  };
   for (const code of [
     { "z.css": "p{}", "z.js": "1" },
     { "a.css": "p{}", "a.js": "2" },
   ]) {
-    from.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code } });
+    await from.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code } });
     await approve(from);
   }
   const placed = `${dir}-placed`;
@@ -117,7 +114,7 @@ test("where each style and script stands goes with them: written into a fresh st
   ]);
   await carried(into.door, placed);
   await approve(into);
-  expect(order(into)).toEqual([
+  expect(await order(into)).toEqual([
     ["z.css", "a.css"],
     ["z.js", "a.js"],
   ]);
@@ -126,7 +123,7 @@ test("where each style and script stands goes with them: written into a fresh st
   expect(await places(placed)).toBeUndefined();
   await carried(legacy.door, placed);
   await approve(legacy);
-  expect(order(legacy)).toEqual([
+  expect(await order(legacy)).toEqual([
     ["a.css", "z.css"],
     ["a.js", "z.js"],
   ]);

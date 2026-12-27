@@ -38,11 +38,11 @@ test("CB-02: preview frame and agent share one private trial copy with consisten
   const [{ key }] = JSON.parse(proposal);
 
   // Add Sam and look up Sam's key and agent link by name (never assume numeric keys).
-  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
-  const samId = s.read(1, "members").find((t) => t.kind === "a-member" && t.fields?.name === "Sam")!.key;
-  s.write(samId, { doc: "members", kind: "a-link", fields: { name: "Sam agent" } });
-  const samLink = s.read(samId, "members").find((t) => t.kind === "a-link" && t.fields?.name === "Sam agent")!.fields!
-    .path as string;
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+  const samId = (await s.read(1, "members")).find((t) => t.kind === "a-member" && t.fields?.name === "Sam")!.key;
+  await s.write(samId, { doc: "members", kind: "a-link", fields: { name: "Sam agent" } });
+  const samLink = (await s.read(samId, "members")).find((t) => t.kind === "a-link" && t.fields?.name === "Sam agent")!
+    .fields!.path as string;
   const samDoor = `${at}${samLink}`;
 
   // tools/list advertises trial when preview is enabled, and unknown tool names still report accurately.
@@ -57,9 +57,10 @@ test("CB-02: preview frame and agent share one private trial copy with consisten
   const plainDb = database(":memory:");
   try {
     const plain = app(plainDb, "create view approvers (member) as select 1;", { root: "root" }).s;
-    plain.write(1, { doc: "members", kind: "a-link", fields: { name: "Agent" } });
+    await plain.write(1, { doc: "members", kind: "a-link", fields: { name: "Agent" } });
     const plainToken = (
-      plain.read(1, "members").find((t) => t.kind === "a-link" && t.fields?.name === "Agent")!.fields!.path as string
+      (await plain.read(1, "members")).find((t) => t.kind === "a-link" && t.fields?.name === "Agent")!.fields!
+        .path as string
     ).slice("/mcp/".length);
     const handle = mcp(plain);
     const plainReq = (method: string, params: object = {}) =>
@@ -194,9 +195,9 @@ test("CB-02: preview frame and agent share one private trial copy with consisten
     expect((await call(door, "list_docs", { trial: afterEdit })).isError).toBe(false);
 
     // Revoking/replacing the agent link immediately stops access to the trial.
-    const writerRow = s.read(1, "members").find((t) => t.kind === "a-link" && t.fields?.name === "Writer")!;
-    s.write(1, { doc: "members", kind: "a-link", key: writerRow.key, fields: { replace: 1 } });
-    const newPath = s.read(1, "members").find((t) => t.kind === "a-link" && t.key === writerRow.key)!.fields!
+    const writerRow = (await s.read(1, "members")).find((t) => t.kind === "a-link" && t.fields?.name === "Writer")!;
+    await s.write(1, { doc: "members", kind: "a-link", key: writerRow.key, fields: { replace: 1 } });
+    const newPath = (await s.read(1, "members")).find((t) => t.kind === "a-link" && t.key === writerRow.key)!.fields!
       .path as string;
     const newDoor = `${at}${newPath}`;
     expect((await call(door, "list_docs", { trial: afterEdit })).isError).toBe(true);

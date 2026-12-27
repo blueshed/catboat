@@ -151,11 +151,6 @@ test("snapshotApp runs startup prepare, live WS/MCP/files/trail durability acros
   });
 
   expect((await fetch(new URL("/_ready", srv.url))).status).toBe(200);
-  // Sync s.write() is rejected on an async snapshot store.
-  expect(() => started.s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "no" } })).toThrow(
-    "use writeAsync() on this store",
-  );
-
   // Two sockets opening the same doc maintain in-memory refcount (`Open.n`), presence persists, and >=3 docs batch via catboat_asking.
   const a = await openWs(srv.port!, "link=root-tok");
   const b = await openWs(srv.port!, "link=root-tok");
@@ -246,14 +241,12 @@ test("snapshotApp runs startup prepare, live WS/MCP/files/trail durability acros
     await reopened.stop();
   });
   expect(
-    reopened.s
-      .read(1, "list/1")
+    (await reopened.s.read(1, "list/1"))
       .filter((t) => t.kind === "an-item")
       .map((t) => (t.fields as { text: string }).text),
   ).toEqual(["milk"]);
   expect(
-    reopened.s
-      .read(1, "list/2")
+    (await reopened.s.read(1, "list/2"))
       .filter((t) => t.kind === "an-item")
       .map((t) => (t.fields as { text: string }).text),
   ).toEqual(["eggs"]);
@@ -448,20 +441,20 @@ test("snapshot covers default options, clock ticks, changed(), and mid-flight Fe
       insert into list (id, name, maker) values (1, 'Shared', 1)`),
   );
   jest.useFakeTimers();
-  app1.s.open(1, "list/1");
-  app1.s.changed();
+  await app1.s.open(1, "list/1");
+  await app1.s.changed();
   jest.advanceTimersByTime(60_000);
   app1.s.close(1, ["list/1"]);
   jest.useRealTimers();
 
-  // Non-app error in writeAsync wraps via refusal(); FencedError propagates unchanged.
+  // Non-app error in write wraps via refusal(); FencedError propagates unchanged.
   let throwDbErr = true;
   app1.s.recorded(() => {
     if (throwDbErr) throw new Error("boom-db");
   });
   const errSpy0 = spyOn(console, "error").mockImplementation(() => {});
   try {
-    await expect(app1.s.writeAsync(1, { doc: "list/1", kind: "an-item", fields: { text: "x" } })).rejects.toThrow(
+    await expect(app1.s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "x" } })).rejects.toThrow(
       "that couldn't be written",
     );
   } finally {
@@ -469,7 +462,7 @@ test("snapshot covers default options, clock ticks, changed(), and mid-flight Fe
     errSpy0.mockRestore();
   }
 
-  // FencedError during writeAsync via MCP tools/call answers 503.
+  // FencedError during write via MCP tools/call answers 503.
   const srv = Bun.serve({
     port: 0,
     routes: {
@@ -620,7 +613,7 @@ test("FK table-rebuild migration, RevokedError on queued WS/MCP writes, mid-flig
     db.run(`insert into catboat_link (token, member, label) values (encrypt('bot-tok'), 1, 'Bot');
       insert into list (id, name, maker) values (1, 'One', 1)`),
   );
-  const draft = await started.s.writeAsync(1, {
+  const draft = await started.s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
     fields: {
@@ -638,7 +631,7 @@ test("FK table-rebuild migration, RevokedError on queued WS/MCP writes, mid-flig
         .query<{ tested: string | null }, [number]>(`select tested from catboat_assembly where id = ?`)
         .get(id)?.tested != null,
   );
-  await started.s.writeAsync(1, {
+  await started.s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
     key: id,
@@ -695,11 +688,11 @@ test("FK table-rebuild migration, RevokedError on queued WS/MCP writes, mid-flig
   expect(started.s.db.query(`select 1 from item where text in ('queued-revoked', 'late')`).all()).toEqual([]);
   // an agent whose link was revoked before its write came to be kept
   await expect(
-    started.s.writeAsync(1, { doc: "list/1", kind: "an-item", fields: { text: "revoked" } }, undefined, "bot-tok"),
+    started.s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "revoked" } }, undefined, "bot-tok"),
   ).rejects.toThrow("revoked");
   ws.ws.close();
 
-  // 4. Mid-flight FencedError in provider.who / provider.out / providerRoutes / writeAsync touch.
+  // 4. Mid-flight FencedError in provider.who / provider.out / providerRoutes / write touch.
   const memP = memoryObjects();
   const snapP = await openSnapshotStore(memP.objects, { owner: "p75" });
   const storeP = snapshotDocStore(snapP);
@@ -749,7 +742,7 @@ test("FK table-rebuild migration, RevokedError on queued WS/MCP writes, mid-flig
   });
   expect([outFenced.status, outFenced.headers.getSetCookie().length]).toEqual([503, 0]);
   outErr = undefined;
-  // Open WS, check lapsed() closes 1001 on FencedError (never 1011), and touch errors after committed writeAsync.
+  // Open WS, check lapsed() closes 1001 on FencedError (never 1011), and touch errors after committed write.
   const wsp = await openWs(srvP.port!, "session=s");
   await wsp.next({ open: "list/1" });
   const errSpy = spyOn(console, "error").mockImplementation(() => {});
@@ -764,12 +757,46 @@ test("FK table-rebuild migration, RevokedError on queued WS/MCP writes, mid-flig
     touchErr = undefined;
     const wsp2 = await openWs(srvP.port!, "session=s");
     whoErr = new FencedError("lapsed-fence");
-    sp.changed();
+    await sp.changed();
     expect(await wsp2.next()).toEqual({ closed: 1001, reason: "Store lease lost: reconnect." });
     whoErr = undefined;
   } finally {
     errSpy.mockRestore();
   }
+});
+
+test("a write from code is answered once the bucket has it, and not before", async () => {
+  const mem = memoryObjects();
+  const put = mem.objects.put.bind(mem.objects);
+  let held = Promise.resolve();
+  let asked = false;
+  mem.objects.put = async (key, bytes, opts) => {
+    if (key === "store.sqlite") {
+      asked = true;
+      await held;
+    }
+    return put(key, bytes, opts);
+  };
+  const { s, store, stop } = await snapshotApp(
+    mem.objects,
+    { lists: sql },
+    { root: "root-tok", secret: "snap-secret", signals: false, prepare: fileTables },
+  );
+  stops.push(stop);
+  await store.mutate((db) => db.run(`insert into list (id, name, maker) values (1, 'One', 1)`));
+  const items = async () => (await s.read(1, "list/1")).filter((t) => t.kind === "an-item").length;
+
+  let letGo!: () => void;
+  held = new Promise((r) => (letGo = r));
+  asked = false;
+  let answered = false;
+  const write = s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "milk" } }).then(() => (answered = true));
+  await until(() => asked);
+  await Bun.sleep(20);
+  expect([answered, await items()]).toEqual([false, 0]);
+  letGo();
+  await write;
+  expect(await items()).toBe(1);
 });
 
 test("a write that waits for another isn't made where its link was replaced by it: a page's, or an agent's", async () => {
@@ -809,7 +836,7 @@ test("a write that waits for another isn't made where its link was replaced by i
   const write = { doc: "list/1", kind: "an-item", fields: { text: "late" } };
   page.ws.send(JSON.stringify(write));
   // the agent's is let in by its link as it still is, and waits
-  const asked = spyOn(s, "openAsync");
+  const asked = spyOn(s, "open");
   const agent = fetch(new URL("/mcp/bot-tok", srv.url), {
     method: "POST",
     body: JSON.stringify({
@@ -1141,6 +1168,6 @@ test("a sign-in with no way in is refused before the snapshot is one of accounts
   await (await start()).stop();
   await expect(start({ routes: () => ({}) })).rejects.toThrow("begins at /sign-in");
   const { s, stop } = await start();
-  expect(s.who("foo")).toBe(1);
+  expect(await s.whoHas("foo")).toBe(1);
   await stop();
 });

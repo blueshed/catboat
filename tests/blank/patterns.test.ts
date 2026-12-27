@@ -13,16 +13,16 @@ const { db, s, at, door, tried, approved, grow } = started("patterns");
 let sam = 0;
 
 /** A write, as who: "" once done, or its refusal's words. */
-const as = (who: number, doc: string, kind: string, fields: object | null, key?: number) => {
+const as = async (who: number, doc: string, kind: string, fields: object | null, key?: number) => {
   try {
-    s.write(who, { doc, kind, key, fields });
+    await s.write(who, { doc, kind, key, fields });
     return "";
   } catch (e) {
     return (e as Error).message;
   }
 };
 /** A doc's things of a kind, as who reads it. */
-const read = (who: number, doc: string, kind: string) => s.read(who, doc).filter((t) => t.kind === kind);
+const read = async (who: number, doc: string, kind: string) => (await s.read(who, doc)).filter((t) => t.kind === kind);
 
 beforeAll(async () => {
   for (const name of PATTERNS) {
@@ -33,8 +33,8 @@ beforeAll(async () => {
     // each written and approved in turn, on the app as it is
     await approved(told);
   }
-  s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Peter" } });
-  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+  await s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Peter" } });
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
   sam = db.query<{ id: number }, []>(`select id from member where name = 'Sam'`).get()!.id;
 });
 
@@ -53,104 +53,107 @@ test("each stands beside the others, and what an agent is told has the words of 
   expect(at).toEqual([...at].sort((a, b) => a - b));
 });
 
-test("chat: a room is made by naming it; who is in it says something, who isn't is told why", () => {
-  expect(as(1, "rooms", "a-room", { name: "Kitchen" })).toBe("");
-  expect(as(1, "rooms", "a-room", { name: " " })).toBe("a room has a name");
-  const room = read(1, "rooms", "a-room")[0]!;
+test("chat: a room is made by naming it; who is in it says something, who isn't is told why", async () => {
+  expect(await as(1, "rooms", "a-room", { name: "Kitchen" })).toBe("");
+  expect(await as(1, "rooms", "a-room", { name: " " })).toBe("a room has a name");
+  const room = (await read(1, "rooms", "a-room"))[0]!;
   expect(room.fields).toMatchObject({ name: "Kitchen", people: 1, in: 1 });
-  expect(as(sam, "room/1", "a-message", { text: "hello" })).toBe("only who is in a room says something in it");
-  expect(read(sam, "room/1", "a-message")).toEqual([]);
-  expect(as(sam, "rooms", "a-room", { in: 1 }, 1)).toBe("");
+  expect(await as(sam, "room/1", "a-message", { text: "hello" })).toBe("only who is in a room says something in it");
+  expect(await read(sam, "room/1", "a-message")).toEqual([]);
+  expect(await as(sam, "rooms", "a-room", { in: 1 }, 1)).toBe("");
   // a room is named whole: `room/1foo` is no room of theirs
-  expect(as(sam, "room/1foo", "a-message", { text: "hi" })).toBe("only who is in a room says something in it");
-  expect(as(sam, "room/1", "a-message", { text: "Me, curry" })).toBe("");
-  expect(read(1, "room/1", "a-message").map((m) => m.fields)).toEqual([
+  expect(await as(sam, "room/1foo", "a-message", { text: "hi" })).toBe("only who is in a room says something in it");
+  expect(await as(sam, "room/1", "a-message", { text: "Me, curry" })).toBe("");
+  expect((await read(1, "room/1", "a-message")).map((m) => m.fields)).toEqual([
     expect.objectContaining({ by: "Sam", text: "Me, curry", mine: 0 }),
   ]);
   // only the last 50 are said
-  for (let i = 0; i < 55; i++) as(1, "room/1", "a-message", { text: `m ${i}` });
-  expect(read(sam, "room/1", "a-message")).toHaveLength(50);
-  expect(as(sam, "rooms", "a-room", { in: 0 }, 1)).toBe("");
-  expect(s.read(sam, "room/1")).toEqual([]);
+  for (let i = 0; i < 55; i++) await as(1, "room/1", "a-message", { text: `m ${i}` });
+  expect(await read(sam, "room/1", "a-message")).toHaveLength(50);
+  expect(await as(sam, "rooms", "a-room", { in: 0 }, 1)).toBe("");
+  expect(await s.read(sam, "room/1")).toEqual([]);
 });
 
-test("inbox: a letter goes to someone by name, unread until they read it; to nobody, it is refused", () => {
-  expect(as(sam, "inbox", "a-letter", { to: "Peter", text: "The car is booked" })).toBe("");
-  expect(as(sam, "inbox", "a-letter", { to: "Nobody", text: "hi" })).toBe("nobody here is called that");
-  expect(read(1, "inbox", "the-inbox")[0]!.fields).toEqual({ unread: 1 });
-  const [letter] = read(1, "inbox", "a-letter");
+test("inbox: a letter goes to someone by name, unread until they read it; to nobody, it is refused", async () => {
+  expect(await as(sam, "inbox", "a-letter", { to: "Peter", text: "The car is booked" })).toBe("");
+  expect(await as(sam, "inbox", "a-letter", { to: "Nobody", text: "hi" })).toBe("nobody here is called that");
+  expect((await read(1, "inbox", "the-inbox"))[0]!.fields).toEqual({ unread: 1 });
+  const [letter] = await read(1, "inbox", "a-letter");
   expect(letter!.fields).toMatchObject({ from: "Sam", text: "The car is booked", read: 0 });
-  expect(read(sam, "inbox", "a-letter")).toEqual([]);
-  expect(as(1, "inbox", "a-letter", { read: 1 }, letter!.key as number)).toBe("");
-  expect(read(1, "inbox", "the-inbox")[0]!.fields).toMatchObject({ unread: 0 });
+  expect(await read(sam, "inbox", "a-letter")).toEqual([]);
+  expect(await as(1, "inbox", "a-letter", { read: 1 }, letter!.key as number)).toBe("");
+  expect((await read(1, "inbox", "the-inbox"))[0]!.fields).toMatchObject({ unread: 0 });
   // Sam can't touch a letter that isn't theirs: it is in no doc of theirs
-  expect(as(sam, "inbox", "a-letter", null, letter!.key as number)).toBe("nothing changed");
-  expect(as(1, "inbox", "a-letter", null, letter!.key as number)).toBe("");
+  expect(await as(sam, "inbox", "a-letter", null, letter!.key as number)).toBe("nothing changed");
+  expect(await as(1, "inbox", "a-letter", null, letter!.key as number)).toBe("");
 });
 
-test("poll: a vote each, moved by choosing another, none by choosing it again; only who asked takes it away", () => {
-  expect(as(1, "polls", "a-poll", { question: "Where for dinner?" })).toBe("");
-  for (const text of ["Curry", "Noodles"]) expect(as(1, "poll/1", "a-choice", { text })).toBe("");
+test("poll: a vote each, moved by choosing another, none by choosing it again; only who asked takes it away", async () => {
+  expect(await as(1, "polls", "a-poll", { question: "Where for dinner?" })).toBe("");
+  for (const text of ["Curry", "Noodles"]) expect(await as(1, "poll/1", "a-choice", { text })).toBe("");
   // a poll named that isn't there is said so, in words
-  expect(as(1, "poll/999", "a-choice", { text: "Pizza" })).toBe("there is no such poll");
-  expect(as(1, "poll/1foo", "a-choice", { text: "Pizza" })).toBe("there is no such poll");
+  expect(await as(1, "poll/999", "a-choice", { text: "Pizza" })).toBe("there is no such poll");
+  expect(await as(1, "poll/1foo", "a-choice", { text: "Pizza" })).toBe("there is no such poll");
   const vote = (who: number, choice: number | null) => as(who, "poll/1", "the-poll", { choice }, 1);
-  expect(vote(1, 1)).toBe("");
-  expect(vote(sam, 1)).toBe("");
-  expect(vote(sam, 2)).toBe("");
-  const votes = () => read(1, "poll/1", "a-choice").map((c) => [c.fields!.text, c.fields!.votes, c.fields!.mine]);
-  expect(votes()).toEqual([
+  expect(await vote(1, 1)).toBe("");
+  expect(await vote(sam, 1)).toBe("");
+  expect(await vote(sam, 2)).toBe("");
+  const votes = async () =>
+    (await read(1, "poll/1", "a-choice")).map((c) => [c.fields!.text, c.fields!.votes, c.fields!.mine]);
+  expect(await votes()).toEqual([
     ["Curry", 1, 1],
     ["Noodles", 1, 0],
   ]);
   // each choice says the votes in all, so its bar is drawn again when another choice is voted for
-  expect(read(1, "poll/1", "a-choice").map((c) => c.fields!.of)).toEqual([2, 2]);
-  expect(read(sam, "poll/1", "the-poll")[0]!.fields).toMatchObject({ votes: 2, choice: 2 });
-  expect(vote(1, null)).toBe("");
-  expect(votes()).toEqual([
+  expect((await read(1, "poll/1", "a-choice")).map((c) => c.fields!.of)).toEqual([2, 2]);
+  expect((await read(sam, "poll/1", "the-poll"))[0]!.fields).toMatchObject({ votes: 2, choice: 2 });
+  expect(await vote(1, null)).toBe("");
+  expect(await votes()).toEqual([
     ["Curry", 0, 0],
     ["Noodles", 1, 0],
   ]);
   // each step taken back is the vote as it was before it: none, the one moved from, and none again; and so on again
-  const step = (step: string) => {
-    expect(as(sam, "undo", "the-undo", { step })).toBe("");
-    return read(sam, "poll/1", "the-poll")[0]!.fields!.choice;
+  const step = async (step: string) => {
+    expect(await as(sam, "undo", "the-undo", { step })).toBe("");
+    return (await read(sam, "poll/1", "the-poll"))[0]!.fields!.choice;
   };
-  expect(["undo", "undo", "redo", "redo"].map(step)).toEqual([1, null, 1, 2]);
-  expect(as(sam, "polls", "a-poll", null, 1)).toBe("only who asked a poll takes it away");
-  expect(as(1, "polls", "a-poll", null, 1)).toBe("");
-  expect(s.read(sam, "polls")).toEqual([]);
+  const steps = [];
+  for (const s of ["undo", "undo", "redo", "redo"]) steps.push(await step(s));
+  expect(steps).toEqual([1, null, 1, 2]);
+  expect(await as(sam, "polls", "a-poll", null, 1)).toBe("only who asked a poll takes it away");
+  expect(await as(1, "polls", "a-poll", null, 1)).toBe("");
+  expect(await s.read(sam, "polls")).toEqual([]);
 });
 
-test("board: my own points, my place, and the top in their order", () => {
-  expect(read(1, "board", "my-score")[0]!.fields).toEqual({ points: 0, place: null });
-  expect(as(1, "board", "my-score", { points: 120 }, 1)).toBe("");
-  expect(as(sam, "board", "my-score", { points: 340 }, sam)).toBe("");
-  expect(as(1, "board", "my-score", { points: 1.5 }, 1)).toBe("points are a whole number");
-  expect(as(1, "board", "my-score", { by: 0.5 }, 1)).toBe("points are a whole number");
+test("board: my own points, my place, and the top in their order", async () => {
+  expect((await read(1, "board", "my-score"))[0]!.fields).toEqual({ points: 0, place: null });
+  expect(await as(1, "board", "my-score", { points: 120 }, 1)).toBe("");
+  expect(await as(sam, "board", "my-score", { points: 340 }, sam)).toBe("");
+  expect(await as(1, "board", "my-score", { points: 1.5 }, 1)).toBe("points are a whole number");
+  expect(await as(1, "board", "my-score", { by: 0.5 }, 1)).toBe("points are a whole number");
   // two taps sent before either is answered are two points; and one taken off
-  for (const by of [1, 1, -2]) expect(as(1, "board", "my-score", { by }, 1)).toBe("");
-  expect(read(1, "board", "my-score")[0]!.fields).toEqual({ points: 120, place: 2 });
-  expect(read(1, "board", "a-player").map((p) => [p.fields!.name, p.fields!.place, p.fields!.me])).toEqual([
+  for (const by of [1, 1, -2]) expect(await as(1, "board", "my-score", { by }, 1)).toBe("");
+  expect((await read(1, "board", "my-score"))[0]!.fields).toEqual({ points: 120, place: 2 });
+  expect((await read(1, "board", "a-player")).map((p) => [p.fields!.name, p.fields!.place, p.fields!.me])).toEqual([
     ["Sam", 1, 0],
     ["Peter", 2, 1],
   ]);
 });
 
-test("bookings: from one time to another, a clash said and not refused, and only mine moved or taken away", () => {
-  expect(as(1, "spaces", "a-space", { name: "Meeting room" })).toBe("");
-  expect(as(1, "space/1", "a-booking", { starts: "2027-01-04T09:00", ends: "2027-01-04T10:00" })).toBe("");
-  expect(as(sam, "space/1", "a-booking", { starts: "2027-01-04T09:30", ends: "2027-01-04T11:00" })).toBe("");
-  expect(as(sam, "space/1", "a-booking", { starts: "2027-01-04T14:00", ends: "2027-01-04T13:00" })).toBe(
+test("bookings: from one time to another, a clash said and not refused, and only mine moved or taken away", async () => {
+  expect(await as(1, "spaces", "a-space", { name: "Meeting room" })).toBe("");
+  expect(await as(1, "space/1", "a-booking", { starts: "2027-01-04T09:00", ends: "2027-01-04T10:00" })).toBe("");
+  expect(await as(sam, "space/1", "a-booking", { starts: "2027-01-04T09:30", ends: "2027-01-04T11:00" })).toBe("");
+  expect(await as(sam, "space/1", "a-booking", { starts: "2027-01-04T14:00", ends: "2027-01-04T13:00" })).toBe(
     "a booking ends after it starts",
   );
-  expect(as(sam, "space/999", "a-booking", { starts: "2027-01-04T09:00", ends: "2027-01-04T10:00" })).toBe(
+  expect(await as(sam, "space/999", "a-booking", { starts: "2027-01-04T09:00", ends: "2027-01-04T10:00" })).toBe(
     "there is no such space",
   );
-  expect(as(sam, "space/monday", "a-booking", { starts: "monday", ends: "2027-01-04T13:00" })).toBe(
+  expect(await as(sam, "space/monday", "a-booking", { starts: "monday", ends: "2027-01-04T13:00" })).toBe(
     "there is no such space",
   );
-  expect(as(sam, "space/1", "a-booking", { starts: "monday", ends: "2027-01-04T13:00" })).toBe(
+  expect(await as(sam, "space/1", "a-booking", { starts: "monday", ends: "2027-01-04T13:00" })).toBe(
     "a booking starts at a day and a time",
   );
   // impossible calendar dates and invalid wall times (including 24:00, 24:30, seconds, empty, null/omitted) are refused on insert and update
@@ -172,7 +175,7 @@ test("bookings: from one time to another, a clash said and not refused, and only
     [{ starts: "2026-05-01T10:00", ends: "" }, "a booking ends at a day and a time"],
     [{ starts: "2026-05-01T10:00" }, "a booking ends at a day and a time"],
   ] as const)
-    expect(as(sam, "space/1", "a-booking", fields)).toBe(expected);
+    expect(await as(sam, "space/1", "a-booking", fields)).toBe(expected);
   // direct table inserts also refuse invalid months (strftime NULL) and 24:00/24:30 via null-safe CHECK
   for (const [starts, ends] of [
     ["2026-13-01T10:00", "2026-13-01T11:00"],
@@ -180,37 +183,40 @@ test("bookings: from one time to another, a clash said and not refused, and only
     ["2026-05-01T10:00", "2026-05-01T24:30"],
   ] as const)
     expect(() => db.run(`insert into booking (space, by, starts, ends) values (1, 1, ?, ?)`, [starts, ends])).toThrow();
-  const clash = () => read(1, "space/1", "a-booking").map((b) => [b.fields!.by, b.fields!.clash, b.fields!.mine]);
-  expect(clash()).toEqual([
+  const clash = async () =>
+    (await read(1, "space/1", "a-booking")).map((b) => [b.fields!.by, b.fields!.clash, b.fields!.mine]);
+  expect(await clash()).toEqual([
     ["Peter", 1, 1],
     ["Sam", 1, 0],
   ]);
-  const mine = read(1, "space/1", "a-booking")[0]!.key as number;
-  expect(as(sam, "space/1", "a-booking", null, mine)).toBe("only who booked it takes it away");
-  expect(as(sam, "space/1", "a-booking", { starts: "2027-01-05T09:00" }, mine)).toBe("only who booked it moves it");
-  expect(as(1, "space/1", "a-booking", { starts: "2026-02-30T09:00", ends: "2026-03-01T10:00" }, mine)).toBe(
+  const mine = (await read(1, "space/1", "a-booking"))[0]!.key as number;
+  expect(await as(sam, "space/1", "a-booking", null, mine)).toBe("only who booked it takes it away");
+  expect(await as(sam, "space/1", "a-booking", { starts: "2027-01-05T09:00" }, mine)).toBe(
+    "only who booked it moves it",
+  );
+  expect(await as(1, "space/1", "a-booking", { starts: "2026-02-30T09:00", ends: "2026-03-01T10:00" }, mine)).toBe(
     "a booking starts at a day and a time",
   );
-  expect(as(1, "space/1", "a-booking", { starts: "2026-05-01T24:00", ends: "2026-05-02T10:00" }, mine)).toBe(
+  expect(await as(1, "space/1", "a-booking", { starts: "2026-05-01T24:00", ends: "2026-05-02T10:00" }, mine)).toBe(
     "a booking starts at a day and a time",
   );
-  expect(as(1, "space/1", "a-booking", { starts: null }, mine)).toBe("a booking starts at a day and a time");
-  expect(as(1, "space/1", "a-booking", { starts: "2026-04-30T09:00", ends: "2026-04-31T10:00" }, mine)).toBe(
+  expect(await as(1, "space/1", "a-booking", { starts: null }, mine)).toBe("a booking starts at a day and a time");
+  expect(await as(1, "space/1", "a-booking", { starts: "2026-04-30T09:00", ends: "2026-04-31T10:00" }, mine)).toBe(
     "a booking ends at a day and a time",
   );
-  expect(as(1, "space/1", "a-booking", { starts: "2026-05-01T09:00", ends: "2026-05-01T24:30" }, mine)).toBe(
+  expect(await as(1, "space/1", "a-booking", { starts: "2026-05-01T09:00", ends: "2026-05-01T24:30" }, mine)).toBe(
     "a booking ends at a day and a time",
   );
-  expect(as(1, "space/1", "a-booking", { ends: null }, mine)).toBe("a booking ends at a day and a time");
+  expect(await as(1, "space/1", "a-booking", { ends: null }, mine)).toBe("a booking ends at a day and a time");
   // real leap-year date (2028-02-29) is accepted
-  expect(as(1, "space/1", "a-booking", { starts: "2028-02-29T09:00", ends: "2028-02-29T10:00" }, mine)).toBe("");
+  expect(await as(1, "space/1", "a-booking", { starts: "2028-02-29T09:00", ends: "2028-02-29T10:00" }, mine)).toBe("");
   // moved after Sam's, it stands after it, and neither clashes
-  expect(as(1, "space/1", "a-booking", { starts: "2027-01-05T09:00", ends: "2027-01-05T10:00" }, mine)).toBe("");
-  expect(clash()).toEqual([
+  expect(await as(1, "space/1", "a-booking", { starts: "2027-01-05T09:00", ends: "2027-01-05T10:00" }, mine)).toBe("");
+  expect(await clash()).toEqual([
     ["Sam", 0, 0],
     ["Peter", 0, 1],
   ]);
-  expect(read(1, "spaces", "a-space")[0]!.fields).toEqual({ name: "Meeting room", bookings: 2 });
+  expect((await read(1, "spaces", "a-space"))[0]!.fields).toEqual({ name: "Meeting room", bookings: 2 });
 });
 
 test("two assemblies drafted concurrently each add their own .md without clobbering the other", async () => {
@@ -232,7 +238,7 @@ test("two assemblies drafted concurrently each add their own .md without clobber
     draft,
     version,
   ]);
-  s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approve: { draft, version } } });
+  await s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approve: { draft, version } } });
   const told = await callTool(door, "read_instructions", {});
   expect(told).toContain("Alpha words for agents.");
   expect(told).toContain("Beta words for agents.");
@@ -245,191 +251,202 @@ test("two assemblies drafted concurrently each add their own .md without clobber
   await approved(drop);
 });
 
-test("reminders: each their own, the soonest first, saying once it is due", () => {
-  expect(as(1, "reminders", "a-reminder", { text: "Book the train", due: "2099-02-01T09:00:00.000Z" })).toBe("");
-  expect(as(1, "reminders", "a-reminder", { text: "Renew passport", due: "2026-01-01T09:00:00Z" })).toBe("");
+test("reminders: each their own, the soonest first, saying once it is due", async () => {
+  expect(await as(1, "reminders", "a-reminder", { text: "Book the train", due: "2099-02-01T09:00:00.000Z" })).toBe("");
+  expect(await as(1, "reminders", "a-reminder", { text: "Renew passport", due: "2026-01-01T09:00:00Z" })).toBe("");
   // a day that doesn't exist isn't kept as the one SQLite would make of it
   for (const due of ["soon", "2027-02-30T09:00:00Z", "2027-02-29T09:00:00.000Z"])
-    expect(as(1, "reminders", "a-reminder", { text: "x", due })).toBe(
+    expect(await as(1, "reminders", "a-reminder", { text: "x", due })).toBe(
       "a reminder is due at a moment, such as 2027-01-04T09:00:00Z",
     );
-  expect(read(1, "reminders", "a-reminder").map((r) => [r.fields!.text, r.fields!.due, r.fields!.now])).toEqual([
-    ["Renew passport", "2026-01-01T09:00:00Z", 1],
-    ["Book the train", "2099-02-01T09:00:00Z", 0],
-  ]);
-  expect(s.read(sam, "reminders")).toEqual([]);
-  const train = read(1, "reminders", "a-reminder")[1]!.key as number;
+  expect((await read(1, "reminders", "a-reminder")).map((r) => [r.fields!.text, r.fields!.due, r.fields!.now])).toEqual(
+    [
+      ["Renew passport", "2026-01-01T09:00:00Z", 1],
+      ["Book the train", "2099-02-01T09:00:00Z", 0],
+    ],
+  );
+  expect(await s.read(sam, "reminders")).toEqual([]);
+  const train = (await read(1, "reminders", "a-reminder"))[1]!.key as number;
   for (const due of ["later", "2027-02-30T09:00:00Z"])
-    expect(as(1, "reminders", "a-reminder", { due }, train)).toBe(
+    expect(await as(1, "reminders", "a-reminder", { due }, train)).toBe(
       "a reminder is due at a moment, such as 2027-01-04T09:00:00Z",
     );
-  expect(as(1, "reminders", "a-reminder", { due: "2020-01-01T00:00:00Z" }, train)).toBe("");
-  expect(read(1, "reminders", "a-reminder").map((r) => r.fields!.text)).toEqual(["Book the train", "Renew passport"]);
-  expect(as(1, "reminders", "a-reminder", null, train)).toBe("");
+  expect(await as(1, "reminders", "a-reminder", { due: "2020-01-01T00:00:00Z" }, train)).toBe("");
+  expect((await read(1, "reminders", "a-reminder")).map((r) => r.fields!.text)).toEqual([
+    "Book the train",
+    "Renew passport",
+  ]);
+  expect(await as(1, "reminders", "a-reminder", null, train)).toBe("");
 });
 
-test("search: each their own words; whatever is typed is words, never the index's own syntax", () => {
+test("search: each their own words; whatever is typed is words, never the index's own syntax", async () => {
   for (const text of ["Kyoto temple in the morning", "Osaka street food", "Temple gardens close at five"])
-    expect(as(sam, "search", "a-note", { text })).toBe("");
-  expect(read(1, "search", "a-note")).toEqual([]);
-  expect(as(1, "search", "the-search", { words: "temple" }, 1)).toBe("");
-  expect(read(1, "search", "a-note").map((n) => n.fields!.text)).toEqual([
+    expect(await as(sam, "search", "a-note", { text })).toBe("");
+  expect(await read(1, "search", "a-note")).toEqual([]);
+  expect(await as(1, "search", "the-search", { words: "temple" }, 1)).toBe("");
+  expect((await read(1, "search", "a-note")).map((n) => n.fields!.text)).toEqual([
     "Kyoto temple in the morning",
     "Temple gardens close at five",
   ]);
-  expect(as(1, "search", "the-search", { words: 'temple   "gardens' }, 1)).toBe("");
-  expect(read(1, "search", "a-note").map((n) => n.fields!.text)).toEqual(["Temple gardens close at five"]);
-  expect(as(1, "search", "the-search", { words: "a*b (c OR" }, 1)).toBe("");
-  expect(read(1, "search", "a-note")).toEqual([]);
+  expect(await as(1, "search", "the-search", { words: 'temple   "gardens' }, 1)).toBe("");
+  expect((await read(1, "search", "a-note")).map((n) => n.fields!.text)).toEqual(["Temple gardens close at five"]);
+  expect(await as(1, "search", "the-search", { words: "a*b (c OR" }, 1)).toBe("");
+  expect(await read(1, "search", "a-note")).toEqual([]);
   // Sam asked nothing: none found; a note of Sam's is Sam's to take away, and its words leave the index
-  expect(read(sam, "search", "the-search")[0]!.fields).toEqual({ words: "", notes: 3 });
-  expect(as(sam, "search", "the-search", { words: "osaka" }, sam)).toBe("");
-  const osaka = read(sam, "search", "a-note")[0]!;
+  expect((await read(sam, "search", "the-search"))[0]!.fields).toEqual({ words: "", notes: 3 });
+  expect(await as(sam, "search", "the-search", { words: "osaka" }, sam)).toBe("");
+  const osaka = (await read(sam, "search", "a-note"))[0]!;
   expect(osaka.fields).toEqual({ text: "Osaka street food", mine: 1 });
-  expect(as(1, "search", "the-search", { words: "osaka" }, 1)).toBe("");
-  expect(as(1, "search", "a-note", null, osaka.key as number)).toBe("only who wrote a note takes it away");
+  expect(await as(1, "search", "the-search", { words: "osaka" }, 1)).toBe("");
+  expect(await as(1, "search", "a-note", null, osaka.key as number)).toBe("only who wrote a note takes it away");
   db.run(`update note set text = 'Osaka noodles' where id = ?`, [osaka.key]);
-  expect(read(sam, "search", "a-note")[0]!.fields).toEqual({ text: "Osaka noodles", mine: 1 });
-  expect(as(sam, "search", "a-note", null, osaka.key as number)).toBe("");
-  expect(read(1, "search", "a-note")).toEqual([]);
+  expect((await read(sam, "search", "a-note"))[0]!.fields).toEqual({ text: "Osaka noodles", mine: 1 });
+  expect(await as(sam, "search", "a-note", null, osaka.key as number)).toBe("");
+  expect(await read(1, "search", "a-note")).toEqual([]);
 });
 
-test("dungeon: a hero each, who sees what is near and steps a square at a time; an agent is its master, and sees all", () => {
+test("dungeon: a hero each, who sees what is near and steps a square at a time; an agent is its master, and sees all", async () => {
   type Piece = { kind: string; key: number; fields: Record<string, number | string> };
   /** What stands on the board, as who sees it: each piece in the square that holds it. */
-  const pieces = (who: number | string) =>
-    s.read(who as number, "dungeon").flatMap((t) => (t.fields as { here?: Piece[] }).here ?? []);
-  const mine = (who: number) => pieces(who).find((p) => p.fields.mine)!;
-  const step = (who: number, dx: number, dy: number) => {
-    const { key, fields } = mine(who);
+  const pieces = async (who: number | string) =>
+    (await s.read(who as number, "dungeon")).flatMap((t) => (t.fields as { here?: Piece[] }).here ?? []);
+  const mine = async (who: number) => (await pieces(who)).find((p) => p.fields.mine)!;
+  const step = async (who: number, dx: number, dy: number) => {
+    const { key, fields } = await mine(who);
     return as(who, "dungeon", "a-piece", { x: Number(fields.x) + dx, y: Number(fields.y) + dy }, key);
   };
-  expect(read(1, "hero", "my-hero")[0]!.fields).toMatchObject({ in: 0 });
-  expect(as(1, "hero", "a-hero", { sprite: "wizard" })).toBe("a hero is a knight, a ranger, a mage or a rogue");
-  expect(as(1, "hero", "a-hero", { sprite: "knight" })).toBe("");
-  expect(as(sam, "hero", "a-hero", { sprite: "mage" })).toBe("");
-  expect(as(1, "hero", "a-hero", { sprite: "rogue" })).toBe("you are in already");
-  expect(mine(1).fields).toMatchObject({ name: "Peter the Knight", x: 1, y: 1, hp: 22 });
+  expect((await read(1, "hero", "my-hero"))[0]!.fields).toMatchObject({ in: 0 });
+  expect(await as(1, "hero", "a-hero", { sprite: "wizard" })).toBe("a hero is a knight, a ranger, a mage or a rogue");
+  expect(await as(1, "hero", "a-hero", { sprite: "knight" })).toBe("");
+  expect(await as(sam, "hero", "a-hero", { sprite: "mage" })).toBe("");
+  expect(await as(1, "hero", "a-hero", { sprite: "rogue" })).toBe("you are in already");
+  expect((await mine(1)).fields).toMatchObject({ name: "Peter the Knight", x: 1, y: 1, hp: 22 });
   // what's near is lit; the goblin in the next chamber isn't said
-  expect(read(1, "dungeon", "a-square").length).toBeLessThan(192);
-  expect(pieces(1).some((p) => p.key === 101)).toBe(false);
-  expect(step(1, 1, 1)).toBe("one step at a time, and not on the slant");
-  expect(step(1, -1, 0)).toBe("a wall is in the way");
-  expect(step(1, 1, 0)).toBe("someone stands there");
-  expect(as(sam, "dungeon", "a-piece", { x: 1, y: 2 }, mine(1).key)).toBe("only your own hero moves at your word");
+  expect((await read(1, "dungeon", "a-square")).length).toBeLessThan(192);
+  expect((await pieces(1)).some((p) => p.key === 101)).toBe(false);
+  expect(await step(1, 1, 1)).toBe("one step at a time, and not on the slant");
+  expect(await step(1, -1, 0)).toBe("a wall is in the way");
+  expect(await step(1, 1, 0)).toBe("someone stands there");
+  expect(await as(sam, "dungeon", "a-piece", { x: 1, y: 2 }, (await mine(1)).key)).toBe(
+    "only your own hero moves at your word",
+  );
   for (const [dx, dy] of [
     [0, 1],
     [1, 0],
     [1, 0],
     [1, 0],
   ])
-    expect(step(1, dx!, dy!)).toBe("");
-  expect(step(1, 0, -1)).toBe("a torch stands there");
-  expect(step(1, 1, 0)).toBe("the door is shut");
-  expect(as(sam, "dungeon", "a-square", { open: 1 }, "5,2" as unknown as number)).toBe("stand beside it to open it");
-  expect(as(1, "dungeon", "a-square", { open: 1 }, "5,2" as unknown as number)).toBe("");
-  expect(step(1, 1, 0) + step(1, 1, 0)).toBe("");
-  expect(pieces(1).find((p) => p.key === 101)?.fields).toMatchObject({ name: "Mossjaw Goblin", x: 7, y: 2 });
-  expect(pieces(sam).some((p) => p.key === 101)).toBe(false);
-  for (let i = 0; i < 5 && pieces(1).some((p) => p.key === 101); i++)
-    expect(as(1, "dungeon", "a-blow", { at: 101 })).toBe("");
-  expect(read(1, "hero", "my-hero")[0]!.fields).toMatchObject({ gold: 25, chamber: "Mossy Cistern" });
-  expect(as(1, "dungeon", "a-blow", { at: 101 })).toBe("strike a monster beside you");
+    expect(await step(1, dx!, dy!)).toBe("");
+  expect(await step(1, 0, -1)).toBe("a torch stands there");
+  expect(await step(1, 1, 0)).toBe("the door is shut");
+  expect(await as(sam, "dungeon", "a-square", { open: 1 }, "5,2" as unknown as number)).toBe(
+    "stand beside it to open it",
+  );
+  expect(await as(1, "dungeon", "a-square", { open: 1 }, "5,2" as unknown as number)).toBe("");
+  expect((await step(1, 1, 0)) + (await step(1, 1, 0))).toBe("");
+  expect((await pieces(1)).find((p) => p.key === 101)?.fields).toMatchObject({ name: "Mossjaw Goblin", x: 7, y: 2 });
+  expect((await pieces(sam)).some((p) => p.key === 101)).toBe(false);
+  for (let i = 0; i < 5 && (await pieces(1)).some((p) => p.key === 101); i++)
+    expect(await as(1, "dungeon", "a-blow", { at: 101 })).toBe("");
+  expect((await read(1, "hero", "my-hero"))[0]!.fields).toMatchObject({ gold: 25, chamber: "Mossy Cistern" });
+  expect(await as(1, "dungeon", "a-blow", { at: 101 })).toBe("strike a monster beside you");
   // the master: every square and piece, the unseen traps too; no hero; says a word to one person alone
   const agent = `agent/${db.query<{ id: number }, []>(`select id from catboat_link where label is not null`).get()!.id}`;
-  expect(pieces(agent).filter((p) => p.fields.what === "trap")).toHaveLength(2);
-  expect(as(agent as unknown as number, "hero", "a-hero", { sprite: "knight" })).toBe(
+  expect((await pieces(agent)).filter((p) => p.fields.what === "trap")).toHaveLength(2);
+  expect(await as(agent as unknown as number, "hero", "a-hero", { sprite: "knight" })).toBe(
     "an agent is the game's master, with no hero of its own",
   );
-  expect(as(agent as unknown as number, "tale", "a-line", { text: "footsteps behind you", to: sam })).toBe("");
-  expect(as(sam, "tale", "a-line", { text: "who's there?", to: 1 })).toBe(
+  expect(await as(agent as unknown as number, "tale", "a-line", { text: "footsteps behind you", to: sam })).toBe("");
+  expect(await as(sam, "tale", "a-line", { text: "who's there?", to: 1 })).toBe(
     "only the master says something to one person alone",
   );
-  expect(as(sam, "tale", "a-line", { text: "I hide behind the pillar", whisper: 1 })).toBe("");
-  expect(as(agent as unknown as number, "tale", "a-line", { text: "boo", whisper: 1 })).toBe(
+  expect(await as(sam, "tale", "a-line", { text: "I hide behind the pillar", whisper: 1 })).toBe("");
+  expect(await as(agent as unknown as number, "tale", "a-line", { text: "boo", whisper: 1 })).toBe(
     "the master whispers to one person, by `to`",
   );
-  const heard = (who: number) => read(who, "tale", "a-line").map((l) => l.fields!.text);
-  expect(heard(sam).slice(0, 2)).toEqual([
+  const heard = async (who: number) => (await read(who, "tale", "a-line")).map((l) => l.fields!.text);
+  expect((await heard(sam)).slice(0, 2)).toEqual([
     "Sam, to the master: I hide behind the pillar",
     "The master: footsteps behind you",
   ]);
-  expect(read(agent as unknown as number, "tale", "a-line")[0]!.fields).toMatchObject({
+  expect((await read(agent as unknown as number, "tale", "a-line"))[0]!.fields).toMatchObject({
     text: "Sam, to the master: I hide behind the pillar",
     whisper: 1,
   });
-  expect(heard(1)).not.toContain("The master: footsteps behind you");
-  expect(heard(1)).not.toContain("Sam, to the master: I hide behind the pillar");
+  expect(await heard(1)).not.toContain("The master: footsteps behind you");
+  expect(await heard(1)).not.toContain("Sam, to the master: I hide behind the pillar");
   // begun again: as it started, each hero at the stairs, the goblin back
-  expect(as(sam, "tale", "a-start", {})).toBe("");
-  expect(mine(1).fields).toMatchObject({ x: 1, y: 1, hp: 22 });
-  expect(pieces(agent).some((p) => p.key === 101)).toBe(true);
-  expect(heard(1)).toEqual(["The dungeon begins again."]);
+  expect(await as(sam, "tale", "a-start", {})).toBe("");
+  expect((await mine(1)).fields).toMatchObject({ x: 1, y: 1, hp: 22 });
+  expect((await pieces(agent)).some((p) => p.key === 101)).toBe(true);
+  expect(await heard(1)).toEqual(["The dungeon begins again."]);
   // the vault's chest is locked: where the key is, is said; with it, it opens; a rogue picks the lock
   const master = agent as unknown as number;
-  const place = (key: number, x: number, y: number) => {
-    const { fields } = pieces(agent).find((p) => p.key === key)!;
+  const place = async (key: number, x: number, y: number) => {
+    const { fields } = (await pieces(agent)).find((p) => p.key === key)!;
     return as(master, "dungeon", "a-piece", { ...fields, x, y }, key);
   };
   const chest = "14,1" as unknown as number;
-  expect(place(mine(1).key, 13, 1)).toBe("");
-  expect(as(1, "dungeon", "a-square", { open: 1 }, chest)).toBe(
+  expect(await place((await mine(1)).key, 13, 1)).toBe("");
+  expect(await as(1, "dungeon", "a-square", { open: 1 }, chest)).toBe(
     "it is locked: the Brass Vault Key lies somewhere in the Sunken Crypt, or a rogue can pick the lock",
   );
-  expect(place(109, 13, 2) + step(1, 0, 1) + step(1, 0, -1)).toBe("");
-  expect(as(1, "dungeon", "a-square", { open: 1 }, chest)).toBe("");
-  expect(heard(1)[0]).toBe("Peter the Knight unlocks the chest: 100 gold, and a restorative draught (+5).");
-  expect(read(1, "hero", "my-hero")[0]!.fields).toMatchObject({ keys: 0, gold: 100 });
-  expect(as(1, "dungeon", "a-square", { open: 1 }, chest)).toBe("it is open already");
-  expect(as(sam, "tale", "a-start", {}) + as(1, "members", "a-member", { name: "Oskar" })).toBe("");
+  expect((await place(109, 13, 2)) + (await step(1, 0, 1)) + (await step(1, 0, -1))).toBe("");
+  expect(await as(1, "dungeon", "a-square", { open: 1 }, chest)).toBe("");
+  expect((await heard(1))[0]).toBe("Peter the Knight unlocks the chest: 100 gold, and a restorative draught (+5).");
+  expect((await read(1, "hero", "my-hero"))[0]!.fields).toMatchObject({ keys: 0, gold: 100 });
+  expect(await as(1, "dungeon", "a-square", { open: 1 }, chest)).toBe("it is open already");
+  expect((await as(sam, "tale", "a-start", {})) + (await as(1, "members", "a-member", { name: "Oskar" }))).toBe("");
   const oskar = db.query<{ id: number }, []>(`select id from member where name = 'Oskar'`).get()!.id;
-  expect(as(oskar, "hero", "a-hero", { sprite: "rogue" }) + place(mine(oskar).key, 13, 1)).toBe("");
-  expect(as(oskar, "dungeon", "a-square", { open: 1 }, chest)).toBe("");
-  expect(heard(oskar)[0]).toBe(
+  expect((await as(oskar, "hero", "a-hero", { sprite: "rogue" })) + (await place((await mine(oskar)).key, 13, 1))).toBe(
+    "",
+  );
+  expect(await as(oskar, "dungeon", "a-square", { open: 1 }, chest)).toBe("");
+  expect((await heard(oskar))[0]).toBe(
     "Oskar the Rogue picks the lock of the chest: 100 gold, and a restorative draught (+5).",
   );
   // a roll says what it rolled, a 20 and a 1 as what they are
-  expect(as(oskar, "tale", "a-roll", {})).toBe("");
-  expect(read(oskar, "tale", "a-line")[0]!.fields).toMatchObject({ tone: "roll" });
-  expect(String(read(oskar, "tale", "a-line")[0]!.fields!.text)).toMatch(
+  expect(await as(oskar, "tale", "a-roll", {})).toBe("");
+  expect((await read(oskar, "tale", "a-line"))[0]!.fields).toMatchObject({ tone: "roll" });
+  expect(String((await read(oskar, "tale", "a-line"))[0]!.fields!.text)).toMatch(
     /^Oskar rolls a d20: (\d+\.|20, a natural 20!|1, a fumble!)$/,
   );
   // what the master writes is checked as a person's is, and refused in words
-  expect(as(master, "dungeon", "a-hand", { at: mine(oskar).key })).toBe(
+  expect(await as(master, "dungeon", "a-hand", { at: (await mine(oskar)).key })).toBe(
     "the master heals a hero by writing their hp, not with a hand",
   );
-  expect(as(master, "tale", "a-line", { text: "psst", to: 999 })).toBe(
+  expect(await as(master, "tale", "a-line", { text: "psst", to: 999 })).toBe(
     "nobody here has that id: `to` is a member's id, from `members`",
   );
-  expect(place(101, 99, 99)).toBe("that is off the board: x is 0 to 15, y 0 to 11");
-  expect(as(master, "dungeon", "a-piece", { hp: null }, 101)).toBe(
+  expect(await place(101, 99, 99)).toBe("that is off the board: x is 0 to 15, y 0 to 11");
+  expect(await as(master, "dungeon", "a-piece", { hp: null }, 101)).toBe(
     "a piece always has its x, y, hp and unseen: write a number, not nothing",
   );
-  expect(as(master, "dungeon", "a-square", { open: null }, "5,2" as unknown as number)).toBe(
+  expect(await as(master, "dungeon", "a-square", { open: null }, "5,2" as unknown as number)).toBe(
     "a square is always open or shut, locked or not: write 0 or 1, not nothing",
   );
-  expect(as(master, "dungeon", "a-square", { open: 0 }, "5,2" as unknown as number)).toBe("nothing changed");
+  expect(await as(master, "dungeon", "a-square", { open: 0 }, "5,2" as unknown as number)).toBe("nothing changed");
   const spider = { what: "monster", name: "Cave Spider", sprite: "spider", hp: 6, atk: 2 };
-  expect(as(master, "dungeon", "a-piece", { ...spider, x: 4, y: 3 })).toBe(
+  expect(await as(master, "dungeon", "a-piece", { ...spider, x: 4, y: 3 })).toBe(
     "put it on an open square, where nothing stands",
   );
-  expect(as(master, "dungeon", "a-piece", { ...spider, sprite: "wizard", x: 3, y: 3 })).toBe(
+  expect(await as(master, "dungeon", "a-piece", { ...spider, sprite: "wizard", x: 3, y: 3 })).toBe(
     "a sprite is goblin, skeleton, slime, dragon, ghost, spider, potion, key or trap",
   );
   // a hero the master puts somewhere sees where they are
-  const seen = () => Number(read(oskar, "hero", "my-hero")[0]!.fields!.explored);
-  const before = seen();
-  expect(place(mine(oskar).key, 12, 9)).toBe("");
-  expect(seen()).toBeGreaterThan(before);
+  const seen = async () => Number((await read(oskar, "hero", "my-hero"))[0]!.fields!.explored);
+  const before = await seen();
+  expect(await place((await mine(oskar)).key, 12, 9)).toBe("");
+  expect(await seen()).toBeGreaterThan(before);
   // as many heroes as people: beginning again has a place for each, past the hall
-  for (let i = 0; i < 14; i++) expect(as(1, "members", "a-member", { name: `Guest ${i}` })).toBe("");
+  for (let i = 0; i < 14; i++) expect(await as(1, "members", "a-member", { name: `Guest ${i}` })).toBe("");
   for (const { id } of db.query<{ id: number }, []>(`select id from member where name like 'Guest %'`).all())
-    expect(as(id, "hero", "a-hero", { sprite: "ranger" })).toBe("");
-  expect(as(sam, "tale", "a-start", {})).toBe("");
+    expect(await as(id, "hero", "a-hero", { sprite: "ranger" })).toBe("");
+  expect(await as(sam, "tale", "a-start", {})).toBe("");
 });
 
 test("chat's page: the rooms in the column; one joined opens beside them, and what is said is in it", async () => {
-  as(1, "rooms", "a-room", { name: "Trip" });
+  await as(1, "rooms", "a-room", { name: "Trip" });
   await opened(`${at}/chat`);
   const $ = (q: string) => document.querySelector(q) as HTMLElement;
   await until(() => document.querySelectorAll("#list > a-room").length === 2, "the rooms");
@@ -438,7 +455,7 @@ test("chat's page: the rooms in the column; one joined opens beside them, and wh
   const kitchen = $(`#list > a-room[key="1"]`);
   expect(part(kitchen, "join").textContent).toBe("Leave");
   expect(part<HTMLAnchorElement>(kitchen, "open").getAttribute("href")).toBe("#/room/1");
-  as(1, "rooms", "a-room", { in: 0 }, 1);
+  await as(1, "rooms", "a-room", { in: 0 }, 1);
   await until(() => part(kitchen, "join").textContent === "Join", "out of the kitchen");
   expect(part<HTMLAnchorElement>(kitchen, "open").hasAttribute("href")).toBe(false);
   part(kitchen, "join").click();

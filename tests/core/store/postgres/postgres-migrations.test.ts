@@ -32,8 +32,8 @@ pgTest(
         await stop();
       }
     };
-    const texts = async (s: Catboat, doc = "notes") => (await s.readAsync(1, doc)).map((t) => t.fields);
-    const add = (s: Catboat, text: string) => s.writeAsync(1, { doc: "notes", kind: "a-thing", fields: { text } });
+    const texts = async (s: Catboat, doc = "notes") => (await s.read(1, doc)).map((t) => t.fields);
+    const add = (s: Catboat, text: string) => s.write(1, { doc: "notes", kind: "a-thing", fields: { text } });
 
     await start({ notes }, (s) => add(s, "milk"), { undo: true, trail: true });
     await start({ notes }, async (s) => expect(await texts(s)).toEqual([{ text: "milk" }]));
@@ -60,8 +60,8 @@ pgTest(
     const later = async (s: Catboat, all: string[]) => {
       expect(await texts(s)).toEqual(all.map((text) => ({ text, due: null })));
       expect(await texts(s, "loud")).toEqual(all.map((text) => ({ text: text.toUpperCase(), notes: all.length })));
-      expect((await s.readAsync(1, "doors")).map((t) => t.key)).toEqual(["1"]);
-      const guest = s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "guest" } });
+      expect((await s.read(1, "doors")).map((t) => t.key)).toEqual(["1"]);
+      const guest = s.write(1, { doc: "members", kind: "a-member", fields: { name: "guest" } });
       await expect(guest).rejects.toThrow("no guests");
     };
     await start({ notes, due }, (s) => later(s, ["milk"]));
@@ -157,14 +157,14 @@ pgTest(
     const once = { notes, quiet };
     let its = await postgresApp(sql, once, options);
     try {
-      await its.s.writeAsync(1, { doc: "notes", kind: "a-thing", fields: { text: "milk" } });
+      await its.s.write(1, { doc: "notes", kind: "a-thing", fields: { text: "milk" } });
       const tried = async (code: Record<string, string>) => {
-        await its.s.writeAsync(1, assembly(code));
-        const last = async () => (await its.s.readAsync(1, "assemblies")).at(-1)!;
+        await its.s.write(1, assembly(code));
+        const last = async () => (await its.s.read(1, "assemblies")).at(-1)!;
         await until(async () => ((await last()).fields as { tested: string | null }).tested != null);
         const { key, fields } = await last();
         const { tested, fails, version } = fields as { tested: string; fails: number; version: number };
-        if (!fails) await its.s.writeAsync(1, edit(key as number, approve(1, version)));
+        if (!fails) await its.s.write(1, edit(key as number, approve(1, version)));
         return tested;
       };
       expect(await tried({ "loud.sql": view("loud", "'text', t.text", "shouted") })).toStartWith("It runs on a copy");
@@ -203,10 +203,10 @@ pgTest(
         }),
       ).toStartWith("It runs on a copy");
       for (let n = 0; n < 2; n++) {
-        expect((await its.s.readAsync(1, "notes")).map((t) => t.fields)).toEqual([{ text: "a milk" }]);
-        expect((await its.s.readAsync(1, "loud")).map((t) => t.fields)).toEqual([{ text: "MILK" }]);
+        expect((await its.s.read(1, "notes")).map((t) => t.fields)).toEqual([{ text: "a milk" }]);
+        expect((await its.s.read(1, "loud")).map((t) => t.fields)).toEqual([{ text: "MILK" }]);
         // `doc_code` exposes live migrated views, functions and triggers (including promoted `approvers`)
-        const codeDoc = await its.s.readAsync(1, "code");
+        const codeDoc = await its.s.read(1, "code");
         expect(codeDoc.some((t) => t.kind === "a-view" && t.key === "doc_loud")).toBe(true);
         expect(codeDoc.some((t) => t.kind === "a-view" && t.key === "approvers")).toBe(true);
         expect(codeDoc.some((t) => t.kind === "a-function" && String(t.key).startsWith("add_note("))).toBe(true);
@@ -251,8 +251,8 @@ pgTest(
     });
     try {
       expect(built).toBe(1);
-      await s.writeAsync(1, assembly({ "ok.css": "body {}" }));
-      const last = async () => (await s.readAsync(1, "assemblies")).at(-1)!;
+      await s.write(1, assembly({ "ok.css": "body {}" }));
+      const last = async () => (await s.read(1, "assemblies")).at(-1)!;
       await until(async () => ((await last()).fields as { tested: string | null }).tested != null);
       expect(((await last()).fields as { tested: string }).tested).toStartWith("It runs on a copy");
     } finally {

@@ -14,11 +14,11 @@ const all = <T extends HTMLElement = HTMLElement>(q: string) => [...document.que
 let viewEventId = 0;
 
 beforeAll(async () => {
-  app.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
-  app.s.write(1, { doc: "calendars", kind: "a-share", fields: { calendar: 2, name: "Sam", role: "edit" } });
-  app.s.write(1, { doc: "calendars", kind: "a-share", fields: { calendar: 3, name: "Sam", role: "view" } });
-  const samPath = app.s.read(1, "members").find((t) => t.kind === "a-member" && t.fields?.name === "Sam")!.fields!
-    .path as string;
+  await app.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+  await app.s.write(1, { doc: "calendars", kind: "a-share", fields: { calendar: 2, name: "Sam", role: "edit" } });
+  await app.s.write(1, { doc: "calendars", kind: "a-share", fields: { calendar: 3, name: "Sam", role: "view" } });
+  const samPath = (await app.s.read(1, "members")).find((t) => t.kind === "a-member" && t.fields?.name === "Sam")!
+    .fields!.path as string;
   const samToken = samPath.split("/").pop()!;
   viewEventId = app.db.query<{ id: number }, []>(`select min(id) id from event where calendar = 3`).get()!.id;
 

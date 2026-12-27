@@ -402,12 +402,12 @@ pgTest(
         wsA.send({ try: asmId, close: "lists" });
         wsA.send({ try: asmId, seen: 1 });
         await until(async () => {
-          const rows = (await replicaA!.s.readAsync(1, "assemblies")).find((t) => t.key === asmId);
+          const rows = (await replicaA!.s.read(1, "assemblies")).find((t) => t.key === asmId);
           return (rows?.fields as { seen?: number } | null)?.seen === 0 ? true : undefined;
         });
 
         // Root approves Assembly 1 on Replica A!
-        await replicaA.s.writeAsync(1, {
+        await replicaA.s.write(1, {
           doc: "assemblies",
           kind: "an-assembly",
           key: asmId,
@@ -440,7 +440,7 @@ pgTest(
         expect((await fetch(`${baseA}/code/v/1/missing.js`, { headers: { cookie: `link=${ROOT}` } })).status).toBe(404);
 
         // Live DB has only 'Groceries' (preview writes stayed isolated!).
-        const liveLists = await replicaA.s.readAsync(1, "lists");
+        const liveLists = await replicaA.s.read(1, "lists");
         expect(liveLists.map((t) => (t.fields as { name: string }).name)).toEqual(["Groceries"]);
         // Live MCP write works on the newly approved `lists` doc!
         const liveAdd = await mcpCall(door, "add_thing", {
@@ -464,14 +464,14 @@ pgTest(
         expect(revAdd.body.result?.isError).toBeUndefined();
         const revId = (revAdd.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
         const revTested = await until(async () => {
-          const rows = await replicaA!.s.readAsync(1, "assemblies");
+          const rows = await replicaA!.s.read(1, "assemblies");
           const found = rows.find((t) => t.key === revId);
           return found?.fields && (found.fields as { tested: string | null }).tested != null ? found : undefined;
         });
         expect((revTested.fields as { fails: number }).fails).toBe(0);
         expect((revTested.fields as { says: string }).says).toContain("(what its SQL made stays)");
 
-        await replicaA.s.writeAsync(1, {
+        await replicaA.s.write(1, {
           doc: "assemblies",
           kind: "an-assembly",
           key: revId,
@@ -490,7 +490,7 @@ pgTest(
         });
         const dropInstId = (dropInst.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
         const dropInstTested = await until(async () => {
-          const rows = await replicaA!.s.readAsync(1, "assemblies");
+          const rows = await replicaA!.s.read(1, "assemblies");
           const found = rows.find((t) => t.key === dropInstId);
           return found?.fields && (found.fields as { tested: string | null }).tested != null ? found : undefined;
         });
@@ -521,8 +521,8 @@ pgTest("the writer's door is the one there is where no token is said, or another
     try {
       return [
         it.writer,
-        (await it.s.whoAsync("writer-one", true)) ?? null,
-        (await it.s.whoAsync("writer-two", true)) ?? null,
+        (await it.s.whoHas("writer-one", true)) ?? null,
+        (await it.s.whoHas("writer-two", true)) ?? null,
       ];
     } finally {
       await stop();
@@ -558,12 +558,12 @@ pgTest("where nobody approves, what is everyone's waits", async () => {
       },
     );
     const write = (key: number | null, fields: Record<string, unknown>) =>
-      s.writeAsync(1, { doc: "assemblies", kind: "an-assembly", key, fields });
+      s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields });
     // an agent, though the app names it, approves nothing
-    await s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Bot", agent: 1 } });
+    await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bot", agent: 1 } });
     await write(null, { says: "No approver", code: { "x.css": "x {}" } });
     const row = await until(async () => {
-      const [it] = await s.readAsync(1, "assemblies");
+      const [it] = await s.read(1, "assemblies");
       return (it?.fields as { tested?: string | null } | undefined)?.tested != null ? it : undefined;
     });
     await expect(write(row.key as number, { approve: { draft: 1, version: 0 } })).rejects.toThrow(
@@ -610,7 +610,7 @@ const edge =
       }));
       const waitTested = (id: number) =>
         until(async () => {
-          const row = (await its.s.readAsync(1, "assemblies")).find((t) => t.key === id);
+          const row = (await its.s.read(1, "assemblies")).find((t) => t.key === id);
           const f = row?.fields as Tested | null;
           return f?.tested != null ? f : undefined;
         });
@@ -818,7 +818,7 @@ pgTest(
       fields: { says: "Updated", code: { "note.css": "body { color: navy; }", "temp.css": null } },
     });
     const editedTested = await until(async () => {
-      const rows = await started.s.readAsync(1, "assemblies");
+      const rows = await started.s.read(1, "assemblies");
       const f = rows.find((t) => t.key === editId)?.fields as { draft?: number; tested?: string | null } | undefined;
       return f?.draft === 2 && f.tested != null ? f : undefined;
     });
@@ -826,7 +826,7 @@ pgTest(
 
     // Approval refusals in `around`: approve + code together, approve: null, edited without preview, non-existent key.
     await expect(
-      started.s.writeAsync(1, {
+      started.s.write(1, {
         doc: "assemblies",
         kind: "an-assembly",
         key: editId,
@@ -834,7 +834,7 @@ pgTest(
       }),
     ).rejects.toThrow("not both at once");
     await expect(
-      started.s.writeAsync(1, {
+      started.s.write(1, {
         doc: "assemblies",
         kind: "an-assembly",
         key: editId,
@@ -842,7 +842,7 @@ pgTest(
       }),
     ).rejects.toThrow("approve names the draft and app version");
     await expect(
-      started.s.writeAsync(1, {
+      started.s.write(1, {
         doc: "assemblies",
         kind: "an-assembly",
         key: editId,
@@ -850,7 +850,7 @@ pgTest(
       }),
     ).rejects.toThrow("it has been edited: preview it before approving");
     await expect(
-      started.s.writeAsync(1, {
+      started.s.write(1, {
         doc: "assemblies",
         kind: "an-assembly",
         key: 999999,
@@ -859,17 +859,17 @@ pgTest(
     ).rejects.toThrow();
 
     // Invite Bob (member 2) + Bob agent link: non-approver refusal, non-owner edit/drop, wrong-owner trial join, and member leave cleanup!
-    await started.s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
-    const members = await started.s.readAsync(1, "members");
+    await started.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Bob" } });
+    const members = await started.s.read(1, "members");
     const bob = members.find((t) => (t.fields as { name?: string } | null)?.name === "Bob")!;
     const bobId = Number(bob.key);
-    await started.s.writeAsync(bobId, { doc: "members", kind: "a-link", fields: { name: "BobBot" } });
-    const bobMembers = await started.s.readAsync(bobId, "members");
+    await started.s.write(bobId, { doc: "members", kind: "a-link", fields: { name: "BobBot" } });
+    const bobMembers = await started.s.read(bobId, "members");
     const bobDoor = `${started.server.url.origin}${(bobMembers.find((t) => t.kind === "a-link")!.fields as { path: string }).path}`;
 
     // Bob cannot approve (only member 1 approves).
     await expect(
-      started.s.writeAsync(bobId, {
+      started.s.write(bobId, {
         doc: "assemblies",
         kind: "an-assembly",
         key: editId,
@@ -909,10 +909,10 @@ pgTest(
       // Mark seen & approve `editId`!
       wsRoot.send({ try: editId, seen: 1 });
       await until(async () => {
-        const rows = await started.s.readAsync(1, "assemblies");
+        const rows = await started.s.read(1, "assemblies");
         return (rows.find((t) => t.key === editId)?.fields as { seen?: number } | null)?.seen === 0 ? true : undefined;
       });
-      await started.s.writeAsync(1, {
+      await started.s.write(1, {
         doc: "assemblies",
         kind: "an-assembly",
         key: editId,
@@ -924,9 +924,9 @@ pgTest(
 
     // Remove the failing draft via `remove_thing` + remove Bob (triggers `catboat_assembly_member_leaves`!).
     await mcpCall(door, "remove_thing", { doc: "assemblies", kind: "an-assembly", key: badJsId });
-    await started.s.writeAsync(1, { doc: "members", kind: "a-member", key: bobId, fields: null });
+    await started.s.write(1, { doc: "members", kind: "a-member", key: bobId, fields: null });
     // Bob's unapproved draft was deleted cleanly when Bob left!
-    expect((await started.s.readAsync(1, "assemblies")).find((t) => t.key === bobAsmId)).toBeUndefined();
+    expect((await started.s.read(1, "assemblies")).find((t) => t.key === bobAsmId)).toBeUndefined();
 
     // Add a migration that deletes a row & adds a row, plus guest link testing (`an assembly is tried by a member`).
     const { sealer } = await import("../../../../src/store/sqlite/who/seal.ts");
@@ -949,7 +949,7 @@ pgTest(
     });
     const guestAsmId = (guestAsm.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
     await waitTested(guestAsmId);
-    await started.s.writeAsync(1, {
+    await started.s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       key: guestAsmId,
@@ -1022,7 +1022,7 @@ pgTest(
       const door = `${started.server.url.origin}${started.writer}`;
       const waitTested = (id: number) =>
         until(async () => {
-          const rows = await started!.s.readAsync(1, "assemblies");
+          const rows = await started!.s.read(1, "assemblies");
           const f = rows.find((t) => t.key === id)?.fields as
             { tested?: string | null; fails?: number | null } | undefined;
           return f?.tested != null ? f : undefined;
@@ -1107,7 +1107,7 @@ pgTest(
       expect((await waitTested(sqlFailId)).fails).toBe(0);
 
       // Now add 'Blocker' member so `migFailAsm` fails at Preview open AND at Approval time!
-      await started.s.writeAsync(1, { doc: "members", kind: "a-member", fields: { name: "Blocker" } });
+      await started.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Blocker" } });
       const ws2 = await openWs(`ws://127.0.0.1:${started.server.port}/live`, {
         cookie: `link=${ROOT}`,
         origin: `http://127.0.0.1:${started.server.port}`,
@@ -1120,7 +1120,7 @@ pgTest(
         await ws2.close();
       }
       await expect(
-        started.s.writeAsync(1, {
+        started.s.write(1, {
           doc: "assemblies",
           kind: "an-assembly",
           key: migFailId,
@@ -1128,21 +1128,21 @@ pgTest(
         }),
       ).rejects.toThrow("blocked at approval");
       // Rolled back cleanly: assembly is still unapproved!
-      expect((await started.s.readAsync(1, "assemblies")).some((t) => t.key === migFailId)).toBe(true);
+      expect((await started.s.read(1, "assemblies")).some((t) => t.key === migFailId)).toBe(true);
 
       // Corrupt stored SQL in DB after trial passed -> triggers `remake(tx)` catch & transactional rollback on approval!
       await started.store.mutate(async (tx) => {
         await tx`update catboat_assembly_code set code = 'create view doc_tamper as select nonexistent_x;' where assembly = ${sqlFailId}`;
       });
       await expect(
-        started.s.writeAsync(1, {
+        started.s.write(1, {
           doc: "assemblies",
           kind: "an-assembly",
           key: sqlFailId,
           fields: { approve: { draft: 1, version: 0 } },
         }),
       ).rejects.toThrow(/tamper\.sql:/);
-      expect((await started.s.readAsync(1, "assemblies")).some((t) => t.key === sqlFailId)).toBe(true);
+      expect((await started.s.read(1, "assemblies")).some((t) => t.key === sqlFailId)).toBe(true);
 
       // 4. `untested()` error branch (dropping schema right before a scheduled trial runs) & pending `due` timer cleared on `stop()`.
       const schema3 = freshSchema();
@@ -1365,7 +1365,7 @@ pgTest(
       // Approve `okId` and verify multi-replica `catboat_pass`:
       // (a) Replica A issues a `codePass` over WS -> Replica B serves `/code/p/:pass/v/1/box.js` (200)!
       // (b) Replica A issues an agent `file_path` pass via MCP -> Replica B accepts `PUT /file/cross.txt?pass=...` (201)!
-      await repA.s.writeAsync(1, {
+      await repA.s.write(1, {
         doc: "assemblies",
         kind: "an-assembly",
         key: okId,
@@ -1544,7 +1544,7 @@ async function tried(says: string, code: Record<string, string>) {
   const trial = await createTrialRole(sql);
   const started = await blankPostgres(sql, { port: 0, schema, root: "root-tried", trialSql: trial.trialSql });
   try {
-    await started.s.writeAsync(1, { doc: "assemblies", kind: "an-assembly", fields: { says, code } });
+    await started.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { says, code } });
     return await until(async () => {
       const [row] = (await sql.unsafe(`select tested, fails from "${schema}".catboat_assembly`)) as {
         tested: string | null;
@@ -1626,16 +1626,14 @@ pgTest(
       expect(await sql.unsafe(`select name from "${schema}".catboat_assembly_live where name like '%.sql'`)).toEqual(
         [],
       );
-      expect(await started.s.readAsync(1, "legacy")).toEqual([{ kind: "a-row", key: 1, fields: { ok: 1 } }]);
-      expect((await started.s.readAsync(1, "code")).some((t) => t.kind === "a-view" && t.key === "doc_legacy")).toBe(
-        true,
-      );
+      expect(await started.s.read(1, "legacy")).toEqual([{ kind: "a-row", key: 1, fields: { ok: 1 } }]);
+      expect((await started.s.read(1, "code")).some((t) => t.kind === "a-view" && t.key === "doc_legacy")).toBe(true);
       // reset version to 0 for the rest of the test's approval sequence (leaving promoted doc_legacy intact)
       await sql.unsafe(`delete from "${schema}".catboat_assembly where id = 1`);
       const door = `${started.server.url.origin}${started.writer}`;
       const waitTested = (id: number) =>
         until(async () => {
-          const row = (await started!.s.readAsync(1, "assemblies")).find((t) => t.key === id);
+          const row = (await started!.s.read(1, "assemblies")).find((t) => t.key === id);
           const f = row?.fields as Tested | null;
           return f?.tested != null ? f : undefined;
         });
@@ -1647,7 +1645,7 @@ pgTest(
       });
       const id1 = (a1.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
       expect((await waitTested(id1)).fails).toBe(0);
-      await started.s.writeAsync(1, {
+      await started.s.write(1, {
         doc: "assemblies",
         kind: "an-assembly",
         key: id1,
@@ -1678,7 +1676,7 @@ pgTest(
       } finally {
         await ws.close();
       }
-      await started.s.writeAsync(1, {
+      await started.s.write(1, {
         doc: "assemblies",
         kind: "an-assembly",
         key: id2,
@@ -1698,7 +1696,7 @@ pgTest(
       });
       const revId = (rev.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
       expect((await waitTested(revId)).fails).toBe(0);
-      await started.s.writeAsync(1, {
+      await started.s.write(1, {
         doc: "assemblies",
         kind: "an-assembly",
         key: revId,
@@ -1717,7 +1715,7 @@ pgTest(
       });
       const id3 = (a3.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
       expect((await waitTested(id3)).fails).toBe(0);
-      await started.s.writeAsync(1, {
+      await started.s.write(1, {
         doc: "assemblies",
         kind: "an-assembly",
         key: id3,
@@ -1730,7 +1728,7 @@ pgTest(
       });
       const id4 = (a4.body.result?.structuredContent?.things as { key: number }[])[0]!.key;
       expect((await waitTested(id4)).fails).toBe(0);
-      await started.s.writeAsync(1, {
+      await started.s.write(1, {
         doc: "assemblies",
         kind: "an-assembly",
         key: id4,
@@ -1825,10 +1823,10 @@ pgTest(
           return rows[0]?.tested != null ? rows[0] : undefined;
         });
       // 637: board + trigger work immediately
-      await started.s.writeAsync(1, { doc: "board", kind: "a-card", fields: { title: "promoted" } });
-      expect((await started.s.readAsync(1, "board")).map((t) => t.fields)).toEqual([{ title: "promoted" }]);
+      await started.s.write(1, { doc: "board", kind: "a-card", fields: { title: "promoted" } });
+      expect((await started.s.read(1, "board")).map((t) => t.fields)).toEqual([{ title: "promoted" }]);
       // 643: write_board is exposed in code as a-function and can be replaced by a later assembly
-      const code = await started.s.readAsync(1, "code");
+      const code = await started.s.read(1, "code");
       expect(code.some((t) => t.kind === "a-function" && String(t.key).startsWith("write_board"))).toBe(true);
       const rep = await mcpCall(door, "add_thing", {
         doc: "assemblies",

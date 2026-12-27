@@ -3,8 +3,8 @@
 import type { Database } from "bun:sqlite";
 
 import { applyPatch, deepEqual } from "../../patch.ts";
-import { type Around, both, type Recorded, type SqliteDocStore, type Who } from "../../store.ts";
-import { isAppRefusal, type Outcome, refusal, type Write } from "../../write.ts";
+import { type Around, both, type Recorded, type SqliteDocStore, type Who, type Writer } from "../../store.ts";
+import { isAppRefusal, type Outcome, refusal, RevokedError, type Write } from "../../write.ts";
 import { viewIn } from "../read/view.ts";
 import type { Touched } from "./touched.ts";
 
@@ -77,6 +77,14 @@ export function applyWithHooks(
   };
   hooked(db, me, msg, others, () => (rows = applyWrite(db, view, me, msg)) > 0);
   return rows;
+}
+
+/** Refuse a write whose link has come to be another's, or nobody's, since it was sent. It is asked in the write's own moment: an
+ * answer that would come later is nobody's. */
+export function stillTheirs(writer: Writer | undefined, me: Who) {
+  if (!writer) return;
+  const now = writer.who();
+  if (now instanceof Promise || String(now) !== String(me)) throw new RevokedError();
 }
 
 /** One write through its doc's view. Only what the app itself refuses is answered so; anything else that fails is thrown. */

@@ -31,20 +31,20 @@ test("an app is its migrations: each is run once, what it made stays, and a chan
     db.query(`select name from sqlite_master where type in ('view', 'trigger') order by name`).values().flat();
 
   const one = start({ notes }, { undo: true, trail: true });
-  one.s.write(1, { doc: "notes", kind: "a-note", fields: { text: "milk" } });
+  await one.s.write(1, { doc: "notes", kind: "a-note", fields: { text: "milk" } });
   expect(made(one.db)).toContain("doc_undo");
   one.db.close();
   // started again without undo or the trail: theirs are gone, the app's are as its migration made them
   const two = start({ notes });
-  expect(two.s.read(1, "notes")).toEqual([{ kind: "a-note", key: 1, fields: { text: "milk" } }]);
+  expect(await two.s.read(1, "notes")).toEqual([{ kind: "a-note", key: 1, fields: { text: "milk" } }]);
   expect(made(two.db)).toEqual(expect.arrayContaining(["add_note", "doc_notes", "member_leaves"]));
   expect(made(two.db)).not.toContain("doc_undo");
   expect(made(two.db)).not.toContain("trail");
   two.db.close();
   // a change is another migration, and what was kept is there
   const three = start({ notes, "a note has a day": due });
-  three.s.write(1, { doc: "notes", kind: "a-note", fields: { text: "bread", due: "2026-12-24" } });
-  expect(three.s.read(1, "notes").map((n) => n.fields)).toEqual([
+  await three.s.write(1, { doc: "notes", kind: "a-note", fields: { text: "bread", due: "2026-12-24" } });
+  expect((await three.s.read(1, "notes")).map((n) => n.fields)).toEqual([
     { text: "milk", due: null },
     { text: "bread", due: "2026-12-24" },
   ]);
@@ -52,11 +52,11 @@ test("an app is its migrations: each is run once, what it made stays, and a chan
   // one that fails changes nothing, and is tried again at the next start
   expect(() => start({ notes, "a note has a day": due, wrong: "create table extra (id); create nonsense" })).toThrow();
   const four = start({ notes, "a note has a day": due, wrong: "create table extra (id)" });
-  expect(four.s.read(1, "notes")).toHaveLength(2);
+  expect(await four.s.read(1, "notes")).toHaveLength(2);
   four.db.close();
 });
 
-test("an app put back to the version before a migration, and forward again, finds what the migration made", () => {
+test("an app put back to the version before a migration, and forward again, finds what the migration made", async () => {
   const file = `${mkdtempSync(`${tmpdir()}/catboat-`)}/back.sqlite`;
   const view = (fields: string) => `create view doc_notes (who, doc, kind, key, fields) as
     select a.who, 'notes', 'a-note', n.id, json_object(${fields}) from asks a, note n;`;
@@ -70,21 +70,23 @@ test("an app put back to the version before a migration, and forward again, find
     create view doc_members (who, doc, kind, key, fields) as select * from members;
     create trigger no_guests instead of insert on doc_members when new.fields ->> 'name' = 'guest'
       begin select raise(abort, 'no guests'); end;`;
-  const start = (sql: string | Record<string, string>, look: (s: Catboat, db: Database) => void) => {
+  const start = async (sql: string | Record<string, string>, look: (s: Catboat, db: Database) => unknown) => {
     const db = database(file);
-    look(app(db, sql, { root: "foo", secret: "" }).s, db);
+    await look(app(db, sql, { root: "foo", secret: "" }).s, db);
     db.close();
   };
-  const newest = (inks: string[]) => (s: Catboat) => {
-    expect(s.read(1, "notes").map((n) => n.fields)).toEqual([{ text: "milk", due: null }]);
-    s.write(1, { doc: "pens", kind: "a-pen", fields: { ink: "blue" } });
-    expect(s.read(1, "pens").map((n) => (n.fields as { ink: string }).ink)).toEqual(inks);
-    expect(() => s.write(1, { doc: "members", kind: "a-member", fields: { name: "guest" } })).toThrow("no guests");
+  const newest = (inks: string[]) => async (s: Catboat) => {
+    expect((await s.read(1, "notes")).map((n) => n.fields)).toEqual([{ text: "milk", due: null }]);
+    await s.write(1, { doc: "pens", kind: "a-pen", fields: { ink: "blue" } });
+    expect((await s.read(1, "pens")).map((n) => (n.fields as { ink: string }).ink)).toEqual(inks);
+    await expect(s.write(1, { doc: "members", kind: "a-member", fields: { name: "guest" } })).rejects.toThrow(
+      "no guests",
+    );
   };
-  start({ first }, (_s, db) => db.run(`insert into note (text) values ('milk')`));
-  start({ first, due }, newest(["blue"]));
-  start({ first }, (s) => expect(s.read(1, "notes")).toHaveLength(1));
-  start({ first, due }, newest(["blue", "blue"]));
+  await start({ first }, (_s, db) => db.run(`insert into note (text) values ('milk')`));
+  await start({ first, due }, newest(["blue"]));
+  await start({ first }, async (s) => expect(await s.read(1, "notes")).toHaveLength(1));
+  await start({ first, due }, newest(["blue", "blue"]));
 });
 
 test("a start drops what the last one made, and never touches what a migration did", () => {
@@ -125,7 +127,7 @@ test("a start that fails, whatever it is that fails, leaves the store as it was"
   db.close();
 });
 
-test("what an app's migrations made is left at each start as the last step left it, whatever that step was", () => {
+test("what an app's migrations made is left at each start as the last step left it, whatever that step was", async () => {
   const file = `${mkdtempSync(`${tmpdir()}/catboat-`)}/steps.sqlite`;
   const once: Record<string, string> = {
     notes: `create table note (id integer primary key, text); insert into note (text) values ('milk');
@@ -138,30 +140,30 @@ test("what an app's migrations made is left at each start as the last step left 
     members: `create view doc_members (who, doc, kind, key, fields) as
       select who, doc, kind, key, json_set(fields, '$.of', 'the app') from members;`,
   };
-  const start = (look: (db: Database, s: Catboat) => void) => {
+  const start = async (look: (db: Database, s: Catboat) => unknown) => {
     const db = database(file);
-    look(db, app(db, once, { root: "foo", secret: "" }).s);
+    await look(db, app(db, once, { root: "foo", secret: "" }).s);
     db.close();
   };
-  const looks = (db: Database, s: Catboat) => {
+  const looks = async (db: Database, s: Catboat) => {
     expect(["shouted", "recursive", "unnamed"].map((view) => db.query(`select * from ${view}`).values())).toEqual([
       [["MILK"]],
       [[42]],
       [[1]],
     ]);
     expect(db.query(`select 1 from sqlite_master where name = 'recursion'`).values()).toEqual([[1]]);
-    expect(s.read(1, "members")[0]!.fields).toMatchObject({ of: "the app" });
+    expect((await s.read(1, "members"))[0]!.fields).toMatchObject({ of: "the app" });
   };
-  start(looks);
+  await start(looks);
   // one run after `app()` changes what its views read, and SQLite those: they stay as they are now
-  start((db) => migrations(db)("a note is on paper", "alter table note rename to paper"));
-  start(looks);
+  await start((db) => migrations(db)("a note is on paper", "alter table note rename to paper"));
+  await start(looks);
   // and one it takes away is gone
-  start((db) => migrations(db)("no more shouting", "drop view shouted"));
-  start((db) => expect(db.query(`select 1 from sqlite_master where name = 'shouted'`).all()).toEqual([]));
+  await start((db) => migrations(db)("no more shouting", "drop view shouted"));
+  await start((db) => expect(db.query(`select 1 from sqlite_master where name = 'shouted'`).all()).toEqual([]));
   // and one it makes stays
-  start((db) => migrations(db)("whispering", "create view whispered as select lower(text) text from paper"));
-  start((db) => expect(db.query("select * from whispered").values()).toEqual([["milk"]]));
+  await start((db) => migrations(db)("whispering", "create view whispered as select lower(text) text from paper"));
+  await start((db) => expect(db.query("select * from whispered").values()).toEqual([["milk"]]));
 });
 
 test("a later migration is run on a new store as on one that had those before it, and both end the same", async () => {
@@ -204,8 +206,8 @@ test("a later migration is run on a new store as on one that had those before it
   const db = new Database(":memory:");
   start(db);
   const { s } = app(db, { first: "create table ink (id integer primary key)", notes }, { root: "foo", secret: "" });
-  s.write(1, { doc: "notes", kind: "a-note", fields: { text: "milk" } });
-  expect(s.read(1, "notes")).toHaveLength(1);
+  await s.write(1, { doc: "notes", kind: "a-note", fields: { text: "milk" } });
+  expect(await s.read(1, "notes")).toHaveLength(1);
   db.close();
 });
 
@@ -216,9 +218,13 @@ test("a store whose app's SQL was run at every start takes it as a migration", a
       select m.id, 'notes', 'a-note', n.id, json_object('text', n.text) from member m, note n;
     create trigger add_note instead of insert on doc_notes begin insert into note (text) values (new.fields ->> 'text'); end;`;
   const db = new Database(":memory:");
-  app(db, sql, { root: "foo", secret: "" }).s.write(1, { doc: "notes", kind: "a-note", fields: { text: "milk" } });
+  await app(db, sql, { root: "foo", secret: "" }).s.write(1, {
+    doc: "notes",
+    kind: "a-note",
+    fields: { text: "milk" },
+  });
   const { s } = app(db, { notes: sql }, { root: "foo", secret: "" });
-  expect(s.read(1, "notes")).toHaveLength(1);
+  expect(await s.read(1, "notes")).toHaveLength(1);
 });
 
 test("an app's SQL given by a function is asked for again at each remake, and one that fails leaves what was there", async () => {
@@ -229,14 +235,14 @@ test("an app's SQL given by a function is asked for again at each remake, and on
     create view doc_box (who, doc, kind, key, fields) as select 1, 'box', 'a-box', 1, json_object('v', 'v1');
     create trigger box_tr instead of insert on doc_box begin insert into log values ('v1'); end`;
   const remakeCb = members(dbCb, () => currentSql, { root: "foo" });
-  expect(catboat(dbCb).read(1, "box")).toEqual([{ kind: "a-box", key: 1, fields: { v: "v1" } }]);
+  expect(await catboat(dbCb).read(1, "box")).toEqual([{ kind: "a-box", key: 1, fields: { v: "v1" } }]);
   expect(remakeCb.parts(dbCb)).toHaveLength(3);
   // replace view + trigger on same connection
   currentSql = `
     create view doc_box (who, doc, kind, key, fields) as select 1, 'box', 'a-box', 1, json_object('v', 'v2');
     create trigger box_tr instead of insert on doc_box begin insert into log values ('v2'); end`;
   remakeCb(dbCb);
-  expect(catboat(dbCb).read(1, "box")).toEqual([{ kind: "a-box", key: 1, fields: { v: "v2" } }]);
+  expect(await catboat(dbCb).read(1, "box")).toEqual([{ kind: "a-box", key: 1, fields: { v: "v2" } }]);
   // remove view + trigger on same connection: neither survives
   currentSql = "";
   remakeCb(dbCb);

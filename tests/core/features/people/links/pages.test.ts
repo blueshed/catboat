@@ -52,14 +52,14 @@ test("a write by a link that no longer opens isn't made, on a store in this proc
      create trigger note_add instead of insert on doc_notes begin insert into note (text) values (new.fields ->> 'text'); end;`,
     { db },
   );
-  s.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
+  await s.write(1, { doc: "members", kind: "a-link", fields: { name: "claude" } });
   const link = db
     .query<{ id: number; token: string }, []>(`select id, token from catboat_link where label = 'claude'`)
     .get()!;
   const note = (text: string) =>
-    s.writeAsync(`agent/${link.id}`, { doc: "notes", kind: "a-note", fields: { text } }, undefined, link.token);
+    s.write(`agent/${link.id}`, { doc: "notes", kind: "a-note", fields: { text } }, undefined, link.token);
   await note("kept");
-  s.write(1, { doc: "members", kind: "a-link", key: link.id, fields: null });
+  await s.write(1, { doc: "members", kind: "a-link", key: link.id, fields: null });
   await expect(note("not")).rejects.toThrow("revoked before write");
   expect(db.query(`select text from note`).all()).toEqual([{ text: "kept" }]);
   await s.drain();

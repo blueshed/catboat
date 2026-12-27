@@ -23,7 +23,7 @@ test("the provider is asked when keeping a file and each time it is read", async
   const kept = await visit("desk", "/file/milk.txt", put);
   expect(kept.status).toBe(201);
   const file = await kept.text();
-  s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "milk", file } });
+  await s.write(1, { doc: "list/1", kind: "an-item", fields: { text: "milk", file } });
   const path = `/file/${file}?doc=list/1`;
   expect(await (await visit("desk", path)).text()).toBe("recipe");
   accepted.delete("desk");

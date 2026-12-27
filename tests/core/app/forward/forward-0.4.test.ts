@@ -134,7 +134,7 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
         .filter((n: string) => !migratedHistory.some((w: any) => w.name === n)),
     ).toEqual(added);
     expect([has(first.db, "brought_forward"), has(first.db, "catboat_forward")]).toEqual([false, true]);
-    callers(first);
+    await callers(first);
     await walk(first);
     expect(db(first, `select count(*) n from catboat_trail`)).toBeGreaterThan(was.held.trail.length);
   } finally {
@@ -146,7 +146,7 @@ test("a store as 0.3.16 left it starts as strictly as Linux, keeps what it held,
     sound(second.db);
     expect(held(second.db)).toEqual(then.held);
     expect(history(second.db)).toEqual(then.history);
-    callers(second);
+    await callers(second);
     await fetched(second);
   } finally {
     second.stop();
@@ -171,7 +171,7 @@ test("its assemblies from before: the one waiting waits, and a take-back reaches
   const started = start(file);
   const { s } = started;
   try {
-    const assembly = (id: number) => s.read(1, "assemblies").find((t) => t.key === id)!.fields!;
+    const assembly = async (id: number) => (await s.read(1, "assemblies")).find((t) => t.key === id)!.fields!;
     expect(started.db.query(`select approved, against, version from catboat_assembly where id = 4`).get()).toEqual({
       approved: null,
       against: 3,
@@ -184,7 +184,7 @@ test("its assemblies from before: the one waiting waits, and a take-back reaches
       { name: "notes.css", assembly: 3, since: 5 },
     ]);
     // taken back, 3's live files are 1's again, each where it stood, and its style goes; what its SQL made stays
-    s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
+    await s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
     await settled(started.db);
     expect(
       started.db.query(`select tested is not null tested, fails from catboat_assembly where id = 5`).get(),
@@ -192,11 +192,11 @@ test("its assemblies from before: the one waiting waits, and a take-back reaches
       tested: 1,
       fails: 0,
     });
-    s.write(1, {
+    await s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       key: 5,
-      fields: { approve: { draft: assembly(5).draft, version: 3 } },
+      fields: { approve: { draft: (await assembly(5)).draft, version: 3 } },
     });
     expect(live()).toEqual([
       { name: "a-note.js", assembly: 5, since: 1 },
@@ -213,7 +213,7 @@ test("its assemblies from before: the one waiting waits, and a take-back reaches
     expect([one?.assembly, five?.assembly]).toEqual([1, 5]);
     expect(five!.code).toBe(one!.code);
     expect(code("notes.sql")[0]!.code).not.toContain("create table");
-    expect(s.read(2, "notes").map((t) => t.fields)).toEqual([
+    expect((await s.read(2, "notes")).map((t) => t.fields)).toEqual([
       expect.objectContaining({ text: "Shopping", file: `file:${FILE}` }),
       expect.objectContaining({ text: "Sam's note", file: null, mine: 1 }),
     ]);
@@ -221,12 +221,12 @@ test("its assemblies from before: the one waiting waits, and a take-back reaches
     // written against version 3: stale draft 1 is refused as changed, and draft 2 is refused until tried on version 4
     await settled(started.db);
     expect(
-      refused(() =>
+      await refused(() =>
         s.write(1, { doc: "assemblies", kind: "an-assembly", key: 4, fields: { approve: { draft: 1, version: 4 } } }),
       ),
     ).toBe("it has been written again since: look at it again");
     expect(
-      refused(() =>
+      await refused(() =>
         s.write(1, { doc: "assemblies", kind: "an-assembly", key: 4, fields: { approve: { draft: 2, version: 4 } } }),
       ),
     ).toBe("the app has changed since it was written: try it on the app as it is, then approve it");
@@ -255,11 +255,11 @@ test("a take-back of what took a name away puts it back as it was, where it stoo
       { name: "a-note.js", assembly: 1, since: 1 },
       { name: "home-page.js", assembly: 1, since: 2 },
     ]);
-    first.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
+    await first.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
     await settled(first.db);
-    const back = first.s.read(1, "assemblies").find((t) => t.key === 5)!.fields!;
+    const back = (await first.s.read(1, "assemblies")).find((t) => t.key === 5)!.fields!;
     expect([back.says, back.fails]).toEqual(["Reverts: Takes away the old style.", 0]);
-    first.s.write(1, {
+    await first.s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       key: 5,
@@ -287,7 +287,7 @@ test("a take-back of what took a name away puts it back as it was, where it stoo
     sound(second.db);
     expect(held(second.db)).toEqual(then.held);
     expect(live(second.db)).toContainEqual({ name: "old.css", assembly: 5, since: 4 });
-    callers(second);
+    await callers(second);
     await fetched(second);
   } finally {
     second.stop();
@@ -299,7 +299,7 @@ test("a member removed takes their account, sessions and links, and their notes 
   try {
     await settled(started.db);
     started.db.run(`insert into catboat_account values ('https://accounts.example.com', 'sam-subject', 2)`);
-    started.s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
+    await started.s.write(1, { doc: "members", kind: "a-member", key: 2, fields: null });
     const n = (sql: string) => db(started, sql);
     expect([
       n(`select count(*) n from catboat_account where member = 2`),
@@ -307,7 +307,7 @@ test("a member removed takes their account, sessions and links, and their notes 
       n(`select count(*) n from catboat_link where member = 2`),
       n(`select count(*) n from note where by is null`),
     ]).toEqual([0, 0, 0, 1]);
-    expect(started.s.who("helper-0316", true)).toBeNull();
+    expect(await started.s.whoHas("helper-0316", true)).toBeNull();
     sound(started.db);
   } finally {
     started.stop();
@@ -320,13 +320,13 @@ test("its links sealed: they open as before, a seal itself opens nothing, and an
   try {
     sound(first.db);
     expect(db(first, `select count(*) n from catboat_link where token not like 'sealed.%'`)).toBe(0);
-    callers(first);
-    const sam = first.s.read(1, "members").find((t) => t.key === 2)!.fields!;
+    await callers(first);
+    const sam = (await first.s.read(1, "members")).find((t) => t.key === 2)!.fields!;
     expect(sam.path).toBe("/in/sam-0316");
     const kept = first.db
       .query<{ token: string }, []>(`select token from catboat_link where member = 2 and label is null`)
       .get()!;
-    expect(first.s.who(kept.token)).toBeNull();
+    expect(await first.s.whoHas(kept.token)).toBeNull();
     await walk(first);
     await settled(first.db);
   } finally {
@@ -336,7 +336,7 @@ test("its links sealed: they open as before, a seal itself opens nothing, and an
   const again = start(file, { secret: SECRET });
   try {
     sound(again.db);
-    callers(again);
+    await callers(again);
     await fetched(again);
   } finally {
     again.stop();
@@ -358,8 +358,8 @@ test("a sealed store is brought forward before its secret is said: SQL has the n
   const started = start(file, { secret: SECRET });
   try {
     sound(started.db);
-    callers(started);
-    expect(started.s.read(1, "members").find((it) => it.key === 2)!.fields!.path).toBe("/in/sam-0316");
+    await callers(started);
+    expect((await started.s.read(1, "members")).find((it) => it.key === 2)!.fields!.path).toBe("/in/sam-0316");
     await settled(started.db);
   } finally {
     started.stop();
@@ -378,7 +378,7 @@ test("a sealed store is brought forward before its secret is said: SQL has the n
   const again = start(left, { secret: SECRET });
   try {
     sound(again.db);
-    callers(again);
+    await callers(again);
     await settled(again.db);
   } finally {
     again.stop();
@@ -391,12 +391,12 @@ test("the trail and files absent at the start, and there later: what was kept is
   const bare = start(file, { audited: false, kept: false });
   try {
     sound(bare.db);
-    callers(bare);
+    await callers(bare);
     await walk(bare, false);
     // without the trail, nothing is added to it
     expect(db(bare, `select count(*) n from trail_entry`)).toBe(was.held.trail.length);
     // and trial + frame copies clear the historical trail_entry table too
-    bare.s.write(1, {
+    await bare.s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       fields: {
@@ -411,7 +411,7 @@ test("the trail and files absent at the start, and there later: what was kept is
       },
     });
     await settled(bare.db);
-    const check = bare.s.read(1, "assemblies").at(-1)!;
+    const check = (await bare.s.read(1, "assemblies")).at(-1)!;
     expect(check.fields!.tested).toStartWith("It runs on a copy of the store");
     const sent: Record<string, any>[] = [];
     const ws = {
@@ -420,10 +420,10 @@ test("the trail and files absent at the start, and there later: what was kept is
       subscribe() {},
       unsubscribe() {},
     } as unknown as Parameters<typeof bare.s.websocket.message>[0];
-    bare.s.websocket.message(ws, JSON.stringify({ try: check.key, open: "trail_check" }));
-    bare.s.websocket.message(ws, JSON.stringify({ try: check.key, shut: 1 }));
+    await bare.s.websocket.message(ws, JSON.stringify({ try: check.key, open: "trail_check" }));
+    await bare.s.websocket.message(ws, JSON.stringify({ try: check.key, shut: 1 }));
     expect(sent.find((m) => m.kind === "a-count")?.fields).toEqual({ n: 0 });
-    bare.s.write(1, { doc: "assemblies", kind: "an-assembly", key: check.key, fields: null });
+    await bare.s.write(1, { doc: "assemblies", kind: "an-assembly", key: check.key, fields: null });
     await settled(bare.db);
   } finally {
     bare.stop();
@@ -439,7 +439,7 @@ test("the trail and files absent at the start, and there later: what was kept is
   }
 });
 
-test("a fresh store has every step run on it, each doing nothing there, and starts again the same", () => {
+test("a fresh store has every step run on it, each doing nothing there, and starts again the same", async () => {
   const file = `${dir}/fresh.sqlite`;
   const first = start(file);
   try {
@@ -470,10 +470,10 @@ test("a fresh store has every step run on it, each doing nothing there, and star
       ].sort(),
     );
     expect(has(first.db, "brought_forward")).toBe(false);
-    expect([first.s.who("foo"), db(first, `select count(*) n from member`)]).toEqual([1, 1]);
-    first.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
-    first.s.write(1, { doc: "members", kind: "a-link", fields: { name: "Writer" } });
-    expect(refused(() => first.s.write(2, { doc: "members", kind: "a-member", key: 1, fields: null }))).toBe(
+    expect([await first.s.whoHas("foo"), db(first, `select count(*) n from member`)]).toEqual([1, 1]);
+    await first.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+    await first.s.write(1, { doc: "members", kind: "a-link", fields: { name: "Writer" } });
+    expect(await refused(() => first.s.write(2, { doc: "members", kind: "a-member", key: 1, fields: null }))).toBe(
       "you remove only those you invited",
     );
   } finally {
@@ -684,7 +684,7 @@ test("a store with the tables 0.3.16 made and no record of its steps: each step 
         "a store's sign-in says how long a session lasts",
       ].sort(),
     );
-    callers(started);
+    await callers(started);
     await fetched(started);
     await settled(started.db);
   } finally {
@@ -720,7 +720,7 @@ test("a step that fails takes back what it made and wrote, and its record, and t
   try {
     sound(started.db);
     expect([held(started.db).notes, held(started.db).members]).toEqual([was.held.notes, was.held.members]);
-    callers(started);
+    await callers(started);
     await settled(started.db);
   } finally {
     started.stop();
@@ -744,7 +744,7 @@ test("an assembly approved on a store from before records its migration in catbo
   const started = start(file);
   try {
     const { s } = started;
-    s.write(1, {
+    await s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       fields: {
@@ -753,10 +753,10 @@ test("an assembly approved on a store from before records its migration in catbo
       },
     });
     await settled(started.db);
-    const [first] = s.read(1, "assemblies");
-    const mine = s.read(1, "assemblies").at(-1)!;
+    const [first] = await s.read(1, "assemblies");
+    const mine = (await s.read(1, "assemblies")).at(-1)!;
     expect(mine.fields!.tested).toStartWith("It runs on a copy of the store");
-    s.write(1, {
+    await s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       key: mine.key,
@@ -1080,14 +1080,14 @@ test("an authentic v0.3.16 sealed Blank store refuses the wrong secret keeping c
     await settled(first.db);
     sound(first.db);
     expect(db(first, `select count(*) n from catboat_link where token not like 'sealed.%'`)).toBe(0);
-    callers(first);
-    expect(first.s.read(1, "members").find((t) => t.key === 2)!.fields!.path).toBe("/in/sam-0316");
-    expect(first.s.read(1, "members").find((t) => t.kind === "a-link")!.fields!.path).toBe("/mcp/writer-0316");
+    await callers(first);
+    expect((await first.s.read(1, "members")).find((t) => t.key === 2)!.fields!.path).toBe("/in/sam-0316");
+    expect((await first.s.read(1, "members")).find((t) => t.kind === "a-link")!.fields!.path).toBe("/mcp/writer-0316");
     const kept = first.db
       .query<{ token: string }, []>(`select token from catboat_link where member = 2 and label is null`)
       .get()!;
-    expect(first.s.who(kept.token)).toBeNull();
-    expect(first.s.read(2, "notes").map((n) => n.fields!.text)).toEqual(["Shopping", "Sam's note"]);
+    expect(await first.s.whoHas(kept.token)).toBeNull();
+    expect((await first.s.read(2, "notes")).map((n) => n.fields!.text)).toEqual(["Shopping", "Sam's note"]);
   } finally {
     first.stop();
   }
@@ -1098,7 +1098,7 @@ test("an authentic v0.3.16 sealed Blank store refuses the wrong secret keeping c
   const second = start(file, { secret: SEALED_0316_SECRET });
   try {
     sound(second.db);
-    callers(second);
+    await callers(second);
     expect([held(second.db), history(second.db)]).toEqual([then.held, then.history]);
   } finally {
     second.stop();

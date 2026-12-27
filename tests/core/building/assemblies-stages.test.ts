@@ -65,23 +65,23 @@ test("HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pass/v/:ver
 
   // Approve assembly 1 (a.js), assembly 2 (replaces a.js, adds b.js v2), assembly 3 (replaces b.js v3, removes a.js),
   // assembly 4 (restores a.js v4), plus draft assembly 5 (c.js)
-  t.write(1, assembly({ "a.js": "export const v = 1;" }));
+  await t.write(1, assembly({ "a.js": "export const v = 1;" }));
   await settled(on);
-  t.write(1, edit(1, approve(1, 0)));
+  await t.write(1, edit(1, approve(1, 0)));
   await settled(on);
-  t.write(1, assembly({ "a.js": "export const v = 2;", "b.js": "export const b = 2;" }));
+  await t.write(1, assembly({ "a.js": "export const v = 2;", "b.js": "export const b = 2;" }));
   await settled(on);
-  t.write(1, edit(2, approve(1, 1)));
+  await t.write(1, edit(2, approve(1, 1)));
   await settled(on);
-  t.write(1, assembly({ "a.js": "", "b.js": "export const b = 3;" }));
+  await t.write(1, assembly({ "a.js": "", "b.js": "export const b = 3;" }));
   await settled(on);
-  t.write(1, edit(3, approve(1, 2)));
+  await t.write(1, edit(3, approve(1, 2)));
   await settled(on);
-  t.write(1, assembly({ "a.js": "export const v = 4;" }));
+  await t.write(1, assembly({ "a.js": "export const v = 4;" }));
   await settled(on);
-  t.write(1, edit(4, approve(1, 3)));
+  await t.write(1, edit(4, approve(1, 3)));
   await settled(on);
-  t.write(1, assembly({ "c.js": "export const c = 5;" }));
+  await t.write(1, assembly({ "c.js": "export const c = 5;" }));
   await settled(on);
 
   // 2. /code/v/:version/:name requires auth, rejects future versions, serves exact immutable historical snapshots,
@@ -123,7 +123,7 @@ test("HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pass/v/:ver
     unsubscribe() {},
   };
   t.websocket.open(liveWs as never);
-  t.websocket.message(liveWs as never, JSON.stringify({ open: "code" }));
+  await t.websocket.message(liveWs as never, JSON.stringify({ open: "code" }));
   const codePass = liveMsg.find((m) => typeof m.codePass === "string")!.codePass as string;
   expect((await fetch(`${base}/code/p/bogus/v/1/a.js`)).status).toBe(401);
   const byPass = await fetch(`${base}/code/p/${codePass}/v/1/a.js`);
@@ -136,7 +136,7 @@ test("HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pass/v/:ver
   Date.now = () => realNow() + 25 * 60 * 60_000;
   try {
     liveMsg.length = 0;
-    t.websocket.message(liveWs as never, JSON.stringify({ open: "code" }));
+    await t.websocket.message(liveWs as never, JSON.stringify({ open: "code" }));
     const renewed = liveMsg.find((m) => typeof m.codePass === "string")!.codePass as string;
     expect(renewed).not.toBe(codePass);
     expect((await fetch(`${base}/code/p/${codePass}/v/1/a.js`)).status).toBe(401);
@@ -161,7 +161,7 @@ test("HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pass/v/:ver
     unsubscribe() {},
   };
   t.websocket.open(tryWs as never);
-  t.websocket.message(tryWs as never, JSON.stringify({ open: "code", try: 5 }));
+  await t.websocket.message(tryWs as never, JSON.stringify({ open: "code", try: 5 }));
   const tryPass = tryMsg.find((m) => typeof m.pass === "string")!.pass as string;
   expect((await fetch(`${base}/code/p/${tryPass}/v/2/a.js`)).status).toBe(401);
   expect((await fetch(`${base}/file/x.txt?pass=${tryPass}`, { method: "PUT", body: "x" })).status).toBe(403);
@@ -262,22 +262,24 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
   const r = members(on, w.sql, { root: "foo" });
   const t = catboat(on);
   w.serve(t, r);
-  t.write(1, assembly({ "a.css": "p{}" }, "first"));
+  await t.write(1, assembly({ "a.css": "p{}" }, "first"));
   await settled(on);
-  t.write(1, edit(1, approve(1, 0)));
+  await t.write(1, edit(1, approve(1, 0)));
   await settled(on);
   for (const bad of [false, 0, 2, "1", null])
-    expect(no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: bad } }))).toBe(
+    expect(await no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: bad } }))).toBe(
       'a revert is written as {"revert": 1}, with no code',
     );
   expect(
-    no(() => t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1, code: { "b.css": "b{}" } } })),
+    await no(() =>
+      t.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1, code: { "b.css": "b{}" } } }),
+    ),
   ).toBe('a revert is written as {"revert": 1}, with no code');
 
   // 3. Lost instructions notice (literal keys in doc_instructions's 4th column named; dynamic keys redacted even when
   // the same text appears in unrelated CSS/SQL comments) & scoped health
   on.run(`create table secret_key (k text primary key); insert into secret_key values ('top-secret-key');`);
-  t.write(
+  await t.write(
     1,
     assembly({
       "style.css": `/* 'top-secret-key' */ body { color: inherit; }`,
@@ -292,14 +294,14 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
     }),
   );
   await settled(on);
-  const inst = t.read(1, "assemblies").at(-1)!;
+  const inst = (await t.read(1, "assemblies")).at(-1)!;
   expect(inst.fields!.tested).toContain("doc_instructions:");
   expect(inst.fields!.tested).not.toContain("doc_assemblies:");
-  t.write(1, edit(inst.key as number, approve(1, 1)));
+  await t.write(1, edit(inst.key as number, approve(1, 1)));
   await settled(on);
   // drop 'tasks', 99 (both literal), and the dynamic secret key (whose text also appears in style.css):
   // reports literal keys only and STILL redacts 'top-secret-key' as 1 other!
-  t.write(
+  await t.write(
     1,
     assembly({
       "instructions-v2.sql": `drop view doc_instructions;
@@ -308,7 +310,7 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
     }),
   );
   await settled(on);
-  const dropped = t.read(1, "assemblies").at(-1)!;
+  const dropped = (await t.read(1, "assemblies")).at(-1)!;
   expect(dropped.fields!.fails).toBe(0);
   expect(dropped.fields!.tested).toContain("instructions no longer says: 99, tasks, 1 other.");
   expect(dropped.fields!.tested).not.toContain("top-secret-key");
@@ -434,10 +436,10 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
     fails: 1,
     words: expect.stringContaining("Macros are disabled"),
   });
-  t.write(1, edit(dropped.key as number, null));
+  await t.write(1, edit(dropped.key as number, null));
   await settled(on);
   // modifying a built-in overridable doc view (doc_members) includes that view in health
-  t.write(
+  await t.write(
     1,
     assembly({
       "members-extra.sql": `drop view doc_members;
@@ -446,10 +448,10 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
     }),
   );
   await settled(on);
-  const mod = t.read(1, "assemblies").at(-1)!;
+  const mod = (await t.read(1, "assemblies")).at(-1)!;
   expect(mod.fields!.tested).toContain("doc_members:");
   expect(mod.fields!.tested).not.toContain("doc_assemblies:");
-  t.write(1, edit(mod.key as number, null));
+  await t.write(1, edit(mod.key as number, null));
   await settled(on);
 
   // 4. Per-file own() refuses cross-file quote/trigger tricks in both trial and approval
@@ -469,16 +471,16 @@ test("revert validation, lost-instructions notice with safe redaction, scoped he
       "incomplete input",
     ],
   ] as [Record<string, string>, string][]) {
-    t.write(1, assembly(code));
+    await t.write(1, assembly(code));
     await settled(on);
-    const bad = t.read(1, "assemblies").at(-1)!;
+    const bad = (await t.read(1, "assemblies")).at(-1)!;
     expect(bad.fields!.fails).toBe(1);
     expect(bad.fields!.tested).toContain(fragment);
     on.run(`update catboat_assembly set tested = 'It runs', fails = 0 where id = ?`, [bad.key]);
-    expect(no(() => t.write(1, edit(bad.key as number, approve(1, bad.fields!.version as number))))).toContain(
+    expect(await no(() => t.write(1, edit(bad.key as number, approve(1, bad.fields!.version as number))))).toContain(
       fragment,
     );
-    t.write(1, edit(bad.key as number, null));
+    await t.write(1, edit(bad.key as number, null));
     await settled(on);
   }
   on.close();
@@ -509,22 +511,22 @@ test("JS macros never execute in trials or 0.3.16 upgrades, and harmless with { 
   const t = catboat(on);
   w.serve(t, r);
   for (const src of attacks) {
-    t.write(1, assembly({ "evil.js": src }));
+    await t.write(1, assembly({ "evil.js": src }));
     await settled(on);
-    const row = t.read(1, "assemblies").at(-1)!;
+    const row = (await t.read(1, "assemblies")).at(-1)!;
     expect([row.fields!.fails, row.fields!.tested]).toEqual([1, expect.stringContaining("doesn’t read as a script:")]);
-    t.write(1, edit(row.key as number, null));
+    await t.write(1, edit(row.key as number, null));
     await settled(on);
   }
   // Harmless strings and comments mentioning `with {` or `assert {` pass cleanly (no false positives, no ReDoS)
-  t.write(
+  await t.write(
     1,
     assembly({
       "ok.js": `/** call it with {id} */ const s = "start with { braces } and assert { x }${" ".repeat(40)}"; export { s };`,
     }),
   );
   await settled(on);
-  expect(t.read(1, "assemblies").at(-1)!.fields!.fails).toBe(0);
+  expect((await t.read(1, "assemblies")).at(-1)!.fields!.fails).toBe(0);
   on.close();
 
   // 2. 0.3.16 retained-code upgrade sets aside waiting drafts containing either `with { type: "macro" }` or `macro:`
@@ -560,22 +562,22 @@ test("expired preview pass closes its copy and replies expired: 1", async () => 
   const r = members(on, w.sql, { root: "foo" });
   const t = catboat(on);
   w.serve(t, r);
-  t.write(1, assembly({ "a.css": "body {}" }));
+  await t.write(1, assembly({ "a.css": "body {}" }));
   await settled(on);
-  const id = t.read(1, "assemblies")[0]!.key;
+  const id = (await t.read(1, "assemblies"))[0]!.key;
   const sent: Record<string, unknown>[] = [];
   const ws = {
     data: { who: 1, docs: [], link: "foo" },
     send: (msg: string) => void sent.push(JSON.parse(msg)),
     close: () => {},
   } as unknown as Parameters<typeof t.websocket.message>[0];
-  t.websocket.message(ws, JSON.stringify({ try: id, open: "code" }));
+  await t.websocket.message(ws, JSON.stringify({ try: id, open: "code" }));
   const openedMsg = sent.find((m) => m.trial)!;
   expect(typeof openedMsg.expiresAt).toBe("number");
   sent.length = 0;
   try {
     setSystemTime(Date.now() + 24 * 60 * 60_000 + 1);
-    t.websocket.message(ws, JSON.stringify({ try: id, open: "code" }));
+    await t.websocket.message(ws, JSON.stringify({ try: id, open: "code" }));
     expect(sent[0]).toEqual({
       try: id,
       doc: "code",
@@ -585,7 +587,7 @@ test("expired preview pass closes its copy and replies expired: 1", async () => 
     // Second message after expiry must keep hitting the tombstone rather than opening a fresh copy.
     sent.length = 0;
     const seenBefore = on.query<{ n: number }, []>(`select count(*) n from catboat_assembly_seen`).get()!.n;
-    t.websocket.message(ws, JSON.stringify({ try: id, open: "code" }));
+    await t.websocket.message(ws, JSON.stringify({ try: id, open: "code" }));
     expect(sent[0]).toEqual({
       try: id,
       doc: "code",
@@ -594,9 +596,9 @@ test("expired preview pass closes its copy and replies expired: 1", async () => 
     });
     expect(on.query<{ n: number }, []>(`select count(*) n from catboat_assembly_seen`).get()!.n).toBe(seenBefore);
     // `shut` clears the tombstone so a fresh Preview opens cleanly.
-    t.websocket.message(ws, JSON.stringify({ try: id, shut: 1 }));
+    await t.websocket.message(ws, JSON.stringify({ try: id, shut: 1 }));
     sent.length = 0;
-    t.websocket.message(ws, JSON.stringify({ try: id, open: "code" }));
+    await t.websocket.message(ws, JSON.stringify({ try: id, open: "code" }));
     expect(sent.some((m) => m.trial)).toBe(true);
   } finally {
     setSystemTime();

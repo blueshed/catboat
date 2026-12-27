@@ -34,10 +34,10 @@ function onBoth(name: string, walk: (s: Catboat) => Promise<void>, more = { lite
 
 /** Members as they are written to: each write answers "" or why it was refused. */
 function among(s: Catboat) {
-  const all = (who: Who) => s.readAsync(who, "members");
+  const all = (who: Who) => s.read(who, "members");
   const write = async (who: Who, kind: string, fields: object | null, key?: number) => {
     try {
-      await s.writeAsync(who, { doc: "members", kind, key, fields });
+      await s.write(who, { doc: "members", kind, key, fields });
       return "";
     } catch (e) {
       return (e as Error).message;
@@ -87,7 +87,7 @@ onBoth("a link is replaced by whose it is, or who gave it, and the old one opens
   await m.member(1, { name: "Sam" });
   await m.member(1, { name: "Ann" });
   const [sam, ann] = [await m.id("Sam"), await m.id("Ann")];
-  const opens = async (path: string) => (await s.whoAsync(path.split("/").pop())) ?? null;
+  const opens = async (path: string) => (await s.whoHas(path.split("/").pop())) ?? null;
 
   const was = await m.path("Sam");
   expect(await opens(was)).toBe(sam);
@@ -187,10 +187,10 @@ onBoth(
 /** Two drafts, tried: approving one is refused where the last thing it does fails (`stop`), and then nothing of it is kept. */
 async function approvingStopped(s: Catboat, stop: () => unknown, go: () => unknown) {
   type Draft = { says: string; tested: string | null; approves: number };
-  const drafts = () => s.readAsync(1, "assemblies");
-  const live = async () => (await s.readAsync(1, "code")).map((t) => t.key).filter((key) => /\.css$/.test(String(key)));
+  const drafts = () => s.read(1, "assemblies");
+  const live = async () => (await s.read(1, "code")).map((t) => t.key).filter((key) => /\.css$/.test(String(key)));
   const write = (fields: object, key?: string | number) =>
-    s.writeAsync(1, { doc: "assemblies", kind: "an-assembly", key, fields });
+    s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields });
   const tried = (n: number) =>
     until(async () => {
       const all = await drafts();
@@ -281,12 +281,12 @@ test("an app given neither its root nor its secret takes them from ROOT_TOKEN an
 
 const NO_WAY_IN: SignIn = { routes: () => ({}) };
 
-test("a sign-in with no way in is refused before the store is one of accounts, on SQLite", () => {
+test("a sign-in with no way in is refused before the store is one of accounts, on SQLite", async () => {
   const db = database(":memory:");
   const start = (signIn?: SignIn) => app(db, "", { root: ROOT, signIn }).s;
   start();
   expect(() => start(NO_WAY_IN)).toThrow("begins at /sign-in");
-  expect(start().who(ROOT)).toBe(1);
+  expect(await start().whoHas(ROOT)).toBe(1);
   db.close();
 });
 
@@ -297,7 +297,7 @@ pgTest("a sign-in with no way in is refused before the store is one of accounts,
   await (await start()).stop();
   await expect(start(NO_WAY_IN)).rejects.toThrow("begins at /sign-in");
   const { s, stop } = await start();
-  expect(await s.whoAsync(ROOT)).toBe(1);
+  expect(await s.whoHas(ROOT)).toBe(1);
   await stop();
   // and once it is one, a start with no sign-in is refused before anything in it is changed
   const signIn: SignIn = { routes: () => ({ "/sign-in": () => new Response() }) };

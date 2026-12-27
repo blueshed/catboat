@@ -19,13 +19,12 @@ import { examples } from "../features/compute/needs/needs.ts";
 import type { Preview } from "../features/door/mcp.ts";
 import { attachUndo, undoOptionsOf } from "../features/history/undo/undo.ts";
 import { catboat } from "../features/people/catboat.ts";
-import { heldPass, pass } from "../features/people/links/pass.ts";
+import { pass, whosePass } from "../features/people/links/pass.ts";
 import { type Catboat } from "../runtime/loop.ts";
 import { type Socket } from "../runtime/who/auth.ts";
-import { type Rows } from "../store/in-write.ts";
+import { now, type Rows } from "../store/in-write.ts";
 import { has, inOne } from "../store/sqlite/migrations.ts";
 import { rowsIn } from "../store/sqlite/write/in-write.ts";
-import { now } from "../store/step.ts";
 import { type SQL, type Who } from "../store/store.ts";
 import { logged, No, type Write } from "../store/write.ts";
 import rules from "./kept/assemblies.rules.sql" with { type: "text" };
@@ -70,19 +69,19 @@ function previewsOf(s: Catboat, remake: Remake) {
 
   const { trying, ...its } = previewing<Trying & { on: Database }>({
     rows,
-    make({ id, ws, me, relay, held, ...tried }) {
+    async make({ id, ws, me, relay, held, ...tried }) {
       const on = copy(s.db, remake);
       try {
         apply(remake, on, tried.assembly);
-        const t = catboat(on, undefined, undefined, (told) => {
-          if (s.current(ws) === me) relay(told);
+        const t = catboat(on, undefined, undefined, async (told) => {
+          if ((await s.whoIs(ws)) === me) relay(told);
         });
         // a copy of an app with compute works its formulas out as the app does, and runs no source, showing the examples
         // its needs give of what they bring; before undo, as the app has it, so what undo keeps of a write is the
         // write worked out
         if (computes(on)) attachCompute(t, examples);
         if (has(on, "catboat_undo")) attachUndo(t, undoOptionsOf(s));
-        const holds = () => held() && s.current(ws) === me && now(isStill(rows, tried));
+        const holds = async () => held() && (await s.whoIs(ws)) === me && (await isStill(rows, tried));
         const { pass: opens, until } = pass(s, me, holds, PREVIEW_MINUTES, t, "try");
         return { ...tried, id, on, t, pass: opens, expiresAt: until };
       } catch (e) {
@@ -90,19 +89,19 @@ function previewsOf(s: Catboat, remake: Remake) {
         throw e;
       }
     },
-    lasts: (at) => at.expiresAt > Date.now(),
+    lasts: async (at) => at.expiresAt > Date.now(),
     drop: (at) => at.on.close(),
-    seen(at, me) {
+    async seen(at, me) {
       keep(s, (on) => keepSeen(rowsIn(on), at, me)).catch((e) => logged("recording preview seen failed:", e));
     },
     goes: () => !s.unavailable(),
   });
 
   /** The copy an agent joins by its trial's id, while the pass its page reads by opens it. The agent is never given that. */
-  const lookup: Preview = (agent, id) => {
+  const lookup: Preview = async (agent, id) => {
     const at = [...trying.values()].find((active) => active.id === id);
-    const held = at && heldPass(s, at.pass, "try");
-    if (held && now(mayJoin(rows, agent, held.who))) return { t: at.t, refuses: previewRefuses };
+    const held = at && (await whosePass(s, at.pass, "try"));
+    if (held && (await mayJoin(rows, agent, held.who))) return { t: at.t, refuses: previewRefuses };
   };
   return { ...its, lookup };
 }
@@ -152,9 +151,9 @@ export function assemblies(db: Database, sql: SQL, { timeout = 5_000 }: { timeou
       test();
 
       const livePasses = new Map<Socket, string>();
-      const passOf = (ws: Socket, me: Who) => {
+      const passOf = async (ws: Socket, me: Who) => {
         let p = livePasses.get(ws);
-        if (!p || !heldPass(s, p, "code")) {
+        if (!p || !(await whosePass(s, p, "code"))) {
           p = pass(s, me, () => livePasses.has(ws), 24 * 60, undefined, "code").pass;
           livePasses.set(ws, p);
         }
@@ -162,7 +161,7 @@ export function assemblies(db: Database, sql: SQL, { timeout = 5_000 }: { timeou
       };
       s.hear({
         message(ws, m, me) {
-          return now(heard(ws, m, me, { trial: (...said) => now(trial(...said)), passOf }));
+          return heard(ws, m, me, { trial, passOf });
         },
         close(ws) {
           livePasses.delete(ws);
@@ -171,13 +170,13 @@ export function assemblies(db: Database, sql: SQL, { timeout = 5_000 }: { timeou
       });
 
       return moduleRoutes(s, {
-        holds: (pass) => !!heldPass(s, pass, "code"),
-        live: (name, version) => s.db.query<{ code: string }, [string, number]>(CODE_AT).get(name, version)?.code,
-        tried: (pass) => {
-          const db = heldPass(s, pass, "try")?.copy?.db;
+        holds: async (pass) => !!(await whosePass(s, pass, "code")),
+        live: async (name, version) => s.db.query<{ code: string }, [string, number]>(CODE_AT).get(name, version)?.code,
+        tried: async (pass) => {
+          const db = (await whosePass(s, pass, "try"))?.copy?.db;
           return (
             db &&
-            ((name) =>
+            (async (name) =>
               db
                 .query<{ code: string }, [string]>(
                   `select c.code from catboat_assembly_live l join catboat_assembly_code c

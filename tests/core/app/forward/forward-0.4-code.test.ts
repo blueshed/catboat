@@ -77,7 +77,7 @@ test("the examples run tables and seeds as run-once migrations, start again with
   await n2.server.stop(true);
   n2.db.close();
 
-  // fresh encrypted Northwind: persisted default encrypts tokens and resolves via s.who()
+  // fresh encrypted Northwind: persisted default encrypts tokens and resolves via s.whoHas()
   const nwEncFile = `${dir}/static-northwind-enc.sqlite`;
   const nEnc = northwind(nwEncFile, 0, "foo", SECRET);
   nEnc.db.run(`insert into customer (id, name) values ('ZZZZZ', 'Sealed Co')`);
@@ -85,7 +85,7 @@ test("the examples run tables and seeds as run-once migrations, start again with
     .query<{ token: string; plain: string }, []>(`select token, decrypt(token) plain from customer where id = 'ZZZZZ'`)
     .get()!;
   expect(encCust.token).toStartWith("sealed.");
-  expect(nEnc.s.who(encCust.plain)).toBe("customer/ZZZZZ");
+  expect(await nEnc.s.whoHas(encCust.plain)).toBe("customer/ZZZZZ");
   await nEnc.server.stop(true);
   nEnc.db.close();
 
@@ -114,7 +114,7 @@ test("the examples run tables and seeds as run-once migrations, start again with
   await j2.server.stop(true);
   j2.db.close();
 
-  // fresh encrypted Japan: persisted default encrypts tokens and resolves via s.who()
+  // fresh encrypted Japan: persisted default encrypts tokens and resolves via s.whoHas()
   const jpEncFile = `${dir}/static-japan-enc.sqlite`;
   const jEnc = japan(jpEncFile, 0, "foo", SECRET, folder(`${dir}/static-japan-enc-files`));
   jEnc.db.run(`insert into deck (name, maker) values ('Sealed Deck', 1)`);
@@ -124,7 +124,7 @@ test("the examples run tables and seeds as run-once migrations, start again with
     )
     .get()!;
   expect(encDeck.token).toStartWith("sealed.");
-  expect(jEnc.s.who(encDeck.plain)).toBe(`deck/${encDeck.id}`);
+  expect(await jEnc.s.whoHas(encDeck.plain)).toBe(`deck/${encDeck.id}`);
   await jEnc.server.stop(true);
   jEnc.db.close();
 
@@ -132,8 +132,8 @@ test("the examples run tables and seeds as run-once migrations, start again with
   const lateFile = `${dir}/static-japan-late.sqlite`;
   for (const secret of ["", SECRET]) {
     const late = japan(lateFile, 0, "foo", secret, folder(`${dir}/static-japan-late-files`));
-    const { path } = late.s.read(1, "deck/1").find((t) => t.kind === "the-deck")!.fields as { path: string };
-    expect(late.s.who(path.replace("/deck?link=", ""))).toBe("deck/1");
+    const { path } = (await late.s.read(1, "deck/1")).find((t) => t.kind === "the-deck")!.fields as { path: string };
+    expect(await late.s.whoHas(path.replace("/deck?link=", ""))).toBe("deck/1");
     await late.server.stop(true);
     late.db.close();
   }
@@ -142,7 +142,7 @@ test("the examples run tables and seeds as run-once migrations, start again with
 test("retained-code upgrade sets aside un-carriable live/waiting code, ignores historical code, refuses fatal collisions before mutating, and splits waiting SQL + renames skill.sql cleanly", async () => {
   // Helper: restore 0.3.16 store, mutate its assembly rows, verify start() fails BEFORE mutating anything
   // (bringing forward neither brought_forward, kept_file, nor assembly tables).
-  const expectRefused = (name: string, mutate: (db: Database) => void, want: string[]) => {
+  const expectRefused = async (name: string, mutate: (db: Database) => void, want: string[]) => {
     const file = restore(name);
     const pre = new Database(file);
     mutate(pre);
@@ -158,7 +158,7 @@ test("retained-code upgrade sets aside un-carriable live/waiting code, ignores h
       )
       .all();
     pre.close();
-    const err = refused(() => start(file));
+    const err = await refused(() => start(file));
     expect(err).toBeDefined();
     for (const p of want) expect(err).toContain(p);
     const after = new Database(file, { readonly: true });
@@ -265,7 +265,7 @@ test("retained-code upgrade sets aside un-carriable live/waiting code, ignores h
 
   // 3. Fatal structural conflicts (.html/.md leftovers and skill.sql/instructions.sql collisions) refuse BEFORE
   //    mutating the store (neither brought_forward nor kept_file nor assembly is touched).
-  expectRefused(
+  await expectRefused(
     "filename-collision",
     (db) => {
       db.run(`insert into assembly_code (assembly, name, code) values
@@ -441,7 +441,7 @@ test("retained-code upgrade sets aside un-carriable live/waiting code, ignores h
     expect(rep.db.query(`select count(*) n from catboat_assembly_seen where assembly = 4`).get()).toEqual({ n: 0 });
     // old { draft: 1, version: 3 } refused as changed, and { draft: 2, version: 3 } refused until freshly previewed!
     expect(
-      refused(() =>
+      await refused(() =>
         rep.s.write(1, {
           doc: "assemblies",
           kind: "an-assembly",
@@ -451,7 +451,7 @@ test("retained-code upgrade sets aside un-carriable live/waiting code, ignores h
       ),
     ).toBe("it has been written again since: look at it again");
     expect(
-      refused(() =>
+      await refused(() =>
         rep.s.write(1, {
           doc: "assemblies",
           kind: "an-assembly",
@@ -467,7 +467,7 @@ test("retained-code upgrade sets aside un-carriable live/waiting code, ignores h
     expect(a4row.fails).toBe(1);
     expect(a4row.tested).toContain(`SQL runs once and isn't taken away with ""`);
     // author rewrites `extra.sql` to explicitly drop `doc_extra` (draft 3), previews, then approves
-    rep.s.write(1, {
+    await rep.s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       key: 4,
@@ -481,19 +481,24 @@ test("retained-code upgrade sets aside un-carriable live/waiting code, ignores h
       subscribe() {},
       unsubscribe() {},
     } as unknown as Parameters<typeof rep.s.websocket.message>[0];
-    rep.s.websocket.message(ws, JSON.stringify({ try: 4, open: "notes" }));
-    rep.s.websocket.message(ws, JSON.stringify({ try: 4, seen: 1 }));
-    rep.s.websocket.message(ws, JSON.stringify({ try: 4, shut: 1 }));
-    rep.s.write(1, { doc: "assemblies", kind: "an-assembly", key: 4, fields: { approve: { draft: 3, version: 3 } } });
+    await rep.s.websocket.message(ws, JSON.stringify({ try: 4, open: "notes" }));
+    await rep.s.websocket.message(ws, JSON.stringify({ try: 4, seen: 1 }));
+    await rep.s.websocket.message(ws, JSON.stringify({ try: 4, shut: 1 }));
+    await rep.s.write(1, {
+      doc: "assemblies",
+      kind: "an-assembly",
+      key: 4,
+      fields: { approve: { draft: 3, version: 3 } },
+    });
     expect(has(rep.db, "extra_tbl")).toBe(true);
     // explicit drop migration removes `doc_extra` and `extra.sql` never re-enters `catboat_assembly_live`
     expect(rep.db.query(`select 1 from sqlite_master where type = 'view' and name = 'doc_extra'`).get()).toBeNull();
     expect(rep.db.query(`select 1 from catboat_assembly_live where name = 'extra.sql'`).get()).toBeNull();
     // revert assembly 4 -> reverts live files (`a-note.js`) while SQL stays
-    rep.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
+    await rep.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
     await settled(rep.db);
-    const rev = rep.s.read(1, "assemblies").at(-1)!;
-    rep.s.write(1, {
+    const rev = (await rep.s.read(1, "assemblies")).at(-1)!;
+    await rep.s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       key: rev.key,
@@ -607,10 +612,10 @@ test("retained 0.3.16 Notes JS/CSS carries forward live, and un-carriable pre-0.
     }
 
     // Revert assembly 3 -> assembly 1's carried a-note.js renders all 3 notes without error
-    srv.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
+    await srv.s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { revert: 1 } });
     await settled(srv.db);
-    const rev = srv.s.read(1, "assemblies").at(-1)!;
-    srv.s.write(1, {
+    const rev = (await srv.s.read(1, "assemblies")).at(-1)!;
+    await srv.s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       key: rev.key,
@@ -705,7 +710,7 @@ test("live set-aside omits already-ran .step.sql, carries clean siblings, keeps 
     expect(files.get("bad.js")).toContain("this.edits(this,");
 
     // Rewrite only the flagged file; reasons remain in `says` even after trial overwrites `tested`
-    srv.s.write(1, {
+    await srv.s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       key: draft.id,
@@ -725,21 +730,21 @@ test("live set-aside omits already-ran .step.sql, carries clean siblings, keeps 
     expect(ready.says).toContain("positional Thing.edits()");
 
     // Edited draft (draft > 1) requires preview before approving even on the same version
-    expect(() =>
+    await expect(
       srv.s.write(1, {
         doc: "assemblies",
         kind: "an-assembly",
         key: draft.id,
         fields: { approve: { draft: ready.draft, version: ready.version } },
       }),
-    ).toThrow("it has been edited: preview it before approving");
+    ).rejects.toThrow("it has been edited: preview it before approving");
     srv.db.run(`insert into catboat_assembly_seen (assembly, member, draft, version) values (?, 1, ?, ?)`, [
       draft.id,
       ready.draft,
       ready.version,
     ]);
     // Approve: step does NOT re-run (no duplicate 'seeded once' row), doc_notes and bad.js are live
-    srv.s.write(1, {
+    await srv.s.write(1, {
       doc: "assemblies",
       kind: "an-assembly",
       key: draft.id,

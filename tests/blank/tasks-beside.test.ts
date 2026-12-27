@@ -40,17 +40,17 @@ test("tasks go beside lists, and leave a page at a path of its own as it was", a
   await until(() => document.getElementById("new-task"), "tasks beside lists");
   expect(headings()).toEqual(["Lists", "Tasks"]);
   // a step stands below all it waits on, in whatever order the steps were made
-  s.write(1, { doc: "tasks", kind: "a-task", fields: { name: "Supper" } });
+  await s.write(1, { doc: "tasks", kind: "a-task", fields: { name: "Supper" } });
   const [SERVE, BREAD, SOUP, PREP] = [1, 2, 3, 4];
   for (const name of ["Serve", "Bread", "Soup", "Prep"])
-    s.write(1, { doc: "task/1", kind: "a-step", fields: { name } });
+    await s.write(1, { doc: "task/1", kind: "a-step", fields: { name } });
   for (const [key, join] of [
     [SERVE, BREAD],
     [SERVE, SOUP],
     [BREAD, PREP],
     [SOUP, PREP],
   ])
-    s.write(1, { doc: "task/1", kind: "a-step", key: key!, fields: { join } });
+    await s.write(1, { doc: "task/1", kind: "a-step", key: key!, fields: { join } });
   location.hash = "#task/1";
   const rows = () =>
     Object.fromEntries(

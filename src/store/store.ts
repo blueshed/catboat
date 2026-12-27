@@ -4,9 +4,10 @@ import type { Database } from "bun:sqlite";
 
 import type { Invalidation } from "./invalidation.ts";
 import type { Touched } from "./sqlite/write/touched.ts";
-import type { Soon } from "./step.ts";
 import type { Outcome, Write } from "./write.ts";
 
+/** An answer now, or a promise of it: what is asked inside a write, which SQLite answers at once (`in-write.ts`). */
+export type Soon<T> = T | Promise<T>;
 export type Who = string | number;
 /** The who a doc says a file to for whoever asks (`catboat/files`): it reads files and nothing else, so no link is
  * its own, whatever an app's `link` says. */
@@ -99,35 +100,48 @@ export type LinkStore = {
   authTouched: (inv: Invalidation) => Soon<boolean>;
 };
 
-/** What catboat asks of a store, whichever database it is. A store on SQLite answers at once, and one in this process
- * keeps a write at once too; PostgreSQL does both later. `tx` is a transaction already open, to ask in. */
+type Asked = { who: Who; doc: string };
+/** What was asked of a view for some docs: each part's text, by whose doc it is (`docKey`) and the part's place. */
+export type Texts = Map<string, Map<number, string>>;
+/** One view to ask again for some open docs. The store asks, inside its transaction, and gives what it hears to these, none
+ * of which waits for anything: which parts to ask; what they say, answering the docs to be asked whole; what those say; and
+ * what went wrong. */
+export type Again = {
+  view: string;
+  docs: Asked[];
+  parts: (parts: DocViewPart[]) => number[];
+  heard: (parts: DocViewPart[], texts: Texts) => Asked[];
+  heardWhole: (parts: DocViewPart[], texts: Texts, docs: Asked[]) => void;
+  failed: (e: Error) => void;
+};
+
+/** Whoever is writing: who they are as the write is made, by the link or session they came with; and, where the write
+ * changed links, a way to give them their new one. */
+export type Writer = { who: (tx?: unknown) => Soon<Who | null>; renew?: (tx: unknown) => Promise<void> };
+
+/** What catboat asks of a store, whichever database it is. Each answers with a promise, and a
+ * transaction is begun and ended inside one. `tx` is a transaction already open, to ask in. */
 export type StoreHooks = {
   /** Whether it says who is `present`. */
   readonly presence: boolean;
   links: LinkStore;
   /** The parts of a doc's view: none, if there is no such view. */
-  partsOf: (view: string, tx?: unknown) => Soon<DocViewPart[]>;
+  partsOf: (view: string, tx?: unknown) => Promise<DocViewPart[]>;
   /** Some parts of a view for some open docs, each as JSON text, by whose doc it is (`docKey`) and the part's place. */
-  ask: (
-    view: string,
-    which: number[],
-    docs: { who: Who; doc: string }[],
-    tx?: unknown,
-  ) => Soon<Map<string, Map<number, string>>>;
-  /** Ask several views of the store as it is at one moment. Each is asked `apart`, so one that fails spoils no other. */
-  snapshot: <T>(work: (apart: <R>(ask: (tx: unknown) => Soon<R>) => Soon<R>) => Soon<T>) => Soon<T>;
+  ask: (view: string, which: number[], docs: Asked[], tx?: unknown) => Promise<Texts>;
+  /** Ask several views again, all of the store as it is at one moment. One that fails spoils no other. */
+  askAgain: (views: Iterable<Again>) => Promise<void>;
   /** Ask several things in one transaction. */
-  read: <T>(work: (tx: unknown) => Soon<T>) => Soon<T>;
-  list: (who: Who) => Soon<string[]>;
-  holds: (who: Who, doc: string, value: string) => Soon<boolean>;
-  called: (who: Who, doc: string, value: string) => Soon<string | null>;
-  hasView: (doc: string) => Soon<boolean>;
-  hasAssembliesFor: (who: Who) => Soon<boolean>;
+  read: <T>(work: (tx: unknown) => Promise<T>) => Promise<T>;
+  list: (who: Who) => Promise<string[]>;
+  holds: (who: Who, doc: string, value: string) => Promise<boolean>;
+  called: (who: Who, doc: string, value: string) => Promise<string | null>;
+  hasView: (doc: string) => Promise<boolean>;
+  hasAssembliesFor: (who: Who) => Promise<boolean>;
   /** Someone has a page open, or has closed their last. */
-  present: (who: Who, here: boolean) => Soon<void>;
-  /** Write to a doc. Everyone watching is told but `skip`. As its turn comes, `may` is asked whether the writer still may;
-   * and again (`wrote`), where it changed links. */
-  write: (me: Who, msg: Write, skip: Watcher, may?: (tx?: unknown, wrote?: boolean) => Soon<boolean>) => Soon<Outcome>;
+  present: (who: Who, here: boolean) => Promise<void>;
+  /** Write to a doc. Everyone watching is told but `skip`. As its turn comes, `writer` is asked who they are still. */
+  write: (me: Who, msg: Write, skip: Watcher, writer?: Writer) => Promise<Outcome>;
   /** Whether what went wrong is of the moment, and may go well next time (PostgreSQL's connection). */
   passing?: (e: unknown) => boolean;
   /** Forget what is known of its views: they may have changed (PostgreSQL). */

@@ -5,7 +5,6 @@ import type { BunRequest } from "bun";
 import { type Catboat } from "../runtime/loop.ts";
 import { whileUp } from "../runtime/routes.ts";
 import { type Socket } from "../runtime/who/auth.ts";
-import { of, type Soon, type Step } from "../store/step.ts";
 import { type Who } from "../store/store.ts";
 import { No, type Write } from "../store/write.ts";
 import { browserModules } from "./browser/browser-modules.ts";
@@ -29,7 +28,7 @@ const JS_NAME = /^[a-z][a-z0-9.-]*\.js$/;
 /** What a page says of assemblies on its socket, on either database: what it does in its Preview (`try`, an assembly's key),
  * by `trial`; and that it opens the code, for which it is given a pass (`passOf`), as a guest's page has no cookie, and a
  * module's imports keep the address they are read from. Answers whether that was all it said. */
-export function* heard(
+export async function heard(
   ws: Socket,
   m: Record<string, unknown>,
   me: Who,
@@ -37,15 +36,15 @@ export function* heard(
     trial,
     passOf,
   }: {
-    trial: (ws: Socket, m: Record<string, unknown>, me: Who) => Soon<unknown>;
-    passOf: (ws: Socket, me: Who) => Soon<string>;
+    trial: (ws: Socket, m: Record<string, unknown>, me: Who) => Promise<unknown>;
+    passOf: (ws: Socket, me: Who) => Promise<string>;
   },
-): Step<boolean> {
+): Promise<boolean> {
   if (m.try != null) {
-    yield* of(trial(ws, m, me));
+    await trial(ws, m, me);
     return true;
   }
-  if (m.open === "code") ws.send(JSON.stringify({ codePass: yield* of(passOf(ws, me)) }));
+  if (m.open === "code") ws.send(JSON.stringify({ codePass: await passOf(ws, me) }));
   return false;
 }
 
@@ -90,11 +89,11 @@ export function moduleRoutes(
     tried,
   }: {
     /** Whether a pass a page was given for its code opens it still. */
-    holds: (pass: string) => Soon<boolean>;
+    holds: (pass: string) => Promise<boolean>;
     /** A file, by `CODE_AT`. */
-    live: (name: string, version: number) => Soon<string | undefined>;
+    live: (name: string, version: number) => Promise<string | undefined>;
     /** A reader of the files live in the Preview a pass opens; none, where it opens none. */
-    tried: (pass: string) => Soon<((name: string) => Soon<string | undefined>) | undefined>;
+    tried: (pass: string) => Promise<((name: string) => Promise<string | undefined>) | undefined>;
   },
 ) {
   const at = async ({ version, name }: { version: string; name: string }) => {
@@ -115,7 +114,7 @@ export function moduleRoutes(
         : script(mod.code, cache, headers);
     },
     "/code/v/:version/:name": whileUp(s, async (req: BunRequest<"/code/v/:version/:name">) =>
-      (await s.whoOfAsync(req)) == null ? closed() : at(req.params),
+      (await s.whoOf(req)) == null ? closed() : at(req.params),
     ),
     "/code/p/:pass/v/:version/:name": whileUp(s, async (req: BunRequest<"/code/p/:pass/v/:version/:name">) =>
       (await holds(req.params.pass)) ? at(req.params) : closed(),
