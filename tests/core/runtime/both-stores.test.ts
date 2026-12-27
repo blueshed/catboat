@@ -4,7 +4,8 @@ import { expect, test } from "bun:test";
 
 import { app, database } from "../../../src/app/app.ts";
 import type { SignIn } from "../../../src/features/people/sign-in/sign-in.ts";
-import type { Catboat, Who } from "../../../src/runtime/catboat.ts";
+import type { Catboat } from "../../../src/runtime/loop.ts";
+import type { Who } from "../../../src/store/store.ts";
 import { loadPg, onPostgres, pgTest, POSTGRES_URL } from "../../pg.ts";
 import { until } from "../../until.ts";
 import { makeAssemblyStore } from "../building/assemblies-harness.ts";

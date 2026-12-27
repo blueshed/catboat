@@ -5,7 +5,7 @@ import { afterAll, expect, spyOn, test } from "bun:test";
 import { queryOn } from "../../../../src/runtime/read/query.ts";
 import { asTheyAre, openDocs } from "../../../../src/runtime/tell/delta.ts";
 import { opening } from "../../../../src/runtime/tell/open-doc.ts";
-import { EVERYTHING, NOTHING } from "../../../../src/store/sqlite/write/touched.ts";
+import { EVERYTHING, NOTHING } from "../../../../src/store/invalidation.ts";
 import { ANSWERS, fake } from "../fake.ts";
 
 const error = spyOn(console, "error").mockImplementation(() => {});

@@ -10,11 +10,11 @@
 // So read `store.db` afresh each time: a commit puts another in its place and closes the last.
 import { Database } from "bun:sqlite";
 
-import { FencedError } from "../fenced.ts";
+import { FencedError } from "../store.ts";
+export { FencedError, isStoreGone } from "../store.ts";
 import { takeLease } from "./lease.ts";
 import { ConflictError, type ObjectStore, RejectedError } from "./objects.ts";
 
-export { FencedError, isStoreGone } from "../fenced.ts";
 export type { GcsCredentials, GcsOptions } from "./google/google.ts";
 export { gcsFileStore } from "./google/google-files.ts";
 export { gcsObjectStore } from "./google/google-objects.ts";

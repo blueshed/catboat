@@ -4,9 +4,9 @@ import { randomBytes } from "node:crypto";
 
 import type { TransactionSQL } from "bun";
 
+import { EVERYTHING, NOTHING } from "../../invalidation.ts";
 import { applyPatch, deepEqual } from "../../patch.ts";
 import type { sealer } from "../../seal.ts";
-import { EVERYTHING, NOTHING } from "../../sqlite/write/touched.ts";
 import type { Soon } from "../../step.ts";
 import {
   both,

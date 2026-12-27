@@ -424,7 +424,7 @@ test.if(!!PG_URL)(
         { schema, root: "ann-link", owner: "Ann", instance: "inst-a", heartbeatMs: 100 },
       );
       const storeB = await pg.openPostgresDocStore(sqlB, { schema, instance: "inst-b", heartbeatMs: 100 });
-      const { catboat } = await import("../../../../src/runtime/catboat.ts");
+      const { catboat } = await import("../../../../src/features/people/catboat.ts");
       const sB = catboat(storeB);
 
       // Invite Bob, create list 1, share with Bob.
@@ -532,7 +532,7 @@ test.if(!!PG_URL)(
         { schema, root: "root-auth", secret: "auth-secret", owner: "Ann", signIn: fakeSignIn },
       );
       const storeB = await pg.openPostgresDocStore(sqlB, { schema, secret: "auth-secret", instance: "auth-b" });
-      const { catboat } = await import("../../../../src/runtime/catboat.ts");
+      const { catboat } = await import("../../../../src/features/people/catboat.ts");
       const { sessions } = await import("../../../../src/features/people/sign-in/sign-in.ts");
 
       // Starting in link mode without a provider on an account-mode store must refuse!
@@ -606,7 +606,7 @@ test.if(!!PG_URL)(
         { schema, root: "ann-trial", secret: "trial-secret", owner: "Ann", instance: "ddl-a" },
       );
       const storeB = await pg.openPostgresDocStore(sqlB, { schema, secret: "trial-secret", instance: "ddl-b" });
-      const { catboat } = await import("../../../../src/runtime/catboat.ts");
+      const { catboat } = await import("../../../../src/features/people/catboat.ts");
       const sB = catboat(storeB, "trial-secret");
 
       await appA.s.writeAsync(1, { doc: "lists", kind: "a-list", fields: { name: "Shop" } });
@@ -807,7 +807,7 @@ test.if(!!PG_URL)(
     const { cloneTrialSchema, dropTrialSchema, makeTrialSchemaName, sweepTrialSchemas } =
       await import("../../../../src/building/postgres/copy.ts");
     const pg = await loadPg();
-    const { catboat } = await import("../../../../src/runtime/catboat.ts");
+    const { catboat } = await import("../../../../src/features/people/catboat.ts");
 
     // Pure helper guards: checkIdent, ownPg (comments, nested comments, E-strings, dollar-quotes, barred pairs/bodies, schema qualifiers), pgRefusal, analyzePgPlan.
     expect(() => ownPg("select 'unclosed")).toThrow("unclosed quote");

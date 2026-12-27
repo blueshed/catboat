@@ -2,7 +2,7 @@
 // servers sharing the database can say whose it is.
 import { randomBytes } from "node:crypto";
 
-import type { Catboat } from "../../../../runtime/catboat.ts";
+import type { Catboat } from "../../../../runtime/loop.ts";
 import type { PostgresDocStore } from "../../../../store/postgres/postgres.ts";
 import { reading } from "../../../../store/postgres/transaction.ts";
 import { hooksOf, type Who } from "../../../../store/store.ts";

@@ -12,7 +12,7 @@
 //   takes them up once it stops. What a source sets is written only while its server still has them.
 import type { TransactionSQL } from "bun";
 
-import type { Catboat } from "../../../runtime/catboat.ts";
+import type { Catboat } from "../../../runtime/loop.ts";
 import { evalAppSql, type PgAppSql } from "../../../store/postgres/extras.ts";
 import { viewsPg } from "../../../store/postgres/made.ts";
 import type { PostgresDocStore } from "../../../store/postgres/postgres.ts";

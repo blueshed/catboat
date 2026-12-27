@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 
 import type { Preview } from "../../../src/features/door/mcp.ts";
 import { files, folder } from "../../../src/features/files/files.ts";
-import type { Catboat, Who } from "../../../src/runtime/catboat.ts";
+import type { Catboat } from "../../../src/runtime/loop.ts";
+import type { Who } from "../../../src/store/store.ts";
 import { loadPg, onPostgres, pgTest } from "../../pg.ts";
 import { until } from "../../until.ts";
 import { makeAssemblyStore } from "./assemblies-harness.ts";

@@ -1,14 +1,13 @@
-// What an app answers over HTTP: its pages, each doc in them filled in; a person's own link, which signs a browser in;
-// and the way out. What a page is told from then on is by its socket (`src/runtime/catboat.ts`).
+// What an app answers over HTTP: its pages, each doc in them filled in; the ways in and out (`auth`); and where a page's
+// socket comes in. What a page is told from then on is by its socket.
 import type { BunRequest, HTMLBundle, Server } from "bun";
 
-import { FencedError } from "../store/fenced.ts";
-import type { Soon, Step } from "../store/step.ts";
-import type { Who } from "../store/store.ts";
-import type { Provider, Socket } from "./catboat.ts";
-import { attrs, element, split } from "./page/attrs.ts";
-import type { Thing } from "./tell/compare.ts";
-import type { Whole } from "./tell/open-doc.ts";
+import type { Step } from "../store/step.ts";
+import { FencedError, type Who } from "../store/store.ts";
+import type { OnStore } from "./on-store.ts";
+import { filled } from "./page/dom.ts";
+import type { Whole } from "./read/parts.ts";
+import type { Auth, CameBy, Socket } from "./who/auth.ts";
 
 type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);
 
@@ -40,37 +39,19 @@ export const whileUp =
     }
   };
 
-/** A thing as HTML, with the things in it. A kind that is no element's name isn't drawn. */
-function html({ kind, key, fields }: Thing): string {
-  if (!element(kind)) return "";
-  const { own, inside } = split(fields);
-  const attributes = attrs(key, own).map(([name, value]) => ` ${name}="${Bun.escapeHTML(value)}"`);
-  return `<${kind}${attributes.join("")}>${inside.map(html).join("")}</${kind}>`;
-}
-
-/** Who a request comes in as: the link or session it came with, and that as it is kept. */
-export type Visitor = { me: Who | null; token: string; kept: string; isGuest: boolean };
-
-/** What the routes ask of their app. */
+/** What the routes ask of the loop. */
 type Asks = {
-  provider?: Provider;
-  up: { unavailable: () => boolean };
-  /** Run a step that asks the store. */
-  run: <T>(step: Step<T>) => Soon<T>;
-  visitor: (req: BunRequest, guest: boolean) => Step<Visitor>;
-  whoHas: (link: string) => Step<Who | null>;
+  auth: Auth;
+  cameBy: CameBy;
   /** Read a doc to fill a page with. */
   fill: (me: Who, doc: string) => Step<Whole>;
-  /** What a link that opens nothing is told. */
-  shut: string;
-  endSession: (session: string) => Promise<void>;
   /** The route a page's socket comes in by; a guest page's takes the link in its address. */
   live: (guest: boolean) => (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
 };
 
 /** What an app gives `Bun.serve` to answer with: the routes of each of its pages (`page`), and its others (`routes`). */
-export function pageRoutes({ provider, up, run, visitor, whoHas, fill, shut, endSession, live }: Asks) {
-  const hasSignIn = !!provider?.routes?.["/sign-in"];
+export function pageRoutes(on: OnStore, { auth, cameBy, fill, live }: Asks) {
+  const { run } = on;
   /** Whether any page takes a link in its address. */
   let hasGuest = false;
 
@@ -99,26 +80,15 @@ export function pageRoutes({ provider, up, run, visitor, whoHas, fill, shut, end
       kept.catch(() => (kept = undefined));
       return kept;
     };
-    function* draw(el: HTMLRewriterTypes.Element, me: Who | null): Step<void> {
-      if (guest) el.setAttribute("guest", "");
-      else if (hasSignIn) el.setAttribute("data-sign-in", "");
-      const doc = el.getAttribute("doc");
-      if (me == null || !doc) return;
-      const { rev, top } = yield* fill(me, doc);
-      el.setAttribute("rev", rev);
-      el.setInnerContent(top.map(html).join(""), { html: true });
-    }
-    const serve = whileUp(up, async (req: BunRequest, s: Server<Socket["data"]>) => {
-      const { me, token, isGuest } = await run(visitor(req, guest));
-      if (me == null && !guest && hasSignIn)
+    const mark = guest ? "guest" : auth.signsIn ? "data-sign-in" : undefined;
+    const serve = whileUp(on, async (req: BunRequest, s: Server<Socket["data"]>) => {
+      const { me, token, isGuest } = await run(auth.visitor(req, guest));
+      if (me == null && !guest && auth.signsIn)
         return new Response(null, { status: 302, headers: { location: "/sign-in" } });
-      if (me != null && token && !isGuest) await provider?.touch?.(token);
+      if (me != null && token && !isGuest) await auth.loaded(token);
       const bundle = await bundled(s).catch((e: Error) => e);
       if (bundle instanceof Error) return new Response(bundle.message, { status: 503 });
-      const body = await new HTMLRewriter()
-        .on("catboat-doc", { element: (el) => run(draw(el, me)) })
-        .transform(new Response(bundle))
-        .text();
+      const body = await filled(bundle, (doc) => (me == null || !doc ? undefined : run(fill(me, doc))), mark);
       const headers = {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
@@ -132,38 +102,26 @@ export function pageRoutes({ provider, up, run, visitor, whoHas, fill, shut, end
   }
 
   /** The app's other routes, to spread into `Bun.serve({ routes: { ...s.page("/", page), ...s.routes } })`. */
-  const routes = {
-    "/_ready": whileUp(up, () => new Response("ok", { headers: { "cache-control": "no-store" } })),
-    /** `/in/<link>`: a person's own link signs this browser in as them. Where people sign in with accounts it opens
-     * nothing, unless the provider answers it (an invitation). */
-    "/in/:link": whileUp(up, async (req: BunRequest<"/in/:link">) => {
-      const { link } = req.params;
-      if (provider || (await run(whoHas(link))) == null) return new Response(shut, { status: 401 });
-      const year = 365 * 24 * 3600;
-      req.cookies.set("link", link, {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: secure(req),
-        maxAge: year,
-        path: "/",
-      });
-      return new Response(null, { status: 302, headers: { location: "/", "referrer-policy": "no-referrer" } });
-    }),
-    ...Object.fromEntries(Object.entries(provider?.routes ?? {}).map(([path, answer]) => [path, whileUp(up, answer)])),
-    /** `/out`: sign this browser out. Its link still opens what it did; a session is ended, and its pages closed. Only
-     * this site's own page can, by POST. */
-    "/out": whileUp(up, async (req: BunRequest<"/out">) => {
-      if (req.method !== "POST")
-        return new Response("the way out is POST alone", { status: 405, headers: { allow: "POST" } });
-      if (!here(req)) return new Response("not from here", { status: 403 });
-      const session = provider && req.cookies.get(provider.cookie);
-      if (session) await endSession(session);
-      req.cookies.delete({ name: provider?.cookie ?? "link", path: "/" });
-      return new Response(null, { status: 303, headers: { location: "/" } });
-    }),
+  const routes: {
+    "/_ready": () => Promise<Response>;
+    "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
+    "/out": (req: BunRequest<"/out">) => Promise<Response>;
+    "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
+  } = {
+    "/_ready": whileUp(on, () => new Response("ok", { headers: { "cache-control": "no-store" } })),
+    ...upOnly(auth.routes(cameBy)),
     /** `/live`: where a page's socket comes in. */
     "/live": live(false),
   };
+
+  /** The ways in and out, each saying so where the store can't be reached. */
+  function upOnly(ways: ReturnType<Auth["routes"]>) {
+    const kept = Object.entries(ways).map(([path, answer]) => [
+      path,
+      whileUp(on, answer as (req: BunRequest) => Response),
+    ]);
+    return Object.fromEntries(kept) as Pick<typeof routes, "/in/:link" | "/out">;
+  }
 
   return { page, routes, takesGuests: () => hasGuest };
 }

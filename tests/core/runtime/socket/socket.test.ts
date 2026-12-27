@@ -1,13 +1,11 @@
 // The websocket, alone: who is let in, what each message does, and what it answers.
 import { afterAll, expect, spyOn, test } from "bun:test";
 
-import type { Socket } from "catboat";
-import { FencedError } from "catboat/snapshot";
-
 import { OPEN, socketsOn } from "../../../../src/runtime/socket/socket.ts";
+import type { Socket } from "../../../../src/runtime/who/auth.ts";
 import { of } from "../../../../src/store/step.ts";
-import { RevokedError } from "../../../../src/store/store.ts";
-import { ANSWERS, fake, page } from "../fake.ts";
+import { FencedError, RevokedError } from "../../../../src/store/store.ts";
+import { ANSWERS, auth, fake, page } from "../fake.ts";
 
 const error = spyOn(console, "error").mockImplementation(() => {});
 afterAll(() => error.mockRestore());
@@ -19,17 +17,22 @@ function start(answers: (typeof ANSWERS)[number]) {
     opens: undefined as Error | undefined,
     writes: undefined as Error | undefined,
     who: 1 as number | null,
+    token: "a",
   };
   const did: unknown[][] = [];
   const on = fake(answers, { passing: (e) => (e as Error).message === "connection lost" });
   const sockets = socketsOn(on, {
-    *visitor() {
-      const me = yield* of(says.who);
-      return { me, token: "a", kept: "a", isGuest: false };
-    },
-    *current() {
-      return yield* of(says.who);
-    },
+    auth: auth({
+      *visitor() {
+        const me = yield* of(says.who);
+        return { me, token: says.token, kept: says.token, isGuest: false };
+      },
+      *current() {
+        return yield* of(says.who);
+      },
+      shut: SHUT,
+      uninvited: "You need a link.",
+    }),
     *open(me, doc, _ws, then) {
       yield* of(undefined);
       if (says.opens) throw says.opens;
@@ -39,7 +42,6 @@ function start(answers: (typeof ANSWERS)[number]) {
       return now;
     },
     close: (me, docs) => void did.push(["close", me, ...docs]),
-    shut: SHUT,
     pages: { came: () => true, left: () => true, lost: (_ws, e) => void did.push(["lost", (e as Error).message]) },
     by: () => {},
     changed: () => void did.push(["changed"]),
@@ -161,6 +163,9 @@ test("a socket is let in from this site alone, and one nobody's is told so", asy
   says.who = null;
   expect((await ask("http://localhost"))!.status).toBe(400); // the server couldn't take it
   expect(data.no).toBe(SHUT[1]);
+  says.token = "";
+  await ask("http://localhost");
+  expect(data.no).toBe("You need a link.");
 
   const shut = page("", { no: "you need your link" });
   sockets.websocket.open(shut.ws);

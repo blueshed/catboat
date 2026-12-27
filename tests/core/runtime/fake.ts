@@ -1,8 +1,7 @@
 // A store that isn't one, to try a step of the runtime loop alone: it answers what a test says, at once or later, and
 // nothing else. A step that asks more than it says fails, naming what it asked.
-import type { Provider, Socket } from "catboat";
-
 import type { OnStore } from "../../../src/runtime/on-store.ts";
+import { type Auth, everyone, type Socket } from "../../../src/runtime/who/auth.ts";
 import { now, soon } from "../../../src/store/step.ts";
 import type { DocStore, LocalDocStore, SqliteDocStore, StoreHooks, Who } from "../../../src/store/store.ts";
 
@@ -48,9 +47,5 @@ export function page(who: Who, more: Partial<Socket["data"]> = {}) {
   return { ws: ws as unknown as Socket, sent, closed, topics };
 }
 
-/** People signed in with accounts: whose each session is. */
-export const provider = (sessions: Record<string, Who>, more: Partial<Provider> = {}): Provider => ({
-  cookie: "session",
-  who: (session) => sessions[session] ?? null,
-  ...more,
-});
+/** Auth that lets everyone through, but for what a test says of it. */
+export const auth = (says: Partial<Auth> = {}): Auth => ({ ...everyone()({} as OnStore), ...says });

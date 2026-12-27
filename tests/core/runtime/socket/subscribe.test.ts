@@ -5,11 +5,11 @@ import { expect, test } from "bun:test";
 import { queryOn } from "../../../../src/runtime/read/query.ts";
 import { type Opened, subscribing } from "../../../../src/runtime/socket/subscribe.ts";
 import { openDocs } from "../../../../src/runtime/tell/delta.ts";
-import { docKey } from "../../../../src/runtime/tell/open-doc.ts";
 import { publishing } from "../../../../src/runtime/tell/publish.ts";
 import { telling } from "../../../../src/runtime/tell/tell.ts";
-import { NOTHING } from "../../../../src/store/sqlite/write/touched.ts";
+import { NOTHING } from "../../../../src/store/invalidation.ts";
 import { of } from "../../../../src/store/step.ts";
+import { docKey } from "../../../../src/store/store.ts";
 import { ANSWERS, fake, page } from "../fake.ts";
 
 /** A list of one item, whose words are `says.text`; each time it is asked is counted. */

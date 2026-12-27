@@ -16,6 +16,7 @@ import { type Briefing, briefing, mcp as makeMcp } from "../features/door/mcp.ts
 import { files as makeFiles, type FilesOptions, fileTables, type Store } from "../features/files/files.ts";
 import { trail as makeTrail, type TrailOptions } from "../features/history/trail/trail.ts";
 import { undo as makeUndo, type UndoOptions } from "../features/history/undo/undo.ts";
+import { catboat, refuseLinkModeOnAccountStore } from "../features/people/catboat.ts";
 import {
   type Agent,
   agentDoor,
@@ -27,7 +28,7 @@ import {
 } from "../features/people/members/members.ts";
 import { paths } from "../features/people/members/pass.ts";
 import { sessionLimits, type SessionOptions, signedInBy, type SignIn } from "../features/people/sign-in/sign-in.ts";
-import { type Catboat, catboat, refuseLinkModeOnAccountStore } from "../runtime/catboat.ts";
+import { type Catboat } from "../runtime/loop.ts";
 import { type ObjectStore, openSnapshotStore, type SnapshotOptions } from "../store/snapshot/snapshot.ts";
 import { markAccountsIn, snapshotDocStore, sqliteDocStore } from "../store/sqlite/sqlite.ts";
 

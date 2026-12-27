@@ -1,8 +1,9 @@
-// The stores on SQLite: on disk or in memory (`sqliteDocStore`), or kept as a snapshot in object storage
-// (`snapshotDocStore`), put together from their steps, in `src/store/sqlite/`.
 import { Database } from "bun:sqlite";
 
 import { enforceEncrypted } from "../../features/people/members/members.ts";
+// The stores on SQLite: on disk or in memory (`sqliteDocStore`), or kept as a snapshot in object storage
+// (`snapshotDocStore`), put together from their steps, in `src/store/sqlite/`.
+import { anything, type Invalidation } from "../invalidation.ts";
 import { seals } from "../seal.ts";
 import type { SnapshotStore } from "../snapshot/snapshot.ts";
 import {
@@ -18,7 +19,7 @@ import {
 } from "../store.ts";
 import { sqliteAuth } from "./auth.ts";
 import { asksOf } from "./hooks.ts";
-import { anything, type Invalidation, type Touched, touched } from "./write/touched.ts";
+import { type Touched, touched } from "./write/touched.ts";
 import { executeWork, executeWrite, type Hooks, storeHooks } from "./write/write.ts";
 
 export { markAccountsIn, usesAccounts } from "./auth.ts";

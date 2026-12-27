@@ -3,10 +3,9 @@ import type { Database } from "bun:sqlite";
 
 import type { TransactionSQL } from "bun";
 
-import type { Catboat } from "../../../runtime/catboat.ts";
-import { FencedError } from "../../../store/fenced.ts";
+import type { Catboat } from "../../../runtime/loop.ts";
 import type { PostgresDocStore } from "../../../store/postgres/postgres.ts";
-import { hooksOf, logged, viewOf } from "../../../store/store.ts";
+import { FencedError, hooksOf, logged, viewOf } from "../../../store/store.ts";
 import { type Ground, readsOf } from "../sources/running/ground.ts";
 import { type ComputeOptions, runSources } from "../sources/running/run.ts";
 import { TIMERS } from "../sources/timers.ts";

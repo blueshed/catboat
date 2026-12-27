@@ -7,15 +7,16 @@ import postgresRef from "../../../.claude/skills/catboat/reference/postgres.md" 
 import type { Instructions, Preview } from "../../features/door/mcp.ts";
 import { issuePgPass, verifyPgPass } from "../../features/people/members/postgres/pass.ts";
 import type { PostgresRemake } from "../../features/people/members/postgres/postgres.ts";
-import { type Catboat, No, type Socket, type Who } from "../../runtime/catboat.ts";
 import { hourly } from "../../runtime/hourly.ts";
+import { type Catboat } from "../../runtime/loop.ts";
+import { type Socket } from "../../runtime/who/auth.ts";
 import { evalAppSql, type PgAppSql } from "../../store/postgres/extras.ts";
 import { promotePg } from "../../store/postgres/made.ts";
 import type { PostgresDocStore } from "../../store/postgres/postgres.ts";
 import { checkIdent, rowsPg } from "../../store/postgres/sql.ts";
 import { reading } from "../../store/postgres/transaction.ts";
 import { soon } from "../../store/step.ts";
-import { logged } from "../../store/store.ts";
+import { logged, No, type Who } from "../../store/store.ts";
 import { PREVIEW_MINUTES } from "../preview.ts";
 import { approves, CODE_AT, heard, moduleRoutes } from "../serve.ts";
 import { approving } from "../sql.ts";

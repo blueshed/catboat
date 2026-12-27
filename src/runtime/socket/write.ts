@@ -1,24 +1,30 @@
 // The write (docs/spec.md, runtime 6 and 8): given to the doc's view, whose triggers answer it, and what it changed told
 // before it is answered.
-import { FencedError } from "../../store/fenced.ts";
 import { of, type Step } from "../../store/step.ts";
-import { refusal, RevokedError, Unchanged, validateWrite, type Who, type Write } from "../../store/store.ts";
-import type { Provider, Socket, Told } from "../catboat.ts";
+import {
+  FencedError,
+  refusal,
+  RevokedError,
+  Unchanged,
+  validateWrite,
+  type Who,
+  type Write,
+} from "../../store/store.ts";
 import type { OnStore } from "../on-store.ts";
+import type { Told } from "../tell/compare.ts";
 import type { telling } from "../tell/tell.ts";
-import type { whoComesIn } from "../who/who.ts";
+import type { Auth, Socket } from "../who/auth.ts";
 
 export function writingTo(
   { store, run }: OnStore,
-  { whoHas, current, touch }: Pick<ReturnType<typeof whoComesIn>, "whoHas" | "current" | "touch">,
+  { whoHas, current, renewed, wrote: used }: Pick<Auth, "whoHas" | "current" | "renewed" | "wrote">,
   { tellAll, watcher }: Pick<ReturnType<typeof telling>, "tellAll" | "watcher">,
-  provider?: Provider,
 ) {
   /** Whether the page that is writing still may, asked again as its write is kept: it may have waited its turn. */
   function* pageMay(ws: Socket, me: Who, tx?: unknown, wrote?: boolean): Step<boolean> {
     if (String(yield* current(ws, tx)) === String(me)) return true;
     // its own write replaced its link
-    if (wrote && !provider) ws.data.next = (yield* of(store.ownToken(me, tx))) ?? undefined;
+    if (wrote) ws.data.next = (yield* renewed(me, tx)) ?? undefined;
     return false;
   }
   /** The same, of the agent that is writing. */
@@ -43,7 +49,7 @@ export function writingTo(
     if ("no" in out) throw new Error(out.no);
     if (!out.wrote) throw new Unchanged();
     const told = yield* of(tellAll(out.wrote, { writer: me, by }));
-    if (by) touch(by);
+    if (by) used(by);
     return told;
   };
 }

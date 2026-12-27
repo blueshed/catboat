@@ -5,7 +5,7 @@ import { afterEach, expect, jest, spyOn, test } from "bun:test";
 import type { openDocs } from "../../../../src/runtime/tell/delta.ts";
 import type { OpenDoc } from "../../../../src/runtime/tell/open-doc.ts";
 import { telling } from "../../../../src/runtime/tell/tell.ts";
-import { EVERYTHING, type Invalidation, merged, NOTHING } from "../../../../src/store/sqlite/write/touched.ts";
+import { EVERYTHING, type Invalidation, merged, NOTHING } from "../../../../src/store/invalidation.ts";
 import { of } from "../../../../src/store/step.ts";
 import { until } from "../../../until.ts";
 import { ANSWERS, fake } from "../fake.ts";

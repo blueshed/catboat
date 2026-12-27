@@ -5,7 +5,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 
 import type { BunRequest } from "bun";
 
-import { secure } from "../../../runtime/catboat.ts";
+import { secure } from "../../../runtime/routes.ts";
 import type { SignIn } from "./sign-in.ts";
 
 export type GoogleOptions = {

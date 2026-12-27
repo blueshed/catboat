@@ -2,8 +2,7 @@
 // once.
 import type { Database } from "bun:sqlite";
 
-import { docKey } from "../../../runtime/tell/open-doc.ts";
-import { both, type Who } from "../../store.ts";
+import { both, docKey, type Who } from "../../store.ts";
 import type { Part } from "./view-parts.ts";
 
 /** How many open docs of one view are asked one by one. Each then names its who and doc, which SQLite can search by. */

@@ -12,10 +12,10 @@ import undoTablesSql from "../../features/history/undo/postgres/undo.pg.sql" wit
 import { undoBy, undoing, type UndoOptions } from "../../features/history/undo/undo.ts";
 import { addresses } from "../../features/people/members/pass.ts";
 import { issuePgPass, verifyPgPass } from "../../features/people/members/postgres/pass.ts";
-import { both, type Catboat, viewOf, type Who } from "../../runtime/catboat.ts";
+import { type Catboat } from "../../runtime/loop.ts";
 import { type Hand, handOf, type InWrite, type Keeping } from "../in-write.ts";
 import { soon } from "../step.ts";
-import { hooksOf } from "../store.ts";
+import { both, hooksOf, viewOf, type Who } from "../store.ts";
 import type { PostgresDocStore } from "./postgres.ts";
 import { valuesIn } from "./read/ask.ts";
 import { qi, rowsPg } from "./sql.ts";

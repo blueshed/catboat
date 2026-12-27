@@ -8,8 +8,9 @@ import { createHash, randomBytes } from "node:crypto";
 
 import type { BunRequest } from "bun";
 
-import { type Provider, secure } from "../../../runtime/catboat.ts";
+import { secure } from "../../../runtime/routes.ts";
 import { type DocStore, logged } from "../../../store/store.ts";
+import { type Provider } from "../catboat.ts";
 
 /** Who someone is by another's service: who says so (`https://accounts.google.com`) and its own name for them
  * (Google's `sub`), never an email address. */

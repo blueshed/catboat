@@ -4,11 +4,10 @@ import type { SQL, TransactionSQL } from "bun";
 
 import { settlePg } from "../../features/compute/postgres/copy.ts";
 import type { PostgresRemake } from "../../features/people/members/postgres/postgres.ts";
-import { No } from "../../runtime/catboat.ts";
 import { guardAssemblyMigrationPg } from "../../store/postgres/made.ts";
 import { ownPg, qi, rowsPg } from "../../store/postgres/sql.ts";
 import { soon } from "../../store/step.ts";
-import { viewOf } from "../../store/store.ts";
+import { No, viewOf } from "../../store/store.ts";
 import { checkGuards, madeAtStarts, runSteps, twice } from "../sql.ts";
 
 /** Whether `words` are written in the schema's views and functions, or in an assembly's code, quoted as SQL quotes them;

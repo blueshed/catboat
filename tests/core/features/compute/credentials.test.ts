@@ -300,8 +300,8 @@ test("a fetch reaches the address it checked, by its name: a name that answers o
 test("over https, the address looked up is reached and its certificate checked against the host's name", async () => {
   // a server of the test's own, its certificate made for named.example alone (`tls/`, made for this test and nothing
   // else), reached at this machine where the name was looked up as a public address
-  const cert = await Bun.file(new URL("../../../tls/test-only.pem", import.meta.url)).text();
-  const key = await Bun.file(new URL("../../../tls/test-only.key", import.meta.url)).text();
+  const cert = await Bun.file(new URL("../../tls/test-only.pem", import.meta.url)).text();
+  const key = await Bun.file(new URL("../../tls/test-only.key", import.meta.url)).text();
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", tls: { cert, key }, fetch: () => Response.json("named") });
   const db = new Database(":memory:");
   seals(db, "the store's secret");

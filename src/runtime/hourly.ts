@@ -1,5 +1,5 @@
 import { logged } from "../store/store.ts";
-import type { Catboat } from "./catboat.ts";
+import type { Catboat } from "./loop.ts";
 
 const HOUR = 60 * 60_000;
 

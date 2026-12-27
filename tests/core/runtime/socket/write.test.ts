@@ -1,14 +1,11 @@
 // The write, alone: refused in the app's words, answered with what was told, and only while the writer still may.
 import { afterAll, expect, spyOn, test } from "bun:test";
 
-import { No, Unchanged, type Write } from "catboat";
-import { FencedError } from "catboat/snapshot";
-
 import { writingTo } from "../../../../src/runtime/socket/write.ts";
-import { whoComesIn } from "../../../../src/runtime/who/who.ts";
-import { NOTHING } from "../../../../src/store/sqlite/write/touched.ts";
-import { type Outcome, RevokedError } from "../../../../src/store/store.ts";
-import { ANSWERS, fake, page, provider } from "../fake.ts";
+import { NOTHING } from "../../../../src/store/invalidation.ts";
+import { of } from "../../../../src/store/step.ts";
+import { FencedError, No, type Outcome, RevokedError, Unchanged, type Write } from "../../../../src/store/store.ts";
+import { ANSWERS, auth, fake, page } from "../fake.ts";
 
 const error = spyOn(console, "error").mockImplementation(() => {});
 afterAll(() => error.mockRestore());
@@ -17,24 +14,28 @@ const add: Write = { doc: "list", kind: "an-item", fields: { text: "bread" } };
 const WROTE = { ...NOTHING, tables: ["item"] };
 const TOLD = [{ who: 1, doc: "list", kind: "an-item", key: 1, fields: { text: "bread" } }];
 
-/** A store that answers a write as `answer` does, given whether its writer still may. */
+/** A store that answers a write as `answer` does, given whether its writer still may; and an auth of these `links`, which a
+ * write may replace by `next`. */
 function start(
   answers: (typeof ANSWERS)[number],
   answer: (may: () => unknown) => Outcome | Promise<Outcome>,
-  signs?: Parameters<typeof whoComesIn>[1],
+  next: string | null = null,
 ) {
   const links: Record<string, number> = { a: 1, agent: 1 };
-  const on = fake(answers, {
-    who: (kept) => links[kept] ?? null,
-    ownToken: () => "a new one",
-    write: (_me, _msg, _skip, may) => answer(() => may?.(undefined, true)),
-  });
+  const on = fake(answers, { write: (_me, _msg, _skip, may) => answer(() => may?.(undefined, true)) });
   const told: unknown[] = [];
+  const used: unknown[] = [];
   const teller = {
     tellAll: (what: unknown, to: unknown) => (told.push([what, to]), TOLD),
     watcher: () => {},
   };
-  return { on, links, told, write: writingTo(on, whoComesIn(on, signs), teller, signs) };
+  const asked = auth({
+    current: (ws) => of(links[ws.data.link] ?? null),
+    whoHas: (link) => of(links[link!] ?? null),
+    renewed: () => of(next),
+    wrote: (ws) => void used.push(ws),
+  });
+  return { on, links, told, used, write: writingTo(on, asked, teller) };
 }
 
 test.each(ANSWERS)("a write kept is told, whose it is with it, and answers what was told, kept %s", async (answers) => {
@@ -80,19 +81,18 @@ test.each(ANSWERS)(
   },
 );
 
-test("a page whose own write replaced its link is given the new one; where people sign in there is none to give", async () => {
+test("a page whose own write replaced what it came with is given what it goes on with, if there is any", () => {
   const { ws } = page(1, { link: "gone" });
   const may: unknown[] = [];
-  const by = (signs?: Parameters<typeof whoComesIn>[1]) =>
-    start("at once", (its) => (may.push(its()), { wrote: WROTE }), signs);
-  const linked = by();
+  const by = (next?: string) => start("at once", (its) => (may.push(its()), { wrote: WROTE }), next);
+  const linked = by("a new one");
   void linked.on.run(linked.write(1, add, ws));
   expect(ws.data.next).toBe("a new one");
-  ws.data.next = undefined;
-  const signed = by(provider({}));
+  const signed = by();
   void signed.on.run(signed.write(1, add, ws));
   expect(ws.data.next).toBeUndefined();
   ws.data.link = "a";
   void linked.on.run(linked.write(1, add, ws));
   expect(may).toEqual([false, false, true]);
+  expect(linked.used).toEqual([ws, ws]);
 });

@@ -1,9 +1,11 @@
 // The delta (docs/spec.md, runtime 9): what is to be told of a doc someone has open, from what they were last told
 // of it (kept short: `Kept`) and what its query says now, its JSON text. A thing is told by its kind and key,
 // wherever it stands; nothing here asks the store, or knows who is told.
-import { element, every, type Fields, type Held, isThing, split } from "../page/attrs.ts";
+import type { Who } from "../../store/store.ts";
+import { element, every, split } from "../page/attrs.ts";
+import { name, type Thing, type Top } from "../read/json.ts";
+import { hashed, type Says } from "../read/parts.ts";
 
-export type Thing = Held;
 /** A thing told: gone (`fields` null), whole, or by `some` of its fields, those that changed (one it no longer has, null),
  * and among them all that it holds, where that changed (`holds`); and, held inside another, where it stands (`held`). One new at
  * the doc's top says where: `after` the thing before it (null: first). The last of a delta says the doc's `rev`. */
@@ -15,34 +17,8 @@ export type Said = Thing & {
   rev?: string;
 };
 
-/** Two names as one, whatever is in them. */
-export const pair = (a: unknown, b: unknown) => JSON.stringify([a, b]);
-export const name = (t: { kind: string; key: unknown }) => pair(t.kind, t.key);
-/** Words, hashed: what is kept of a thing in place of its text. */
-const digest = (words: string) => Number(Bun.hash(words));
-/** A thing as its doc's view says it (its kind and key as a name, `pair`; its fields as JSON text; and its place,
- * where the view says one: `sort`), hashed. */
-export const hash = (name: string, fields: string | null, sort?: unknown) =>
-  BigInt(Bun.hash(`${name}\u0000${fields}${sort === undefined ? "" : `\u0000${JSON.stringify(sort)}`}`));
-/** A doc's rev: its things' hashes, summed (`hash`), so a thing changed changes it, wherever it stands. It begins as no
- * rev did before a thing was told by some of its fields, so a page from then is known by its own (`misreads`). */
-export const rev = (sum: bigint) => `~${BigInt.asUintN(64, sum).toString(36)}`;
-/** Whether a page that asks with this rev is from before then, and would take some of a thing's fields for all. */
-export const misreads = (rev: unknown) => typeof rev === "string" && rev !== "" && !rev.startsWith("~");
-
-/** What a thing says, kept short: each of its fields, in order, and a hash of its value; and which of them hold things,
- * hashed by which they hold and not by what those say. */
-export type Says = { names: string[]; hashes: number[]; holds?: string[] };
-
-/** What a thing says, hashed (`Says`); nothing, where it has no fields. */
-export function hashed(fields: Fields | null, own: Fields | null = split(fields).own): Says | undefined {
-  if (!fields) return;
-  const names = Object.keys(fields);
-  if (own === fields) return { names, hashes: names.map((n) => digest(JSON.stringify(fields[n]))) };
-  const holds = names.filter((n) => !Object.hasOwn(own!, n));
-  const value = (n: string) => (holds.includes(n) ? ["holds", ...[fields[n] as Thing].flat().map(name)] : fields[n]);
-  return { names, hashes: names.map((n) => digest(JSON.stringify(value(n)))), holds };
-}
+/** What is told of one thing, to whoever has the doc open. */
+export type Told = Said & { who: Who; doc: string };
 
 /** Whether a thing says what it did. */
 const same = (a: Says | undefined, b: Says | undefined) =>
@@ -88,117 +64,6 @@ export function keep(top: Top): Kept {
   const is: Kept["is"] = {};
   for (const [t, { own }] of every(top)) is[name(t)] ??= hashed(t.fields, own);
   return top.nested ? { top: top.map(name), is } : { is };
-}
-
-/** A thing named and not said: one of the same doc's own rows, held here. */
-type Ref = Pick<Thing, "kind" | "key">;
-const isRef = (v: unknown): v is Ref =>
-  typeof v === "object" &&
-  v !== null &&
-  Object.keys(v).length === 2 &&
-  element((v as Ref).kind) &&
-  (v as Ref).key != null;
-const isHeld = (v: unknown): v is Ref | Thing => isRef(v) || isThing(v);
-/** The things a field holds, each named or said there: one, or a list of them. Any other value holds none. */
-const heldIn = (v: unknown): (Ref | Thing)[] => (isHeld(v) ? [v] : Array.isArray(v) && v.every(isHeld) ? v : []);
-
-/** Whether a row's raw JSON `fields` holds a thing, named or said there. */
-export const hasRef = (fields: string | null) =>
-  !!fields?.includes('"kind":') && Object.values(JSON.parse(fields) as Fields).some((v) => heldIn(v).length > 0);
-
-const MAX_DEPTH = 32;
-
-/** The things at a doc's top, each with what it holds in its fields; `nested`, where any does (`tops`). */
-export type Top = Thing[] & { nested?: true };
-
-/** What a doc has at its top: each thing it says that no thing in it holds. A view says every thing once as a row
- * (so a write finds it), and a holder names those it holds by `{ kind, key }` (or says them there, with their
- * `fields`): here each is put in its holder's fields. It goes 32 deep, and to `max(rows * 32, 32_768)` things in all,
- * however often each is held: one past either stays at the top, and a warning is logged. One that is no row of the
- * doc, or that holds its own holder, is left out where it is named. */
-export function tops(things: string, doc = "?"): Top {
-  const all = JSON.parse(things) as Thing[];
-  // a thing held says its kind as each row does: with no more of them than rows, nothing is held
-  if (!holding(things, all.length)) return all;
-  const rows = new Map<string, Thing>();
-  for (const t of all) if (!rows.has(name(t))) rows.set(name(t), t);
-  const most = Math.max(all.length * 32, 32_768);
-
-  /** A thing with what it holds put in its fields, and how deep that goes. */
-  type Filled = { thing: Thing; height: number };
-  /** Each row filled, and how many rows that took, itself one. */
-  const filled = new Map<string, Filled & { size: number }>();
-  /** The rows being filled: each holds the next. */
-  const holders = new Set<string>();
-  const held = new Set<string>();
-  let size = 0;
-  let leftOut = 0;
-  let isCut = false;
-
-  const fill = (row: Thing, depth: number): Filled => {
-    const n = name(row);
-    const [sizeBefore, leftOutBefore] = [size++, leftOut];
-    holders.add(n);
-    const it = fillFields(row, depth);
-    holders.delete(n);
-    // held again elsewhere, it is as it is here: but not where something was left out of it, for where it stands
-    if (leftOut === leftOutBefore) filled.set(n, { ...it, size: size - sizeBefore });
-    return it;
-  };
-  /** A thing held, filled; or nothing, where it is left out. */
-  const fillHeld = (v: Ref | Thing, depth: number): Filled | undefined => {
-    const n = name(v);
-    if (isThing(v)) {
-      held.add(n);
-      return fillFields(v, depth);
-    }
-    const row = rows.get(n);
-    if (!row) return;
-    const was = filled.get(n);
-    const isPast = depth + (was?.height ?? 0) >= MAX_DEPTH || size + (was?.size ?? 1) > most;
-    if (holders.has(n) || isPast) {
-      leftOut++;
-      isCut ||= !holders.has(n);
-      return;
-    }
-    held.add(n);
-    if (!was) return fill(row, depth);
-    size += was.size;
-    return was;
-  };
-  const fillFields = (thing: Thing, depth: number): Filled => {
-    if (!thing.fields) return { thing, height: 0 };
-    const fields = { ...thing.fields };
-    let height = 0;
-    for (const [field, value] of Object.entries(fields)) {
-      const things = heldIn(value);
-      if (!things.length) continue;
-      const inside = things.flatMap((v) => fillHeld(v, depth + 1) ?? []);
-      for (const it of inside) height = Math.max(height, it.height + 1);
-      if (Array.isArray(value)) fields[field] = inside.map((it) => it.thing);
-      else if (inside[0]) fields[field] = inside[0].thing;
-      else delete fields[field];
-    }
-    return { thing: { ...thing, fields }, height };
-  };
-
-  const top = all.flatMap((t) => (held.has(name(t)) ? [] : fill(t, 0).thing));
-  if (isCut) console.warn(`doc ${doc}: reference expansion hit depth (${MAX_DEPTH}) or node (${most}) limit`);
-  if (!held.size) return top;
-  // one may be held by a thing said after it
-  return Object.assign(
-    top.filter((t) => !held.has(name(t))),
-    { nested: true as const },
-  );
-}
-
-/** Whether a doc's text says more things than its rows: whether any thing in it holds another. A field's words
- * can't say `"kind":` so, for their quotes are escaped. */
-function holding(things: string, rows: number) {
-  let n = 0;
-  for (let at = things.indexOf('"kind":'); at !== -1; at = things.indexOf('"kind":', at + 7))
-    if (++n > rows) return true;
-  return false;
 }
 
 /** What is to be told of a doc, kept as it was told (`before`) and read now (`top`, its rev `next`); and what is kept of it

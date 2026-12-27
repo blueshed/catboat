@@ -9,6 +9,7 @@ import { type Briefing, briefing, mcp as makeMcp } from "../features/door/mcp.ts
 import type { FilesOptions, Store } from "../features/files/files.ts";
 import type { TrailOptions } from "../features/history/trail/trail.ts";
 import type { UndoOptions } from "../features/history/undo/undo.ts";
+import { catboat, type CatboatOptions } from "../features/people/catboat.ts";
 import type { Agent, Migrations } from "../features/people/members/members.ts";
 import {
   agentDoorPg,
@@ -16,7 +17,7 @@ import {
   type PostgresMembersOptions,
 } from "../features/people/members/postgres/postgres.ts";
 import { sessionLimits, type SessionOptions, signedInBy, type SignIn } from "../features/people/sign-in/sign-in.ts";
-import { type Catboat, catboat, type CatboatOptions } from "../runtime/catboat.ts";
+import { type Catboat } from "../runtime/loop.ts";
 import {
   type PgAppSql,
   postgresFilePaths,

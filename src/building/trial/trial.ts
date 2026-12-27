@@ -6,12 +6,12 @@ import { tmpdir } from "node:os";
 
 import { heldNeeds, workedOut } from "../../features/compute/needs/needs.ts";
 import { enforceEncrypted, makeAgain } from "../../features/people/members/members.ts";
-import { No, type Who } from "../../runtime/catboat.ts";
 import { rowsIn } from "../../store/in-write.ts";
 import { seals } from "../../store/seal.ts";
 import { health } from "../../store/sqlite/read/view-health.ts";
 import { columns, quote } from "../../store/sqlite/sql.ts";
 import { now } from "../../store/step.ts";
+import { No, type Who } from "../../store/store.ts";
 import { BROWSER_SOURCES, PUBLIC_MODULES, sourceOf } from "../browser/browser-modules.ts";
 import { COMPUTE_MODULES } from "../browser/public-modules.ts";
 import { checkNext, computes, findTwice, fit, forward, makeCopyLive } from "../sql.ts";

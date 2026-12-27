@@ -1,33 +1,33 @@
 // The pages that are here, alone: who is present, and which pages are shut out as links and sessions end.
 import { afterAll, expect, spyOn, test } from "bun:test";
 
-import type { Who } from "catboat";
-import { FencedError } from "catboat/snapshot";
-
+import type { Auth } from "../../../../src/runtime/who/auth.ts";
 import { pagesOn } from "../../../../src/runtime/who/pages.ts";
-import { whoComesIn } from "../../../../src/runtime/who/who.ts";
-import type { StoreHooks } from "../../../../src/store/store.ts";
-import { ANSWERS, fake, page, provider } from "../fake.ts";
+import { of } from "../../../../src/store/step.ts";
+import { FencedError, type StoreHooks, type Who } from "../../../../src/store/store.ts";
+import { ANSWERS, auth, fake, page } from "../fake.ts";
 
 const SHUT = [4401, "That link opens nothing."] as const;
 const error = spyOn(console, "error").mockImplementation(() => {});
 afterAll(() => error.mockRestore());
 
-/** A store whose links are `links`, and which keeps who is here in `here`. */
-function start(answers: (typeof ANSWERS)[number], links: Record<string, Who>, more: Partial<StoreHooks> = {}) {
+/** Pages that came by `links`, on a store which keeps who is here in `here`. */
+function start(answers: (typeof ANSWERS)[number], links: Record<string, Who>, more: Partial<Auth> = {}) {
   const here: [Who, boolean][] = [];
   const says: Partial<StoreHooks> = {
     presence: true,
-    who: (kept) => links[kept] ?? null,
-    ownToken: (who) => Object.keys(links).find((l) => links[l] === who) ?? null,
-    authTouched: () => true,
     read: (work) => work(undefined),
     present: (who, isHere) => void here.push([who, isHere]),
-    ...more,
   };
   const on = fake(answers, says, { db: { run: () => {} } as never });
-  const pages = pagesOn(on, { ...whoComesIn(on), shut: SHUT });
-  return { on, pages, here };
+  const its = auth({
+    current: (ws) => of(links[ws.data.link] ?? null),
+    renewed: (who) => of(Object.keys(links).find((l) => links[l] === who) ?? null),
+    mayChange: () => true,
+    shut: SHUT,
+    ...more,
+  });
+  return { on, pages: pagesOn(on, its), here };
 }
 
 test.each(ANSWERS)("someone is present from their first page to their last, kept %s", async (answers) => {
@@ -75,10 +75,10 @@ test("when one page goes, those whose link asked it to be there are checked agai
   expect(on.run(pages.check())).toBe(false);
 });
 
-test("nothing is asked where a write reached no link, or no page is here", () => {
+test("nothing is asked where a write changed nobody's way in, or no page is here", () => {
   let asked = 0;
-  const authTouched = () => (asked++, false);
-  const { on, pages } = start("at once", {}, { authTouched });
+  const mayChange = () => (asked++, false);
+  const { on, pages } = start("at once", {}, { mayChange });
   expect(on.run(pages.check())).toBe(false);
   expect(asked).toBe(0);
   const ann = page(1, { link: "gone" });
@@ -93,11 +93,11 @@ test.each(ANSWERS)(
     const fails: Record<string, Error> = { a: new Error("no answer"), b: new FencedError() };
     const { on, pages } = start(
       answers,
-      { c: 3 },
+      {},
       {
-        who(kept) {
-          if (fails[kept]) throw fails[kept];
-          return kept === "c" ? 3 : null;
+        *current({ data: { link } }) {
+          if (fails[link]) throw fails[link];
+          return yield* of(3);
         },
       },
     );
@@ -109,25 +109,12 @@ test.each(ANSWERS)(
   },
 );
 
-test("a session ended closes its pages, whatever its provider does, and not a guest's; one nobody has asks nothing", async () => {
-  const ended: string[] = [];
-  const signs = provider(
-    { s1: 1, s2: 2 },
-    {
-      out(session) {
-        ended.push(session);
-        if (session === "s1") throw new Error("s1 is bad");
-      },
-    },
-  );
-  const on = fake("at once", { presence: false });
-  const pages = pagesOn(on, { ...whoComesIn(on, signs), provider: signs, shut: SHUT });
-  const [ann, guest] = [page(1, { link: "s1" }), page("g", { link: "s1", guest: true })];
+test("the pages that came by one way in are shut together, and not a guest's; and all may be closed", () => {
+  const { pages } = start("at once", {});
+  const [ann, guest] = [page(1, { link: "a" }), page("g", { link: "a", guest: true })];
   for (const { ws } of [ann, guest]) pages.came(ws);
-  await pages.endSession("s1");
-  await pages.endSession("s2"); // with no page open
-  await pages.endSession("nobody's");
-  expect(ended).toEqual(["s1", "s2"]);
+  expect([pages.cameBy.some("a"), pages.cameBy.some("b")]).toEqual([true, false]);
+  pages.cameBy.shut("a");
   expect([ann.closed, guest.closed]).toEqual([[[...SHUT]], []]);
   pages.closeAll();
   expect(guest.closed).toEqual([[1001, "Store lease lost: reconnect."]]);

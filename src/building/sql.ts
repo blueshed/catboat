@@ -4,13 +4,13 @@
 import type { Database } from "bun:sqlite";
 
 import { settle } from "../features/compute/cells/settle.ts";
-import { No, type Who } from "../runtime/catboat.ts";
 import { every, type Fields } from "../runtime/page/attrs.ts";
 import { type Rows, rowsIn } from "../store/in-write.ts";
 import { guardAssemblyMigration, has } from "../store/sqlite/migrations.ts";
 import { viewIn } from "../store/sqlite/read/view.ts";
 import { folded, statements, tokens, unquote } from "../store/sqlite/sql.ts";
 import { now, of, type Soon, type Step } from "../store/step.ts";
+import { No, type Who } from "../store/store.ts";
 
 /** How a statement begins that ends the transaction an assembly is run in, or opens another inside it, or reaches past
  * its store: a file beside it (the live store is one), or the server's SQLite, which a pragma may set for every store

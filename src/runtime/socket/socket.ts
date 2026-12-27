@@ -2,19 +2,16 @@
 // open or close, or a write.
 import type { BunRequest, Server } from "bun";
 
-import { FencedError } from "../../store/fenced.ts";
 import { now, of, soon, type Step } from "../../store/step.ts";
-import { No, RevokedError, viewOf, type Who, type Write } from "../../store/store.ts";
-import type { Hearer, Provider, Socket } from "../catboat.ts";
+import { docKey, FencedError, No, RevokedError, viewOf, type Who, type Write } from "../../store/store.ts";
 import type { OnStore } from "../on-store.ts";
+import { misreads } from "../read/parts.ts";
 import { here, whileUp } from "../routes.ts";
-import { misreads } from "../tell/compare.ts";
-import { docKey } from "../tell/open-doc.ts";
 import type { publishing } from "../tell/publish.ts";
 import type { telling } from "../tell/tell.ts";
+import type { Auth, Socket } from "../who/auth.ts";
 import { LEASE_LOST, OUT_OF_DATE } from "../who/closing.ts";
 import { gone, type pagesOn } from "../who/pages.ts";
-import type { whoComesIn } from "../who/who.ts";
 import type { Opened, subscribing } from "./subscribe.ts";
 import type { writingTo } from "./write.ts";
 
@@ -23,17 +20,20 @@ export const OPEN = 64;
 
 const WRITE = new Set(["doc", "kind", "key", "fields", "patch", "mark"]);
 
-type Asks = Pick<ReturnType<typeof whoComesIn>, "visitor" | "current"> &
-  Pick<ReturnType<typeof subscribing>, "open" | "close"> & {
-    provider?: Provider;
-    /** What a page shut out is closed with. */
-    shut: readonly [code: number, why: string];
-    pages: Pick<ReturnType<typeof pagesOn>, "came" | "left" | "lost">;
-    /** Told the server, once a page comes in. */
-    by: ReturnType<typeof publishing>["by"];
-    changed: ReturnType<typeof telling>["changed"];
-    write: ReturnType<typeof writingTo>;
-  };
+type Asks = Pick<ReturnType<typeof subscribing>, "open" | "close"> & {
+  auth: Pick<Auth, "visitor" | "current" | "shut" | "uninvited">;
+  pages: Pick<ReturnType<typeof pagesOn>, "came" | "left" | "lost">;
+  /** Told the server, once a page comes in. */
+  by: ReturnType<typeof publishing>["by"];
+  changed: ReturnType<typeof telling>["changed"];
+  write: ReturnType<typeof writingTo>;
+};
+
+/** A part that hears each page's messages before catboat does. Answering true, the message was its own. */
+export type Hearer = {
+  message: (ws: Socket, m: Record<string, unknown>, me: Who) => boolean | Promise<boolean>;
+  close: (ws: Socket) => void;
+};
 
 /** A page's message, or undefined if it isn't one. */
 function messageIn(text: string | Buffer): Record<string, unknown> | undefined {
@@ -49,7 +49,8 @@ const send = (ws: Socket, said: object) => void ws.send(JSON.stringify(said));
 
 export function socketsOn(on: OnStore, asks: Asks) {
   const { store, local, run, unavailable } = on;
-  const { visitor, current, open, close, provider, shut, pages, by, changed, write } = asks;
+  const { auth, open, close, pages, by, changed, write } = asks;
+  const { visitor, current, shut, uninvited } = auth;
   const hearers: Hearer[] = [];
 
   /** Let a page's socket in, from this site's own pages alone. One without a link that opens anything is let in to be told
@@ -59,8 +60,7 @@ export function socketsOn(on: OnStore, asks: Asks) {
       by(s);
       if (!here(req)) return new Response("not from here", { status: 403 });
       const { me, token, kept, isGuest } = await run(visitor(req, guest));
-      const why = token || provider ? shut[1] : "You need your link to come in: ask whoever invited you for it.";
-      const no = me == null ? why : undefined;
+      const no = me == null ? (token ? shut[1] : uninvited) : undefined;
       if (!s.upgrade(req, { data: { link: kept, who: me ?? "", docs: [], no, ...(isGuest && { guest: true }) } }))
         return new Response(null, { status: 400 });
     });

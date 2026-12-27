@@ -1,9 +1,10 @@
-// What a store is: what catboat asks of whichever database an app runs on, and the words of a write. SQLite's stores are in
-// `sqlite.ts`, PostgreSQL's in `postgres.ts`. Not to be taken for `catboat/files`'s `Store`, which keeps files.
 import type { Database } from "bun:sqlite";
 
+// What a store is: what catboat asks of whichever database an app runs on, and the words of a write. SQLite's stores are in
+// `sqlite.ts`, PostgreSQL's in `postgres.ts`. Not to be taken for `catboat/files`'s `Store`, which keeps files.
+import type { Invalidation } from "./invalidation.ts";
 import { checkDepth, PatchError, type PatchOp, validatePatch } from "./patch.ts";
-import type { Invalidation, Touched } from "./sqlite/write/touched.ts";
+import type { Touched } from "./sqlite/write/touched.ts";
 import type { Soon } from "./step.ts";
 
 export type Who = string | number;
@@ -37,6 +38,19 @@ export class RevokedError extends Error {
     super("session or link revoked before write");
   }
 }
+
+/** The store is another process's now, or may be: this one serves and writes no more. */
+export class FencedError extends Error {
+  constructor(message = "snapshot store is fenced") {
+    super(message);
+    this.name = "FencedError";
+  }
+}
+
+/** Whether an error says the store is no longer there for what asked: another process has it, or it was closed. A
+ * timer's error is nobody's to catch and would end the process, so one that meets this asks no more. */
+export const isStoreGone = (e: unknown) =>
+  e instanceof FencedError || /closed database|database has closed/i.test(String(e));
 
 /** What is done around a write, where SQL can't do it alone (a change of the store's shape): `run` is the write, and
  * `db` is the handle this write executes on (on a snapshot store, the staging copy — never close over an outer `db`). */
@@ -172,6 +186,8 @@ export const both = (v: string | number): [string | number, string] => [
   typeof v === "string" && /^(0|-?[1-9][0-9]*)$/.test(v) && Number.isSafeInteger(Number(v)) ? Number(v) : v,
   String(v),
 ];
+/** One person's one doc, as a key. */
+export const docKey = (who: unknown, doc: string) => JSON.stringify([String(who), doc]);
 /** The view a doc is said by, and a write goes through: `doc_` and its name's first word (`order/10248` is
  * `doc_order`). Each has its own triggers, so a write is heard by its own doc's alone. */
 export const viewOf = (doc: string) => `doc_${doc.split("/")[0]}`;

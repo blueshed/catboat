@@ -1,13 +1,13 @@
 // The delta (docs/spec.md, runtime 9): the docs that are open, which of them a write may have changed, and what is new in
 // each, asked of the store again. How two readings of a doc are compared is in `src/runtime/tell/open-doc.ts`.
-import { couldChange, type Invalidation } from "../../store/sqlite/write/touched.ts";
+import { couldChange, type Invalidation } from "../../store/invalidation.ts";
 import { of, type Step } from "../../store/step.ts";
-import type { StoreHooks } from "../../store/store.ts";
-import type { Told } from "../catboat.ts";
+import { docKey, type StoreHooks } from "../../store/store.ts";
 import type { OnStore } from "../on-store.ts";
+import { readWhole, type Seen } from "../read/parts.ts";
 import type { queryOn } from "../read/query.ts";
-import type { Said } from "./compare.ts";
-import { docKey, type OpenDoc, partsNews, readWhole, type Seen, tellOf, wholeNews } from "./open-doc.ts";
+import type { Said, Told } from "./compare.ts";
+import { type OpenDoc, partsNews, tellOf, wholeNews } from "./open-doc.ts";
 
 type Apart = Parameters<Parameters<StoreHooks["snapshot"]>[0]>[0];
 

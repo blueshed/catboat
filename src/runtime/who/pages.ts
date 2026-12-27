@@ -1,25 +1,17 @@
 // The pages that are here, each by its socket (docs/spec.md, runtime 7): who is `present`, and shutting out a page whose
 // link or session opens nothing any more, before it is told of another change.
-import { FencedError } from "../../store/fenced.ts";
-import { EVERYTHING } from "../../store/sqlite/write/touched.ts";
+import { EVERYTHING } from "../../store/invalidation.ts";
 import { of, type Step } from "../../store/step.ts";
-import { both, type Who } from "../../store/store.ts";
-import type { Provider, Socket } from "../catboat.ts";
+import { both, FencedError, type Who } from "../../store/store.ts";
 import type { OnStore } from "../on-store.ts";
+import type { Auth, CameBy, Socket } from "./auth.ts";
 import { LEASE_LOST, NOT_ASKED } from "./closing.ts";
-import { PROVIDER_FAILED, type whoComesIn } from "./who.ts";
 
 /** Whether a page has gone, or been closed. */
 export const gone = (ws: Socket) => ws.readyState > WebSocket.OPEN;
 
-type Asks = Pick<ReturnType<typeof whoComesIn>, "whose" | "current"> & {
-  provider?: Provider;
-  /** What a page shut out is closed with. */
-  shut: readonly [code: number, why: string];
-};
-
 /** The pages open on a store. Nobody is `present` in it yet. */
-export function pagesOn({ store, local, run, unavailable }: OnStore, { whose, current, provider, shut }: Asks) {
+export function pagesOn({ store, local, run, unavailable }: OnStore, { current, mayChange, renewed, shut }: Auth) {
   const { presence } = store;
   if (presence && local) local.db.run(`delete from catboat_present`);
 
@@ -31,11 +23,11 @@ export function pagesOn({ store, local, run, unavailable }: OnStore, { whose, cu
   /** Close each page whose link or session opens nothing now; but one whose own write replaced its link (`by`) goes on with
    * the new one. A page that can't be checked is closed to come back. Whether anyone left. */
   function* check(what = EVERYTHING, by?: Socket): Step<boolean> {
-    if (!pages.size || !(yield* of(store.authTouched(what)))) return false;
+    if (!pages.size || !(yield* of(mayChange(what)))) return false;
     function* checkOne(ws: Socket, tx: unknown): Step<void> {
       try {
         if ((yield* current(ws, tx)) != null) return;
-        const next = ws.data.next ?? (ws === by && !provider && (yield* of(store.ownToken(ws.data.who, tx))));
+        const next = ws.data.next ?? (ws === by && (yield* renewed(ws.data.who, tx)));
         ws.data.next = undefined;
         if (next) {
           ws.data.link = next;
@@ -99,19 +91,12 @@ export function pagesOn({ store, local, run, unavailable }: OnStore, { whose, cu
     for (const ws of [...pages]) ws.close(code, reason);
   };
 
-  /** End a session, and close every page that has it. */
-  async function endSession(session: string) {
-    const kept = store.seal(session)!;
-    const its = () => [...pages].filter((ws) => !ws.data.guest && ws.data.link === kept);
-    if (!its().length && (await run(whose(kept))) == null) return;
-    try {
-      await provider!.out?.(session);
-    } catch (e) {
-      if (e instanceof FencedError) throw e;
-      console.error(PROVIDER_FAILED);
-    }
-    for (const ws of its()) ws.close(...shut);
-  }
+  const cameBy: CameBy = {
+    some: (kept) => pages.values().some((ws) => !ws.data.guest && ws.data.link === kept),
+    shut(kept) {
+      for (const ws of [...pages]) if (!ws.data.guest && ws.data.link === kept) ws.close(...shut);
+    },
+  };
 
-  return { check, lost, came, left, closeAll, endSession };
+  return { check, lost, came, left, closeAll, cameBy };
 }

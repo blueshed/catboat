@@ -9,7 +9,7 @@ import type { CatboatDoc } from "catboat/doc";
 import { members } from "catboat/members";
 
 import { findTwice } from "../../../src/building/sql.ts";
-import { tops } from "../../../src/runtime/tell/compare.ts";
+import { tops } from "../../../src/runtime/read/json.ts";
 import { enter, leave } from "../../dom.ts";
 import { until } from "../../until.ts";
 
@@ -445,7 +445,7 @@ test("case-colliding field names deduplicate identically on server HTML and live
 });
 
 test("{ kind, key } holder references resolve single/array/shared/missing/cyclic refs and preserve legacy inline holders", async () => {
-  const { tops } = await import("../../../src/runtime/tell/compare.ts");
+  const { tops } = await import("../../../src/runtime/read/json.ts");
 
   // Single ref resolves from row; unmatched ref is dropped; null-fields child and memoized shared child resolve cleanly.
   const single = tops(
@@ -695,7 +695,7 @@ test("findTwice catches NULL vs JSON duplicate rows; tops bounds DAGs/cycles/cha
   }
 
   // hasRef distinguishes real refs from plain "kind" fields or non-object JSON
-  const { hasRef } = await import("../../../src/runtime/tell/compare.ts");
+  const { hasRef } = await import("../../../src/runtime/read/json.ts");
   expect(hasRef(null)).toBe(false);
   expect(hasRef('{"kind":"plain","text":"hi"}')).toBe(false);
   expect(hasRef('["kind"]')).toBe(false);

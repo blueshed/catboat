@@ -31,7 +31,7 @@
     "@types/bun": "^1.5"
   },
   "exports": {
-    ".": "./src/runtime/catboat.ts",
+    ".": "./src/features/people/catboat.ts",
     "./app": "./src/app/app.ts",
     "./mcp": "./src/features/door/mcp.ts",
     "./compute": "./src/features/compute/compute.ts",

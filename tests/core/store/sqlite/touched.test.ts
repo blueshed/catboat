@@ -11,7 +11,8 @@ import { fileTables } from "catboat/files";
 import { members } from "catboat/members";
 
 import sql from "../../../../examples/lists/lists.migration.sql" with { type: "text" };
-import { hash, name, rev } from "../../../../src/runtime/tell/compare.ts";
+import { name } from "../../../../src/runtime/read/json.ts";
+import { hash, rev } from "../../../../src/runtime/read/parts.ts";
 import { health } from "../../../../src/store/sqlite/read/view-health.ts";
 import { touched } from "../../../../src/store/sqlite/write/touched.ts";
 

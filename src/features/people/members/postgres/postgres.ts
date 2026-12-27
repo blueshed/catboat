@@ -4,7 +4,6 @@ import { randomBytes } from "node:crypto";
 
 import type { SQL, TransactionSQL } from "bun";
 
-import { USES_ACCOUNTS } from "../../../../runtime/catboat.ts";
 import { evalAppSql, type PgAppSql } from "../../../../store/postgres/extras.ts";
 import { dropMadePg, makingPg } from "../../../../store/postgres/made.ts";
 import { checkIdent, qi } from "../../../../store/postgres/sql.ts";
@@ -12,6 +11,7 @@ import { lockSchema } from "../../../../store/postgres/transaction.ts";
 import { linkOpensPg } from "../../../../store/postgres/who/who.ts";
 import { installPgTriggers } from "../../../../store/postgres/write/touch.ts";
 import { NO_LINK, SEALED_BUT_NO_KEY, sealedWithAnother, sealer } from "../../../../store/seal.ts";
+import { USES_ACCOUNTS } from "../../links/links.ts";
 import type { Agent, Migrations } from "../members.ts";
 import membersRulesSql from "./members.pg.rules.sql" with { type: "text" };
 import membersViewsSql from "./members.pg.sql" with { type: "text" };

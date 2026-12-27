@@ -10,11 +10,11 @@
 // - PostgreSQL has the same, by this code (`src/features/compute/postgres/compute.ts`).
 import type { Database } from "bun:sqlite";
 
-import { type Catboat, viewOf, type Who } from "../../runtime/catboat.ts";
+import { type Catboat } from "../../runtime/loop.ts";
 import { has, left } from "../../store/sqlite/migrations.ts";
 import { viewsLeft } from "../../store/sqlite/sql.ts";
 import { type Touched, touched } from "../../store/sqlite/write/touched.ts";
-import type { SqliteDocStore } from "../../store/store.ts";
+import { type SqliteDocStore, viewOf, type Who } from "../../store/store.ts";
 import type { Migrations, SQL } from "../people/members/members.ts";
 import { settle } from "./cells/settle.ts";
 import rules from "./compute.sql" with { type: "text" };

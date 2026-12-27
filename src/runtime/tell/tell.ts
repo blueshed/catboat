@@ -1,12 +1,12 @@
 // When what was written is told (docs/spec.md, runtime 8 to 10): after each write, the writer first; and, while a doc is
 // open, each second and each minute, for what was written by other means and what reads the clock.
-import { isStoreGone } from "../../store/fenced.ts";
-import { EVERYTHING, type Invalidation, merged, NOTHING } from "../../store/sqlite/write/touched.ts";
+import { EVERYTHING, type Invalidation, merged, NOTHING } from "../../store/invalidation.ts";
 import { now, type Soon, soon, type Step } from "../../store/step.ts";
-import type { Watcher, Who } from "../../store/store.ts";
-import type { Socket, Told } from "../catboat.ts";
+import { isStoreGone, type Watcher, type Who } from "../../store/store.ts";
 import type { OnStore } from "../on-store.ts";
+import type { Socket } from "../who/auth.ts";
 import type { pagesOn } from "../who/pages.ts";
+import type { Told } from "./compare.ts";
 import type { openDocs } from "./delta.ts";
 import type { OpenDoc } from "./open-doc.ts";
 import type { publishing } from "./publish.ts";

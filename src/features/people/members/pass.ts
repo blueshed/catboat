@@ -3,7 +3,7 @@
 // (`src/features/people/members/postgres/pass.ts` keeps PostgreSQL's in the store).
 import { randomBytes } from "node:crypto";
 
-import type { Catboat } from "../../../runtime/catboat.ts";
+import type { Catboat } from "../../../runtime/loop.ts";
 import type { Who } from "../../../store/store.ts";
 
 /** What a pass opens: files, the code of an app's page, or the copy of the store an assembly is tried on. */

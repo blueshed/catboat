@@ -6,7 +6,7 @@
 // `src/features/history/undo/steps/keep.ts`, and how one is taken in `src/features/history/undo/steps/take.ts`. What it asks of PostgreSQL is in `postgres-extras.ts`.
 import type { Database } from "bun:sqlite";
 
-import type { Catboat } from "../../../runtime/catboat.ts";
+import type { Catboat } from "../../../runtime/loop.ts";
 import { inSqlite, type InWrite, keptOnSqlite } from "../../../store/in-write.ts";
 import { OWN_DOCS } from "../../../store/own.ts";
 import { has, migrations } from "../../../store/sqlite/migrations.ts";
