@@ -10,7 +10,7 @@ import { previewCopies } from "../../features/files/postgres/files.ts";
 import { attachUndoPg } from "../../features/history/undo/postgres/undo.ts";
 import { undoOptionsOf } from "../../features/history/undo/undo.ts";
 import { catboat } from "../../features/people/catboat.ts";
-import { whoStill } from "../../features/people/members/postgres/pass.ts";
+import { whoStill } from "../../features/people/links/postgres/pass.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { type Told } from "../../runtime/tell/compare.ts";
 import { type Socket } from "../../runtime/who/auth.ts";

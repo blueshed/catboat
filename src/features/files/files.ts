@@ -10,6 +10,7 @@ import type { Database } from "bun:sqlite";
 
 import type { BunRequest } from "bun";
 
+import { readBounded } from "../../runtime/bounded.ts";
 import { hourly } from "../../runtime/hourly.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { here, whileUp } from "../../runtime/routes.ts";
@@ -19,9 +20,10 @@ import { inSqlite } from "../../store/sqlite/write/in-write.ts";
 import { now, of, type Soon, type Step } from "../../store/step.ts";
 import { ANYONE, isLocalDocStore, type Kept, type SqliteDocStore, type Store, type Who } from "../../store/store.ts";
 import { logged } from "../../store/write.ts";
-import { heldPass } from "../people/members/pass.ts";
+import { heldPass } from "../people/links/pass.ts";
 
-export { addresses, heldPass, pass, paths } from "../people/members/pass.ts";
+export { readBounded };
+export { addresses, heldPass, pass, paths } from "../people/links/pass.ts";
 
 export type { Store };
 
@@ -40,24 +42,6 @@ const typeOf = (key: string) => Bun.file(key).type;
 export async function openKept(store: Store, key: string): Promise<Kept | null> {
   for (const file of [store.file(key), store.file(copyOf(key))]) if (await file.exists()) return file;
   return null;
-}
-
-/** What a stream gives, read no further than `max` bytes: `null` where there are more. */
-export async function readBounded(stream: ReadableStream<Uint8Array>, max: number): Promise<Buffer | null> {
-  // a reader of its own: `for await` asks for a chunk more than it gives
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return Buffer.concat(chunks);
-    total += value.byteLength;
-    if (total > max) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
 }
 
 /** Whether what a browser has (`If-None-Match`: `*`, or a list of tags, weak ones too) is this. */

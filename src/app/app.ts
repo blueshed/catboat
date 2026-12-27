@@ -17,8 +17,8 @@ import { files as makeFiles, type FilesOptions, fileTables, type Store } from ".
 import { trail as makeTrail, type TrailOptions } from "../features/history/trail/trail.ts";
 import { undo as makeUndo, type UndoOptions } from "../features/history/undo/undo.ts";
 import { catboat, refuseLinkModeOnAccountStore } from "../features/people/catboat.ts";
+import { paths } from "../features/people/links/pass.ts";
 import { type Agent, agentDoor, checkKeys, members, type Options } from "../features/people/members/members.ts";
-import { paths } from "../features/people/members/pass.ts";
 import { sessionLimits, type SessionOptions, signedInBy, type SignIn } from "../features/people/sign-in/sign-in.ts";
 import { type Catboat } from "../runtime/loop.ts";
 import { snapshotDocStore } from "../store/snapshot/doc-store.ts";

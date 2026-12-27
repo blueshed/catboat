@@ -37,7 +37,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
   (`objects.ts`), and Google's (`google.ts`). `src/store/snapshot/snapshot.ts` is left with the store and its commits (568). The lease is
   tried without a store (`tests/core/store/snapshot/snapshot-lease.test.ts`). `catboat/snapshot` gives the names it gave.
 - A pass, by which a file, a draft's code or a trial's copy is read for a few minutes, is in a module of its own
-  (`src/features/people/members/pass.ts`), beside PostgreSQL's (564). `catboat/files` gives the names it gave.
+  (`src/features/people/links/pass.ts`), beside PostgreSQL's (564). `catboat/files` gives the names it gave.
 - What a trial says of a view's cost is out of the core, in `src/store/sqlite/read/view-health.ts` (556), and what a view reads, from its SQL,
   is in `src/store/sqlite/read/view-parts.ts`, tried alone.
 - Compute is in files of its own, in `src/features/compute/`: what a formula reads (`cells.ts`), the formulas a write reaches

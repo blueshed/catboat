@@ -5,7 +5,7 @@ import type { SQL, TransactionSQL } from "bun";
 
 import postgresRef from "../../../.claude/skills/catboat/reference/postgres.md" with { type: "text" };
 import type { Instructions, Preview } from "../../features/door/mcp.ts";
-import { issuePgPass, verifyPgPass } from "../../features/people/members/postgres/pass.ts";
+import { issuePgPass, verifyPgPass } from "../../features/people/links/postgres/pass.ts";
 import type { PostgresRemake } from "../../features/people/members/postgres/postgres.ts";
 import { hourly } from "../../runtime/hourly.ts";
 import { type Catboat } from "../../runtime/loop.ts";

@@ -1,6 +1,6 @@
 // A pass: words in an address, in place of a link, by which a page's frame or an agent reads a file, a draft's code, or the
 // copy of the store an assembly is tried on, for a few minutes. Kept in memory, as a store on SQLite is one server's
-// (`src/features/people/members/postgres/pass.ts` keeps PostgreSQL's in the store).
+// (`src/features/people/links/postgres/pass.ts` keeps PostgreSQL's in the store).
 import { randomBytes } from "node:crypto";
 
 import type { Catboat } from "../../../runtime/loop.ts";

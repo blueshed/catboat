@@ -19,7 +19,7 @@ import { examples } from "../features/compute/needs/needs.ts";
 import type { Preview } from "../features/door/mcp.ts";
 import { attachUndo, undoOptionsOf } from "../features/history/undo/undo.ts";
 import { catboat } from "../features/people/catboat.ts";
-import { heldPass, pass } from "../features/people/members/pass.ts";
+import { heldPass, pass } from "../features/people/links/pass.ts";
 import { type Catboat } from "../runtime/loop.ts";
 import { type Socket } from "../runtime/who/auth.ts";
 import { type Rows } from "../store/in-write.ts";

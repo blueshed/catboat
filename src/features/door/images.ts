@@ -1,7 +1,8 @@
+import { readBounded } from "../../runtime/bounded.ts";
 // The images a doc's things hold, read for an agent to see with the doc.
 import { every } from "../../runtime/page/attrs.ts";
 import type { Thing } from "../../runtime/read/json.ts";
-import { openKept, readBounded, type Store } from "../files/files.ts";
+import { openKept, type Store } from "../files/files.ts";
 
 /** The images `read_doc` shows: how large each may be, and all of them, and how many are looked for. */
 const MAX_IMAGE_BYTES = 1024 * 1024;

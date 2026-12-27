@@ -9,8 +9,8 @@ import { reading } from "../../../store/postgres/transaction.ts";
 import { inPostgres } from "../../../store/postgres/write/in-write.ts";
 import { soon } from "../../../store/step.ts";
 import { hooksOf, type Who } from "../../../store/store.ts";
-import { addresses } from "../../people/members/pass.ts";
-import { issuePgPass, verifyPgPass } from "../../people/members/postgres/pass.ts";
+import { addresses } from "../../people/links/pass.ts";
+import { issuePgPass, verifyPgPass } from "../../people/links/postgres/pass.ts";
 import { fileRoutes, type FilesOptions, type Store } from "../files.ts";
 import filesTablesSql from "./files.pg.sql" with { type: "text" };
 

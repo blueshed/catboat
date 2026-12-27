@@ -9,7 +9,7 @@
 import type { Database } from "bun:sqlite";
 import { BlockList, isIP } from "node:net";
 
-import { readBounded } from "../../../files/files.ts";
+import { readBounded } from "../../../../runtime/bounded.ts";
 import type { Json } from "../../cells/shinko/formula.ts";
 import type { Sent } from "../kept.ts";
 

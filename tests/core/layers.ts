@@ -23,6 +23,7 @@ export const LAYERS: Record<string, string[]> = {
   app: ["app"],
   postgres: [
     "store/postgres",
+    "features/people/links/postgres",
     "features/people/members/postgres",
     "features/files/postgres",
     "features/history/trail/postgres",
