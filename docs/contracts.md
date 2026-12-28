@@ -2,8 +2,7 @@
 
 What the parts of catboat's library promise each other. [The spec](spec.md) says what the two loops promise an app and a page.
 
-**Status: Peter hasn't approved this.** It says what is built. A reason marked _(inferred)_ is read from the code: nobody had written
-it down.
+**Status:** it says what is built. A reason marked _(inferred)_ is read from the code: nobody had written it down.
 
 ## The whole shape
 

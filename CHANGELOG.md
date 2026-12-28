@@ -6,11 +6,16 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **To upgrade from 0.5: put `await` before `s.read`, `s.write`, `s.open` and `s.list` wherever an app's own code calls them, in its
+  tests and scripts too.** The guide lists every call that changed (A database is brought forward). The type check misses a
+  forgotten `await` on a write: the code goes on before the write is kept, and a refusal isn't thrown where it is caught, nor said
+  anywhere. So run Bun's type-aware lint (`typeAware = true` under `[lint]` in `bunfig.toml`), whose `no-floating-promises` finds it,
+  and the app's tests. An app that only starts and serves changes nothing.
 - The browser suite (`bun run test:browser`) uses every example and every assembly. Each example is started by its own `main.ts` on a
   new store, and a change made on one page is seen on a second. Each folder of `examples/assemblies/` is written in through
   Blank's door, seen in Preview, approved there and used, on SQLite; and on PostgreSQL, those with no SQL that is SQLite's alone
   (clock, desktop, harbour, headcount and words). An error on a page, or a word in a server's log, fails it, and so does a folder that
-  its table leaves out. It takes about 35 seconds more.
+  its table leaves out. It takes about 50 seconds more on GitHub.
 - Every feature joins an app by one contract, and one file has them in one order for both databases (`src/app/features.ts`): given the
   SQL so far, a feature answers it with its own around it, and what to do as the app is served. They were joined by name, in a file
   for each database. Files' tables are made inside the start's transaction on SQLite too, so a start that fails leaves
@@ -121,9 +126,6 @@ What each version of catboat changes, newest first; how a line is written is [CL
   in the next minor (646). `s.who(link)` is `s.whoHas(link)`, `s.current(ws)` is `s.whoIs(ws)`, and `heldPass()` is `whosePass()`:
   the old three throw and say so, as each decides who comes in, and a promise is never null. No example changed, nor
   does an app that only starts and serves. The guide lists each call (A database is brought forward). It closes 552.
-  The type check doesn't notice a forgotten `await` on a write (`s.write`): the code goes on before the write is kept, and a refusal
-  isn't thrown where it is caught, nor said anywhere. So run an app's tests too. Bun's type-aware lint does notice it
-  (`no-floating-promises`), where an app turns that on.
 - The runtime loop is plain async functions (`src/runtime/`). Each of its steps was a generator, run one way for a store that
   answered at once and another for one that didn't, and opening a doc was written twice. SQLite's part of the store is async
   functions with no `await` in them, so a write and what is kept with it are still one transaction and one moment. What
