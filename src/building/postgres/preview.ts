@@ -6,13 +6,11 @@ import { randomBytes } from "node:crypto";
 
 import type { SQL } from "bun";
 
-import { attachComputePg } from "../../features/compute/postgres/compute.ts";
 import type { Preview as FindPreview } from "../../features/door/mcp.ts";
 import { previewCopies } from "../../features/files/postgres/files.ts";
-import { attachUndoPg } from "../../features/history/undo/postgres/undo.ts";
-import { undoOptionsOf } from "../../features/history/undo/undo.ts";
 import { catboat } from "../../features/people/catboat.ts";
 import { whoHolds } from "../../features/people/links/postgres/pass.ts";
+import { joinCopy } from "../../runtime/feature.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { type Told } from "../../runtime/tell/compare.ts";
 import type { Rows } from "../../store/in-write.ts";
@@ -73,24 +71,9 @@ type PreviewRow = {
 
 type CopyRow = Pick<PreviewRow, "id" | "copy" | "until">;
 
-/** Work out the formulas on a Preview's copy, as the app would. No source is run: the examples that the needs give stand in for
- * what sources bring. */
-async function attachPreviewCompute(app: Catboat, store: PostgresDocStore, secret: string) {
-  const readPg = reading(store.sql, store.schema);
-  const needs = await readPg(
-    async (tx) =>
-      (await tx`
-        select l.name, c.code from catboat_assembly_live l
-        join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name where l.name like '%.needs.json'
-      `) as { name: string; code: string }[],
-  );
-  const cells = await attachComputePg(app, store, secret, needs);
-  app.onStop(cells.close);
-}
-
 /** Copy the app's schema, make an assembly live there, and open the app on it. */
 async function openCopy(
-  { sql, trialSql, timeout, app: { remake, secret, compute } }: Serving,
+  { s, sql, trialSql, timeout, app: { remake, secret, compute } }: Serving,
   fromSchema: string,
   assembly: Who,
   tell: (change: Told) => void,
@@ -105,10 +88,9 @@ async function openCopy(
     // it listens for changes, as an agent may join on another server, and write there
     const store = await openPostgresDocStore(trial, { schema, secret, timeoutMs: timeout });
     const app = catboat(store, secret, undefined, tell);
-    if (compute) await attachPreviewCompute(app, store, secret);
+    await joinCopy(s, app);
     return {
       schema,
-      store,
       app,
       close: async () => {
         await app.drain();
@@ -126,7 +108,7 @@ const TAKING_AWAY = "taking away what a page left";
 
 /** The copies that another server made, and this one has opened for a file or an agent. Each is closed once its Preview has
  * ended, when another is next asked for. */
-function createJoinedCopies({ s, sql, trialSql, timeout, background, app: { secret, compute } }: Serving) {
+function createJoinedCopies({ s, sql, trialSql, timeout, background, app: { secret } }: Serving) {
   const joined = new Map<string, { app: Promise<Catboat>; until: number }>();
 
   function leave(id: string) {
@@ -148,9 +130,7 @@ function createJoinedCopies({ s, sql, trialSql, timeout, background, app: { secr
       joins: true,
     });
     const app = catboat(store, secret);
-    if (compute) await attachPreviewCompute(app, store, secret);
-    const undo = undoOptionsOf(s);
-    if (undo) attachUndoPg(app, store, undo);
+    await joinCopy(s, app);
     return app;
   }
 
@@ -202,8 +182,6 @@ export function createPostgresPreviews(serving: Serving) {
     rows,
     async make({ id, ws, me, tell, assembly, draft, version }) {
       const copy = await openCopy(serving, store.schema, assembly, tell);
-      const undo = undoOptionsOf(s);
-      if (undo) attachUndoPg(copy.app, copy.store, undo);
       const preview: PreviewHere = {
         id,
         assembly,

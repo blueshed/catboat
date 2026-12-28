@@ -67,7 +67,7 @@ hand. What changes is that every feature is joined by it, so the app can treat t
 ```mermaid
 flowchart LR
   A["make each, in order, from the SQL so far"] --> B["members run all the SQL"] --> C["serve each, in the same order"]
-  C -. "s.onCopy" .-> D["a Preview's copy of the app is joined, in the same order"]
+  C -. "onCopy" .-> D["a Preview's copy of the app is joined, in the same order"]
 ```
 
 **There is one order: assemblies, compute, trail, undo, files, door.**
@@ -80,12 +80,12 @@ flowchart LR
 - **Members** aren't in the list. They run it: their own views, then the list's SQL, then their rules.
 
 Once served, a feature joins the loop by `s.around` (do something in place of a write, or about it), `s.recorded` (keep something in the
-write's own transaction), `s.hear` (a page's messages), `s.onStop`, and `s.onCopy`. On PostgreSQL the first two are the store's, as
+write's own transaction), `s.hear` (a page's messages), `s.onStop`, and `onCopy(s, …)`. On PostgreSQL the first two are the store's, as
 what they are handed is a connection.
 
-**`s.onCopy` is the one new thing.** A Preview runs the app on a copy of its store, and formulas and undo work there. Building used
+**`onCopy` (`src/runtime/feature.ts`) is the one new thing.** A Preview runs the app on a copy of its store, and formulas and undo work there. Building used
 to attach them by name, on each database, finding undo's options in a map that undo kept for it. Now a feature that a copy has too says
-so as it is served (`s.onCopy((copy) => …)`), and a Preview calls `s.joinCopy(copy)`. It takes away building's imports of compute's
+so as it is served (`onCopy(s, (copy) => …)`), and a Preview calls `joinCopy(s, copy)`. It takes away building's imports of compute's
 and undo's attaching, on both databases, and what PostgreSQL's Previews knew of compute's needs. A feature added later is in Previews
 without building being changed.
 
@@ -140,7 +140,7 @@ a doc is missing. Spread over the features, a forgotten `credentials` would be h
 | ----------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The contract's shape                | What the public functions answer already           | An app put together by hand goes on working, and nothing has to be wrapped. Rejected: a new contract of `tables`, `rules`, `serve` and `preview`. It is tidier alone, but each public function would be kept as a wrapper around it, or go in a breaking release. |
 | How a feature gets what another has | By arguments, in the one place that makes the list | Each need can be read there. Rejected: a registry that features put things in, as catboat-slim's `ServerWiring` is. Two features here need anything of another.                                                                                                   |
-| How a feature joins a Preview       | It says so as it is served (`s.onCopy`)            | Rejected: giving building the list. An app put together by hand gives it none, and its Previews would lose undo and formulas without a word.                                                                                                                      |
+| How a feature joins a Preview       | It says so as it is served (`onCopy`)              | Rejected: giving building the list. An app put together by hand gives it none, and its Previews would lose undo and formulas without a word.                                                                                                                      |
 | Recording a write                   | In the write's own transaction                     | A write and its record stand or fall together. Rejected: keeping the record after the commit, as a crash between the two loses it.                                                                                                                                |
 | Which features are on               | The list says                                      | Rejected: a table of capabilities. One question is asked, whether compute is on.                                                                                                                                                                                  |
 | Commands that describe themselves   | No                                                 | An agent has a few tools that write to any doc. What a doc takes is its view and triggers, which the agent reads in the doc `code`, and a refusal is in the trigger's own words. A description beside them would say each rule twice, and the two would drift.    |
@@ -155,7 +155,7 @@ agreed before the code, with a reason for each decision and what was rejected.
 In order, each a commit with every test passing on both databases:
 
 1. **Built.** A test that undo keeps what a formula became. No test held it.
-2. `s.onCopy`, and Previews that name no feature.
+2. **Built.** `onCopy`, and Previews that name no feature.
 3. A Preview's copy opened by its pass on PostgreSQL too, and the door's import of files gone.
 4. One list, in one order, on both databases.
 5. A test that the arrows above are the imports there are.

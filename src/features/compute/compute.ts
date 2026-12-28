@@ -10,9 +10,10 @@
 //   postgres/   the same on PostgreSQL, by the same code.
 //   page/       the panels a member sees and sets all this in.
 //
-// A Preview's copy of the store works its formulas out too (`attachCompute`), and runs no source.
+// A copy of the app, as a Preview has, works its formulas out too (`attachCompute`), and runs no source.
 import type { Database } from "bun:sqlite";
 
+import { onCopy } from "../../runtime/feature.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { has, left } from "../../store/sqlite/migrations.ts";
 import { viewsLeft } from "../../store/sqlite/sql.ts";
@@ -21,6 +22,7 @@ import { type Migrations, type SQL, type SqliteDocStore, viewOf, type Who } from
 import { settle } from "./cells/recalculate.ts";
 import rules from "./compute.sql" with { type: "text" };
 import needs from "./needs/needs.sql" with { type: "text" };
+import { placeExamples } from "./needs/preview-needs.ts";
 import { type Asking, credentialWritten } from "./sources/credentials/credential-write.ts";
 import { credentialTables } from "./sources/credentials/credentials.ts";
 import { type ComputeOptions, runSources } from "./sources/running/run-sources.ts";
@@ -101,7 +103,7 @@ export const computeSql =
     [sqlText(sql, db), rules, ...(holdsAssemblies(db) ? [needs] : [])].join("\n;\n");
 
 /** From now, each write on `s` works out the formulas it reaches, inside itself, and a write of a credential is checked
- * before it is made. A Preview's copy has `first` put in its cells what its sources would bring. */
+ * before it is made. So it is on each copy of the app, as a Preview's, where `first` puts in the cells what sources would bring. */
 export function attachCompute(s: Catboat, first?: (db: Database) => void) {
   s.recorded((me, write, db) => {
     if (write.doc === "credentials") {
@@ -113,6 +115,7 @@ export function attachCompute(s: Catboat, first?: (db: Database) => void) {
       settle(db);
     };
   });
+  onCopy(s, (copy) => attachCompute(copy, placeExamples));
 }
 
 /** Compute on a live store: what `attachCompute` does, and each member's sources, run from now until `s` stops. */

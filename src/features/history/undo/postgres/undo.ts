@@ -1,6 +1,7 @@
 // Undo on PostgreSQL: what `src/features/history/undo/undo.ts` has for SQLite.
 import type { TransactionSQL } from "bun";
 
+import { onCopy } from "../../../../runtime/feature.ts";
 import type { Catboat } from "../../../../runtime/loop.ts";
 import { runAsync } from "../../../../store/in-write.ts";
 import { evalAppSql, type PgAppSql } from "../../../../store/postgres/migrations.ts";
@@ -38,7 +39,7 @@ function undoStorePg(s: Catboat, store: PostgresDocStore): UndoStore {
   };
 }
 
-/** Begin undo in an app whose schema has its table. */
+/** Begin undo in an app whose schema has its table, and in each copy of the app. */
 export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoOptions = {}) {
   const { around, keeping } = undoing(undoStorePg(s, store), undoBy(s, options));
   const recorder = recordedByPg(store, keeping);
@@ -50,6 +51,7 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
   };
   store.around(hook);
   store.recorded(recorder);
+  onCopy(s, (copy) => attachUndoPg(copy, copy.store as PostgresDocStore, options));
 }
 
 /** Put undo around an app's SQL. */

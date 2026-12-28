@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 
 import { No, Unchanged } from "catboat";
-import { attachUndo, undo } from "catboat/undo";
+import { attachUndo, undo, undoOptionsOf } from "catboat/undo";
 
 import { household } from "../../people/household.ts";
 import { keeping } from "../keeping.ts";
@@ -182,6 +182,7 @@ test("validation, skipped docs, irreversible writes, savepoint fallback, and edg
   const u = undo(db, sqlFn);
   const { s } = household(u.sql, { db });
   u.serve(s);
+  expect(undoOptionsOf(s)?.max).toBe(50);
 
   expect(() => attachUndo(s, { max: -1 })).toThrow("undo max is a whole number above zero");
 

@@ -8,7 +8,7 @@
 // The first member reads it as the doc `trail`. The app can say who else may, and can read the table `catboat_trail` in its own SQL.
 import type { Database } from "bun:sqlite";
 
-import { hourly } from "../../../runtime/hourly.ts";
+import { hourly } from "../../../runtime/feature.ts";
 import type { Catboat } from "../../../runtime/loop.ts";
 import { type Hand, type InWrite, type Step, trackAdded, waitFor } from "../../../store/in-write.ts";
 import type { PatchOp } from "../../../store/patch.ts";

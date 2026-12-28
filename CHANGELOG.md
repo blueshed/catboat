@@ -6,6 +6,10 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- A Preview no longer names the features that its copy of the app has. Compute and undo each say, as they join an app, how they join a
+  copy of it (`src/runtime/feature.ts`), on both databases, so building imports neither's attaching, and a feature added later can be in
+  Previews with building as it is. An app that has turned compute or undo off has neither in a Preview, on SQLite as on PostgreSQL.
+  Nothing in catboat reads `undoOptionsOf` now: it is kept, as an app can import it (650).
 - Undo keeps what a write's formulas became, and a test holds it, on both databases: compute has to be served before undo, and no
   test failed when it wasn't.
 - What the parts of the library promise each other is a document (`docs/contracts.md`): the one contract a feature answers, the order

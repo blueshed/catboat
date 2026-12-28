@@ -7,7 +7,7 @@ import postgresRef from "../../../.claude/skills/catboat/reference/postgres.md" 
 import type { Instructions, Preview } from "../../features/door/mcp.ts";
 import { issuePgPass, verifyPgPass } from "../../features/people/links/postgres/pass.ts";
 import type { PostgresRemake } from "../../features/people/members/postgres/members.ts";
-import { hourly } from "../../runtime/hourly.ts";
+import { hourly } from "../../runtime/feature.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { type Socket } from "../../runtime/who/auth.ts";
 import { runAsync } from "../../store/in-write.ts";

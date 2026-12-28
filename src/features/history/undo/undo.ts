@@ -9,6 +9,7 @@
 // All of that is written once, for both databases. Here is what SQLite needs, and PostgreSQL's is `postgres/undo.ts`.
 import type { Database } from "bun:sqlite";
 
+import { onCopy } from "../../../runtime/feature.ts";
 import type { Catboat } from "../../../runtime/loop.ts";
 import { type InWrite, runSync, waitFor } from "../../../store/in-write.ts";
 import { has, migrations } from "../../../store/sqlite/migrations.ts";
@@ -42,7 +43,7 @@ export type UndoOptions = {
 const NEVER_UNDONE = Object.keys(OWN_DOCS).filter((doc) => !OWN_DOCS[doc]!.undone);
 
 const limitsOf = new WeakMap<Catboat, UndoLimits>();
-/** The limits of undo in an app, so that a preview of it has the same. */
+/** The limits of undo in an app. */
 export const undoOptionsOf = (s: Catboat) => limitsOf.get(s);
 
 /** Check the options of an app's undo, and note its limits. */
@@ -77,7 +78,7 @@ const undoStoreOn = (s: Catboat, store: SqliteDocStore): UndoStore => ({
   },
 });
 
-/** Begin undo in an app whose store has its table. */
+/** Begin undo in an app whose store has its table, and in each copy of the app. */
 export function attachUndo(s: Catboat, options: UndoOptions = {}) {
   const store = s.store as SqliteDocStore;
   const { around, keeping } = undoing(undoStoreOn(s, store), undoBy(s, options));
@@ -98,6 +99,7 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
   };
   s.around(hook);
   s.recorded(recorder);
+  onCopy(s, (copy) => attachUndo(copy, options));
 }
 
 /** Put undo around an app's SQL. Give `sql` to `app()` in its place, and call `serve(s)` before the app is served. */

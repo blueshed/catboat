@@ -3,7 +3,7 @@
 // This is the part that knows the rules. It is told who is asking and never sees a request, so the route (`files.ts`) uses it
 // for a browser and for an agent alike, and a test can use it with no server.
 import { readBounded } from "../../runtime/bounded-body.ts";
-import { hourly } from "../../runtime/hourly.ts";
+import { hourly } from "../../runtime/feature.ts";
 import type { Catboat } from "../../runtime/loop.ts";
 import { ANYONE, type Kept, type Store, type Who } from "../../store/store.ts";
 import { logged, OutOfReach } from "../../store/write.ts";

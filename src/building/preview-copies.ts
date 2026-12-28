@@ -2,15 +2,12 @@
 // may do in one, is `preview.ts`'s.
 import type { Database } from "bun:sqlite";
 
-import { attachCompute } from "../features/compute/compute.ts";
-import { placeExamples } from "../features/compute/needs/preview-needs.ts";
 import type { Preview as FindPreview } from "../features/door/mcp.ts";
-import { attachUndo, undoOptionsOf } from "../features/history/undo/undo.ts";
 import { catboat } from "../features/people/catboat.ts";
 import { pass, whosePass } from "../features/people/links/pass.ts";
+import { joinCopy } from "../runtime/feature.ts";
 import { type Catboat } from "../runtime/loop.ts";
 import { type Rows } from "../store/in-write.ts";
-import { has } from "../store/sqlite/migrations.ts";
 import { rowsIn } from "../store/sqlite/write/in-write.ts";
 import { logged } from "../store/write.ts";
 import {
@@ -22,7 +19,6 @@ import {
   PREVIEW_MINUTES,
   recordSeen,
 } from "./preview.ts";
-import { hasCompute } from "./sql.ts";
 import { applyToCopy, copyStore, type Remake, writeAsCatboat } from "./trial/copy.ts";
 
 export function createSqlitePreviews(s: Catboat, remake: Remake) {
@@ -38,10 +34,7 @@ export function createSqlitePreviews(s: Catboat, remake: Remake) {
         const app = catboat(db, undefined, undefined, async (change) => {
           if (await isTheirs()) tell(change);
         });
-        // formulas are worked out as in the app, but no source is run: the examples that the needs give stand in for what
-        // sources bring. Compute comes before undo, as in the app, so that undo keeps what a formula became
-        if (hasCompute(db)) attachCompute(app, placeExamples);
-        if (has(db, "catboat_undo")) attachUndo(app, undoOptionsOf(s));
+        await joinCopy(s, app);
         const isGood = async () => isHeld() && (await isTheirs()) && (await isStillSo(rows, shown));
         const made = pass(s, me, isGood, PREVIEW_MINUTES, app, "try");
         return { ...shown, id, db, app, pass: made.pass, expiresAt: made.until };

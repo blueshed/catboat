@@ -11,10 +11,12 @@
 //   bags.ts, tables.ts
 import type { TransactionSQL } from "bun";
 
+import { onCopy } from "../../../runtime/feature.ts";
 import type { Catboat } from "../../../runtime/loop.ts";
 import { evalAppSql, type PgAppSql, viewsPg } from "../../../store/postgres/migrations.ts";
 import type { PostgresDocStore } from "../../../store/postgres/postgres.ts";
 import { PG_SQL } from "../../../store/postgres/sql.ts";
+import { reading } from "../../../store/postgres/transaction.ts";
 import { viewsLeft } from "../../../store/sqlite/sql.ts";
 import { hooksOf } from "../../../store/store.ts";
 import { mayStart } from "../compute.ts";
@@ -26,6 +28,19 @@ import { runSourcesOnOneServer } from "./source-leader.ts";
 import { computeSqlPg, holdsAssemblies } from "./tables.ts";
 
 type NeedsFile = { name: string; code: string };
+
+/** The needs files that are live in an app. */
+const liveNeeds = (store: PostgresDocStore) =>
+  reading(
+    store.sql,
+    store.schema,
+  )(
+    async (tx) =>
+      (await tx`
+        select l.name, c.code from catboat_assembly_live l
+        join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name where l.name like '%.needs.json'
+      `) as NeedsFile[],
+  );
 
 /** From now, each write on `s` works out the formulas it reaches, inside its transaction, and a write of a credential is
  * checked before it is sent, its value sealed. `previewNeeds` are given for a Preview, which runs no source: its live needs
@@ -74,6 +89,11 @@ export function postgresCompute(appSql: PgAppSql, secret: string, options: Compu
       const copy = await attachComputePg(s, store, secret);
       await runSourcesOnOneServer(s, store, copy, options);
       s.onStop(copy.close);
+      onCopy(s, async (preview) => {
+        const itsStore = preview.store as PostgresDocStore;
+        const cells = await attachComputePg(preview, itsStore, secret, await liveNeeds(itsStore));
+        preview.onStop(cells.close);
+      });
     },
   };
 }
