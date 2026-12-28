@@ -170,6 +170,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - Two faults of the tests' own, which failed now and then under load: a page left waits for its sockets to have closed, so
   none tries again in the next test (`tests/dom.ts`), and a trial's role on PostgreSQL is dropped once no trial still going
   has a copy of its own (`tests/pg.ts`).
+- A test that reads what another process prints has it print text, not a boolean: Bun colours a boolean where `FORCE_COLOR` is
+  set, so the test failed in a terminal and nowhere else (`tests/core/app/app.test.ts`).
 - **The proposal to track which columns a doc reads is archived as withdrawn (`docs/archive/column-dependencies.md`):**
   its trigger made valid SQLite writes fail, and it showed no general gain in speed. The checks by table stay.
 

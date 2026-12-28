@@ -82,7 +82,7 @@ test("of three servers started at once on a new store, one has it", async () => 
 test("a server opens its own store again, as `bun --hot` has it do; in memory, nothing is locked", async () => {
   // read again, as a hot reload reads it
   const again = `const now = await import(${JSON.stringify(new URL("../../../src/app/database.ts?again", import.meta.url).href)});
-    database(file); now.database(file); console.log(now.database === database);`;
+    database(file); now.database(file); console.log(String(now.database === database));`;
   expect(await prints(`${dir}/hot.sqlite`, again)).toBe("false\n");
   // and in a store a rename checks every view, on a Mac as on Linux, where it runs
   const db = database(":memory:");
