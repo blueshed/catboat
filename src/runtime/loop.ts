@@ -28,7 +28,8 @@ import { createPages } from "./who/pages.ts";
 export type LoopOptions = {
   /** Who is asking (default: everybody is let in, as one person). */
   auth?: AuthOn;
-  /** Is sent every change, in place of the pages. */
+  /** Is sent every change, in place of the pages. The write that made the change waits for it, and the writes after wait for that
+   * one, so a relay never waits for a write of its own app. */
   relay?: (change: Told) => void | Promise<void>;
   /** Whether the server can't answer just now. Its routes answer `503`, and its sockets close and come back. */
   unavailable?: () => boolean;
@@ -53,7 +54,7 @@ export function loop(
   const publisher = createPublisher(openDocs, relay);
   const teller = createTeller(on, openDocs, pages, publisher);
   const subscriber = createSubscriber(on, reader, openDocs, publisher, teller);
-  const write = createDocWriter(on, auth, teller);
+  const { write, done: writesDone } = createDocWriter(on, auth, teller);
   const sockets = createSockets(on, { auth, pages, publisher, subscriber, teller, write });
   const http = createRoutes(on, { auth, cameBy: pages.cameBy, fill: subscriber.fill, live: sockets.live });
 
@@ -114,8 +115,9 @@ export function loop(
     closeAll: pages.closeAll,
     /** Do something when the server stops. */
     onStop: (f: () => void | Promise<void>) => void atStop.push(f),
-    /** Stop: finish telling pages, then do what `onStop` was given, once. */
+    /** Stop: make the writes already asked for, finish telling pages, then do what `onStop` was given, once. */
     drain: async () => {
+      await writesDone();
       await teller.stop();
       for (const f of atStop.splice(0)) await f();
       await store.close?.();

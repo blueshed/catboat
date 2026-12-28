@@ -16,7 +16,7 @@ import { has, inOne, making, migrations } from "../../../store/sqlite/migrations
 import { quote } from "../../../store/sqlite/sql.ts";
 import { enforceEncrypted } from "../../../store/sqlite/who/links.ts";
 import { checkLink, plain, seals } from "../../../store/sqlite/who/seal.ts";
-import { type Migrations, type SQL } from "../../../store/store.ts";
+import { type Migrations, migrationsOn, type SQL } from "../../../store/store.ts";
 import { giveLinks, seatFirstMember } from "./first-member.ts";
 import { checkKeys, encryptLinks } from "./keys.ts";
 import rules from "./members.rules.sql" with { type: "text" };
@@ -111,7 +111,7 @@ export function members(db: Database, sql: SQL, { secret, root, owner = {}, migr
   // An app's migrations can read catboat's views, and none that comes after them: `link`, say, may be the app's own. If any of this
   // fails, all of it is undone, and the store is as it was. A migration's SQL keeps its `encrypt` and `decrypt`, as a secret may be
   // given later, when it won't be run again.
-  const once = { ...(typeof sql === "function" ? sql.migrations : undefined), ...appMigrations };
+  const once = { ...migrationsOn(sql), ...appMigrations };
   inOne(db, () => {
     making(db, () => db.run(written(shared)));
     for (const [name, text] of Object.entries(once)) runOnce(name, text);

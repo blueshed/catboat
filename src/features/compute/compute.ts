@@ -18,7 +18,15 @@ import { type Catboat } from "../../runtime/loop.ts";
 import { has, left } from "../../store/sqlite/migrations.ts";
 import { viewsLeft } from "../../store/sqlite/sql.ts";
 import { type ChangeTracker, trackChanges } from "../../store/sqlite/write/touched.ts";
-import { type Migrations, type SQL, type SqliteDocStore, viewOf, type Who } from "../../store/store.ts";
+import {
+  madeAround,
+  type Migrations,
+  migrationsOn,
+  type SQL,
+  type SqliteDocStore,
+  viewOf,
+  type Who,
+} from "../../store/store.ts";
 import { settle } from "./cells/recalculate.ts";
 import rules from "./compute.sql" with { type: "text" };
 import needs from "./needs/needs.sql" with { type: "text" };
@@ -44,7 +52,7 @@ const sqlText = (sql: SQL, db: Database) => (typeof sql === "string" ? sql : sql
 export function besides(db: Database, sql: SQL, once: Migrations, asked: boolean | ComputeOptions | undefined) {
   if (!asked) return { sql, compute: undefined };
   const options = asked === true ? {} : asked;
-  const appSql = [...left(db, once), sqlText(sql, db)];
+  const appSql = [...left(db, { ...migrationsOn(sql), ...once }), sqlText(sql, db)];
   if (!mayStart(viewsLeft(appSql), holdsAssemblies(db))) return { sql, compute: undefined };
   computeTables(db);
   return { sql: computeSql(sql), compute: options };
@@ -97,10 +105,10 @@ export function computeTables(db: Database) {
 }
 
 /** The app's SQL with compute's docs and rules after it, and, where the store holds assemblies, the `needs` doc. */
-export const computeSql =
-  (sql: SQL) =>
-  (db: Database): string =>
-    [sqlText(sql, db), rules, ...(holdsAssemblies(db) ? [needs] : [])].join("\n;\n");
+export const computeSql = (sql: SQL) =>
+  madeAround(sql, (db: Database): string =>
+    [sqlText(sql, db), rules, ...(holdsAssemblies(db) ? [needs] : [])].join("\n;\n"),
+  );
 
 /** From now, each write on `s` works out the formulas it reaches, inside itself, and a write of a credential is checked
  * before it is made. So it is on each copy of the app, as a Preview's, where `first` puts in the cells what sources would bring. */

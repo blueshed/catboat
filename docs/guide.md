@@ -237,6 +237,8 @@ one may not open it again. If an update stops at the start, the way on is a late
   - `s.who`, `s.current` and `heldPass` throw, and say what to write in their place. Asked without `await`, `s.who(link) == null`
     would never be true, and would let everyone in.
   - TypeScript finds nearly every other call that lacks its `await`. In JavaScript, look for each name above.
+  - A `relay` (`catboat()`'s fourth argument) is waited for by the write it is told of. One that waits for a write of the same app
+    stops them all, so it doesn't.
   - A provider of your own (`{ cookie, who, whoAsync? }`), `s.around`, `s.recorded` and `store.mutate` are as they were, but
     that pages may be told of a `store.mutate` on SQLite just after it answers.
 
