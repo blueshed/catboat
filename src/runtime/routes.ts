@@ -3,7 +3,7 @@
 import type { BunRequest, HTMLBundle, Server } from "bun";
 
 import { type Who } from "../store/store.ts";
-import { FencedError } from "../store/write.ts";
+import { FencedError, isPassing, logged, OutOfReach } from "../store/write.ts";
 import { filled } from "./page/dom.ts";
 import type { Whole } from "./read/parts.ts";
 import type { OnStore } from "./store-kind.ts";
@@ -21,7 +21,8 @@ export const here = (req: Request) => {
 export const secure = (req: Request) =>
   new URL(req.url).protocol === "https:" || /^https\b/i.test(req.headers.get("x-forwarded-proto") ?? "");
 
-/** A route that says so where the store can't be reached: starting, stopping, or another server's. */
+/** A route that says so where what it asks can't be reached: the store is starting, stopping or another server's, or the
+ * connection to it, or to where files are kept, is lost. */
 export const whileUp =
   <Asked extends unknown[], Answer>(
     { unavailable }: { unavailable: () => boolean },
@@ -35,7 +36,9 @@ export const whileUp =
       return await answer(...asked);
     } catch (e) {
       if (e instanceof FencedError) return down();
-      throw e;
+      if (!(e instanceof OutOfReach || isPassing(e))) throw e;
+      logged("what a route asks couldn't be reached:", e instanceof OutOfReach ? e.cause : e);
+      return down();
     }
   };
 

@@ -38,6 +38,9 @@ export class FencedError extends Error {
   }
 }
 
+/** What was asked is kept somewhere that didn't answer (a bucket of files): it may, asked again. */
+export class OutOfReach extends Error {}
+
 /** Whether an error says the store is no longer there for what asked: another process has it, or it was closed. A
  * timer's error is nobody's to catch and would end the process, so one that meets this asks no more. */
 export const isStoreGone = (e: unknown) =>

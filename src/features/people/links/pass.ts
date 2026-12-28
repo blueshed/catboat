@@ -44,20 +44,3 @@ export async function whosePass(s: Catboat, token: string, ...scopes: PassScope[
 
 /** @deprecated `whosePass`, awaited: it asks before something is given, so the old name fails where it is called. */
 export const heldPass = gone("heldPass(…)", "whosePass(…)") as (s: Catboat, ...given: string[]) => never;
-
-/** Where a pass keeps a file and reads one: `NAME` is the file's name, and `DOC` the doc that holds it. */
-export const addresses = (at: string, { pass, until }: { pass: string; until: number }) => ({
-  keep: `${at}/file/NAME?pass=${pass}`,
-  read: `${at}/file/NAME?doc=DOC&pass=${pass}`,
-  until: new Date(until).toISOString(),
-});
-
-/** For the door (`mcp(s, words, paths(s))`): where an agent keeps a file and reads one, by a pass good for a while
- * (ten minutes) while the agent's link opens the door. */
-export const paths =
-  (s: Catboat, minutes = 10) =>
-  (me: Who, at: string, link: string) =>
-    addresses(
-      at,
-      pass(s, me, async () => (await s.whoHas(link, true)) === me, minutes),
-    );

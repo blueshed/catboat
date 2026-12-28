@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 992 690" role="img" aria-label="An agent keeps a file">
+<style>
+text{font:13px system-ui,sans-serif;fill:#11131a;paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}
+.n{font-weight:600} rect,path{fill:#fff;stroke:#11131a} .a{fill:none;marker-end:url(#h)} .d{fill:none;stroke-dasharray:4 4;stroke:#7b86ad}
+@media (prefers-color-scheme:dark){text{fill:#e9ecf6;stroke:#0a0d18} rect,path{fill:#0a0d18;stroke:#e9ecf6} .a,.d{fill:none}}
+</style>
+<defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto"><path class="v" style="fill:none" d="M0 0L10 5L0 10"/></marker></defs>
+<path class="d" d="M62 40V684"/>
+<rect x="8" y="10" width="108" height="30"/>
+<text x="62" y="30" text-anchor="middle" class="n">Agent</text>
+<path class="d" d="M186 40V684"/>
+<rect x="132" y="10" width="108" height="30"/>
+<text x="186" y="30" text-anchor="middle" class="n">mcp</text>
+<path class="d" d="M310 40V684"/>
+<rect x="256" y="10" width="108" height="30"/>
+<text x="310" y="30" text-anchor="middle" class="n">paths</text>
+<path class="d" d="M434 40V684"/>
+<rect x="380" y="10" width="108" height="30"/>
+<text x="434" y="30" text-anchor="middle" class="n">fileRoutes</text>
+<path class="d" d="M558 40V684"/>
+<rect x="504" y="10" width="108" height="30"/>
+<text x="558" y="30" text-anchor="middle" class="n">FileStore</text>
+<path class="d" d="M682 40V684"/>
+<rect x="628" y="10" width="108" height="30"/>
+<text x="682" y="30" text-anchor="middle" class="n">Files</text>
+<path class="d" d="M806 40V684"/>
+<rect x="752" y="10" width="108" height="30"/>
+<text x="806" y="30" text-anchor="middle" class="n">FileRecord</text>
+<path class="d" d="M930 40V684"/>
+<rect x="876" y="10" width="108" height="30"/>
+<text x="930" y="30" text-anchor="middle" class="n">Store</text>
+<path class="a" d="M62 72H186"/>
+<text x="70" y="66">file_path</text>
+<path class="a" d="M186 108H310"/>
+<text x="194" y="102">paths</text>
+<path class="a" d="M62 144H434"/>
+<text x="70" y="138">PUT</text>
+<path class="a" d="M434 180H558"/>
+<text x="442" y="174">bearer</text>
+<path class="a" d="M434 216H682"/>
+<text x="442" y="210">keep</text>
+<path class="a" d="M682 252H806"/>
+<text x="690" y="246">claim</text>
+<path class="a" d="M806 288H558"/>
+<text x="566" y="282">write</text>
+<path class="d" d="M4 306h984"/>
+<text x="10" y="324" class="n">[the store of files answers]</text>
+<path class="a" d="M682 360H930"/>
+<text x="690" y="354">file.exists</text>
+<path class="a" d="M682 396H930"/>
+<text x="690" y="390">file.write</text>
+<path class="a" d="M434 432H62" stroke-dasharray="6 4"/>
+<text x="70" y="426">201</text>
+<path class="a" d="M62 468H186"/>
+<text x="70" y="462">add_thing</text>
+<path class="d" d="M4 486h984"/>
+<text x="10" y="504" class="n">[it doesn&#x27;t]</text>
+<path class="a" d="M682 540H930"/>
+<text x="690" y="534">file.exists</text>
+<path class="a" d="M682 576H806"/>
+<text x="690" y="570">unclaim</text>
+<path class="a" d="M806 612H558"/>
+<text x="566" y="606">write</text>
+<path class="a" d="M434 648H62" stroke-dasharray="6 4"/>
+<text x="70" y="642">503</text>
+</svg>

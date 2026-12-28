@@ -8,9 +8,9 @@ import { valuesIn } from "../../../store/postgres/read/ask.ts";
 import { reading } from "../../../store/postgres/transaction.ts";
 import { stepIn } from "../../../store/postgres/write/in-write.ts";
 import { hooksOf, type Who } from "../../../store/store.ts";
-import { addresses } from "../../people/links/pass.ts";
 import { issuePgPass, verifyPgPass } from "../../people/links/postgres/pass.ts";
-import { fileRoutes, type FilesOptions, type Store } from "../files.ts";
+import { addresses, fileRoutes, type FilesOptions, type Store } from "../files.ts";
+import type { FileStore } from "../record.ts";
 import filesTablesSql from "./files.pg.sql" with { type: "text" };
 
 /** Ensure `catboat_file` and `catboat_sweeping` exist in the active Postgres schema. */
@@ -28,12 +28,10 @@ export const postgresFilePaths =
 /** For an app that tries assemblies: whose Preview a pass is, and its copy. */
 export const previewCopies = new WeakMap<Catboat, (pass: string) => Promise<{ who: Who; t: Catboat } | undefined>>();
 
-/** The route for files (`files`, on PostgreSQL), its record shared by every server. */
-export function postgresFiles(s: Catboat, store: PostgresDocStore, blobStore: Store, options: FilesOptions = {}) {
-  if (store.sql.options.max === 1)
-    throw new Error("files need a pool of two connections or more: a sweep holds one, and writes on another");
+/** What files ask of a store on PostgreSQL, its record shared by every server. */
+export function postgresFileStore(s: Catboat, store: PostgresDocStore): FileStore {
   const read = reading(store.sql, store.schema);
-  return fileRoutes(s, blobStore, options, {
+  return {
     write: (work) => store.mutate((tx) => stepIn(tx, store, work)),
     read: (work) => read((tx) => stepIn(tx, store, work)),
     held: `${valuesIn("docs d where d.fields is not null")}
@@ -56,5 +54,12 @@ export function postgresFiles(s: Catboat, store: PostgresDocStore, blobStore: St
       const tried = await previewCopies.get(s)?.(pass);
       return tried ? { who: tried.who, copy: tried.t } : verifyPgPass(store, s, pass, "file");
     },
-  });
+  };
+}
+
+/** The route for files (`files`, on PostgreSQL). */
+export function postgresFiles(s: Catboat, store: PostgresDocStore, blobStore: Store, options: FilesOptions = {}) {
+  if (store.sql.options.max === 1)
+    throw new Error("files need a pool of two connections or more: a sweep holds one, and writes on another");
+  return fileRoutes(s, blobStore, options, postgresFileStore(s, store));
 }

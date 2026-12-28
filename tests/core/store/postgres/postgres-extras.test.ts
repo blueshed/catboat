@@ -613,7 +613,7 @@ pgTest(
           await Bun.sleep(15);
           holdWrite?.();
           const [r1, r2] = await Promise.all([req1, req2]);
-          expect(r1.status).toBe(500);
+          expect(r1.status).toBe(503);
           expect(r2.status).toBe(201);
           const raceName = await r2.text();
           // Mark raceName expired so startup sweep of `app5` pauses inside `delete()`, while a PUT waits on `sweeping.has(name)`!

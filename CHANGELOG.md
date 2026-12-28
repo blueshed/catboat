@@ -6,6 +6,14 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Files are parts where one file held them all (`src/features/files/`): the files themselves, asked to keep one or give one, with
+  no request in sight (`kept-files.ts`); the record of them (`record.ts`); what both ask of a database, SQLite's and PostgreSQL's
+  each in its own folder; and the route, which finds who asks and answers over HTTP (`files.ts`). An agent's address for a file
+  is made beside the route that takes it. What an app imports is as it was.
+- Files are drawn in UML (`docs/uml/`, `bun run uml`): the parts and which asks which, and an agent's upload in order. A test keeps,
+  gives and sweeps files on each database, hears each part asked, and fails where the diagrams say otherwise.
+- A file kept or read while the bucket or the database can't be reached is answered `503`, to be asked again, and the log says
+  why. It was `500`, as if the app were wrong. Every route is so where PostgreSQL's connection is lost.
 - A file of `src/` is named for what is in it, where its name said nothing until it was opened: `shows.ts`, `edits.ts` and
   `series.ts` are `cell-views.ts`, `cell-editors.ts` and `chart-sandbox.ts`; `settle.ts` is `recalculate.ts`; two of three
   `said.ts`, and both `kept.ts`, have names of their own. PostgreSQL's half of a thing has the name SQLite's has

@@ -313,7 +313,7 @@ test("kept again while nothing holds it, a file is unheld from then; one the sto
   const app = Bun.serve({ port: 0, routes, error: () => new Response("", { status: 500 }) });
   stops.push(() => app.stop(true));
   const lost = new Uint8Array([6, 6]);
-  expect((await put("lost.png", lost, undefined, app.url.origin)).status).toBe(500);
+  expect((await put("lost.png", lost, undefined, app.url.origin)).status).toBe(503);
   expect(db.query(`select 1 from catboat_file where name = ?`).get(`file:${sha(lost)}.png`)).toBeNull();
 });
 
@@ -805,7 +805,7 @@ test("concurrent identical uploads share one reservation while distinct uploads 
   await r.until(1);
   await tracked2.waitPuts(2);
   r.open();
-  expect((await Promise.all(pair)).map((res) => res.status).sort()).toEqual([201, 500]);
+  expect((await Promise.all(pair)).map((res) => res.status).sort()).toEqual([201, 503]);
   expect([await r.there(retryRaw), r.recorded(retryName)]).toEqual([true, true]);
 });
 

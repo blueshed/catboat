@@ -949,7 +949,7 @@ addresses: const addresses: (at: string, { pass, until }: {
     until: string;
 };
 
-fileRoutes: function fileRoutes(s: Catboat, store: Store, { max, guest, publicFiles, unheld, after }: FilesOptions, its: FileStore): {
+fileRoutes: function fileRoutes(s: Catboat, store: Store, options: FilesOptions, its: FileStore): {
     "/file/:name": (req: BunRequest<"/file/:name">) => Promise<Response>;
 };
 

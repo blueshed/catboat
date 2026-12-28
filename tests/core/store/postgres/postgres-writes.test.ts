@@ -140,7 +140,7 @@ pgTest("a file that couldn't be kept leaves nothing, and is kept when tried agai
   const { kept, store } = shelf((how) => how === "write" && full);
   const app = served(await postgresApp(sql, NOTES, { schema, root: ROOT, files: { store } }));
   try {
-    expect((await app.put("a letter")).status).toBe(500);
+    expect((await app.put("a letter")).status).toBe(503);
     expect((await rows(`select 1 from "${schema}".catboat_file`)).length).toBe(0);
     full = false;
     await sql.unsafe(`create function "${schema}".no() returns trigger language plpgsql as 'begin raise exception ''no''; end';
