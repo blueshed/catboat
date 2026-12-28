@@ -1,25 +1,25 @@
-// Work a server does every hour, for as long as the app is up.
+// Work that a server does every hour while the app is up.
 import { logged } from "../store/write.ts";
 import type { Catboat } from "./loop.ts";
 
 const HOUR = 60 * 60_000;
 
-/** Do `work` now, and every hour until the app stops, which waits for one under way. `what` says it, where it fails: a
- * timer's error is nobody's to catch, and would end the server. */
+/** Do `work` now and every hour, until the app stops. Stopping waits for work that has begun. If it fails, the log says so,
+ * calling it `what`, and it is tried again the next hour. */
 export function hourly(s: Catboat, what: string, work: () => Promise<unknown>) {
-  let underWay: Promise<unknown> | undefined;
-  const go = () => {
+  let running: Promise<unknown> | undefined;
+  const run = () => {
     if (s.unavailable()) return;
-    underWay = work().catch((e) => {
-      // a store another server has taken over is that server's to see to
+    running = work().catch((e) => {
+      // if another server has taken the store over, the work is that server's to do
       if (!s.unavailable()) logged(`${what} failed, to be tried again:`, e);
     });
   };
-  go();
-  const timer = setInterval(go, HOUR);
+  run();
+  const timer = setInterval(run, HOUR);
   timer.unref();
   s.onStop(async () => {
     clearInterval(timer);
-    await underWay;
+    await running;
   });
 }

@@ -1,7 +1,7 @@
 // The websocket, alone: who is let in, what each message does, and what it answers.
 import { afterAll, expect, spyOn, test } from "bun:test";
 
-import { OPEN, socketsOn } from "../../../../src/runtime/socket/socket.ts";
+import { createSockets, OPEN } from "../../../../src/runtime/socket/socket.ts";
 import type { Socket } from "../../../../src/runtime/who/auth.ts";
 import { FencedError, RevokedError } from "../../../../src/store/write.ts";
 import { ANSWERS, auth, fake, page } from "../fake.ts";
@@ -20,7 +20,7 @@ function start(answers: (typeof ANSWERS)[number]) {
   };
   const did: unknown[][] = [];
   const on = fake(answers, { passing: (e) => (e as Error).message === "connection lost" });
-  const sockets = socketsOn(on, {
+  const sockets = createSockets(on, {
     auth: auth({
       async visitor() {
         const me = await Promise.resolve(says.who);
@@ -32,18 +32,24 @@ function start(answers: (typeof ANSWERS)[number]) {
       shut: SHUT,
       uninvited: "You need a link.",
     }),
-    async open(me, doc, _ws, then) {
-      await Promise.resolve();
-      if (says.opens) throw says.opens;
-      const now = { top: [{ kind: "an-item", key: 1, fields: {} }], rev: "~1" };
-      did.push(["open", me, doc]);
-      then?.(now);
-      return now;
+    subscriber: {
+      async open(me, doc, _ws, then) {
+        await Promise.resolve();
+        if (says.opens) throw says.opens;
+        const now = { top: [{ kind: "an-item", key: 1, fields: {} }], rev: "~1" };
+        did.push(["open", me, doc]);
+        then?.(now);
+        return now;
+      },
+      close: (me, docs) => void did.push(["close", me, ...docs]),
     },
-    close: (me, docs) => void did.push(["close", me, ...docs]),
-    pages: { came: () => true, left: () => true, lost: (_ws, e) => void did.push(["lost", (e as Error).message]) },
-    by: () => {},
-    changed: async () => void did.push(["changed"]),
+    pages: {
+      add: () => true,
+      remove: () => true,
+      closeToRetry: (_ws, e) => void did.push(["lost", (e as Error).message]),
+    },
+    publisher: { setServer: () => {} },
+    teller: { changed: async () => void did.push(["changed"]) },
     async write(me, msg) {
       await Promise.resolve();
       if (says.writes) throw says.writes;

@@ -2,7 +2,7 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
 
 import type { Auth } from "../../../../src/runtime/who/auth.ts";
-import { pagesOn } from "../../../../src/runtime/who/pages.ts";
+import { createPages } from "../../../../src/runtime/who/pages.ts";
 import { type StoreHooks, type Who } from "../../../../src/store/store.ts";
 import { FencedError } from "../../../../src/store/write.ts";
 import { ANSWERS, auth, fake, page } from "../fake.ts";
@@ -27,14 +27,14 @@ function start(answers: (typeof ANSWERS)[number], links: Record<string, Who>, mo
     shut: SHUT,
     ...more,
   });
-  return { pages: pagesOn(on, its), here };
+  return { pages: createPages(on, its), here };
 }
 
 test.each(ANSWERS)("someone is present from their first page to their last, kept %s", async (answers) => {
   const { pages, here } = start(answers, {});
   const [one, two] = [page("1").ws, page(1).ws];
   // a store in this process has nobody else to tell of it, so whoever asks is told to
-  const toTell = [pages.came(one), pages.came(two), pages.left(one), pages.left(two), pages.left(two)];
+  const toTell = [pages.add(one), pages.add(two), pages.remove(one), pages.remove(two), pages.remove(two)];
   await Bun.sleep(0);
   expect(here).toEqual([
     [1, true],
@@ -49,10 +49,10 @@ test.each(ANSWERS)(
     const links: Record<string, Who> = { a: 1, b: 2 };
     const { pages } = start(answers, links);
     const [ann, other, ben] = [page(1, { link: "a" }), page(1, { link: "a" }), page(2, { link: "b" })];
-    for (const p of [ann, other, ben]) pages.came(p.ws);
+    for (const p of [ann, other, ben]) pages.add(p.ws);
     delete links.a;
     links["a new one"] = 1;
-    await pages.check(undefined, ann.ws);
+    await pages.closeShutOut(undefined, ann.ws);
     expect([ann.closed, other.closed, ben.closed]).toEqual([[], [[...SHUT]], []]);
     expect(ann.ws.data.link).toBe("a new one");
   },
@@ -62,28 +62,28 @@ test("when one page goes, those whose link asked it to be there are checked agai
   const links: Record<string, Who> = { b: 2 };
   const { pages } = start("at once", links);
   const [ann, ben] = [page(1, { link: "a" }), page(2, { link: "b" })];
-  for (const { ws } of [ann, ben]) pages.came(ws);
+  for (const { ws } of [ann, ben]) pages.add(ws);
   // Ben's link opens while Ann is here; a socket says it has closed as it is closed
   const close = ann.ws.close.bind(ann.ws);
   ann.ws.close = (code, why) => {
     close(code, why);
     delete links.b;
-    pages.left(ann.ws);
+    pages.remove(ann.ws);
   };
-  expect(await pages.check()).toBe(true);
+  expect(await pages.closeShutOut()).toBe(true);
   expect(ben.closed).toEqual([[...SHUT]]);
-  expect(await pages.check()).toBe(false);
+  expect(await pages.closeShutOut()).toBe(false);
 });
 
 test("nothing is asked where a write changed nobody's way in, or no page is here", async () => {
   let asked = 0;
   const mayChange = () => (asked++, false);
   const { pages } = start("at once", {}, { mayChange });
-  expect(await pages.check()).toBe(false);
+  expect(await pages.closeShutOut()).toBe(false);
   expect(asked).toBe(0);
   const ann = page(1, { link: "gone" });
-  pages.came(ann.ws);
-  expect(await pages.check()).toBe(false);
+  pages.add(ann.ws);
+  expect(await pages.closeShutOut()).toBe(false);
   expect([asked, ann.closed]).toEqual([1, []]);
 });
 
@@ -102,8 +102,8 @@ test.each(ANSWERS)(
       },
     );
     const all = [page(1, { link: "a" }), page(2, { link: "b" }), page(3, { link: "c" })];
-    for (const { ws } of all) pages.came(ws);
-    await pages.check();
+    for (const { ws } of all) pages.add(ws);
+    await pages.closeShutOut();
     expect(all.map((p) => p.closed[0]?.[0])).toEqual([1011, 1001, undefined]);
     expect(error.mock.lastCall).toEqual(["a page couldn't be checked:", "no answer"]);
   },
@@ -112,7 +112,7 @@ test.each(ANSWERS)(
 test("the pages that came by one way in are shut together, and not a guest's; and all may be closed", () => {
   const { pages } = start("at once", {});
   const [ann, guest] = [page(1, { link: "a" }), page("g", { link: "a", guest: true })];
-  for (const { ws } of [ann, guest]) pages.came(ws);
+  for (const { ws } of [ann, guest]) pages.add(ws);
   expect([pages.cameBy.some("a"), pages.cameBy.some("b")]).toEqual([true, false]);
   pages.cameBy.shut("a");
   expect([ann.closed, guest.closed]).toEqual([[[...SHUT]], []]);

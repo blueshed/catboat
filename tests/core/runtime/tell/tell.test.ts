@@ -2,9 +2,9 @@
 // where it couldn't be.
 import { afterEach, expect, jest, spyOn, test } from "bun:test";
 
-import type { openDocs } from "../../../../src/runtime/tell/delta.ts";
+import type { createOpenDocs } from "../../../../src/runtime/tell/delta.ts";
 import type { OpenDoc } from "../../../../src/runtime/tell/open-doc.ts";
-import { telling } from "../../../../src/runtime/tell/tell.ts";
+import { createTeller } from "../../../../src/runtime/tell/tell.ts";
 import { EVERYTHING, type Invalidation, merged, NOTHING } from "../../../../src/store/invalidation.ts";
 import { until } from "../../../until.ts";
 import { ANSWERS, fake, pass } from "../fake.ts";
@@ -27,20 +27,20 @@ function start(answers: (typeof ANSWERS)[number], people: number, view = (_: num
   const told: number[][] = [];
   let fails: Error | undefined;
   const docs = {
-    opened: new Map(lists.map((o) => [String(o.who), o])),
-    async mark(what: Invalidation) {
+    byKey: new Map(lists.map((o) => [String(o.who), o])),
+    async markStale(what: Invalidation) {
       await Promise.resolve();
       marked.push(what);
       for (const o of lists) behind.add(o);
     },
     behind: () => [...behind],
     askable: () => [...behind],
-  } as unknown as ReturnType<typeof openDocs>;
-  const teller = telling(
+  } as unknown as ReturnType<typeof createOpenDocs>;
+  const teller = createTeller(
     on,
     docs,
     {
-      async check() {
+      async closeShutOut() {
         await Promise.resolve();
         return false;
       },
@@ -61,14 +61,14 @@ function start(answers: (typeof ANSWERS)[number], people: number, view = (_: num
 
 test.each(ANSWERS)("whoever wrote is told first, answered %s", async (answers) => {
   const { teller, told, marked } = start(answers, 3);
-  await teller.tellAll(wrote("item"), { writer: "2" });
+  await teller.tell(wrote("item"), { writer: "2" });
   expect(told).toEqual([[2], [1, 3]]);
   expect(marked).toEqual([wrote("item")]);
 });
 
 test("where many others are to be told, the write is answered before they are, and none is left out", async () => {
   const { teller, told, behind } = start("at once", 40, (i) => `doc_${i % 2}`);
-  await teller.tellAll(wrote("item"), { writer: 1 });
+  await teller.tell(wrote("item"), { writer: 1 });
   expect(told).toEqual([[1]]);
   await until(() => !behind.size, "everyone told");
   expect(told.flat().sort((a, b) => a - b)).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
@@ -94,10 +94,10 @@ test("on a store that answers later, one write is told at a time, and what comes
 test("what couldn't be told is told a second later, what another connection wrote too, and the clock's each minute", async () => {
   jest.useFakeTimers();
   const { teller, told, marked, others, docs, failWith } = start("at once", 1);
-  teller.keepTime();
-  teller.keepTime(); // one clock, however many open
+  teller.startTicking();
+  teller.startTicking(); // one clock, however many open
   failWith(new Error("no answer"));
-  await teller.tellAll(wrote("item"));
+  await teller.tell(wrote("item"));
   expect(error.mock.calls).toEqual([["what changed couldn't be told:", "no answer"]]);
   failWith();
   await pass(1000);
@@ -114,7 +114,7 @@ test("what couldn't be told is told a second later, what another connection wrot
   await pass(1000);
   expect(marked.at(-1)!.clock).toBe(true);
   // none open, nothing is asked
-  docs.opened.clear();
+  docs.byKey.clear();
   const had = marked.length;
   await pass(3000);
   expect(marked).toHaveLength(had);

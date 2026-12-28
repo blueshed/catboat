@@ -2,11 +2,11 @@
 // doc that two pages have is told of together.
 import { expect, test } from "bun:test";
 
-import { queryOn } from "../../../../src/runtime/read/query.ts";
-import { type Opened, subscribing } from "../../../../src/runtime/socket/subscribe.ts";
-import { openDocs } from "../../../../src/runtime/tell/delta.ts";
-import { publishing } from "../../../../src/runtime/tell/publish.ts";
-import { telling } from "../../../../src/runtime/tell/tell.ts";
+import { createReader } from "../../../../src/runtime/read/query.ts";
+import { createSubscriber, type Opened } from "../../../../src/runtime/socket/subscribe.ts";
+import { createOpenDocs } from "../../../../src/runtime/tell/delta.ts";
+import { createPublisher } from "../../../../src/runtime/tell/publish.ts";
+import { createTeller } from "../../../../src/runtime/tell/tell.ts";
 import { NOTHING } from "../../../../src/store/invalidation.ts";
 import { docKey } from "../../../../src/store/store.ts";
 import { ANSWERS, fake, page } from "../fake.ts";
@@ -27,21 +27,21 @@ function start(answers: (typeof ANSWERS)[number]) {
     },
     { touched: { take: () => NOTHING, still: () => says.still, others: () => false } } as never,
   );
-  const query = queryOn(on);
-  const docs = openDocs(on, query);
+  const query = createReader(on);
+  const docs = createOpenDocs(on, query);
   const pages = {
-    async check() {
+    async closeShutOut() {
       return false;
     },
   };
-  const publisher = publishing(docs);
+  const publisher = createPublisher(docs);
   const sent: unknown[] = [];
-  publisher.by({ publish: (_topic: string, text: string) => sent.push(JSON.parse(text)) });
-  const teller = telling(on, docs, pages, publisher);
-  const subscriber = subscribing(on, query, docs, publisher, teller);
+  publisher.setServer({ publish: (_topic: string, text: string) => sent.push(JSON.parse(text)) });
+  const teller = createTeller(on, docs, pages, publisher);
+  const subscriber = createSubscriber(on, query, docs, publisher, teller);
   const wrote = async (text: string) => {
     says.text = text;
-    await docs.mark({ ...NOTHING, tables: ["item"] });
+    await docs.markStale({ ...NOTHING, tables: ["item"] });
   };
   return { docs, says, sent, subscriber, teller, wrote };
 }
@@ -62,9 +62,9 @@ test.each(ANSWERS)(
     expect(says.asked).toBe(2);
     // it is open until the last of them closes it, and one it hasn't is nothing
     subscriber.close(1, ["list", "other"]);
-    expect(docs.opened.size).toBe(1);
+    expect(docs.byKey.size).toBe(1);
     subscriber.close(1, ["list"]);
-    expect(docs.opened.size).toBe(0);
+    expect(docs.byKey.size).toBe(0);
   },
 );
 
@@ -92,7 +92,7 @@ test.each(ANSWERS)("a page that has gone opens nothing, answered %s", async (ans
   const { ws } = page(1);
   ws.close();
   expect(await subscriber.open(1, "list", ws)).toBeUndefined();
-  expect(docs.opened.size).toBe(0);
+  expect(docs.byKey.size).toBe(0);
 });
 
 test("where something is written as a doc is read, or the page goes, it is read again in turn", async () => {
@@ -100,7 +100,7 @@ test("where something is written as a doc is read, or the page goes, it is read 
   says.whileAsked = () => {
     says.whileAsked = () => {};
     says.text = "milk";
-    void docs.mark(NOTHING);
+    void docs.markStale(NOTHING);
   };
   expect(textOf(await subscriber.open(1, "list"))).toEqual(["milk"]);
 
@@ -110,7 +110,7 @@ test("where something is written as a doc is read, or the page goes, it is read 
     let n = 0;
     says.whileAsked = () => {
       if (++n === goesAt) ws.close();
-      void docs.mark(NOTHING);
+      void docs.markStale(NOTHING);
     };
     const busy = goesAt === 2 ? teller.inTurn(async () => (await Bun.sleep(5), ws.close())) : undefined;
     expect(await subscriber.open(2, "list", ws)).toEqual(goesAt === 3 ? (expect.anything() as never) : undefined);

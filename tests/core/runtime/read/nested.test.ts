@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 
 import type { CatboatDoc } from "catboat/doc";
 
-import { tops } from "../../../../src/runtime/read/json.ts";
+import { nest } from "../../../../src/runtime/read/json.ts";
 import { enter, leave } from "../../../dom.ts";
 import { until } from "../../../until.ts";
 import { alone } from "../alone.ts";
@@ -437,10 +437,10 @@ test("case-colliding field names deduplicate identically on server HTML and live
 });
 
 test("{ kind, key } holder references resolve single/array/shared/missing/cyclic refs and preserve legacy inline holders", async () => {
-  const { tops } = await import("../../../../src/runtime/read/json.ts");
+  const { nest } = await import("../../../../src/runtime/read/json.ts");
 
   // Single ref resolves from row; unmatched ref is dropped; null-fields child and memoized shared child resolve cleanly.
-  const single = tops(
+  const single = nest(
     JSON.stringify([
       { kind: "a-card", key: 1, fields: { lead: { kind: "an-item", key: 1 }, ghost: { kind: "an-item", key: 99 } } },
       { kind: "a-card", key: 2, fields: { lead: { kind: "an-item", key: 1 }, empty: { kind: "an-item", key: 2 } } },
@@ -467,14 +467,14 @@ test("{ kind, key } holder references resolve single/array/shared/missing/cyclic
   ]);
 
   // Only an unmatched ref is dropped and leaves `inside` empty so `.nested` is not set.
-  const unmatchedOnly = tops(
+  const unmatchedOnly = nest(
     JSON.stringify([{ kind: "a-card", key: 1, fields: { ref: { kind: "a-ghost", key: 7 } } }]),
   );
   expect(unmatchedOnly.nested).toBeUndefined();
   expect(unmatchedOnly).toEqual([{ kind: "a-card", key: 1, fields: {} }]);
 
   // Array of refs omits hidden/missing child rows cleanly.
-  const filtered = tops(
+  const filtered = nest(
     JSON.stringify([
       {
         kind: "an-aisle",
@@ -494,7 +494,7 @@ test("{ kind, key } holder references resolve single/array/shared/missing/cyclic
   ]);
 
   // Cyclic refs (mutual + self-ref) terminate cleanly without poisoning non-cyclic outer refs.
-  const cyclic = tops(
+  const cyclic = nest(
     JSON.stringify([
       { kind: "a-box", key: 1, fields: { next: { kind: "a-box", key: 2 } } },
       { kind: "a-box", key: 2, fields: { next: { kind: "a-box", key: 1 } } },
@@ -509,7 +509,7 @@ test("{ kind, key } holder references resolve single/array/shared/missing/cyclic
   expect((cyclic[0]!.fields!.next as { fields: { next: { fields: object } } }).fields.next.fields).toEqual({});
 
   // Legacy inline `{ kind, key, fields }` holders (both single and array, plain and containing `{ kind, key }` refs).
-  const legacy = tops(
+  const legacy = nest(
     JSON.stringify([
       {
         kind: "a-shelf",
@@ -542,8 +542,8 @@ test("{ kind, key } holder references resolve single/array/shared/missing/cyclic
   ]);
 });
 
-test("tops bounds DAGs/cycles/chains and drops unmatched/cyclic refs", async () => {
-  const { delta, keep } = await import("../../../../src/runtime/tell/compare.ts");
+test("nest bounds DAGs/cycles/chains and drops unmatched/cyclic refs", async () => {
+  const { nestedChanges, rememberNested } = await import("../../../../src/runtime/tell/compare.ts");
   const maxDepthOf = (list: { fields: Record<string, unknown> | null }[]): number => {
     let best = 0;
     const walk = (node: { fields: Record<string, unknown> | null }, d: number) => {
@@ -587,7 +587,7 @@ test("tops bounds DAGs/cycles/chains and drops unmatched/cyclic refs", async () 
   const origWarn = console.warn;
   console.warn = (...args: unknown[]) => warns.push(args.join(" "));
   try {
-    const mealTop = tops(JSON.stringify(meals), "meals");
+    const mealTop = nest(JSON.stringify(meals), "meals");
     expect(mealTop).toHaveLength(365);
     expect(mealTop.every((m) => Boolean(m.fields?.recipe))).toBe(true);
     expect(warns).toEqual([]);
@@ -598,7 +598,7 @@ test("tops bounds DAGs/cycles/chains and drops unmatched/cyclic refs", async () 
       key: i,
       fields: i < 21 ? { l: { kind: "a-node", key: i + 1 }, r: { kind: "a-node", key: i + 1 } } : { leaf: 1 },
     }));
-    const root = tops(JSON.stringify(dag), "dag-doc");
+    const root = nest(JSON.stringify(dag), "dag-doc");
     expect(nodeCountOf(root)).toBeLessThanOrEqual(32_768);
     expect(root[0]!.key).toBe(0);
     expect(warns.some((w) => w.includes("dag-doc"))).toBe(true);
@@ -609,7 +609,7 @@ test("tops bounds DAGs/cycles/chains and drops unmatched/cyclic refs", async () 
       key: i,
       fields: { l: { kind: "a-node", key: (i + 1) % 20 }, r: { kind: "a-node", key: (i + 1) % 20 } },
     }));
-    const cycRoot = tops(JSON.stringify(cycDag), "cyc-doc");
+    const cycRoot = nest(JSON.stringify(cycDag), "cyc-doc");
     expect(nodeCountOf(cycRoot)).toBeLessThanOrEqual(32_768);
     expect(cycRoot.length).toBeGreaterThan(0);
 
@@ -620,14 +620,14 @@ test("tops bounds DAGs/cycles/chains and drops unmatched/cyclic refs", async () 
       fields: i < 39 ? { next: { kind: "a-reply", key: i + 1 } } : { leaf: 1 },
     }));
     const leafFirst = [...rootFirst].reverse();
-    const rfTop = tops(JSON.stringify(rootFirst), "rf");
-    const lfTop = tops(JSON.stringify(leafFirst), "lf");
+    const rfTop = nest(JSON.stringify(rootFirst), "rf");
+    const lfTop = nest(JSON.stringify(leafFirst), "lf");
     expect(maxDepthOf(rfTop)).toBe(32);
     expect(maxDepthOf(lfTop)).toBe(32);
     expect(rfTop.length).toBe(2);
     expect(lfTop.length).toBe(2);
 
-    // 10,000-row plain chain completes in both tops() and delta() without RangeError
+    // 10,000-row plain chain completes in both nest() and nestedChanges() without RangeError
     const chain = JSON.stringify(
       Array.from({ length: 10_000 }, (_, i) => ({
         kind: "a-link",
@@ -635,25 +635,25 @@ test("tops bounds DAGs/cycles/chains and drops unmatched/cyclic refs", async () 
         fields: i < 9_999 ? { next: { kind: "a-link", key: i + 1 } } : { leaf: 1 },
       })),
     );
-    const chainTop = tops(chain, "chain");
+    const chainTop = nest(chain, "chain");
     expect(maxDepthOf(chainTop)).toBe(32);
     expect(chainTop.length).toBe(Math.ceil(10_000 / 32));
-    const [said] = delta(keep(chainTop), chainTop, "rev1");
+    const [said] = nestedChanges(rememberNested(chainTop), chainTop, "rev1");
     expect(said).toEqual([]);
   } finally {
     console.warn = origWarn;
   }
 
-  // hasRef distinguishes real refs from plain "kind" fields or non-object JSON
-  const { hasRef } = await import("../../../../src/runtime/read/json.ts");
-  expect(hasRef(null)).toBe(false);
-  expect(hasRef('{"kind":"plain","text":"hi"}')).toBe(false);
-  expect(hasRef('["kind"]')).toBe(false);
-  expect(hasRef('{"item":{"kind":"an-item","key":1}}')).toBe(true);
-  expect(hasRef('{"items":[{"kind":"an-item","key":1}]}')).toBe(true);
+  // holdsThings distinguishes real refs from plain "kind" fields or non-object JSON
+  const { holdsThings } = await import("../../../../src/runtime/read/json.ts");
+  expect(holdsThings(null)).toBe(false);
+  expect(holdsThings('{"kind":"plain","text":"hi"}')).toBe(false);
+  expect(holdsThings('["kind"]')).toBe(false);
+  expect(holdsThings('{"item":{"kind":"an-item","key":1}}')).toBe(true);
+  expect(holdsThings('{"items":[{"kind":"an-item","key":1}]}')).toBe(true);
 
   // All-unmatched array refs and self-cyclic array refs become []
-  const kept = tops(
+  const kept = nest(
     JSON.stringify([
       { kind: "a-box", key: 1, fields: { ghosts: [{ kind: "a-ghost", key: 7 }], self: [{ kind: "a-box", key: 1 }] } },
     ]),

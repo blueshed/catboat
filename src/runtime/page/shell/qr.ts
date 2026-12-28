@@ -56,11 +56,11 @@ function bch(v: number, bits: number, poly: number) {
   return (v << bits) | r;
 }
 
-/** Every byte the code carries, in the order it is laid: its blocks' data, a byte of each in turn, then their error
- * correction, so. */
+/** Every byte the code carries, in the order it is laid: the data of its blocks, a byte from each in turn, and then their error
+ * correction in the same way. */
 function codewords(bytes: Uint8Array, version: number): number[] {
   const [ec, blocks] = VERSIONS[version - 1]!;
-  // in hex: byte mode (4), how many bytes, the bytes, and the end (0); then these two in turn, to fill it
+  // in hex: byte mode (4), how many bytes, the bytes, and the end (0). What is left is filled with ec and 11 in turn
   const hex = (n: number, digits: number) => n.toString(16).padStart(digits, "0");
   const said = `4${hex(bytes.length, version < 10 ? 2 : 4)}${Array.from(bytes, (b) => hex(b, 2)).join("")}0`;
   const data = Uint8Array.from(
@@ -76,11 +76,11 @@ function codewords(bytes: Uint8Array, version: number): number[] {
   return [...inTurn(parts), ...inTurn(parts.map((part) => reedSolomon(part, ec)))];
 }
 
-/** A code as it is made: each module dark (1) or light (0), row by row, and which of them are its patterns (`fixed`), and
- * so are no part of what it says. */
+/** A code as it is made: each module (one small square) dark (1) or light (0), row by row, and which of them are part of its
+ * patterns and carry no data (`fixed`). */
 type Grid = { size: number; modules: Uint8Array; fixed: Uint8Array };
 
-/** What a camera finds a code of this version by, with nothing said in it yet. */
+/** The patterns that a camera finds and reads a code of this version by, with no data yet. */
 function patterns(version: number): Grid {
   const size = version * 4 + 17;
   const modules = new Uint8Array(size * size);
@@ -90,7 +90,7 @@ function patterns(version: number): Grid {
     modules[r * size + c] = dark ? 1 : 0;
     fixed[r * size + c] = 1;
   };
-  /** Squares, one in another, about a centre: `light` says which are, by how far out. */
+  /** Squares, one inside another. `light` is which of them are light, by their distance from the centre. */
   const rings = (row: number, col: number, out: number, light: number[]) => {
     for (let r = -out; r <= out; r++)
       for (let c = -out; c <= out; c++) set(row + r, col + c, !light.includes(Math.max(Math.abs(r), Math.abs(c))));
@@ -111,7 +111,7 @@ function patterns(version: number): Grid {
     set(6, i, i % 2 === 0);
     set(i, 6, i % 2 === 0);
   }
-  // room for the mask to be named, twice (`masked`), and the one module beside it that is always dark
+  // room for the mask's name, twice (`masked`), and one module beside it that is always dark
   for (let i = 0; i < size; i++)
     if (i < 9 || i >= size - 8) {
       fixed[8 * size + i] = 1;
@@ -131,7 +131,7 @@ function patterns(version: number): Grid {
   return { size, modules, fixed };
 }
 
-/** Lay what it says round its patterns: two columns at a time from the right, up and then down. */
+/** Lay the data round the patterns: two columns at a time from the right, up and then down. */
 function lay({ size, modules, fixed }: Grid, words: number[]) {
   let n = 0;
   for (let right = size - 1; right >= 1; right -= 2) {
@@ -149,8 +149,8 @@ function lay({ size, modules, fixed }: Grid, words: number[]) {
   }
 }
 
-/** The code with a mask over what it says, every other module turned over, so none of it is one wide shade; and the mask
- * named in it, twice. The standard has eight, and a score to choose by. A camera reads any, so it is always the first. */
+/** The code with every other data module turned over (the mask), so that no part of it is one wide shade, and with the mask's
+ * name in it, twice. The standard has eight masks and a score to choose by. A camera reads any, so this is always the first. */
 function masked({ size, modules, fixed }: Grid) {
   const out = modules.slice();
   for (let r = 0; r < size; r++)

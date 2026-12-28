@@ -2,9 +2,9 @@
 // in each open doc.
 import { afterAll, expect, spyOn, test } from "bun:test";
 
-import { queryOn } from "../../../../src/runtime/read/query.ts";
-import { asTheyAre, openDocs } from "../../../../src/runtime/tell/delta.ts";
-import { opening } from "../../../../src/runtime/tell/open-doc.ts";
+import { createReader } from "../../../../src/runtime/read/query.ts";
+import { createOpenDocs, restorer } from "../../../../src/runtime/tell/delta.ts";
+import { openDoc } from "../../../../src/runtime/tell/open-doc.ts";
 import { EVERYTHING, NOTHING } from "../../../../src/store/invalidation.ts";
 import { ANSWERS, fake } from "../fake.ts";
 
@@ -33,17 +33,17 @@ function start(answers: (typeof ANSWERS)[number], views: Views) {
       return new Map(its.map(({ who, doc }) => [JSON.stringify([String(who), doc]), texts()]));
     },
   });
-  const query = queryOn(on);
-  const docs = openDocs(on, query);
+  const query = createReader(on);
+  const docs = createOpenDocs(on, query);
   const open = async (who: number, doc: string) => {
-    const [o] = opening(who, doc, await query.whole(who, doc, docs.seen));
-    docs.opened.set(JSON.stringify([String(who), doc]), o);
+    const [o] = openDoc(who, doc, await query.readDoc(who, doc, docs.textsRead));
+    docs.byKey.set(JSON.stringify([String(who), doc]), o);
     asked.length = 0;
     return o;
   };
   /** What is told once these tables are written to. */
   const written = async (...tables: string[]) => {
-    await docs.mark({ ...NOTHING, tables });
+    await docs.markStale({ ...NOTHING, tables });
     return docs.askAgain(docs.behind());
   };
   return { query, docs, asked, open, written };
@@ -55,13 +55,13 @@ test.each(ANSWERS)(
     const { query } = start(answers, {
       doc_list: { list: [["a-list", 1, { name: "Shop" }]], item: [["an-item", 2, { text: "bread" }]] },
     });
-    const { top, rev } = await query.whole(1, "list/1");
+    const { top, rev } = await query.readDoc(1, "list/1");
     expect(top).toEqual([
       { kind: "a-list", key: 1, fields: { name: "Shop" } },
       { kind: "an-item", key: 2, fields: { text: "bread" } },
     ]);
     expect(rev).toStartWith("~");
-    expect((await query.whole(1, "nothing")).top).toEqual([]);
+    expect((await query.readDoc(1, "nothing")).top).toEqual([]);
   },
 );
 
@@ -107,7 +107,7 @@ test.each(ANSWERS)("a doc told of agrees with one read afresh: its rev is the sa
     ];
     const told = await written("item");
     expect(told.at(-1)!.rev).toBe(o.rev);
-    expect(o.rev).toBe((await query.whole(1, "list")).rev);
+    expect(o.rev).toBe((await query.readDoc(1, "list")).rev);
   }
 });
 
@@ -116,12 +116,12 @@ test.each(ANSWERS)("a view that has another part now is read whole, answered %s"
   const { query, docs, asked, open } = start(answers, views);
   await open(1, "list");
   views.doc_list!.item = [["an-item", 2, {}]];
-  await docs.mark(NOTHING);
+  await docs.markStale(NOTHING);
   expect(docs.behind()).toHaveLength(1); // though nothing written reached it
   const told = await docs.askAgain(docs.behind());
   expect(asked).toEqual(["list", "item"]);
   expect(told.map((t) => t.kind)).toEqual(["an-item"]);
-  expect(query.countOf("doc_list")).toBe(2);
+  expect(query.knownCount("doc_list")).toBe(2);
 });
 
 test.each(ANSWERS)(
@@ -142,7 +142,7 @@ test.each(ANSWERS)(
 
     // the next write asks it again
     views.doc_list!.item = [["an-item", 1, { n: 2 }]];
-    await docs.mark(EVERYTHING);
+    await docs.markStale(EVERYTHING);
     expect(docs.askable()).toHaveLength(2);
     expect((await docs.askAgain(docs.behind())).map((t) => t.doc)).toEqual(["list"]);
   },
@@ -154,8 +154,8 @@ test("what is kept of a doc can be put back as it was", async () => {
   const o = await open(1, "list");
   const { rev } = o;
   views.doc_list!.item = [["an-item", 1, { n: 2 }]];
-  await docs.mark({ ...NOTHING, tables: ["item"] });
-  const putBack = asTheyAre([o]);
+  await docs.markStale({ ...NOTHING, tables: ["item"] });
+  const putBack = restorer([o]);
   await docs.askAgain([o]);
   expect(o.rev).not.toBe(rev);
   putBack();

@@ -6,8 +6,8 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
 import type { CatboatDoc } from "catboat/doc";
 
-import { hashed } from "../../../../../src/runtime/read/parts.ts";
-import { amended } from "../../../../../src/runtime/tell/compare.ts";
+import { hashFields } from "../../../../../src/runtime/read/parts.ts";
+import { changedFields } from "../../../../../src/runtime/tell/compare.ts";
 import { enter, leave } from "../../../../dom.ts";
 import { until } from "../../../../until.ts";
 import { alone } from "../../alone.ts";
@@ -114,11 +114,13 @@ test("a thing whose fields are in another order is told whole, as its element's 
 test("a field of any name is told as gone, `__proto__` too", () => {
   const says = (fields: string) => {
     const t = { kind: "an-item", key: 1, fields: JSON.parse(fields) as Record<string, unknown> };
-    return [t, hashed(t.fields)] as const;
+    return [t, hashFields(t.fields)] as const;
   };
   const [, was] = says(`{"name":"a","__proto__":"b"}`);
   const [t, is] = says(`{"name":"a"}`);
-  expect(JSON.stringify(amended(t, was, is))).toBe(`{"kind":"an-item","key":1,"fields":{"__proto__":null},"some":1}`);
+  expect(JSON.stringify(changedFields(t, was, is))).toBe(
+    `{"kind":"an-item","key":1,"fields":{"__proto__":null},"some":1}`,
+  );
 });
 
 test("one new to the doc is told whole; a field it no longer has is told as null", async () => {

@@ -1,178 +1,203 @@
-// A doc someone has open, and what its page is told next. The server keeps hashes of what the page was told, not the
-// things themselves: enough to find which things changed, and which fields of each. Nothing here asks the store.
+// One person's open doc, and what is new in it. The server compares hashes of what the page was last told with hashes of what
+// the doc says now. Nothing here asks the database.
+//
+// Most docs are flat: no thing holds another, and only the parts that changed are compared. Where one does, the doc is compared
+// whole (`compare.ts`).
 import { both, first, viewOf, type Who } from "../../store/store.ts";
 import { element, type Fields } from "../page/attrs.ts";
-import { hasRef, type Thing } from "../read/json.ts";
+import { holdsThings, type Thing } from "../read/json.ts";
 import {
-  type Had,
-  hashed,
-  type Known,
+  hashFields,
   type Part,
+  type PartState,
   readPart,
   revOf,
   type Row,
-  type Seen,
   type Texts,
+  type TextsRead,
+  type ThingHashes,
   type Whole,
 } from "../read/parts.ts";
-import { amended, delta, keep, type Kept, type Said } from "./compare.ts";
+import { changedFields, nestedChanges, type NestedState, rememberNested, type Said } from "./compare.ts";
 
-/** One person's open doc: what its page was last told, the parts of its view
- * that a write may have changed since (`stale`), and how many pages have it (`n`).
- * `kept` is there only where a thing holds another. */
 export type OpenDoc = {
   who: Who;
   doc: string;
   view: string;
-  parts: Had[];
+  /** What its page was last told, part by part. */
+  parts: PartState[];
   rev: string;
-  kept?: Kept;
+  /** The same as one tree, if any thing in it holds another. */
+  nested?: NestedState;
+  /** The parts that a write may have changed since. */
   stale: Set<number>;
-  n: number;
+  /** How many of this person's pages have it open. */
+  pages: number;
 };
 
-/** Keep a hash of each field of a part's things, to tell the next change by field; one that hasn't changed since `was`
- * keeps the hashes it had. Only for a doc where nothing holds another, so every field is its thing's own. */
-function remember(part: Part, was?: Had) {
-  if (part.known) return;
-  part.known = true;
-  for (const [name, [known, { fields: text }]] of part.things) {
-    const had = was?.kept.get(name);
-    if (had?.hash === known.hash) known.says = had.says;
-    else {
-      const fields = text == null ? null : (JSON.parse(text) as Fields);
-      known.says = hashed(fields, fields);
-    }
+/** What to tell a page, and what to keep of the doc once it is told. */
+export type Changes = { told: Said[]; parts: PartState[] };
+
+/** Open a doc that was just read. Answers what is kept of it, and its top-level things to send. `already` is the same doc, if
+ * another of this person's pages has it open. */
+export function openDoc(who: Who, doc: string, now: Whole, already?: OpenDoc): [OpenDoc, Thing[]] {
+  const nested = now.top.nested || now.mayNest ? rememberNested(now.top) : undefined;
+  if (!nested) now.parts.forEach((part, i) => addFieldHashes(part, already?.parts[i]));
+  const open: OpenDoc = {
+    who: both(who)[0],
+    doc,
+    view: viewOf(doc),
+    parts: now.parts.map((part) => part.state),
+    rev: now.rev,
+    nested,
+    stale: new Set(),
+    pages: (already?.pages ?? 0) + 1,
+  };
+  return [open, now.top];
+}
+
+/** Keep what a page is about to be told, and answer it as it is sent. The last change says the doc's new `rev`. */
+export function accept(o: OpenDoc, { told, parts }: Changes) {
+  o.parts = parts;
+  const rev = revOf(parts);
+  if (rev === o.rev) return [];
+  o.rev = rev;
+  const isLast = (i: number) => i === told.length - 1;
+  return told.map((said, i) => ({ who: o.who, doc: o.doc, ...said, ...(isLast(i) && { rev }) }));
+}
+
+/** What is new in the parts that were asked again (`dirty`). Answers null if the doc must be read whole: its view has more or
+ * fewer parts now, or a thing in it holds another. Many people can have the same doc, so an answer is kept in `workedOut` for
+ * the next one whose doc changed in the same way. */
+export function changesInParts(
+  o: OpenDoc,
+  { count, sorted, dirty }: { count: number; sorted: boolean; dirty: number[] },
+  texts: Texts,
+  textsRead: TextsRead,
+  workedOut: Map<string, Said[]>,
+): Changes | null {
+  if (o.parts.length !== count) return null;
+  const changed = new Map<number, Part>();
+  for (const i of dirty) {
+    const text = texts?.get(i) ?? "[]";
+    const textHash = BigInt(Bun.hash(text));
+    if (textHash !== o.parts[i]!.textHash) changed.set(i, readPart(text, textsRead, textHash));
   }
+  if (!changed.size) return { told: [], parts: o.parts };
+  const isNested = o.nested || [...changed.values()].some(({ rows }) => rows.some((row) => holdsThings(row.fields)));
+  if (isNested) return null;
+
+  for (const [i, part] of changed) addFieldHashes(part, o.parts[i]);
+  const parts = o.parts.map((part, i) => changed.get(i)?.state ?? part);
+  const hashes = (its: PartState[]) => its.map((part) => part.textHash).join(",");
+  const change = `${hashes(o.parts)} ${hashes(parts)}`;
+  let told = workedOut.get(change);
+  if (!told) {
+    const before = thingsIn([...changed.keys()].map((i) => o.parts[i]!));
+    const now = new Map([...changed.values()].flatMap((part) => [...part.things]));
+    told = flatChanges(before, now, sorted, o.parts, parts);
+    workedOut.set(change, told);
+  }
+  return { told, parts };
 }
 
-/** What is kept of a doc as it is opened, and its top, to send. Open on another page already (`was`), it is one more. */
-export function opening(as: Who, doc: string, now: Whole, was?: OpenDoc): [OpenDoc, Thing[]] {
-  const kept = now.top.nested || now.mayHold ? keep(now.top) : undefined;
-  if (!kept) now.parts.forEach((p, i) => remember(p, was?.parts[i]));
-  const parts = now.parts.map((p) => p.had);
-  return [
-    { who: both(as)[0], doc, view: viewOf(doc), parts, rev: now.rev, kept, stale: new Set(), n: (was?.n ?? 0) + 1 },
-    now.top,
-  ];
+/** What is new in a doc that was read again whole. */
+export function changesInWhole(o: OpenDoc, now: Whole, sorted: boolean): Changes {
+  const parts = now.parts.map((part) => part.state);
+  if (!o.nested && !now.mayNest && !now.top.nested) {
+    now.parts.forEach((part, i) => addFieldHashes(part, o.parts[i]));
+    const things: Part["things"] = new Map();
+    for (const part of now.parts)
+      for (const [name, thing] of part.things) if (!things.has(name)) things.set(name, thing);
+    return { told: flatChanges(thingsIn(o.parts), things, sorted, o.parts, parts), parts };
+  }
+
+  const [placeBefore, placeNow] = [placesIn(o.parts), placesIn(parts)];
+  const hasMoved = (name: string) => sorted && placeBefore.get(name) !== placeNow.get(name);
+  const [told, nested] = nestedChanges(o.nested ?? asNested(o.parts), now.top, now.rev, hasMoved);
+  o.nested = nested.top || now.mayNest ? nested : undefined;
+  if (!o.nested) for (const part of now.parts) addFieldHashes(part);
+  return { told, parts };
 }
 
-const placesOf = (parts: Had[]) => new Map(parts.flatMap((p) => [...(p.places ?? [])]));
-const keptOf = (parts: Had[]) => new Map(parts.flatMap((p) => [...p.kept]));
-
-/** The names of a doc's things, in its order. */
-function namesOf(parts: Had[], sorted: boolean) {
-  const names = parts.flatMap((p) => [...p.kept.keys()]);
-  if (!sorted) return names;
-  const places = placesOf(parts);
-  return names.sort((a, b) => first(places.get(a), places.get(b)));
-}
-
-/** What a page is told of a doc where nothing holds another: `was`, what it had, and `now`, what is there, in the parts
- * asked again. Things gone first, then those changed or new, in the doc's order. A new one goes after the thing
- * before it (null: first), or last; and where the view gives a `sort`, so does one whose place changed. */
-function changes(
-  was: Map<string, Known>,
-  now: Map<string, [Known, Row]>,
+/** What is new in a flat doc, from the things that were in some of its parts (`before`) and those there `now`: first those gone,
+ * then those new or changed, in the doc's order. */
+function flatChanges(
+  before: Map<string, ThingHashes>,
+  now: Map<string, [ThingHashes, Row]>,
   sorted: boolean,
-  then: Had[],
-  parts: Had[],
+  partsBefore: PartState[],
+  parts: PartState[],
 ): Said[] {
   const told: Said[] = [];
-  for (const name of was.keys())
+  for (const name of before.keys())
     if (!now.has(name)) {
       const [kind, key] = JSON.parse(name) as [string, string | number];
       told.push({ kind, key, fields: null });
     }
-  // the thing drawn before each, worked out only if one is new or moved; a kind that is no element isn't drawn
-  let before: Map<string, string | undefined> | undefined;
-  let last: string | undefined;
-  const after = (name: string) => {
-    if (!before) {
-      const drawn = namesOf(parts, sorted).filter((n) => element((JSON.parse(n) as [string])[0]));
-      before = new Map(drawn.map((n, i) => [n, drawn[i - 1]]));
-      last = drawn.at(-1);
-    }
-    const n = before.get(name);
-    return n == null ? null : (JSON.parse(n) as [string, string | number]);
+
+  // where each thing goes on the page, worked out only if one is new or has moved. Only elements are drawn there
+  let drawn: { previous: Map<string, string | undefined>; last: string | undefined } | undefined;
+  const drawnOrder = () => {
+    if (drawn) return drawn;
+    const names = namesIn(parts, sorted).filter((name) => element((JSON.parse(name) as [string])[0]));
+    return (drawn = { previous: new Map(names.map((name, i) => [name, names[i - 1]])), last: names.at(-1) });
   };
-  const [wasAt, isAt] = sorted ? [placesOf(then), placesOf(parts)] : [];
-  // in the doc's order, so each is put after one already where it stands
-  for (const name of sorted ? namesOf(parts, sorted).filter((n) => now.has(n)) : now.keys()) {
-    const [known, { kind, key, fields }] = now.get(name)!;
-    const had = was.get(name);
-    if (had?.hash === known.hash) continue;
+  const thingBefore = (name: string): Said["after"] => {
+    const previous = drawnOrder().previous.get(name);
+    return previous == null ? null : (JSON.parse(previous) as [string, string | number]);
+  };
+  const [placeBefore, placeNow] = sorted ? [placesIn(partsBefore), placesIn(parts)] : [];
+
+  // in the doc's order, so that each is put after one that is already in its place
+  for (const name of sorted ? namesIn(parts, sorted).filter((n) => now.has(n)) : now.keys()) {
+    const [hashes, { kind, key, fields }] = now.get(name)!;
+    const had = before.get(name);
+    if (had?.hash === hashes.hash) continue;
     const thing = { kind, key, fields: fields == null ? null : (JSON.parse(fields) as Fields) };
-    const said = amended(thing, had?.says, known.says);
+    const said = changedFields(thing, had?.fields, hashes.fields);
     if (element(kind)) {
-      if (!had) {
-        const place = after(name);
-        if (last !== name) said.after = place;
-      } else if (wasAt && wasAt.get(name) !== isAt!.get(name)) said.after = after(name);
+      const isNew = !had;
+      const goesLast = isNew && drawnOrder().last === name;
+      const hasMoved = !isNew && placeBefore && placeBefore.get(name) !== placeNow!.get(name);
+      if ((isNew && !goesLast) || hasMoved) said.after = thingBefore(name);
     }
     told.push(said);
   }
   return told;
 }
 
-/** What to tell a page, and what is then kept of its doc's parts. */
-export type News = { told: Said[]; parts: Had[] };
-
-/** What a page is told of the parts of its doc asked again (`dirty`). Null, the doc is to be read whole: its view has
- * more or fewer parts than it had, or a thing in it holds another. `worked` keeps each answer by the texts before
- * and after, for the next doc that changed the same way. */
-export function partsNews(
-  o: OpenDoc,
-  { count, sorted, dirty }: { count: number; sorted: boolean; dirty: number[] },
-  texts: Texts,
-  seen: Seen,
-  worked: Map<string, Said[]>,
-): News | null {
-  if (o.parts.length !== count) return null;
-  const now = new Map<number, Part>();
-  for (const i of dirty) {
-    const text = texts?.get(i) ?? "[]";
-    const textHash = BigInt(Bun.hash(text));
-    if (textHash !== o.parts[i]!.text) now.set(i, readPart(text, seen, textHash));
+/** Hash each field of a part's things, so that the next change can be told field by field. A thing that hasn't changed since
+ * `before` has the hashes it had. */
+function addFieldHashes(part: Part, before?: PartState) {
+  if (part.hasFieldHashes) return;
+  part.hasFieldHashes = true;
+  for (const [name, [hashes, { fields: text }]] of part.things) {
+    const had = before?.things.get(name);
+    if (had?.hash === hashes.hash) hashes.fields = had.fields;
+    else {
+      const fields = text == null ? null : (JSON.parse(text) as Fields);
+      hashes.fields = hashFields(fields, fields);
+    }
   }
-  if (!now.size) return { told: [], parts: o.parts };
-  if (o.kept || [...now.values()].some((p) => p.rows.some((r) => hasRef(r.fields)))) return null;
-  for (const [i, p] of now) remember(p, o.parts[i]);
-  const parts = o.parts.map((had, i) => now.get(i)?.had ?? had);
-  const change = `${o.parts.map((p) => p.text).join(",")} ${parts.map((p) => p.text).join(",")}`;
-  let told = worked.get(change);
-  if (!told) {
-    const is = new Map([...now.values()].flatMap((p) => [...p.things]));
-    told = changes(keptOf([...now.keys()].map((i) => o.parts[i]!)), is, sorted, o.parts, parts);
-    worked.set(change, told);
-  }
-  return { told, parts };
 }
 
-/** What a page is told of its doc read whole again. */
-export function wholeNews(o: OpenDoc, now: Whole, sorted: boolean): News {
-  const parts = now.parts.map((p) => p.had);
-  if (!o.kept && !now.mayHold && !now.top.nested) {
-    now.parts.forEach((p, i) => remember(p, o.parts[i]));
-    const is: Part["things"] = new Map();
-    for (const p of now.parts) for (const [name, t] of p.things) if (!is.has(name)) is.set(name, t);
-    return { told: changes(keptOf(o.parts), is, sorted, o.parts, parts), parts };
-  }
-  const had = o.parts.flatMap((p) => [...p.kept]);
-  const before = o.kept ?? { top: had.map(([n]) => n), is: Object.fromEntries(had.map(([n, k]) => [n, k.says])) };
-  const [wasAt, isAt] = sorted ? [placesOf(o.parts), placesOf(parts)] : [];
-  const moved = wasAt && ((name: string) => wasAt.get(name) !== isAt!.get(name));
-  const [told, kept] = delta(before, now.top, now.rev, moved);
-  o.kept = kept.top || now.mayHold ? kept : undefined;
-  if (!o.kept) for (const p of now.parts) remember(p);
-  return { told, parts };
+const placesIn = (parts: PartState[]) => new Map(parts.flatMap((part) => [...(part.places ?? [])]));
+const thingsIn = (parts: PartState[]) => new Map(parts.flatMap((part) => [...part.things]));
+
+/** The names of a doc's things, in its order. */
+function namesIn(parts: PartState[], sorted: boolean) {
+  const names = parts.flatMap((part) => [...part.things.keys()]);
+  if (!sorted) return names;
+  const places = placesIn(parts);
+  return names.sort((a, b) => first(places.get(a), places.get(b)));
 }
 
-/** Keep what a page is told of its doc, and answer it as it is sent, the doc's new `rev` on the last. */
-export function tellOf(o: OpenDoc, { told, parts }: News) {
-  o.parts = parts;
-  const now = revOf(parts);
-  if (now === o.rev) return [];
-  o.rev = now;
-  return told.map((t, i) => ({ who: o.who, doc: o.doc, ...t, ...(i === told.length - 1 && { rev: now }) }));
+/** A flat doc as `nestedChanges` compares one: every thing is at its top. */
+function asNested(parts: PartState[]): NestedState {
+  const things = parts.flatMap((part) => [...part.things]);
+  return {
+    top: things.map(([name]) => name),
+    things: Object.fromEntries(things.map(([name, hashes]) => [name, hashes.fields])),
+  };
 }

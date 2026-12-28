@@ -1,94 +1,97 @@
-// The subscribe (docs/spec.md, runtime 1): a doc is read to fill a page with as it is served, and opened by the page's
-// socket, from when each change in it is told; until the last page that has it closes it.
+// Opens a doc for a page. The doc is first put in the page's HTML as it is served (`fill`), then opened by the page's websocket
+// (`open`). From then on the page is told of each change, until it closes the doc. (`docs/spec.md`, runtime 1.)
 import { docKey, viewOf, type Who } from "../../store/store.ts";
 import type { Thing } from "../read/json.ts";
 import { type Whole } from "../read/parts.ts";
-import type { queryOn } from "../read/query.ts";
+import type { Reader } from "../read/query.ts";
 import type { OnStore } from "../store-kind.ts";
-import type { openDocs } from "../tell/delta.ts";
-import { opening } from "../tell/open-doc.ts";
-import type { publishing } from "../tell/publish.ts";
-import type { telling } from "../tell/tell.ts";
+import type { OpenDocs } from "../tell/delta.ts";
+import { openDoc } from "../tell/open-doc.ts";
+import type { Publisher } from "../tell/publish.ts";
+import type { Teller } from "../tell/tell.ts";
 import type { Socket } from "../who/auth.ts";
-import { gone } from "../who/pages.ts";
+import { isGone } from "../who/pages.ts";
 
-/** How long a doc filled into a page as it was served is kept for its socket to open, in ms. */
-const KEPT = 60_000;
+/** How long (ms) a doc put in a page's HTML is remembered, for the page's websocket to open. */
+const REMEMBER_FILLED = 60_000;
 
-/** A doc opened: its top-level things, as the page is to have them, and its `rev`. */
+/** A doc just opened: its top-level things, and its `rev`. */
 export type Opened = { top: Thing[]; rev: string };
-type Then = (now: Opened) => void;
+type OnOpened = (doc: Opened) => void;
 
-export function subscribing(
+export type Subscriber = ReturnType<typeof createSubscriber>;
+
+export function createSubscriber(
   { local }: OnStore,
-  { partsOf, whole }: ReturnType<typeof queryOn>,
-  docs: ReturnType<typeof openDocs>,
-  { deliverRead }: Pick<ReturnType<typeof publishing>, "deliverRead">,
-  teller: Pick<ReturnType<typeof telling>, "catchUp" | "shutOut" | "inTurn" | "isBusy" | "keepTime">,
+  { partsOf, readDoc }: Reader,
+  openDocs: OpenDocs,
+  { deliverRead }: Pick<Publisher, "deliverRead">,
+  teller: Pick<Teller, "catchUp" | "closeShutOutPages" | "inTurn" | "isBusy" | "startTicking">,
 ) {
-  const { opened } = docs;
+  const { byKey, writeCount, textsRead } = openDocs;
 
-  /** Docs filled into pages, for their sockets to open without asking again, if nothing is written meanwhile. */
-  const filled = new Map<string, { gen: number; at: number; now: Whole }>();
-  const takeFill = (key: string) => {
+  /** Docs put in pages' HTML, so that a page's websocket can open one without reading it again if nothing was written since. */
+  const filled = new Map<string, { writes: number; at: number; doc: Whole }>();
+  const takeFilled = (key: string) => {
     const fill = filled.get(key);
     filled.delete(key);
-    return fill?.gen === docs.gen() && (!local || local.touched.still()) ? fill.now : undefined;
+    const isCurrent = fill !== undefined && fill.writes === writeCount() && (!local || local.touched.still());
+    return isCurrent ? fill.doc : undefined;
   };
 
-  /** Read a doc to fill a page with. */
-  async function fill(me: Who, doc: string): Promise<Whole> {
-    const asked = docs.gen();
-    const read = await whole(me, doc, docs.seen);
+  /** Read a doc to put in a page's HTML. */
+  async function fill(who: Who, name: string): Promise<Whole> {
+    const writes = writeCount();
+    const doc = await readDoc(who, name, textsRead);
     const at = performance.now();
-    for (const [key, f] of filled) if (at - f.at > KEPT) filled.delete(key);
-    filled.set(docKey(me, doc), { gen: asked, at, now: read });
-    return read;
+    for (const [key, old] of filled) if (at - old.at > REMEMBER_FILLED) filled.delete(key);
+    filled.set(docKey(who, name), { writes, at, doc });
+    return doc;
   }
 
-  /** Keep a doc as open, from what was read of it. `then` is given it in the same moment, before more can be told
-   * of it. */
-  function keepOpen(me: Who, doc: string, read: Whole, then?: Then): Opened {
-    const key = docKey(me, doc);
-    const [o, top] = opening(me, doc, read, opened.get(key));
-    opened.set(key, o);
-    teller.keepTime();
-    const now = { top, rev: read.rev };
-    then?.(now);
-    return now;
-  }
+  /** Open a doc for somebody, and call `onOpened` before anything more can be told of it. Answers undefined if the page that
+   * asked (`ws`) has gone. */
+  async function open(who: Who, doc: string, ws?: Socket, onOpened?: OnOpened): Promise<Opened | undefined> {
+    const key = docKey(who, doc);
+    const hasLeft = () => ws && isGone(ws);
 
-  /** Open a doc for someone, its changes told from here on. Undefined: the page that asked (`ws`) has gone. */
-  async function open(me: Who, doc: string, ws?: Socket, then?: Then): Promise<Opened | undefined> {
-    const key = docKey(me, doc);
-    const isGone = () => ws && gone(ws);
-    if (isGone()) return;
+    function keepOpen(read: Whole): Opened {
+      const [o, top] = openDoc(who, doc, read, byKey.get(key));
+      byKey.set(key, o);
+      teller.startTicking();
+      const opened = { top, rev: read.rev };
+      onOpened?.(opened);
+      return opened;
+    }
+
+    if (hasLeft()) return;
     await teller.catchUp();
-    const asked = docs.gen();
-    const read = takeFill(key) ?? (await whole(me, doc, docs.seen));
-    if (isGone()) return;
-    const was = opened.get(key);
-    if (docs.gen() === asked && !(was && (teller.isBusy() || was.rev !== read.rev)))
-      return keepOpen(me, doc, read, then);
-    // something was written as it was read, or another page has the doc open and is being told of it: so it is read again
-    // in turn, and that page told what is new. Out of turn, one of the two would be left as it was
+    const writes = writeCount();
+    const read = takeFilled(key) ?? (await readDoc(who, doc, textsRead));
+    if (hasLeft()) return;
+    const already = byKey.get(key);
+    const isInStep = !already || (!teller.isBusy() && already.rev === read.rev);
+    if (writeCount() === writes && isInStep) return keepOpen(read);
+
+    // something was written while it was read, or another page of theirs has it open and hasn't been told all of it. So wait
+    // for a turn, read it again, and tell that page what is new, or one of the two would be left out of date
     return teller.inTurn(async () => {
-      if (isGone()) return;
-      if (opened.has(key)) await teller.shutOut();
-      const read = await whole(me, doc);
+      if (hasLeft()) return;
+      if (byKey.has(key)) await teller.closeShutOutPages();
+      const latest = await readDoc(who, doc);
       const [part] = await partsOf(viewOf(doc));
-      if (isGone()) return;
-      const was = opened.get(key);
-      if (was) await deliverRead(was, read, !!part?.sort);
-      return keepOpen(me, doc, read, then);
+      if (hasLeft()) return;
+      const other = byKey.get(key);
+      if (other) await deliverRead(other, latest, !!part?.sort);
+      return keepOpen(latest);
     });
   }
 
-  function close(me: Who, docs: string[]) {
+  function close(who: Who, docs: string[]) {
     for (const doc of docs) {
-      const key = docKey(me, doc);
-      const o = opened.get(key);
-      if (o && --o.n <= 0) opened.delete(key);
+      const key = docKey(who, doc);
+      const o = byKey.get(key);
+      if (o && --o.pages <= 0) byKey.delete(key);
     }
   }
 

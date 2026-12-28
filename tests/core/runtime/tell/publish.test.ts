@@ -2,9 +2,9 @@
 import { expect, test } from "bun:test";
 
 import type { Told } from "../../../../src/runtime/tell/compare.ts";
-import type { openDocs } from "../../../../src/runtime/tell/delta.ts";
+import type { createOpenDocs } from "../../../../src/runtime/tell/delta.ts";
 import { type OpenDoc } from "../../../../src/runtime/tell/open-doc.ts";
-import { publishing } from "../../../../src/runtime/tell/publish.ts";
+import { createPublisher } from "../../../../src/runtime/tell/publish.ts";
 import { docKey } from "../../../../src/store/store.ts";
 import { ANSWERS } from "../fake.ts";
 
@@ -15,22 +15,22 @@ const doc = (who: number, name: string): OpenDoc => ({
   parts: [],
   rev: "~was",
   stale: new Set(),
-  n: 1,
+  pages: 1,
 });
 const told = (who: number, name: string): Told => ({ who, doc: name, kind: "a-thing", key: 1, fields: { n: 1 } });
 
 function start(answers: (typeof ANSWERS)[number], ask: (docs: OpenDoc[]) => Told[], relay?: (t: Told) => void) {
   const opened = new Map([doc(1, "list"), doc(2, "list")].map((o) => [docKey(o.who, o.doc), o]));
   const docs = {
-    opened,
+    byKey: opened,
     async askAgain(its: OpenDoc[]) {
       if (answers === "later") await Bun.sleep(1);
       return ask(its);
     },
-  } as unknown as ReturnType<typeof openDocs>;
-  const publisher = publishing(docs, relay);
+  } as unknown as ReturnType<typeof createOpenDocs>;
+  const publisher = createPublisher(docs, relay);
   const sent: [string, unknown][] = [];
-  publisher.by({ publish: (topic: string, text: string) => sent.push([topic, JSON.parse(text)]) });
+  publisher.setServer({ publish: (topic: string, text: string) => sent.push([topic, JSON.parse(text)]) });
   return { publisher, opened, sent, all: [...opened.values()] };
 }
 

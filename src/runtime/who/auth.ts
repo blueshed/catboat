@@ -1,62 +1,68 @@
-// Auth, as the loop uses it: every read and write is someone's, their `who`, and these are all the questions the loop asks
-// about them (docs/spec.md, Beside the loops). It always has an `Auth` and never asks which. The one it has unless it is
-// given another, `everyone`, asks nobody who they are. `catboat()` gives it sign-in links, or a provider's sessions
-// (`src/features/people/`).
+// Who is asking. Everything read or written is read or written as somebody, their `who`, and an `Auth` answers every question
+// the runtime loop has about them. The loop is always given one and never asks which kind it is: `everyone`, below, lets
+// everybody in as one person, and `src/features/people/` has sign-in links, and sessions from a provider.
 import type { BunRequest, ServerWebSocket } from "bun";
 
 import type { Invalidation } from "../../store/invalidation.ts";
 import type { Soon, Who } from "../../store/store.ts";
 import type { OnStore } from "../store-kind.ts";
 
-/** A page's socket: the link or session it came with, as it is kept; who that is; and the docs it has open. `no` is why it
- * isn't let in. `next` is the link its own write gave it, for when the one it came with opens nothing. */
+/** A page's websocket, and what is known about the page. */
 export type Socket = ServerWebSocket<{
+  /** The link or session it came with, as the database has it: sealed, if links are. */
   link: string;
   who: Who;
+  /** The docs it has open. */
   docs: string[];
+  /** Why it isn't let in, if it isn't. */
   no?: string;
+  /** Whether it is a guest's, whose link is in its address. */
   guest?: boolean;
+  /** The new link its own write gave it, for when the one it came with stops working. */
   next?: string;
 }>;
 
-/** Who a request comes in as: the link or session it came with, and that as it is kept. */
+/** Who sent a request, and the link or session they sent (`token`), also as the database has it (`kept`). */
 export type Visitor = { me: Who | null; token: string; kept: string; isGuest: boolean };
 
-/** The pages that came by one link or session, for its way out to close. */
+/** The pages that came by one link or session, so that signing out can close them. */
 export type CameBy = { some: (kept: string) => boolean; shut: (kept: string) => void };
 
 export type Auth = {
-  /** Who a request comes in as; `guest`, to a page that takes a link in its address. */
+  /** Who sent a request. With `guest`, a link in its address counts too. */
   visitor: (req: BunRequest, guest: boolean) => Promise<Visitor>;
-  /** Who a page is now, asked at each message and before each change is told; or null, where it is to be shut out. On
-   * SQLite it and `whoHas` answer at once: they are asked in the same moment as a write is made. */
+  /** Whose page this is now, or null if it is to be closed. It is asked at each message, and before each change is sent. On
+   * SQLite this and `whoHas` answer at once, as they are asked inside a write. */
   current: (ws: Socket, tx?: unknown) => Soon<Who | null>;
-  /** Whose a link is: a person's opens a page, an agent's the door. */
+  /** Whose a link is. A person's opens pages, and an agent's opens the MCP endpoint. */
   whoHas: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Soon<Who | null>;
-  /** Whether a write may have changed who anyone is. */
+  /** Whether a write may have changed who anybody is. */
   mayChange: (what: Invalidation) => Soon<boolean>;
-  /** What a page goes on with where its own write replaced what it came with. */
+  /** The new link of somebody whose own write replaced the one they came with. */
   renewed: (who: Who, tx?: unknown) => Soon<string | null>;
-  /** What someone came with was used: a page was loaded by it, or a write kept. */
+  /** A page was loaded with this link or session. */
   loaded: (token: string) => void | Promise<void>;
+  /** A page wrote something. */
   wrote: (ws: Socket) => void;
-  /** What a page shut out is closed with; and what one that came with nothing is told. */
+  /** What a page is closed with when its link or session stops working. */
   shut: readonly [code: number, why: string];
+  /** What a page that came with no link or session is told. */
   uninvited: string;
-  /** Whether a guest page takes a link in its address; and whether there is a page to sign in at, `/sign-in`. */
+  /** Whether a guest page takes a link in its address. */
   guests: boolean;
+  /** Whether there is a page to sign in at, `/sign-in`. */
   signsIn: boolean;
-  /** The ways in and out, among the app's routes. */
+  /** The routes to sign in and out. */
   routes: (cameBy: CameBy) => {
     "/in/:link": (req: BunRequest<"/in/:link">) => Response | Promise<Response>;
     "/out": (req: BunRequest<"/out">) => Response | Promise<Response>;
   };
 };
 
-/** Which auth, given the store it may ask. */
+/** Makes an `Auth`, given the store it may ask. */
 export type AuthOn = (on: OnStore) => Auth;
 
-/** Nobody is asked who they are: every page and every agent is let in, as one `who`. */
+/** Lets every page and every agent in, as one person. */
 export const everyone =
   (who: Who = 1): AuthOn =>
   () => {

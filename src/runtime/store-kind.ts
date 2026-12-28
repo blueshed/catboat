@@ -1,4 +1,4 @@
-// The store the runtime loop asks (docs/spec.md, The runtime loop), and which kind it is.
+// The store that an app runs on, as each part of the runtime loop is given it.
 import {
   type DocStore,
   hooksOf,
@@ -9,16 +9,15 @@ import {
   type StoreHooks,
 } from "../store/store.ts";
 
-/** A store, as each step of the loop is given it. */
 export type OnStore = {
   docStore: DocStore;
-  /** What catboat asks of it. */
+  /** What catboat asks of any store. */
   store: StoreHooks;
-  /** The same store, where it is on SQLite; and where it is in this process alone, so that what is written to it is known here
-   * as it is written. */
+  /** The same store, if it is on SQLite. */
   sqlite?: SqliteDocStore;
+  /** The same store, if only this process has it, so that everything written to it is known here at once. */
   local?: LocalDocStore;
-  /** Whether it can't be asked just now: starting, stopping, or another server's. */
+  /** Whether it can't be asked just now: it is starting or stopping, or another server has it. */
   unavailable: () => boolean;
 };
 

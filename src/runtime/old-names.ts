@@ -1,12 +1,12 @@
-// The names `catboat()` answered by before every call answered a promise, kept for one version for an app that has them
-// (646).
+// The names that `catboat()` had for its calls before every one of them answered a promise. They are kept for one version, for
+// apps that use them (646).
 type Call = (...given: never[]) => Promise<unknown>;
 type Renamed = "read" | "open" | "write" | "changed" | "list" | "holds" | "called" | "hasView" | "hasAssembliesFor";
 
-/** A call that answered at once, and is asked before someone is let in. `s.who(link) == null` would be false of any promise,
- * and let everyone in, so it fails where it is called, and says what to write in its place. */
-export const gone = (was: string, is: string) => (): never => {
-  throw new Error(`${was} is now ${is}, which answers a promise: await it`);
+/** A call that can't be kept, as it answered at once who somebody is. An app checks `s.who(link) == null` to turn people away, and a
+ * promise is never null, so everyone would be let in. It throws instead, and says what to write in its place. */
+export const gone = (name: string, now: string) => (): never => {
+  throw new Error(`${name} is now ${now}, which answers a promise: await it`);
 };
 
 export const oldNames = <S extends Record<Renamed | "whoHas" | "whoOf", Call>>(s: S) => ({

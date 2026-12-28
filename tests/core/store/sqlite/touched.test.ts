@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 
 import type { Catboat } from "../../../../src/runtime/loop.ts";
 import { name } from "../../../../src/runtime/read/json.ts";
-import { hash, rev } from "../../../../src/runtime/read/parts.ts";
+import { hashThing, revFrom } from "../../../../src/runtime/read/parts.ts";
 import { health } from "../../../../src/store/sqlite/read/view-health.ts";
 import { touched } from "../../../../src/store/sqlite/write/touched.ts";
 import { Unchanged } from "../../../../src/store/write.ts";
@@ -46,7 +46,7 @@ function behind(db: Database, s: Catboat) {
           )
           .all(who as number, doc)
       : [];
-    return rev(rows.reduce((sum, r) => sum + hash(name(r), r.fields), 0n)) !== was;
+    return revFrom(rows.reduce((sum, r) => sum + hashThing(name(r), r.fields), 0n)) !== was;
   });
 }
 

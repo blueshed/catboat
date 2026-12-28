@@ -81,8 +81,8 @@ both: const both: (v: string | number) => [string | number, string];
 catboat: function catboat(source: Database | DocStore, secret?: string, provider?: Provider, relay?: (change: Told) => void | Promise<void>, options?: CatboatOptions): {
     read: (me: Who, doc: string) => Promise<Held[]>;
     open: (me: Who, doc: string) => Promise<Held[]>;
-    close: (me: Who, docs: string[]) => void;
-    write: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+    close: (who: Who, docs: string[]) => void;
+    write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
     changed: () => Promise<void>;
     list: (who: Who) => Promise<string[]>;
     holds: (who: Who, doc: string, value: string) => Promise<boolean>;
@@ -96,7 +96,7 @@ catboat: function catboat(source: Database | DocStore, secret?: string, provider
     publicFiles: () => boolean;
     around: (f: Around) => void;
     recorded: (f: Recorded) => void;
-    hear: (h: Hearer) => undefined;
+    hear: (hearer: Hearer) => undefined;
     store: DocStore;
     readonly db: Database;
     unavailable: () => boolean;
@@ -114,19 +114,19 @@ catboat: function catboat(source: Database | DocStore, secret?: string, provider
         fresh?: boolean | undefined;
         guest?: boolean | undefined;
         without?: string | undefined;
-    }) => Record<string, ((req: BunRequest<string>, s: Server<{
+    }) => Record<string, ((req: BunRequest<string>, server: Server<{
         link: string;
         who: Who;
         docs: string[];
         no?: string;
         guest?: boolean;
         next?: string;
-    }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
+    }>) => Promise<Response>) | ((req: BunRequest, server: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
     routes: {
-        "/_ready": () => Promise<Response>;
         "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
         "/out": (req: BunRequest<"/out">) => Promise<Response>;
-        "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
+        "/_ready": () => Promise<Response>;
+        "/live": (req: BunRequest, server: Server<Socket["data"]>) => Promise<Response | undefined>;
     };
     websocket: {
         open(ws: Socket): void;
@@ -136,7 +136,7 @@ catboat: function catboat(source: Database | DocStore, secret?: string, provider
 } & {
     readAsync: (me: Who, doc: string) => Promise<Held[]>;
     openAsync: (me: Who, doc: string) => Promise<Held[]>;
-    writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+    writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
     changedAsync: () => Promise<void>;
     listAsync: (who: Who) => Promise<string[]>;
     holdsAsync: (who: Who, doc: string, value: string) => Promise<boolean>;
@@ -189,8 +189,8 @@ app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
         open: (me: Who, doc: string) => Promise<Held[]>;
-        close: (me: Who, docs: string[]) => void;
-        write: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        close: (who: Who, docs: string[]) => void;
+        write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changed: () => Promise<void>;
         list: (who: Who) => Promise<string[]>;
         holds: (who: Who, doc: string, value: string) => Promise<boolean>;
@@ -204,7 +204,7 @@ app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
         publicFiles: () => boolean;
         around: (f: Around) => void;
         recorded: (f: Recorded) => void;
-        hear: (h: Hearer) => undefined;
+        hear: (hearer: Hearer) => undefined;
         store: DocStore;
         readonly db: Database;
         unavailable: () => boolean;
@@ -222,19 +222,19 @@ app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
             fresh?: boolean | undefined;
             guest?: boolean | undefined;
             without?: string | undefined;
-        }) => Record<string, ((req: BunRequest<string>, s: Server<{
+        }) => Record<string, ((req: BunRequest<string>, server: Server<{
             link: string;
             who: Who;
             docs: string[];
             no?: string;
             guest?: boolean;
             next?: string;
-        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
+        }>) => Promise<Response>) | ((req: BunRequest, server: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
         routes: {
-            "/_ready": () => Promise<Response>;
             "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
             "/out": (req: BunRequest<"/out">) => Promise<Response>;
-            "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
+            "/_ready": () => Promise<Response>;
+            "/live": (req: BunRequest, server: Server<Socket["data"]>) => Promise<Response | undefined>;
         };
         websocket: {
             open(ws: Socket): void;
@@ -244,7 +244,7 @@ app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
     } & {
         readAsync: (me: Who, doc: string) => Promise<Held[]>;
         openAsync: (me: Who, doc: string) => Promise<Held[]>;
-        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changedAsync: () => Promise<void>;
         listAsync: (who: Who) => Promise<string[]>;
         holdsAsync: (who: Who, doc: string, value: string) => Promise<boolean>;
@@ -298,8 +298,8 @@ snapshotApp: function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
         open: (me: Who, doc: string) => Promise<Held[]>;
-        close: (me: Who, docs: string[]) => void;
-        write: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        close: (who: Who, docs: string[]) => void;
+        write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changed: () => Promise<void>;
         list: (who: Who) => Promise<string[]>;
         holds: (who: Who, doc: string, value: string) => Promise<boolean>;
@@ -313,7 +313,7 @@ snapshotApp: function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
         publicFiles: () => boolean;
         around: (f: Around) => void;
         recorded: (f: Recorded) => void;
-        hear: (h: Hearer) => undefined;
+        hear: (hearer: Hearer) => undefined;
         store: DocStore;
         readonly db: Database;
         unavailable: () => boolean;
@@ -331,19 +331,19 @@ snapshotApp: function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
             fresh?: boolean | undefined;
             guest?: boolean | undefined;
             without?: string | undefined;
-        }) => Record<string, ((req: BunRequest<string>, s: Server<{
+        }) => Record<string, ((req: BunRequest<string>, server: Server<{
             link: string;
             who: Who;
             docs: string[];
             no?: string;
             guest?: boolean;
             next?: string;
-        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
+        }>) => Promise<Response>) | ((req: BunRequest, server: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
         routes: {
-            "/_ready": () => Promise<Response>;
             "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
             "/out": (req: BunRequest<"/out">) => Promise<Response>;
-            "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
+            "/_ready": () => Promise<Response>;
+            "/live": (req: BunRequest, server: Server<Socket["data"]>) => Promise<Response | undefined>;
         };
         websocket: {
             open(ws: Socket): void;
@@ -353,7 +353,7 @@ snapshotApp: function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
     } & {
         readAsync: (me: Who, doc: string) => Promise<Held[]>;
         openAsync: (me: Who, doc: string) => Promise<Held[]>;
-        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changedAsync: () => Promise<void>;
         listAsync: (who: Who) => Promise<string[]>;
         holdsAsync: (who: Who, doc: string, value: string) => Promise<boolean>;
@@ -727,8 +727,8 @@ postgresApp: function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, { sch
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
         open: (me: Who, doc: string) => Promise<Held[]>;
-        close: (me: Who, docs: string[]) => void;
-        write: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        close: (who: Who, docs: string[]) => void;
+        write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changed: () => Promise<void>;
         list: (who: Who) => Promise<string[]>;
         holds: (who: Who, doc: string, value: string) => Promise<boolean>;
@@ -742,7 +742,7 @@ postgresApp: function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, { sch
         publicFiles: () => boolean;
         around: (f: Around) => void;
         recorded: (f: Recorded) => void;
-        hear: (h: Hearer) => undefined;
+        hear: (hearer: Hearer) => undefined;
         store: DocStore;
         readonly db: Database;
         unavailable: () => boolean;
@@ -760,19 +760,19 @@ postgresApp: function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, { sch
             fresh?: boolean | undefined;
             guest?: boolean | undefined;
             without?: string | undefined;
-        }) => Record<string, ((req: BunRequest<string>, s: Server<{
+        }) => Record<string, ((req: BunRequest<string>, server: Server<{
             link: string;
             who: Who;
             docs: string[];
             no?: string;
             guest?: boolean;
             next?: string;
-        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
+        }>) => Promise<Response>) | ((req: BunRequest, server: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
         routes: {
-            "/_ready": () => Promise<Response>;
             "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
             "/out": (req: BunRequest<"/out">) => Promise<Response>;
-            "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
+            "/_ready": () => Promise<Response>;
+            "/live": (req: BunRequest, server: Server<Socket["data"]>) => Promise<Response | undefined>;
         };
         websocket: {
             open(ws: Socket): void;
@@ -782,7 +782,7 @@ postgresApp: function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, { sch
     } & {
         readAsync: (me: Who, doc: string) => Promise<Held[]>;
         openAsync: (me: Who, doc: string) => Promise<Held[]>;
-        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changedAsync: () => Promise<void>;
         listAsync: (who: Who) => Promise<string[]>;
         holdsAsync: (who: Who, doc: string, value: string) => Promise<boolean>;
@@ -1100,7 +1100,7 @@ RouteOptions: type RouteOptions = {
 
 mark: function mark(): void;
 
-route: function route({ places, home, beside, opened }: RouteOptions): void;
+route: function route({ places: { here, list }, home, beside, opened }: RouteOptions): void;
 
 # catboat/qr
 
@@ -1477,8 +1477,8 @@ blank: function blank(file?: string, options?: BlankOptions): {
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
         open: (me: Who, doc: string) => Promise<Held[]>;
-        close: (me: Who, docs: string[]) => void;
-        write: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        close: (who: Who, docs: string[]) => void;
+        write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changed: () => Promise<void>;
         list: (who: Who) => Promise<string[]>;
         holds: (who: Who, doc: string, value: string) => Promise<boolean>;
@@ -1492,7 +1492,7 @@ blank: function blank(file?: string, options?: BlankOptions): {
         publicFiles: () => boolean;
         around: (f: Around) => void;
         recorded: (f: Recorded) => void;
-        hear: (h: Hearer) => undefined;
+        hear: (hearer: Hearer) => undefined;
         store: DocStore;
         readonly db: Database;
         unavailable: () => boolean;
@@ -1510,19 +1510,19 @@ blank: function blank(file?: string, options?: BlankOptions): {
             fresh?: boolean | undefined;
             guest?: boolean | undefined;
             without?: string | undefined;
-        }) => Record<string, ((req: BunRequest<string>, s: Server<{
+        }) => Record<string, ((req: BunRequest<string>, server: Server<{
             link: string;
             who: Who;
             docs: string[];
             no?: string;
             guest?: boolean;
             next?: string;
-        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
+        }>) => Promise<Response>) | ((req: BunRequest, server: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
         routes: {
-            "/_ready": () => Promise<Response>;
             "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
             "/out": (req: BunRequest<"/out">) => Promise<Response>;
-            "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
+            "/_ready": () => Promise<Response>;
+            "/live": (req: BunRequest, server: Server<Socket["data"]>) => Promise<Response | undefined>;
         };
         websocket: {
             open(ws: Socket): void;
@@ -1532,7 +1532,7 @@ blank: function blank(file?: string, options?: BlankOptions): {
     } & {
         readAsync: (me: Who, doc: string) => Promise<Held[]>;
         openAsync: (me: Who, doc: string) => Promise<Held[]>;
-        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changedAsync: () => Promise<void>;
         listAsync: (who: Who) => Promise<string[]>;
         holdsAsync: (who: Who, doc: string, value: string) => Promise<boolean>;
@@ -1559,8 +1559,8 @@ blankSnapshot: function blankSnapshot(objects: ObjectStore, options?: BlankSnaps
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
         open: (me: Who, doc: string) => Promise<Held[]>;
-        close: (me: Who, docs: string[]) => void;
-        write: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        close: (who: Who, docs: string[]) => void;
+        write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changed: () => Promise<void>;
         list: (who: Who) => Promise<string[]>;
         holds: (who: Who, doc: string, value: string) => Promise<boolean>;
@@ -1574,7 +1574,7 @@ blankSnapshot: function blankSnapshot(objects: ObjectStore, options?: BlankSnaps
         publicFiles: () => boolean;
         around: (f: Around) => void;
         recorded: (f: Recorded) => void;
-        hear: (h: Hearer) => undefined;
+        hear: (hearer: Hearer) => undefined;
         store: DocStore;
         readonly db: Database;
         unavailable: () => boolean;
@@ -1592,19 +1592,19 @@ blankSnapshot: function blankSnapshot(objects: ObjectStore, options?: BlankSnaps
             fresh?: boolean | undefined;
             guest?: boolean | undefined;
             without?: string | undefined;
-        }) => Record<string, ((req: BunRequest<string>, s: Server<{
+        }) => Record<string, ((req: BunRequest<string>, server: Server<{
             link: string;
             who: Who;
             docs: string[];
             no?: string;
             guest?: boolean;
             next?: string;
-        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
+        }>) => Promise<Response>) | ((req: BunRequest, server: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
         routes: {
-            "/_ready": () => Promise<Response>;
             "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
             "/out": (req: BunRequest<"/out">) => Promise<Response>;
-            "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
+            "/_ready": () => Promise<Response>;
+            "/live": (req: BunRequest, server: Server<Socket["data"]>) => Promise<Response | undefined>;
         };
         websocket: {
             open(ws: Socket): void;
@@ -1614,7 +1614,7 @@ blankSnapshot: function blankSnapshot(objects: ObjectStore, options?: BlankSnaps
     } & {
         readAsync: (me: Who, doc: string) => Promise<Held[]>;
         openAsync: (me: Who, doc: string) => Promise<Held[]>;
-        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changedAsync: () => Promise<void>;
         listAsync: (who: Who) => Promise<string[]>;
         holdsAsync: (who: Who, doc: string, value: string) => Promise<boolean>;
@@ -1684,8 +1684,8 @@ blankPostgres: function blankPostgres(sql: SQL, options?: BlankPostgresOptions):
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
         open: (me: Who, doc: string) => Promise<Held[]>;
-        close: (me: Who, docs: string[]) => void;
-        write: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        close: (who: Who, docs: string[]) => void;
+        write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changed: () => Promise<void>;
         list: (who: Who) => Promise<string[]>;
         holds: (who: Who, doc: string, value: string) => Promise<boolean>;
@@ -1699,7 +1699,7 @@ blankPostgres: function blankPostgres(sql: SQL, options?: BlankPostgresOptions):
         publicFiles: () => boolean;
         around: (f: Around) => void;
         recorded: (f: Recorded) => void;
-        hear: (h: Hearer) => undefined;
+        hear: (hearer: Hearer) => undefined;
         store: DocStore;
         readonly db: Database;
         unavailable: () => boolean;
@@ -1717,19 +1717,19 @@ blankPostgres: function blankPostgres(sql: SQL, options?: BlankPostgresOptions):
             fresh?: boolean | undefined;
             guest?: boolean | undefined;
             without?: string | undefined;
-        }) => Record<string, ((req: BunRequest<string>, s: Server<{
+        }) => Record<string, ((req: BunRequest<string>, server: Server<{
             link: string;
             who: Who;
             docs: string[];
             no?: string;
             guest?: boolean;
             next?: string;
-        }>) => Promise<Response>) | ((req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
+        }>) => Promise<Response>) | ((req: BunRequest, server: Server<Socket["data"]>) => Promise<Response | undefined>) | (HTMLBundle | ((req: BunRequest) => Response | Promise<Response>))>;
         routes: {
-            "/_ready": () => Promise<Response>;
             "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
             "/out": (req: BunRequest<"/out">) => Promise<Response>;
-            "/live": (req: BunRequest, s: Server<Socket["data"]>) => Promise<Response | undefined>;
+            "/_ready": () => Promise<Response>;
+            "/live": (req: BunRequest, server: Server<Socket["data"]>) => Promise<Response | undefined>;
         };
         websocket: {
             open(ws: Socket): void;
@@ -1739,7 +1739,7 @@ blankPostgres: function blankPostgres(sql: SQL, options?: BlankPostgresOptions):
     } & {
         readAsync: (me: Who, doc: string) => Promise<Held[]>;
         openAsync: (me: Who, doc: string) => Promise<Held[]>;
-        writeAsync: (me: Who, msg: Write, by?: Socket, link?: string) => Promise<Told[]>;
+        writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changedAsync: () => Promise<void>;
         listAsync: (who: Who) => Promise<string[]>;
         holdsAsync: (who: Who, doc: string, value: string) => Promise<boolean>;

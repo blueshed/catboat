@@ -1,8 +1,8 @@
-// A body read no further than it may be: what a page or an agent sends, and what another server answers.
+// Reads what somebody sends, or another server answers, up to a limit.
 
-/** What a stream gives, read no further than `max` bytes: `null` where there are more. */
+/** Everything in a stream, or `null` if it is more than `max` bytes. */
 export async function readBounded(stream: ReadableStream<Uint8Array>, max: number): Promise<Buffer | null> {
-  // a reader of its own: `for await` asks for a chunk more than it gives
+  // `for await` would ask for one more chunk than it gives, past the limit
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;

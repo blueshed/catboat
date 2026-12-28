@@ -6,6 +6,9 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- The runtime loop is written for somebody reading it for the first time (`src/runtime/`): what makes a part is named for it
+  (`createTeller`, `createSubscriber`, `createPublisher`), names are whole words, long functions are parted by what they do,
+  and a comment says why in plain sentences. What it does is as it was, and an app imports and calls what it did.
 - The agent's door has the shape files have (`src/features/door/`): the route checks the link and the message, and answers over HTTP
   (`mcp.ts`); the tools do the work, with no request in sight (`tools/tools.ts`), each one's words to an agent apart from what it
   does (`tools/described.ts`); and what MCP itself asks, version by version, is on its own (`protocol.ts`). An agent is
