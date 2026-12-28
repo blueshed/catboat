@@ -112,7 +112,7 @@ export async function openPostgresDocStore(
   const views = createViews(on);
   const queries = createQueries(on, views, seal);
   const listener = await createListener(sql, { channel, instance, listen }, views.invalidate);
-  const writer = createPgWriter(on, views, listener, seal, channel, has.hasCatboatLink);
+  const writer = createPgWriter(on, views, listener, seal, channel);
   const presence = createPresence(on, writer, { instance, heartbeatMs });
 
   let isClosed = false;
@@ -154,11 +154,7 @@ export async function openPostgresDocStore(
     ...createLinksPg(on, has),
     seal: seal.seal,
     unseal: seal.unseal,
-    async mayChangeLinks(what) {
-      if (what.whole) return true;
-      const tables = await views.getLinkTables();
-      return what.tables.some((table) => tables === "any" || tables.has(table));
-    },
+    mayChangeLinks: (what) => views.mayChangeLinks(what),
   };
 
   registerHooks(store, {

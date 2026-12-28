@@ -870,9 +870,13 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   await say({ try: id, shut: 1 });
   expect(await readFile(pass)).toBe(401);
   expect(await tried(ws)).toBe(0);
-  // written again, it is a new copy, with nothing of what was tried before
+  // written again, what is open is of an older draft, and isn't gone on with. Shut and opened again, it is a new copy, with
+  // nothing of what was tried before
   await s.write(1, edit(id, { says: "a look, again" }));
   await settled();
+  await say({ try: id, open: "notes" });
+  expect(heard()[0]).toEqual({ try: id, doc: "notes", no: "it was written again since: Preview it again" });
+  await say({ try: id, shut: 1 });
   await say({ try: id, open: "notes" });
   expect(heard().length).toBe(5);
   await say({ try: id, close: "notes" });

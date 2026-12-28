@@ -2,6 +2,7 @@
 // reads. Working that out takes several queries, so it is kept until a view changes.
 import type { TransactionSQL } from "bun";
 
+import type { Invalidation } from "../../invalidation.ts";
 import { splitUnion } from "../../sqlite/read/view-parts.ts";
 import { both, type DocViewPart, type Who } from "../../store.ts";
 import { quoteName, skipQuotedPg } from "../sql.ts";
@@ -54,7 +55,7 @@ export function createViews({ schema, runRead }: Schema) {
   /** Counts the times the views may have changed. What was read before one of those isn't kept after it. */
   let version = 0;
   const known = new Map<string, ViewMeta | null>();
-  let linkTables: Set<string> | "any" | undefined;
+  let linkTables: Set<string> | null | undefined;
   /** For a transaction that sees the store as it was when it began: the version then. */
   const versionSeen = new WeakMap<object, number>();
 
@@ -68,13 +69,21 @@ export function createViews({ schema, runRead }: Schema) {
     return meta;
   }
 
-  /** The tables that say who a sign-in link is, or `"any"` if a function finds it, as what that reads isn't known. */
-  async function getLinkTables(): Promise<Set<string> | "any"> {
-    if (linkTables) return linkTables;
+  /** The tables that alone say who a sign-in link is, or null if something else may: a function, whose tables aren't known, or
+   * the clock. */
+  async function getLinkTables(tx?: unknown): Promise<Set<string> | null> {
+    if (linkTables !== undefined) return linkTables;
     const before = version;
-    const found = await runRead((tx) => tablesOfLinks(tx, schema));
+    const found = await runRead((tx) => tablesOfLinks(tx, schema), tx);
     if (before === version) linkTables = found;
     return found;
+  }
+
+  /** Whether who a link is may be otherwise, after a write that changed these. */
+  async function mayChangeLinks({ whole, tables }: Pick<Invalidation, "whole" | "tables">, tx?: unknown) {
+    if (whole) return true;
+    const linkTables = await getLinkTables(tx);
+    return !linkTables || tables.some((table) => linkTables.has(table));
   }
 
   /** How each doc view is asked, in words. (`src/store/sqlite/read/view-health.ts` says what for.) */
@@ -97,7 +106,7 @@ export function createViews({ schema, runRead }: Schema) {
 
   return {
     inspectView,
-    getLinkTables,
+    mayChangeLinks,
     health,
     /** Forget what is known, as the views may have changed. */
     invalidate: () => {
@@ -207,7 +216,7 @@ async function explain(tx: TransactionSQL, query: string) {
   return row!["QUERY PLAN"];
 }
 
-async function tablesOfLinks(tx: TransactionSQL, schema: string): Promise<Set<string> | "any"> {
+async function tablesOfLinks(tx: TransactionSQL, schema: string): Promise<Set<string> | null> {
   const tables = new Set(["catboat_session", "catboat_account", "catboat_link", "catboat_auth", "member"]);
   const [link] = (await tx`
     select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -215,9 +224,19 @@ async function tablesOfLinks(tx: TransactionSQL, schema: string): Promise<Set<st
   `) as { oid: number }[];
   if (!link) return tables;
   const plan = await explain(tx, `select who from ${quoteName(schema)}.link where token = $1::text`);
-  const { reads } = analyzePgPlan(plan, "", await readingFunctions(tx, schema));
-  return reads ? tables.union(reads) : "any";
+  const functions = await readingFunctions(tx, schema);
+  const { reads } = analyzePgPlan(plan, "", functions);
+  // a link of the app's own may end by the clock, with nothing written. Of catboat's, only an agent's or an invitation does, and
+  // no page comes by those
+  const { clock } = analyzePgPlan(withoutTable(plan, "catboat_link"), "", functions);
+  return reads && !clock ? tables.union(reads) : null;
 }
+
+/** A plan without the steps that read one table. */
+const withoutTable = (plan: unknown, table: string): unknown =>
+  JSON.parse(JSON.stringify(plan), (_, step: { "Relation Name"?: string } | null) =>
+    step?.["Relation Name"] === table ? null : step,
+  );
 
 function describe({ view, sort, parts }: ViewMeta, query: string) {
   const isSplit = parts.length > 1;

@@ -47,11 +47,13 @@ async function growing(s: Catboat, routes: object, preview: Preview, json: "json
     s,
     preview,
     draft,
-    approve: (key: number, version: number) => write({ approve: { draft: 1, version } }, key),
+    approve: (key: number, version: number, draft = 1) => write({ approve: { draft, version } }, key),
+    say: (message: object) => ws.send(JSON.stringify(message)),
+    told,
     /** Open a doc in the Preview of an assembly: what the page is told of it, whole. */
-    async open(key: number, doc: string) {
+    async open(key: number, doc: string, shown: object = {}) {
       told.length = 0;
-      ws.send(JSON.stringify({ try: key, open: doc }));
+      ws.send(JSON.stringify({ try: key, open: doc, ...shown }));
       await until(() => told.some((t) => t.opened), `${doc} is opened`);
       return Object.assign({}, ...told) as Told & { pass: string; trial: string };
     },
@@ -226,13 +228,77 @@ onBoth("nothing opens by a Preview once its draft is written again, or another i
   expect(await opens(old)).toEqual(all(1));
   await g.draft(code(2), key);
   expect(await opens(old)).toEqual(none);
-  // the page that asks again has the draft as it is
+  // the page that shuts it, and asks again, has the draft as it is
+  g.say({ try: key, shut: 1 });
   const again = await g.open(key, "pic");
   expect(await opens(again)).toEqual(all(2));
 
   const other = await g.draft({ "b.css": "p { color: red }" });
   await g.approve(other.key, 0);
   expect(await opens(again)).toEqual(none);
+});
+
+onBoth("a page that shows a draft written again since isn't given the newer, nor taken to have seen it", async (g) => {
+  const code = (n: number) => ({ "x.js": `export const n = ${n};` });
+  const { key } = await g.draft(code(1));
+  const seen = async () => (await g.s.read(1, "assemblies"))[0]!.fields!.seen;
+  await g.open(key, "code");
+  await g.draft(code(2), key);
+  // both were on their way as it was written again
+  expect((await g.open(key, "members")).no).toBe("it was written again since: Preview it again");
+  g.say({ try: key, seen: 1 });
+  // and so says one that comes back after a lost connection, with no Preview open and only the older to show
+  g.say({ try: key, shut: 1 });
+  const late = await g.open(key, "code", { draft: 1, version: 0, draw: "first" });
+  expect(late).toMatchObject({ no: "it was written again since: Preview it again", draw: "first" });
+  g.say({ try: key, draft: 1, version: 0, seen: 1 });
+  g.say({ try: key, shut: 1 });
+
+  const shown = { draft: 2, version: 0, draw: "second" };
+  const { pass, draw } = await g.open(key, "code", shown);
+  expect([draw, await g.get(`/code/try/${pass}/x.js`)]).toEqual(["second", [200, "export const n = 2;"]]);
+  // the first drawing's page had run, and says so only now
+  g.say({ try: key, draft: 1, version: 0, seen: 1 });
+  await g.open(key, "members", shown);
+  expect(await seen()).toBeNull();
+  g.say({ try: key, ...shown, seen: 1 });
+  await until(async () => (await seen()) === 0, "it is seen");
+  // what changes in it is of that drawing too
+  g.told.length = 0;
+  g.say({ try: key, ...shown, doc: "cells", kind: "a-cell", fields: {}, mark: 1 });
+  await until(() => g.told.some(({ mark, done }) => mark === 1 || done === 1), "it is answered");
+  expect(g.told.every((said) => said.draw === "second")).toBe(true);
+
+  await g.approve((await g.draft({ "b.css": "p { color: red }" })).key, 0);
+  await until(async () => (await g.s.read(1, "assemblies"))[0]!.fields!.tested != null, "it is tried again");
+  g.say({ try: key, shut: 1 });
+  expect((await g.open(key, "code", shown)).no).toBe("another assembly has been approved since: try it again");
+});
+
+onBoth("a page from before catboat was brought forward is told to load again, and has seen no draft", async (g) => {
+  const { key } = await g.draft({ "x.js": "export const n = 1;" });
+  await g.draft({ "x.js": "export const n = 2;" }, key);
+  // it shows the first draft, and comes back to a server that has only the second. It can't say which it shows
+  await g.open(key, "code");
+  g.told.length = 0;
+  g.say({ try: key, seen: 1 });
+  const answer = await until(() => g.told.find((said) => said.expired), "it is answered");
+  // which such a page shows in its bar, and offers no Approve there
+  expect(answer).toEqual({ try: key, no: "This page is from before an update: load it again.", expired: 1 });
+  expect((await g.s.read(1, "assemblies"))[0]!.fields!.seen).toBeNull();
+  for (const draft of [1, 2])
+    await expect(g.approve(key, 0, draft)).rejects.toThrow(
+      draft === 1
+        ? "it has been written again since: look at it again"
+        : "it has been edited: preview it before approving",
+    );
+  // loaded again, it is this version's page, which says what it shows
+  g.say({ try: key, shut: 1 });
+  const shown = { draft: 2, version: 0, draw: "new" };
+  await g.open(key, "code", shown);
+  g.say({ try: key, ...shown, seen: 1 });
+  await until(async () => (await g.s.read(1, "assemblies"))[0]!.fields!.seen === 0, "it is seen");
+  await g.approve(key, 0, 2);
 });
 
 pgTest("a Preview the database won't keep is refused in catboat's words, and its copy taken away", () =>

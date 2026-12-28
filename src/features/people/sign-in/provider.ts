@@ -111,7 +111,8 @@ export const byProvider =
       visitor,
       current,
       whoHas: (link, agent, tx) => (agent ? lookup.whoHas(link, true, tx) : whoHasSession(link ?? "", tx)),
-      mayChange: links.mayChangeLinks,
+      // a session ends when its time is up, too, with nothing written
+      mayChange: () => true,
       renewed: () => null,
       loaded: (session) => provider.touch?.(session),
       wrote,

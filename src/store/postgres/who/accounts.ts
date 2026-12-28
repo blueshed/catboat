@@ -5,13 +5,15 @@ import type { sealer } from "../../sqlite/who/seal.ts";
 import { type AuthStore, DEFAULT_IDLE_MS, DEFAULT_MAX_AGE_MS } from "../../store.ts";
 import type { Schema } from "../transaction.ts";
 import type { createPgWriter } from "../write/write.ts";
+import { together } from "./together.ts";
 
 /** A person's sign-in link that has no last day, where they have no account yet. The owner's is left out. */
 const OPEN_INVITE = `label is null and until is null and member <> 1
   and member in (select id from member where agent = 0)
   and member not in (select member from catboat_account)`;
 
-/** Somebody signing in, or using the app, changes only their own session, and so needn't wait for whoever is writing. */
+/** Somebody using the app, or signing out, changes only their own session, and so needn't wait for whoever is writing. Signing in
+ * waits, as a write may be taking the member away: one of the two would find the other's row, and fail. */
 const WITHOUT_LOCK = { lock: false };
 
 async function memberWith(tx: TransactionSQL, issuer: string, subject: string) {
@@ -45,6 +47,11 @@ export function postgresAuth(
   { mutate }: Pick<ReturnType<typeof createPgWriter>, "mutate">,
   { seal }: Pick<ReturnType<typeof sealer>, "seal">,
 ): AuthStore {
+  const sessionBy = together<{ member: number; sid: string; made: number; used: number }>(
+    `select token as value, json_build_object('member', member, 'sid', sid, 'made', made, 'used', used) as found
+     from catboat_session where token = any($1::text[])`,
+  );
+
   return {
     async markAccounts(now, maxAgeMs = DEFAULT_MAX_AGE_MS, idleMs = DEFAULT_IDLE_MS) {
       if (await runRead((tx) => isMarked(tx, maxAgeMs, idleMs))) return;
@@ -62,11 +69,9 @@ export function postgresAuth(
     },
     findSession: (tokenHash, madeAfter, usedAfter, tx) =>
       runRead(async (tx) => {
-        const [found] = (await tx`
-          select member, sid from catboat_session
-          where token = ${tokenHash} and made > ${madeAfter} and used > ${usedAfter}
-        `) as { member: number; sid: string }[];
-        return found ? { member: Number(found.member), sid: found.sid } : null;
+        const found = await sessionBy(tx, tokenHash);
+        if (!found || found.made <= madeAfter || found.used <= usedAfter) return null;
+        return { member: found.member, sid: found.sid };
       }, tx),
     async touchSession(tokenHash, now, staleBefore = now) {
       const isStale = await runRead(async (tx) => {
@@ -90,7 +95,7 @@ export function postgresAuth(
           insert into catboat_session (token, member, made, used, sid)
           select ${tokenHash}, id, ${now}::bigint, ${now}::bigint, ${sid} from member where id = ${member}
         `;
-      }, WITHOUT_LOCK),
+      }),
     deleteSession: (tokenHash) =>
       mutate(async (tx) => {
         await tx`delete from catboat_session where token = ${tokenHash}`;

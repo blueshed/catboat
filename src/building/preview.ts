@@ -17,6 +17,7 @@ import { needsToSetUp } from "../features/compute/needs/preview-needs.ts";
 import { type Catboat } from "../runtime/loop.ts";
 import { type Told } from "../runtime/tell/compare.ts";
 import { type Socket } from "../runtime/who/auth.ts";
+import { OUT_OF_DATE } from "../runtime/who/close-codes.ts";
 import type { Rows } from "../store/in-write.ts";
 import type { Who } from "../store/store.ts";
 import { logged, No, type Write } from "../store/write.ts";
@@ -48,6 +49,11 @@ export type PreviewAsked = Shown & {
   /** Whether the page still has this Preview open. */
   isHeld: () => boolean;
 };
+
+/** What a page's message is of: its Preview of an assembly, as the page shows it. The page says which draft on which version that is,
+ * as either may have changed by the time it is heard. Where it doesn't, it means the Preview it has open. `draw` is the page's own mark
+ * for that drawing, and is on whatever answers it. */
+type Asks = { ws: Socket; me: Who; assembly: Who; draft?: number; version?: number; draw?: string };
 
 /** What each database does for Previews. */
 export type PreviewStore<P extends Preview> = {
@@ -102,6 +108,8 @@ class PreviewExpired extends No {
   }
 }
 
+const APPROVED_SINCE = "another assembly has been approved since: try it again";
+
 /** The Previews that this server's pages have open. */
 export function createPreviews<P extends Preview>(store: PreviewStore<P>) {
   const open = new Map<Socket, P>();
@@ -126,29 +134,42 @@ export function createPreviews<P extends Preview>(store: PreviewStore<P>) {
   /** End them all, as another assembly has been approved: each shows an app that is no longer. */
   function endAll() {
     timesEnded++;
-    for (const [ws, { assembly }] of open)
-      end(ws, assembly, new No("another assembly has been approved since: try it again"));
+    for (const [ws, { assembly }] of open) end(ws, assembly, new No(APPROVED_SINCE));
   }
 
-  /** The Preview that a page has of an assembly, opened now if it has none. */
-  async function previewFor(ws: Socket, assembly: Who, me: Who): Promise<P> {
+  /** The Preview that a page has open of an assembly, if it is what the page shows. */
+  function openFor({ ws, assembly, draft, version }: Asks): P | undefined {
+    const preview = open.get(ws);
+    if (!preview || String(preview.assembly) !== String(assembly)) return undefined;
+    const isShown = (draft ?? preview.draft) === preview.draft && (version ?? preview.version) === preview.version;
+    return isShown ? preview : undefined;
+  }
+
+  /** The Preview that a page has of an assembly, opened now if it has none. A page that shows an older draft isn't given the newer
+   * one in its place, or what it goes on to say of the one would be taken for the other. */
+  async function previewFor(asks: Asks): Promise<P> {
+    const { ws, assembly } = asks;
     const before = ended.get(ws);
     if (before?.assembly === assembly) throw before.why;
-    const { draft, version } = await passedDraft(store.rows, assembly);
-    const current = open.get(ws);
-    if (current && current.assembly === assembly && current.draft === draft) {
-      if (await store.hasTimeLeft(current, ws)) return current;
-      throw end(ws, assembly, new PreviewExpired());
+    const waiting = await passedDraft(store.rows, assembly);
+    const current = openFor(asks);
+    if ((asks.draft ?? current?.draft ?? waiting.draft) !== waiting.draft)
+      throw end(ws, assembly, new No("it was written again since: Preview it again"));
+    if ((asks.version ?? current?.version ?? waiting.version) !== waiting.version)
+      throw end(ws, assembly, new No(APPROVED_SINCE));
+    if (!current) {
+      close(ws);
+      return make(asks, { assembly, ...waiting });
     }
-    close(ws);
-    return make(ws, me, { assembly, draft, version });
+    if (await store.hasTimeLeft(current, ws)) return current;
+    throw end(ws, assembly, new PreviewExpired());
   }
 
-  async function make(ws: Socket, me: Who, shown: Shown) {
+  async function make({ ws, me, draw }: Asks, shown: Shown) {
     const id = crypto.randomUUID();
     const isHeld = () => open.get(ws)?.id === id;
     const tell = ({ who, ...change }: Told) => {
-      if (String(who) === String(me) && isHeld()) ws.send(JSON.stringify({ try: shown.assembly, ...change }));
+      if (String(who) === String(me) && isHeld()) ws.send(JSON.stringify({ try: shown.assembly, draw, ...change }));
     };
     const endedBefore = timesEnded;
     const preview = await store.make({ ...shown, id, ws, me, tell, isHeld });
@@ -167,9 +188,9 @@ export function createPreviews<P extends Preview>(store: PreviewStore<P>) {
   }
 
   /** As `previewFor`. A fault that isn't a refusal goes to the server's log, and the page is told only that it failed. */
-  async function previewOrRefusal(ws: Socket, assembly: Who, me: Who): Promise<P> {
+  async function previewOrRefusal(asks: Asks): Promise<P> {
     try {
-      return await previewFor(ws, assembly, me);
+      return await previewFor(asks);
     } catch (e) {
       if (e instanceof No) throw e;
       logged("opening a preview failed:", e);
@@ -178,17 +199,19 @@ export function createPreviews<P extends Preview>(store: PreviewStore<P>) {
   }
 
   /** Do what a page asks in its Preview. The message names the assembly (`try`), and says one thing: `shut` it, it was
-   * `seen`, `open` a doc, `close` one, or else a write, whose `mark` its answer is to have. */
+   * `seen`, `open` a doc, `close` one, or else a write, whose `mark` its answer is to have. With it goes what the page shows (`Asks`). */
   async function handle(ws: Socket, message: Record<string, unknown>, me: Who) {
     const assembly = message.try as Who;
-    const tell = (said: object) => void ws.send(JSON.stringify({ try: assembly, ...said }));
+    const asks = { ws, me, assembly, ...shownBy(message) };
+    const tell = (said: object) => void ws.send(JSON.stringify({ try: assembly, draw: asks.draw, ...said }));
     // a guest, whose link the app made for a customer, say, previews nothing, and nor does an agent
     if (!(await isPerson(store.rows, me))) return tell({ no: "an assembly is tried by a member" });
     if (message.shut) return close(ws);
     if (message.seen) {
-      const preview = open.get(ws);
-      if (preview && String(preview.assembly) === String(assembly) && (await store.hasTimeLeft(preview, ws)))
-        await store.recordSeen(preview, me);
+      // a page from before catboat was brought forward doesn't say what it shows, and it may be an older draft
+      if (asks.draft == null || asks.version == null) return tell({ no: OUT_OF_DATE[1], expired: 1 });
+      const preview = openFor(asks);
+      if (preview && (await store.hasTimeLeft(preview, ws))) await store.recordSeen(preview, me);
       return;
     }
     const opens = typeof message.open === "string" ? message.open : undefined;
@@ -196,10 +219,10 @@ export function createPreviews<P extends Preview>(store: PreviewStore<P>) {
     const doc = opens ?? closes ?? message.doc;
     const mark = typeof message.mark === "number" ? message.mark : undefined;
     try {
-      if (opens !== undefined) await openDoc(ws, assembly, me, opens, tell);
-      else if (closes !== undefined) await closeDoc(ws, assembly, me, closes);
+      if (opens !== undefined) await openDoc(asks, opens, tell);
+      else if (closes !== undefined) await closeDoc(asks, closes);
       else {
-        await write(ws, assembly, me, message as Write, tell);
+        await write(asks, message as Write);
         if (mark !== undefined) tell({ doc, done: mark });
       }
     } catch (e) {
@@ -211,31 +234,35 @@ export function createPreviews<P extends Preview>(store: PreviewStore<P>) {
     if (opens !== undefined) tell({ doc: opens, opened: 1 });
   }
 
-  async function openDoc(ws: Socket, assembly: Who, me: Who, doc: string, tell: (said: object) => void) {
+  async function openDoc(asks: Asks, doc: string, tell: (said: object) => void) {
     if (isRefusedInPreview("read_doc", doc)) return;
-    const { app, pass, id, expiresAt } = await previewOrRefusal(ws, assembly, me);
+    const { app, pass, id, expiresAt } = await previewOrRefusal(asks);
     tell({ pass, trial: id, expiresAt });
-    await app.open(me, doc, (things) => tell({ doc, things }));
+    await app.open(asks.me, doc, (things) => tell({ doc, things }));
   }
 
-  async function closeDoc(ws: Socket, assembly: Who, me: Who, doc: string) {
+  async function closeDoc(asks: Asks, doc: string) {
     if (isRefusedInPreview("read_doc", doc)) return;
-    const { app } = await previewOrRefusal(ws, assembly, me);
-    app.close(me, [doc]);
+    const { app } = await previewOrRefusal(asks);
+    app.close(asks.me, [doc]);
   }
 
-  async function write(ws: Socket, assembly: Who, me: Who, asked: Write, tell: (said: object) => void) {
+  async function write(asks: Asks, asked: Write) {
     if (isRefusedInPreview("write", asked.doc))
       throw new No("an assembly is tried without writing who's in, or the assemblies");
-    const before = open.get(ws);
-    const preview = await previewOrRefusal(ws, assembly, me);
-    // the draft was written again since the page opened it: this is another Preview
-    if (before && before.id !== preview.id) tell({ trial: preview.id, expiresAt: preview.expiresAt });
-    await preview.app.write(me, asked);
+    const { app } = await previewOrRefusal(asks);
+    await app.write(asks.me, asked);
   }
 
   return { open, close, endAll, handle };
 }
+
+/** What the page that sent a message shows, as the message says it. */
+const shownBy = ({ draft, version, draw }: Record<string, unknown>) => ({
+  draft: typeof draft === "number" ? draft : undefined,
+  version: typeof version === "number" ? version : undefined,
+  draw: typeof draw === "string" ? draw : undefined,
+});
 
 const isPerson = async (rows: Rows, who: Who) =>
   (await rows(`select 1 from member where cast(id as text) = $1 and agent = 0`, String(who))).length > 0;

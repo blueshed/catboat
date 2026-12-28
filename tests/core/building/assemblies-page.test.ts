@@ -767,10 +767,11 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   from(frame().contentWindow, { draw: draw1, say: { open: "code" } });
   from(frame().contentWindow, { draw: draw1, other: 1 });
   from(null, { draw: draw1, say: { open: "members" } });
-  expect(said.mock.calls).toEqual([[{ open: "code", try: 4 }]]);
+  // with what the page shows, as the assembly may have been written again and this not have heard
+  expect(said.mock.calls).toEqual([[{ open: "code", try: 4, draft: 1, version: 0, draw: draw1 }]]);
   // that it was seen, or is shut, isn't the draft's to say
   from(frame().contentWindow, { draw: draw1, say: { seen: 1, shut: 1 } });
-  expect(JSON.stringify(said.mock.calls.pop())).toBe(`[{"try":4}]`);
+  expect(JSON.stringify(said.mock.calls.pop())).toBe(`[{"try":4,"draft":1,"version":0,"draw":"${draw1}"}]`);
   // the page with it, settled, says whether it runs: while it runs, it says so; stale draw reports are dropped
   expect(part(row, "ran").textContent).toBe("Running it…");
   from(frame().contentWindow, { draw: "stale-draw", ran: ["old fault"] });
@@ -798,8 +799,12 @@ test("Preview opens a CSP-locked frame with link stylesheets, pure-JS SHA-256 im
   );
   // what is said back to the assembly is passed to the frame with the active draw nonce; another's, or none, isn't
   const posted = spyOn(frame().contentWindow as Window, "postMessage");
-  for (const id of [4, 5])
-    dispatchEvent(new CustomEvent("try", { detail: { try: id, doc: "code", kind: "a-style", key: "a.css" } }));
+  for (const [id, draw] of [
+    [4, draw1],
+    [4, "an earlier one"],
+    [5, draw1],
+  ])
+    dispatchEvent(new CustomEvent("try", { detail: { try: id, draw, doc: "code", kind: "a-style", key: "a.css" } }));
   expect(posted.mock.calls as unknown[]).toEqual([
     [{ draw: draw1, said: { doc: "code", kind: "a-style", key: "a.css" } }, "*"],
   ]);
@@ -1010,7 +1015,7 @@ test("Preview holds Approve until the frame reports ran, times out if it never s
     expect([framed.disabled, part(row, "ran").textContent, sent.mock.calls.at(-1)]).toEqual([
       false,
       "It runs on the page.",
-      [{ try: 7, seen: 1 }],
+      [{ try: 7, draft: 1, version: 0, draw: draw2, seen: 1 }],
     ]);
     jest.advanceTimersByTime(10_000);
     expect([framed.disabled, part(row, "ran").textContent, shown(frame())]).toEqual([
@@ -1047,7 +1052,7 @@ test("Preview holds Approve until the frame reports ran, times out if it never s
       false,
       true,
       "It runs on the page.",
-      [{ try: 7, seen: 1 }],
+      [{ try: 7, draft: 1, version: 0, draw: drawSlow, seen: 1 }],
     ]);
 
     // Expiry cancels startup timeout and clears #shown so a late ran: [] cannot overwrite the banner or enable Approve

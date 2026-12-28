@@ -37,7 +37,8 @@ export function createPages({ store, local, unavailable }: OnStore, { current, m
         someoneLeftMeanwhile = false;
         const all = [...pages];
         await store.read(async (tx) => {
-          for (const ws of all) if (!isGone(ws)) await check(ws, tx);
+          // side by side, so that a store can ask for all of them at once
+          await Promise.all(all.filter((ws) => !isGone(ws)).map((ws) => check(ws, tx)));
         });
         anyLeft ||= someoneLeftMeanwhile;
       } while (someoneLeftMeanwhile);

@@ -400,7 +400,7 @@ pgTest(
         const previewDone = await wsA.next((m) => m.try === asmId && m.done === 12);
         expect(previewDone.doc).toBe("lists");
         wsA.send({ try: asmId, close: "lists" });
-        wsA.send({ try: asmId, seen: 1 });
+        wsA.send({ try: asmId, draft: 1, version: 0, seen: 1 });
         await until(async () => {
           const rows = (await replicaA!.s.read(1, "assemblies")).find((t) => t.key === asmId);
           return (rows?.fields as { seen?: number } | null)?.seen === 0 ? true : undefined;
@@ -907,7 +907,7 @@ pgTest(
       const bobJoin = await mcpCall(bobDoor, "list_docs", { trial: editTrial });
       expect(bobJoin.body.result?.isError).toBe(true);
       // Mark seen & approve `editId`!
-      wsRoot.send({ try: editId, seen: 1 });
+      wsRoot.send({ try: editId, draft: 2, version: 0, seen: 1 });
       await until(async () => {
         const rows = await started.s.read(1, "assemblies");
         return (rows.find((t) => t.key === editId)?.fields as { seen?: number } | null)?.seen === 0 ? true : undefined;

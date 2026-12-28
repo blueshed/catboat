@@ -120,11 +120,10 @@ export function pgRefusal(e: unknown): string {
 /** What writes to the store: a doc (`commitWrite`), or something that isn't in one (`mutate`). */
 export function createPgWriter(
   { sql, schema, setup }: Schema,
-  { inspectView }: Pick<ReturnType<typeof createViews>, "inspectView">,
+  { inspectView, mayChangeLinks }: Pick<ReturnType<typeof createViews>, "inspectView" | "mayChangeLinks">,
   { tellWatchers, tellServers }: Pick<Listener, "tellWatchers" | "tellServers">,
   { seal, sealed }: Pick<ReturnType<typeof sealer>, "seal" | "sealed">,
   channel: string,
-  hasCatboatLink: boolean,
 ) {
   const arounds: PgAround[] = [];
   const recorders: PgRecorded[] = [];
@@ -205,12 +204,13 @@ export function createPgWriter(
       if (writer?.who && String(await writer.who(tx)) !== String(me)) throw new RevokedError();
       const meta = await inspectView(viewOf(write.doc), tx);
       const tables = await runWithHooks(tx, meta, me, write, { arounds, recorders });
-      // an app may keep links in a table of its own, and then any write may have replaced one
-      if (writer?.renew && (!hasCatboatLink || tables.includes("catboat_link"))) await runAsync(writer.renew(tx));
       // an assembly that was approved may have changed any view. Approving it sets this (`src/building/postgres/assemblies.ts`)
       const [row] = (await tx`select coalesce(current_setting('catboat.ddl', true), '') as ddl`) as { ddl: string }[];
+      const whole = row!.ddl === "1";
+      // asked as the pages' check asks it, or that would shut a page whose new link wasn't looked for here
+      if (writer?.renew && (await mayChangeLinks({ whole, tables }, tx))) await runAsync(writer.renew(tx));
       if (tables.length) writer?.kept?.();
-      return { tables: row!.ddl === "1" ? ["*"] : tables };
+      return { tables: whole ? ["*"] : tables };
     };
     try {
       const { tables } = await inWrite(work, { skip });

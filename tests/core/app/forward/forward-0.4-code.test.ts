@@ -482,7 +482,7 @@ test("retained-code upgrade sets aside un-carriable live/waiting code, ignores h
       unsubscribe() {},
     } as unknown as Parameters<typeof rep.s.websocket.message>[0];
     await rep.s.websocket.message(ws, JSON.stringify({ try: 4, open: "notes" }));
-    await rep.s.websocket.message(ws, JSON.stringify({ try: 4, seen: 1 }));
+    await rep.s.websocket.message(ws, JSON.stringify({ try: 4, draft: 3, version: 3, seen: 1 }));
     await rep.s.websocket.message(ws, JSON.stringify({ try: 4, shut: 1 }));
     await rep.s.write(1, {
       doc: "assemblies",

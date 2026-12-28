@@ -341,7 +341,7 @@ test("snapshotApp persists sign-in sessions, handles assemblies + /code/* 503, a
   let tried = await ws.next({ try: id, open: "lists" });
   while (tried.try !== id) tried = await ws.next();
   expect(tried).toMatchObject({ try: id, pass: expect.any(String) });
-  ws.ws.send(JSON.stringify({ try: id, seen: 1 }));
+  ws.ws.send(JSON.stringify({ try: id, draft: 1, version: 0, seen: 1 }));
   await until(() => !!app2.s.db.query(`select 1 from catboat_assembly_seen where assembly = ?`).get(id));
   await ws.next({
     doc: "assemblies",
@@ -554,7 +554,7 @@ test("snapshot covers default options, clock ticks, changed(), and mid-flight Fe
     let tried = await ws2.next({ try: 1, open: "lists" });
     while (tried.try !== 1) tried = await ws2.next();
     store2.mutate = () => Promise.reject(new Error("seen-fail"));
-    ws2.ws.send(JSON.stringify({ try: 1, seen: 1 }));
+    ws2.ws.send(JSON.stringify({ try: 1, draft: 1, version: 0, seen: 1 }));
     await until(() => errSpy.mock.calls.some((c) => String(c[0]).includes("recording preview seen failed:")));
     expect(errSpy.mock.calls.some((c) => String(c[0]).includes("recording preview seen failed:"))).toBe(true);
     ws2.ws.close();

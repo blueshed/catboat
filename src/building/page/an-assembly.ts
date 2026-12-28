@@ -49,7 +49,8 @@ type Shown = {
   draft: number;
   version: number;
   page: string;
-  /** Marks each message to this drawing of the frame and from it, so that one from an earlier drawing isn't taken for its. */
+  /** Marks each message to this drawing of the frame and from it, by the server too, so that none of an earlier drawing's is
+   * taken for its. */
   draw: string;
   expiresAt?: number;
   hasStarted?: boolean;
@@ -67,6 +68,8 @@ type FrameMessage = {
 
 type ServerMessage = {
   try?: string | number;
+  /** The drawing it answers, or tells of a change to. */
+  draw?: string;
   /** The id an agent joins the Preview by. */
   trial?: string;
   expiresAt?: number;
@@ -245,15 +248,20 @@ export class AnAssembly extends Thing {
       this.#startTimer = setTimeout(() => this.#showStatus("Preview is taking a while…", "ran", true), START_MS);
     }
     // the page in the frame may not say that it was seen, or shut: that is for this one
-    if (say != null) void this.doc.say({ ...say, try: this.#key(), seen: undefined, shut: undefined });
+    if (say != null) this.#sayFor(shown, { ...say, seen: undefined, shut: undefined });
     if (Array.isArray(ran) && isUpToDate) this.#showRan(shown, ran, Array.isArray(order) ? order : []);
   };
+  /** Tell the server something of what is shown. With it goes which draft that is, on which version, as the assembly may have been
+   * written again and this page not have heard; and the drawing it is, which is on what the server answers. */
+  #sayFor({ draft, version, draw }: Shown, said: object) {
+    void this.doc.say({ ...said, try: this.#key(), draft, version, draw });
+  }
   /** The page has settled: say that it runs, and let it be approved, or say what failed. */
   #showRan(shown: Shown, failures: string[], order: string[]) {
     shown.hasStarted = true;
     clearTimeout(this.#startTimer);
     const fails = failures.length > 0;
-    if (!fails) void this.doc.say({ try: this.#key(), seen: 1 });
+    if (!fails) this.#sayFor(shown, { seen: 1 });
     const where = shown.page === location.pathname ? "" : ` at ${shown.page}`;
     const words = [
       fails ? `It fails: ${failures.join("; ")}.` : `It runs on the page${where}.`,
@@ -265,8 +273,16 @@ export class AnAssembly extends Thing {
   readonly #onServerMessage = (e: Event) => {
     const shown = this.#shown;
     if (!shown) return;
-    const { try: key, trial, expired, expiresAt, ...said } = (e as CustomEvent<ServerMessage>).detail;
-    if (String(key) !== this.getAttribute("key")) return;
+    const {
+      try: key,
+      draw = shown.draw,
+      trial,
+      expired,
+      expiresAt,
+      ...said
+    } = (e as CustomEvent<ServerMessage>).detail;
+    // what an earlier drawing asked for may be answered only now
+    if (String(key) !== this.getAttribute("key") || draw !== shown.draw) return;
     if (trial) this.#showTrialId(trial);
     if (typeof expiresAt === "number") shown.expiresAt = expiresAt;
     if (expired) this.#showExpired(typeof said.no === "string" ? said.no : undefined);

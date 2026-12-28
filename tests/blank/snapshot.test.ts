@@ -147,7 +147,7 @@ test("blankSnapshot persists assemblies, MCP trial preview, GCS file uploads, an
   await until(() => msgs.some((m) => typeof m.trial === "string"));
   const trialId = msgs.find((m) => typeof m.trial === "string")!.trial as string;
   expect(await mcpCall(door, "read_doc", { doc: "notes", trial: trialId })).toEqual([]);
-  ws.send(JSON.stringify({ try: assemblyId, seen: 1 }));
+  ws.send(JSON.stringify({ try: assemblyId, draft: 1, version: 0, seen: 1 }));
   await until(() => !!r1.s.db.query(`select 1 from catboat_assembly_seen where assembly = ?`).get(assemblyId));
 
   // Approve assembly, upload an image to GCS file store, and reference it in a note.

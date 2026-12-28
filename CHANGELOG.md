@@ -55,6 +55,18 @@ What each version of catboat changes, newest first; how a line is written is [CL
   - A Preview that ends while an agent uses it, or a file or a script of it is asked for, says that it has ended, and not what
     PostgreSQL says of a copy that has gone. A copy that is still being read as it is dropped is dropped at a second try.
   - One part of a stop that fails keeps none of the others from stopping, nor a bucket's lease from being given up.
+- Reviews 135 to 137 of the same work found these, mended too:
+  - On PostgreSQL, somebody whose link is in a table of the app's own, such as a customer, was shut out as they changed it
+    themselves. 0.5.1 let them go on, and so it is again.
+  - On PostgreSQL, a page whose session had ended by its time alone, with nothing written, was still sent what others changed, and so
+    was a customer's whose link the app's view `link` ends by the clock. Each is shut before the next change now, as on SQLite. It was
+    so in 0.5.1. Every page that is open is asked after before each change, in one query for links and for catboat's own sessions.
+    A `provider` of an app's own is asked once for each page (`whoAsync`).
+  - A Preview that settled as its draft was written again could count as one of the newer draft, which could then be approved unseen. A page
+    says which draft it shows now, and an older one is told to preview it again. A page from before this version can't say, so once
+    its Preview has run it is told to load again. It was so in 0.5.1.
+  - On PostgreSQL, a member who was signing in as they were removed could make the removal fail, or their sign-in answer 500. The two wait
+    for each other now, and the sign-in is answered 403.
 - On PostgreSQL, a page that signed in with an account left its session, as its cookie has it, in the database while it read the app's
   code or had a Preview open, unless `LINK_KEY` was set. So a copy of the database could let somebody in, though the guide said that it
   opens nothing. It was so in 0.5.1. A hash of the session is there now (`catboat_pass`, `catboat_preview`), and of each pass. No table

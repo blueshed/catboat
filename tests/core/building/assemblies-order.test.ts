@@ -39,7 +39,7 @@ test("an approval is of what was shown, on the app as it was shown; a number is 
   // A is open in a frame, its copy made on version 0; seen is recorded only once the frame settles with ran: []
   await say({ try: 1, open: "code" });
   expect(await row(1)).toMatchObject({ against: 0, version: 0, seen: null, changed: null, replaces: {} });
-  await say({ try: 1, seen: 1 });
+  await say({ try: 1, draft: 1, version: 0, seen: 1 });
   expect(await row(1)).toMatchObject({ against: 0, version: 0, seen: 0, changed: null, replaces: {} });
   expect(await row(1, 2)).toMatchObject({ seen: null });
   // B is approved first: only B is everyone's
@@ -72,12 +72,12 @@ test("an approval is of what was shown, on the app as it was shown; a number is 
   ]);
   await say({ try: 1, shut: 1 });
   // a stray seen while shut does not mark the new version seen
-  await say({ try: 1, seen: 1 });
+  await say({ try: 1, draft: 1, version: 1, seen: 1 });
   expect((await row(1)).seen).toBe(0);
   await say({ try: 1, open: "code" });
   expect(sent.at(-1)).toEqual({ try: 1, doc: "code", opened: 1 });
   expect((await row(1)).seen).toBe(0);
-  await say({ try: 1, seen: 1 });
+  await say({ try: 1, draft: 1, version: 1, seen: 1 });
   // tried by its person on the app as it is: they may approve it, and nobody else on their word
   expect([(await row(1)).seen, (await row(1, 2)).seen]).toEqual([1, null]);
   expect(await no(() => t.write(2, edit(1, approve(1, 1))))).toBe(
@@ -197,7 +197,8 @@ function started(on: Database) {
     tried: async (key: number) => {
       sent.length = 0;
       await t.websocket.message(ws, JSON.stringify({ try: key, open: "code" }));
-      await t.websocket.message(ws, JSON.stringify({ try: key, seen: 1 }));
+      const { draft, version } = (await t.read(1, "assemblies")).find((it) => it.key === key)!.fields!;
+      await t.websocket.message(ws, JSON.stringify({ try: key, draft, version, seen: 1 }));
       await t.websocket.message(ws, JSON.stringify({ try: key, shut: 1 }));
       return theirs(sent.filter((m) => m.doc === "code"));
     },

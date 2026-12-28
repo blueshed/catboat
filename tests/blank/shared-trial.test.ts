@@ -173,7 +173,7 @@ test("CB-02: preview frame and agent share one private trial copy with consisten
     await say({ shut: 1 });
     await until(async () => (await call(door, "list_docs", { trial: active })).isError, "trial closed");
 
-    // Reopen, edit draft -> old trial ID is refused, and a frame write emits the new trial ID.
+    // Reopen, edit draft -> old trial ID is refused, and so is a write from the older draft's frame. Drawn again, it has a new trial ID.
     seen.length = 0;
     await say({ open: "lists" });
     await until(() => seen.some((m) => m.trial), "second trial id");
@@ -188,7 +188,11 @@ test("CB-02: preview frame and agent share one private trial copy with consisten
     expect((await call(door, "list_docs", { trial: beforeEdit })).isError).toBe(true);
     seen.length = 0;
     await say({ doc: "lists", kind: "a-list", fields: { name: "After edit" }, mark: 8 });
-    await until(() => seen.some((m) => m.done === 8), "write on rebuilt copy");
+    const refused = await until(() => seen.find((m) => m.mark === 8), "write from the older draft");
+    expect(refused.no).toBe("it was written again since: Preview it again");
+    await say({ shut: 1 });
+    await say({ open: "lists" });
+    await until(() => seen.some((m) => m.trial), "third trial id");
     const afterEdit = seen.find((m) => m.trial)?.trial as string;
     expect(afterEdit).toBeTruthy();
     expect(afterEdit).not.toBe(beforeEdit);
