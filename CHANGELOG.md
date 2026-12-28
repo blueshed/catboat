@@ -6,6 +6,11 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- People are written for somebody reading the code for the first time (`src/features/people/`). `members.ts` begins with what a
+  start makes, and in what order. What it held besides is in files of its own, for each database: the first member and their
+  agent (`first-member.ts`), the secret links are encrypted with (`keys.ts`), and the tables and their upgrades (`tables.ts`).
+  Signing in with Google is a function for each step. The comments in the members' SQL are in plain sentences. What people may do is as
+  it was, and so is what an app imports.
 - The stores are written for somebody reading them for the first time (`src/store/`): what makes a part is named for it
   (`trackChanges`, `createWatchers`, `createListener`), SQLite's and PostgreSQL's halves of a thing share its name and its shape,
   the checks of an assembly's SQL are said as a list of what is barred and why, and a comment says why in plain sentences. What

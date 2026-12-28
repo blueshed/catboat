@@ -1,7 +1,7 @@
-// A member, drawn: one row, for any app whose members are catboat's (`catboat/members`), in `catboat/the-members`
-// or in the app's own place for its members' doc. What an app's rows say of their own, it says on that doc, as the page's
-// attributes: `data-asks`, the question before one is removed (`{name}` is theirs), and `data-roles`, the fields shown by
-// name beside theirs where they say 1 (`front kitchen`).
+// `<a-member>`: a member, as one row of the members' list. `<the-members>` has it, and a page can have a list of its own. The page
+// changes what a row says by attributes on the list, which is the `<catboat-doc>` of the members: `data-asks` is the question asked
+// before somebody is removed (`{name}` is theirs), and `data-roles` names the fields shown beside a name where they are 1
+// (`front kitchen`).
 import { AGENT, asks, define, drop, icon, PERSON, template, Thing } from "../../../../runtime/page/thing.ts";
 
 const ASKS = "Remove {name}? Their link will open nothing, and those they invited pass to whoever invited them.";
@@ -15,9 +15,8 @@ const display = template(
     asks(ASKS, "Remove"),
 );
 
-/** A member, one row, begun with what they are (a person, or an agent) in their colour: their name copies their link,
- * where it's mine to see, and their roles stand beside it; ↻ replaces it; ✎ is for my own name, and ⇥ beside it signs
- * this browser out; × removes one of those I may, asked first. */
+/** Their name copies their link, if I may see it, and ↻ replaces it. × removes them, if I may, after asking. On my own row, ✎ changes
+ * my name, and ⇥ signs this browser out. */
 export class AMember extends Thing {
   constructor() {
     super(display);
@@ -25,18 +24,21 @@ export class AMember extends Thing {
     const field = this.$<HTMLInputElement>("name");
     words.addEventListener("click", () => this.copy());
     this.$("replace").addEventListener("click", () => void this.write({ replace: 1 }));
-    // my name is changed in a field that takes its place while I type
-    const naming = (on: boolean) => ((field.hidden = !on), (words.hidden = on));
+    // the field is shown in place of the name while I change it
+    const showField = (shown: boolean) => {
+      field.hidden = !shown;
+      words.hidden = shown;
+    };
     this.$("rename").addEventListener("click", () => {
       this.nameOf(field, true);
-      naming(true);
+      showField(true);
       field.select();
     });
     this.setName(field);
-    field.addEventListener("blur", () => naming(false));
+    field.addEventListener("blur", () => showField(false));
   }
   protected override changed(name: string, was: string | null, now: string | null) {
-    // my own link, replaced by me (replaced by another, this page is closed): the browser goes in by the new one
+    // I replaced my own link, so this browser signs in with the new one. If somebody else replaced it, this page is closed
     if (name === "path" && was && now && this.yes("me")) location.assign(now);
   }
   render() {
@@ -47,7 +49,6 @@ export class AMember extends Thing {
     const words = this.$<HTMLButtonElement>("words");
     words.textContent = this.field("name");
     words.disabled = this.field("path") == null;
-    // what the app says of its members' rows, on their doc
     const role = this.$("role");
     const roles = this.doc?.dataset.roles?.split(" ") ?? [];
     role.textContent = roles.filter((field) => this.yes(field)).join(", ");

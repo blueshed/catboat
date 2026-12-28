@@ -1,6 +1,6 @@
-// Sign-in links: whoever has a link is who it was made for. A browser keeps it in a cookie, once `/in/<link>` was opened;
-// a guest page takes one in its address; and an agent comes to the door by one of its own. Whose each is, the app's `link`
-// view says, asked again each time it matters.
+// Sign-in links: whoever has a link is let in as the member it was made for. A browser that opens `/in/<link>` keeps the link in a
+// cookie. A guest page takes one in its address, and an agent has one of its own for the MCP endpoint. The app's view `link` says
+// who each is, and is asked again each time it matters, so a link that is replaced stops working at once.
 import type { BunRequest } from "bun";
 
 import { here, secure } from "../../../runtime/routes.ts";
@@ -10,23 +10,26 @@ import { NO_LINK } from "../../../store/sqlite/who/seal.ts";
 
 export const USES_ACCOUNTS = "This store uses accounts (AUTH): refusing to start in link mode";
 
-const YEAR = 365 * 24 * 3600;
+const YEAR_SECONDS = 365 * 24 * 3600;
+const OPENS_NOTHING = "That link opens nothing.";
 
-/** Whose a link is: a person's, or, for an agent, the door's. */
-export const linksIn = ({ store: { links: store } }: OnStore, guests: boolean) => {
-  const whose = (kept: string, agent = false, tx?: unknown) => store.who(kept, agent, guests, tx);
+/** Looks up who a link is: `whoHas` is given the link itself, and `whoKept` the link as the store keeps it. */
+export function createLinkLookup({ store: { links } }: OnStore, guests: boolean) {
+  const whoKept = (kept: string, agent = false, tx?: unknown) => links.who(kept, agent, guests, tx);
   return {
-    whose,
-    whoHas: (link: string | null | undefined, agent = false, tx?: unknown) => whose(store.seal(link ?? "")!, agent, tx),
+    whoKept,
+    whoHas: (link: string | null | undefined, agent = false, tx?: unknown) =>
+      whoKept(links.seal(link ?? "")!, agent, tx),
   };
-};
+}
 
-/** The link in the address of a guest page, where the app takes one. */
-export const guestLink = (req: BunRequest, guest: boolean) =>
-  guest ? new URL(req.url).searchParams.get("link") : null;
+/** The link in the address of a guest page, if the app takes one there. */
+export const linkInAddress = (req: BunRequest, takesGuests: boolean) =>
+  takesGuests ? new URL(req.url).searchParams.get("link") : null;
 
-/** `/out`: sign this browser out. Only this site's own page can, by POST. */
-export const wayOut =
+/** The route `/out`, which signs this browser out by deleting its cookie. `leave` is given what the cookie held. Only a page of
+ * this site can ask, by POST, so that another site can't sign anybody out. */
+export const signOutRoute =
   (cookie: string, leave?: (session: string) => Promise<void>) => async (req: BunRequest<"/out">) => {
     if (req.method !== "POST")
       return new Response("the way out is POST alone", { status: 405, headers: { allow: "POST" } });
@@ -37,48 +40,45 @@ export const wayOut =
     return new Response(null, { status: 303, headers: { location: "/" } });
   };
 
-/** Everyone comes in by a link; `guests`, by one in a guest page's address too. */
+/** Lets people in by their links. With `guests`, a guest page takes one in its address too. */
 export const byLinks =
   (guests = true): AuthOn =>
   (on): Auth => {
-    const store = on.store.links;
-    if (store.hasAccountMode) throw new Error(USES_ACCOUNTS);
-    if (!store.hasValidLink) throw new Error(NO_LINK);
-    const { whose, whoHas } = linksIn(on, guests);
-    const SHUT = [4401, "That link opens nothing."] as const;
+    const { links } = on.store;
+    if (links.hasAccountMode) throw new Error(USES_ACCOUNTS);
+    if (!links.hasValidLink) throw new Error(NO_LINK);
+    const { whoKept, whoHas } = createLinkLookup(on, guests);
 
     return {
-      /** A guest page takes the link in its address first, then the browser's cookie. */
       async visitor(req, guest) {
-        const token = guestLink(req, guest && guests) ?? req.cookies.get("link") ?? "";
-        const kept = store.seal(token)!;
-        return { me: await whose(kept), token, kept, isGuest: false };
+        const token = linkInAddress(req, guest && guests) ?? req.cookies.get("link") ?? "";
+        const kept = links.seal(token)!;
+        return { me: await whoKept(kept), token, kept, isGuest: false };
       },
-      current: (ws, tx) => whose(ws.data.link, false, tx),
+      current: (ws, tx) => whoKept(ws.data.link, false, tx),
       whoHas,
-      mayChange: store.mayChangeLinks,
-      renewed: store.ownToken,
+      mayChange: links.mayChangeLinks,
+      renewed: links.ownToken,
       loaded() {},
       wrote() {},
-      shut: SHUT,
+      shut: [4401, OPENS_NOTHING],
       uninvited: "You need your link to come in: ask whoever invited you for it.",
       guests,
       signsIn: false,
       routes: () => ({
-        /** `/in/<link>`: a person's own link signs this browser in as them. */
-        "/in/:link": async (req) => {
+        async "/in/:link"(req) {
           const { link } = req.params;
-          if ((await whoHas(link)) == null) return new Response(SHUT[1], { status: 401 });
+          if ((await whoHas(link)) == null) return new Response(OPENS_NOTHING, { status: 401 });
           req.cookies.set("link", link, {
             httpOnly: true,
             sameSite: "lax",
             secure: secure(req),
-            maxAge: YEAR,
+            maxAge: YEAR_SECONDS,
             path: "/",
           });
           return new Response(null, { status: 302, headers: { location: "/", "referrer-policy": "no-referrer" } });
         },
-        "/out": wayOut("link"),
+        "/out": signOutRoute("link"),
       }),
     };
   };

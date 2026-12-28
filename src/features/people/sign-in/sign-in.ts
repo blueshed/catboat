@@ -1,9 +1,9 @@
-// Signing in with an account of another's (Google's, as it might be), where AUTH names a sign-in: its routes prove
-// whose account someone has, and end by naming it; catboat keeps the session. A session is a row of the store
-// (`catboat_session`) and a cookie that holds a random value whose hash the row keeps, so a copy of the store opens
-// nothing. It ends when its row goes: signed out, its days past, its member removed, or their link replaced, which
-// signs them out everywhere. An account becomes a member's when their invitation, their own link, is opened before
-// they sign in.
+// Signing in with an account at another service, such as Google. What `AUTH` names (a `SignIn`) has the routes where somebody proves
+// which account is theirs. This finds the member the account belongs to, and keeps their session.
+//
+// An account becomes a member's when they open their invitation, which is their own link, and then sign in. A session is a random word
+// in a cookie, and a row of the store (`catboat_session`) that has only a hash of it, so a copy of the store signs nobody in. The
+// session ends when its row goes: they sign out, its time is up, they are removed, or their link is replaced.
 import { createHash, randomBytes } from "node:crypto";
 
 import type { BunRequest } from "bun";
@@ -13,61 +13,58 @@ import { type DocStore } from "../../../store/store.ts";
 import { logged } from "../../../store/write.ts";
 import { type Provider } from "../catboat.ts";
 
-/** Who someone is by another's service: who says so (`https://accounts.google.com`) and its own name for them
- * (Google's `sub`), never an email address. */
+/** An account at another service: who the service is (`https://accounts.google.com`), and what it calls the account (Google's `sub`),
+ * which is never an email address, as that can change hands. */
 export type Account = { issuer: string; subject: string };
 type Route = (req: BunRequest) => Response | Promise<Response>;
-/** What AUTH names: routes where someone signs in with another's account, `/sign-in` first, which may wait on
- * others. The last ends with `signedIn(req, account)`, and answers with what it answers. */
+/** The routes where somebody signs in at another service, beginning at `/sign-in`. The last of them answers with
+ * `signedIn(req, account)`. */
 export type SignIn = {
   routes(signedIn: (req: BunRequest, account: Account) => Response | Promise<Response>): Record<string, Route>;
 };
 
-/** How long a session lasts. */
 export type SessionOptions = {
-  /** At the longest, in hours (default: 8). */
+  /** How long a session lasts, in hours. It is 8, if neither this nor `days` is given. */
   hours?: number;
-  /** The same in days, in place of `hours`. */
+  /** The same in days. It is used in place of `hours`. */
   days?: number;
-  /** Unused, in minutes; `0` is without limit (default: 30, or `0` where `days` are said). */
+  /** How long a session lasts while it isn't used, in minutes. `0` is no limit. It is 30, or `0` where `days` are given. */
   idleMinutes?: number;
 };
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
-/** What the store keeps of a session's value: never the value. */
-const hash = (value: string) => createHash("sha256").update(value).digest("base64url");
 
-/** Those limits in milliseconds; `idleMs` is `0` where there is none. */
+const hash = (session: string) => createHash("sha256").update(session).digest("base64url");
+const isText = (it: unknown) => typeof it === "string" && it.trim() !== "";
+
+/** Those limits in milliseconds. `idleMs` is `0` if there is none. */
 export function sessionLimits({ days, hours = 8, idleMinutes = days == null ? 30 : 0 }: SessionOptions = {}) {
   return { maxAgeMs: days == null ? hours * HOUR : days * DAY, idleMs: Math.max(0, idleMinutes) * MINUTE };
 }
 
-/** A sign-in's routes: refused where there is none to begin at. */
-function begins(routes: ReturnType<SignIn["routes"]>) {
-  if (typeof routes?.["/sign-in"] === "function") return routes;
-  throw new Error("A sign-in begins at /sign-in, and this one has no such route");
-}
-
-/** The provider for a sign-in, for a server put together by hand. The store is marked as one of accounts, so that a start
- * without `AUTH`, where a link alone would open it, is refused. */
+/** The `Provider` for a sign-in, for a server that is put together by hand. The store is marked as one whose people sign in with
+ * accounts, so that a start without `AUTH` is refused: a link alone would let them in. */
 export function sessions(store: DocStore, signIn: SignIn, opts: SessionOptions = {}): Provider {
-  const its = signedInBy(store, signIn, opts);
+  const provider = signedInBy(store, signIn, opts);
   const { maxAgeMs, idleMs } = sessionLimits(opts);
   void store.auth.markAccounts(Date.now(), maxAgeMs, idleMs).catch((e) => logged("failed to mark account mode:", e));
-  return its;
+  return provider;
 }
 
-/** The provider for a sign-in, its sessions kept in the store. One with no `/sign-in` is refused, and nothing is changed. */
+/** The `Provider` for a sign-in, with its sessions kept in the store. `store.auth` is read only once somebody signs in, so the store may be
+ * made after this. */
 export function signedInBy(store: Pick<DocStore, "auth">, signIn: SignIn, opts: SessionOptions = {}): Provider {
   const { maxAgeMs, idleMs } = sessionLimits(opts);
-  /** How far behind a session's last use may be: a page that writes often doesn't write its session as often. */
-  const touchGrainMs = idleMs ? Math.min(MINUTE, idleMs / 2) : MINUTE;
-  /** A session made, and last used, no later than these has ended. */
-  const ended = (now: number) => [now - maxAgeMs, idleMs ? now - idleMs : -1] as const;
-  const active = (session: string, tx?: unknown) => store.auth.findSession(hash(session), ...ended(Date.now()), tx);
-  const set = (req: BunRequest, name: string, value: string, ms: number) =>
+  /** A session's last use is written no more often than this, as a page may write many times a minute. */
+  const touchEveryMs = idleMs ? Math.min(MINUTE, idleMs / 2) : MINUTE;
+  /** A session has ended if it was made, or last used, no later than these. */
+  const endedBy = (now: number) => [now - maxAgeMs, idleMs ? now - idleMs : -1] as const;
+  const findSession = (session: string, tx?: unknown) =>
+    store.auth.findSession(hash(session), ...endedBy(Date.now()), tx);
+
+  const setCookie = (req: BunRequest, name: string, value: string, ms: number) =>
     req.cookies.set(name, value, {
       httpOnly: true,
       sameSite: "lax",
@@ -76,56 +73,58 @@ export function signedInBy(store: Pick<DocStore, "auth">, signIn: SignIn, opts: 
       maxAge: ms / 1000,
     });
 
-  /** The end of a sign-in: the account's member, or the member whose invitation this browser opened, who then
-   * has it. Anyone else's account is refused, though its service knows it. */
+  /** Begin a session for whoever has this account. If nobody has, it becomes the account of the member whose invitation this browser
+   * opened. */
   async function signedIn(req: BunRequest, { issuer, subject }: Account) {
-    // a sign-in that names nobody binds nobody: "" would be one account for everyone it failed for
-    if (![issuer, subject].every((s) => typeof s === "string" && s.trim()))
-      return new Response("The sign-in named no account.", { status: 403 });
-    const who =
+    // with an empty name, everybody whose sign-in went wrong would have the one account
+    if (!isText(issuer) || !isText(subject)) return new Response("The sign-in named no account.", { status: 403 });
+    const member =
       (await store.auth.findAccount(issuer, subject)) ??
       (await store.auth.bindInvite(req.cookies.get("invited") ?? "", issuer, subject));
-    if (who == null)
+    if (member == null)
       return new Response("Nobody has invited this account: open your invitation, then sign in.", { status: 403 });
+
     const session = randomBytes(32).toString("base64url");
-    const sid = randomBytes(8).toString("hex");
+    const publicId = randomBytes(8).toString("hex");
+    const replaced = req.cookies.get("session") ?? "";
     const now = Date.now();
-    // this browser's last one ends as this one begins
-    await store.auth.createSession(hash(session), sid, who, now, ...ended(now), hash(req.cookies.get("session") ?? ""));
+    await store.auth.createSession(hash(session), publicId, member, now, ...endedBy(now), hash(replaced));
     req.cookies.delete({ name: "invited", path: "/" });
-    set(req, "session", session, maxAgeMs);
+    setCookie(req, "session", session, maxAgeMs);
     return new Response(null, { status: 302, headers: { location: "/" } });
   }
 
-  const routes = begins(signIn.routes(signedIn));
+  /** `/in/<link>`: a member opens their invitation. This browser keeps it for an hour, while they sign in. */
+  async function openInvitation(req: BunRequest) {
+    const link = req.params.link!;
+    if (!(await store.auth.checkInvite(link))) return new Response("That link opens nothing.", { status: 401 });
+    setCookie(req, "invited", link, HOUR);
+    return new Response(null, { status: 302, headers: { location: "/sign-in", "referrer-policy": "no-referrer" } });
+  }
+
+  /** `/session`: which of the member's sessions this browser has. The doc `members` lists them, as each `a-session`. */
+  async function whichSession(req: BunRequest) {
+    const found = await findSession(req.cookies.get("session") ?? "");
+    if (!found) return new Response("Sign in to come in.", { status: 401 });
+    return Response.json({ sid: found.sid }, { headers: { "cache-control": "no-store" } });
+  }
+
+  const routes = signIn.routes(signedIn);
+  if (typeof routes?.["/sign-in"] !== "function")
+    throw new Error("A sign-in begins at /sign-in, and this one has no such route");
   return {
     cookie: "session",
     who(session) {
-      const found = active(session);
+      const found = findSession(session);
       if (found instanceof Promise) throw new Error("use whoAsync() on an async store");
       return found?.member ?? null;
     },
-    whoAsync: async (session, tx) => (await active(session, tx))?.member ?? null,
+    whoAsync: async (session, tx) => (await findSession(session, tx))?.member ?? null,
     touch(session) {
       const now = Date.now();
-      return store.auth.touchSession(hash(session), now, now - touchGrainMs);
+      return store.auth.touchSession(hash(session), now, now - touchEveryMs);
     },
     out: (session) => store.auth.deleteSession(hash(session)),
-    routes: {
-      ...routes,
-      /** `/in/<link>`: a member's invitation, kept by this browser for an hour while they sign in. */
-      async "/in/:link"(req: BunRequest) {
-        if (!(await store.auth.checkInvite(req.params.link!)))
-          return new Response("That link opens nothing.", { status: 401 });
-        set(req, "invited", req.params.link!, HOUR);
-        return new Response(null, { status: 302, headers: { location: "/sign-in", "referrer-policy": "no-referrer" } });
-      },
-      /** `/session`: which of the member's sessions (`a-session`, in `members`) is this browser's. */
-      async "/session"(req: BunRequest) {
-        const found = await active(req.cookies.get("session") ?? "");
-        if (!found) return new Response("Sign in to come in.", { status: 401 });
-        return Response.json({ sid: found.sid }, { headers: { "cache-control": "no-store" } });
-      },
-    },
+    routes: { ...routes, "/in/:link": openInvitation, "/session": whichSession },
   };
 }

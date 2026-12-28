@@ -1,42 +1,51 @@
-// The trust network, for an app to take: `members(db, sql, { secret, root })` puts it around the app's own SQL.
-// Its tables and views are made first (members.sql, and `asks` below): `member` is a shared table, `asks`,
-// `member_links`, `link` and `members` are shared views, and internal objects are prefixed `catboat_`. Its rules and
-// default `link` view are made after (members.rules.sql). Then `docs` is made of every doc's own view, `doc_…`.
+// The members of an app: who they are, their links, and what each may do to the others. `members(db, sql, { root })` puts them in a
+// store, around the app's own SQL.
+//
+// The order matters, as the app's views read catboat's, and catboat's rules are on views that the app may have made its own:
+//
+//   1. the tables (`tables.ts`), each made once
+//   2. catboat's views: `asks`, which says who is asking, and those in `members.sql`
+//   3. the app's SQL, and its assemblies'
+//   4. the rules of a write to the doc `members` (`members.rules.sql`), with `link` and `doc_members` if the app has none of its own
+//   5. `docs`, made from the view of every doc
+//
+// 2 to 5 are dropped and made again at every start, so what they are is what this code says.
 import type { Database } from "bun:sqlite";
 
-import { dropViews, has, inOne, making, migrations, withoutViews } from "../../../store/sqlite/migrations.ts";
-import { quote, tokens } from "../../../store/sqlite/sql.ts";
-import { enforceEncrypted, linkTables } from "../../../store/sqlite/who/links.ts";
-import { checkLink, plain, SEALED_BUT_NO_KEY, sealedWithAnother, seals } from "../../../store/sqlite/who/seal.ts";
+import { has, inOne, making, migrations } from "../../../store/sqlite/migrations.ts";
+import { quote } from "../../../store/sqlite/sql.ts";
+import { enforceEncrypted } from "../../../store/sqlite/who/links.ts";
+import { checkLink, plain, seals } from "../../../store/sqlite/who/seal.ts";
 import { type Migrations, type SQL } from "../../../store/store.ts";
+import { giveLinks, seatFirstMember } from "./first-member.ts";
+import { checkKeys, encryptLinks } from "./keys.ts";
 import rules from "./members.rules.sql" with { type: "text" };
 import views from "./members.sql" with { type: "text" };
-import tables from "./members.tables.sql" with { type: "text" };
+import { makeMemberTables } from "./tables.ts";
 
+export { type Agent, agentDoor } from "./first-member.ts";
+export { checkKeys } from "./keys.ts";
 export { enforceEncrypted };
 export type { Migrations, SQL };
 
 export type Options = {
-  /** What links are encrypted with, if they are (`LINK_KEY`): as `catboat(db, secret)` is told. */
+  /** What links are encrypted with, if they are (`LINK_KEY`). It is the one given to `catboat(db, secret)`. */
   secret?: string;
-  /** The first member's link: it is said, not made. */
+  /** The first member's link. The app gives it, as nobody is there yet to invite them. */
   root: string;
-  /** Initial JSON fields stored in `member.said` for the first member (e.g. `{ front: 1 }`). */
+  /** What is put in `member.said` for the first member, as an invitation is for the others: `{ front: 1 }`, say. */
   owner?: object;
-  /** The app's migrations: what they make is made once, and stays. */
+  /** The app's migrations. Each is run once, and what it makes stays. */
   migrations?: Migrations;
 };
 
-/** What a start makes, in its order: catboat's views, which the app's read; the app's SQL and the assemblies'; and the members'
- * rules, with `link` and `doc_members` where the app has none of its own. */
+/** The SQL that a start runs, in its order: steps 2 to 4 above. */
 export type Parts = Iterable<string>;
 
-/** Make a store's docs and rules again, or a copy's, in one: every view and trigger that a start makes, then `docs` of every
- * doc's view, and encryption guards where encrypted. Tables are never dropped: what they hold stays. */
+/** Make a store's views and rules again, or those of a copy of it. Tables, and what is in them, aren't touched. */
 export const makeAgain = (on: Database, parts: Parts) =>
   on.transaction(() => {
     making(on, () => {
-      // an app may have no doc of its own: who's in, and what else is said around it, are enough
       for (const part of parts) if (part.trim()) on.run(part);
       docs(on);
     });
@@ -44,288 +53,71 @@ export const makeAgain = (on: Database, parts: Parts) =>
     enforceEncrypted(on);
   })();
 
-/** Refuse a start with no `root`, or with a `secret` that isn't what the store's live links are encrypted with, before
- * anything in the store is changed. The store is told its secret. Answers whether its links are encrypted. */
-export function checkKeys(on: Database, { root, secret = "" }: Pick<Options, "root" | "secret">) {
-  if (!root) throw new Error("ROOT_TOKEN isn't set: it is the first member's link");
-  const { sealed } = seals(on, secret);
-  const hasLink = !!on.query(`select 1 from sqlite_master where type = 'view' and name = 'link'`).get();
-  // When an earlier migration (such as assemblies() upgrading a 0.3.16 store) already dropped the `link` view,
-  // inspect tables carrying a `token` column directly so a missing or wrong LINK_KEY is still caught before rename.
-  const tables = hasLink
-    ? linkTables(on)
-    : on
-        .query<{ name: string }, []>(
-          `select name from main.sqlite_master where type = 'table' and name not glob 'sqlite_*'`,
-        )
-        .all()
-        .map((r) => r.name)
-        .filter(
-          (name) => !["catboat_session", "member_session"].includes(name.toLowerCase()) && has(on, name, "token"),
-        );
-  let lost = 0;
-  for (const tbl of tables) {
-    const q = quote(tbl);
-    const low = tbl.toLowerCase();
-    const isMember = low === "catboat_link" || low === "member_link";
-    const live = has(on, tbl, "until") ? ` and (until is null or until > strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))` : "";
-    const exposed = hasLink && !isMember ? ` and token in (select token from link)` : "";
-    const scope = `token like 'sealed.%'${live}${exposed}`;
-    if (!sealed) {
-      if (on.query(`select 1 from ${q} where ${scope}`).get()) throw new Error(SEALED_BUT_NO_KEY);
-      continue;
-    }
-    lost += on.query<{ n: number }, []>(`select count(*) n from ${q} where ${scope} and decrypt(token) is null`).get()!
-      .n;
-  }
-  if (lost) throw new Error(sealedWithAnother(lost));
-  return sealed;
-}
-
-/** `docs`: every doc's own view (`doc_…`), one after another, made again after the SQL that makes them. What is
- * read across docs (which docs someone can read) is read through it; a write goes to the doc's own. */
+/** Make the view `docs`, which is every doc's own view (`doc_…`), one after another. It is what says which docs somebody can read. A
+ * doc is written through its own view. */
 export function docs(on: Database) {
-  const views = on
+  const all = on
     .query<{ name: string }, []>(
       `select name from sqlite_master where type = 'view' and name glob 'doc_*' order by name`,
     )
     .all();
+  const union = all.map(({ name }) => `select who, doc, kind, key, fields from ${quote(name)}`).join(" union all ");
   on.run(`drop view if exists docs`);
-  on.run(
-    `create view docs (who, doc, kind, key, fields) as ${views.map((v) => `select who, doc, kind, key, fields from ${quote(v.name)}`).join(" union all ")}`,
-  );
+  on.run(`create view docs (who, doc, kind, key, fields) as ${union}`);
 }
 
-/** Give the member tables of a store 0.3.16 made the names they have now. A table called `present` is catboat's only
- * beside the others: an app may have one of its own. */
-function renamed(db: Database) {
-  const oldLink = has(db, "member_link") && !has(db, "catboat_link");
-  const oldAccount = has(db, "member_account") && !has(db, "catboat_account");
-  const oldSession = has(db, "member_session") && !has(db, "catboat_session");
-  const oldMembersStore = oldLink || oldAccount || oldSession;
-  const presentRow = db
-    .query<{ sql: string | null }, []>(`select sql from sqlite_master where type = 'table' and lower(name) = 'present'`)
-    .get();
-  const presentCols = presentRow
-    ? db
-        .query<{ name: string; notnull: number; pk: number }, []>(
-          `select name, "notnull", pk from pragma_table_info('present')`,
-        )
-        .all()
-    : [];
-  const looksLikeCatboatPresent =
-    presentCols.length === 1 &&
-    presentCols[0]!.name === "who" &&
-    presentCols[0]!.notnull === 1 &&
-    presentCols[0]!.pk === 1 &&
-    /\bwithout\s+rowid\s*$/i.test(presentRow?.sql ?? "");
-  if (looksLikeCatboatPresent && !has(db, "catboat_present") && !oldMembersStore)
-    throw new Error(`"present" has the same shape as catboat's old presence table: rename or drop it before starting`);
-  const oldPresent = looksLikeCatboatPresent && oldMembersStore && !has(db, "catboat_present");
-  if (!oldLink && !oldAccount && !oldSession && !oldPresent) return;
-  dropViews(db);
-  if (oldLink) {
-    db.run(`drop index if exists link_who; drop index if exists link_own; drop index if exists link_agent;
-      create table catboat_link (
-        id integer primary key autoincrement,
-        token unique not null,
-        member integer references member,
-        label constraint "a link for an agent needs a name" check (label is null or trim(label) <> ''),
-        until
-      );
-      insert into catboat_link (id, token, member, label, until)
-        select id, token, who, label, until from member_link;
-      drop table member_link`);
-  }
-  if (oldAccount) db.run(`alter table member_account rename to catboat_account`);
-  if (oldSession)
-    db.run(`drop index if exists member_session_member; alter table member_session rename to catboat_session`);
-  if (oldPresent) db.run(`alter table present rename to catboat_present`);
-  db.run(`drop index if exists member_inviter`);
-}
-
-/** Make the `member` table of a store from before 0.5.0 again, as one that never gives a number again. Which it has given
- * isn't kept there; but each member invited had a link, and the last number given to one is (from 0.4.0; before, that of the last
- * there), so it goes on from past that. */
-function numbered(db: Database) {
-  const { sql } = db
-    .query<{ sql: string }, []>(`select sql from sqlite_master where type = 'table' and name = 'member'`)
-    .get()!;
-  // scan SQL tokens so comments and string defaults like `default 'integer primary key autoincrement'` are ignored
-  const all = [...tokens(sql)];
-  const pk = all.findIndex(
-    (t, i) =>
-      t.kind === "word" &&
-      t.value === "integer" &&
-      all[i + 1]?.kind === "word" &&
-      all[i + 1]!.value === "primary" &&
-      all[i + 2]?.kind === "word" &&
-      all[i + 2]!.value === "key",
-  );
-  if (pk < 0 || (all[pk + 3]?.kind === "word" && all[pk + 3]!.value === "autoincrement")) return;
-  withoutViews(db, () => {
-    const indexes = db
-      .query<{ sql: string }, []>(
-        `select sql from sqlite_master where type = 'index' and tbl_name = 'member' and sql is not null`,
-      )
-      .all();
-    const at = all[pk + 2]!.to;
-    const its = `${sql.slice(sql.indexOf("("), at)} autoincrement${sql.slice(at)}`;
-    // those it is given, and not those it works out from them
-    const columns = db
-      .query<{ name: string }, []>(`select name from pragma_table_info('member')`)
-      .all()
-      .map(({ name }) => quote(name))
-      .join(", ");
-    db.run(`create table catboat_member ${its}`);
-    db.run(`insert into catboat_member (${columns}) select ${columns} from member;
-      drop table member; alter table catboat_member rename to member`);
-    for (const index of indexes) db.run(index.sql);
-    db.run(
-      `update sqlite_sequence set seq = (select max(seq) from sqlite_sequence where name in ('member', 'catboat_link'))
-       where name = 'member'`,
-    );
-  });
-}
-
-/** Who asks, and for which member: a member for themself, an agent for the member whose link it has. An agent sees and
- * does what its member may, but for links: it is told none, and deals in none. With compute a member's doc sources ask
- * too, as `compute/<id>`, an agent of theirs: what a cell holds an agent may read, and is never a link. */
-const asks = (compute: boolean) => `create view asks (who, member, agent) as
+/** The view `asks`: everyone who can ask for a doc (`who`), and the member they ask for. A member asks for themself. An agent with a
+ * member's link asks for that member, and may do what they may, except with links. Where the store has cells to compute, a member's
+ * doc sources ask too, as an agent, so that no cell is told a link. */
+const asks = (hasCompute: boolean) => `create view asks (who, member, agent) as
 select id, id, agent from member
 union all
 select 'agent/' || id, member, 1 from catboat_link where label is not null
-${compute ? "union all select 'compute/' || id, id, 1 from member where not agent" : ""};`;
+${hasCompute ? "union all select 'compute/' || id, id, 1 from member where not agent" : ""};`;
 
-/** What a copy of a store encrypts with, where the store is encrypted: one for every copy, made new at each start. */
-const COPY = crypto.randomUUID();
+/** What links are encrypted with in a copy of the store, if they are in the store. It is another secret, so that no link in a copy
+ * opens the app. */
+const COPY_SECRET = crypto.randomUUID();
 
-/** An agent of the first member's, by its name; and its token where that is said, as theirs is ROOT_TOKEN. */
-export type Agent = { name: string; token?: string };
+/** Put members in a store, around the app's SQL. It answers a function that makes the views and rules again (`makeAgain`), on this
+ * store or on a copy of it, which is how an assembly is tried. */
+export function members(db: Database, sql: SQL, { secret, root, owner = {}, migrations: appMigrations = {} }: Options) {
+  const isEncrypted = checkKeys(db, { root, secret });
+  // with no secret, `encrypt` and `decrypt` are taken out of the SQL, so any program that reads SQLite can read the store
+  const written = (text: string) => (isEncrypted ? text : plain(text));
+  const runOnce = migrations(db);
+  makeMemberTables(db, runOnce);
 
-/** The door of that agent, `/mcp/<token>`: by the token said, which replaces the one before and has no end; or by the first
- * of their agents' links that opens still, or a new one. */
-export function agentDoor(db: Database, { name, token }: Agent) {
-  const opens = (sql: string, ...given: string[]) => db.query<{ token: string }, string[]>(sql).get(...given)?.token;
-  if (token) {
-    db.run(`delete from catboat_link where member = 1 and label = ? and decrypt(token) is not ?`, [name, token]);
-    if (!opens(`select token from catboat_link where decrypt(token) = ?`, token))
-      db.run(`insert into catboat_link (token, member, label) values (encrypt(?), 1, ?)`, [token, name]);
-    db.run(`update catboat_link set until = null where decrypt(token) = ?`, [token]);
-  }
-  const door =
-    token ||
-    (opens(`select decrypt(token) token from catboat_link where member = 1 and label is not null
-       and (until is null or until > strftime('%Y-%m-%dT%H:%M:%SZ')) order by id limit 1`) ??
-      opens(
-        `insert into catboat_link (token, member, label) values (encrypt(lower(hex(randomblob(16)))), 1, ?)
-         returning decrypt(token) token`,
-        name,
-      ));
-  return `/mcp/${door}`;
-}
-
-/** Puts the trust network around the app's SQL, and answers what makes what is said, and what a write means,
- * again: on this store, or on a copy of it (`catboat/assemblies` tries an assembly so). */
-export function members(db: Database, sql: SQL, { secret, root, owner = {}, migrations: once = {} }: Options) {
-  const sealed = checkKeys(db, { root, secret });
-  // with no secret said the SQL is as it reads without `encrypt` and `decrypt`: plain SQLite
-  const said_ = (text: string) => (sealed ? text : plain(text));
-  const step = migrations(db);
-  step("catboat's own member tables are catboat_*", () => renamed(db));
-  step("catboat's member tables", () => {
-    db.run(tables);
-  });
-  step("sessions track last use and public id, and store records auth mode", () => {
-    if (!has(db, "catboat_session", "used"))
-      db.run(`alter table catboat_session add column used integer not null default 0`);
-    if (!has(db, "catboat_session", "sid")) {
-      db.run(`alter table catboat_session add column sid not null default ''`);
-      db.run(`update catboat_session set sid = lower(hex(randomblob(8))), used = made where sid = ''`);
-    }
-    db.run(`create table if not exists catboat_auth (mode primary key, at integer not null) without rowid`);
-  });
-  step("a member's number is never given again", () => numbered(db));
-  // a store made by 0.4.0 to 0.4.2 has its member tables, so the step above makes it one with neither of these
-  step("a store's sign-in says how long a session lasts", () => {
-    if (!has(db, "catboat_auth", "max_age"))
-      db.run(`alter table catboat_auth add column max_age integer not null default 28800000`);
-    if (!has(db, "catboat_auth", "idle"))
-      db.run(`alter table catboat_auth add column idle integer not null default 1800000`);
-  });
-  // a store that holds no cells is asked as it was, reading no more than it did, and the catboat it ran on opens it again
-  const computed = has(db, "catboat_cell");
-  const shared = asks(computed) + views;
-  // its who, as `asks` says it, found without reading every member (as `catboat_link_agent` finds an agent's)
-  if (computed) db.run(`create index if not exists catboat_member_compute on member ('compute/' || id)`);
-  const app = typeof sql === "string" ? () => sql : sql;
+  // a store with no cells has `asks` as it was before there were any, and reads no more for it
+  const hasCompute = has(db, "catboat_cell");
+  // so that who a doc source is can be found without reading every member
+  if (hasCompute) db.run(`create index if not exists catboat_member_compute on member ('compute/' || id)`);
+  const shared = asks(hasCompute) + views;
+  const appSql = typeof sql === "string" ? () => sql : sql;
   function* partsOn(on: Database) {
-    yield said_(shared);
-    yield said_(app(on));
-    yield said_(rules);
+    yield written(shared);
+    yield written(appSql(on));
+    yield written(rules);
   }
-  const remake = Object.assign(
-    (on: Database) => makeAgain(on, partsOn(on)),
-    // a copy of the store encrypts links as the store does, by a secret of its own: it opens none of the store's
-    {
-      ready: (on: Database) => void seals(on, secret && COPY),
-      parts: (on: Database) => [...partsOn(on)],
-      seal: secret ? COPY : undefined,
-    },
-  );
-  // The app's migrations read catboat's views, and find none that a start makes besides: `link`, say, may be the app's own.
-  // They and the first remake are kept or none are, so a start that fails leaves the store as it was. Each is run as it is
-  // written, `encrypt` and `decrypt` in it, as a secret may be said later.
-  const attached = typeof sql === "function" ? sql.migrations : undefined;
-  const allMigrations = attached ? { ...attached, ...once } : once;
+  const remake = Object.assign((on: Database) => makeAgain(on, partsOn(on)), {
+    /** Make a copy of the store ready to be made again. */
+    ready: (on: Database) => void seals(on, secret && COPY_SECRET),
+    parts: (on: Database) => [...partsOn(on)],
+    seal: secret ? COPY_SECRET : undefined,
+  });
+
+  // An app's migrations can read catboat's views, and none that comes after them: `link`, say, may be the app's own. If any of this
+  // fails, all of it is undone, and the store is as it was. A migration's SQL keeps its `encrypt` and `decrypt`, as a secret may be
+  // given later, when it won't be run again.
+  const once = { ...(typeof sql === "function" ? sql.migrations : undefined), ...appMigrations };
   inOne(db, () => {
-    making(db, () => db.run(said_(shared)));
-    for (const [name, text] of Object.entries(allMigrations)) step(name, text);
+    making(db, () => db.run(written(shared)));
+    for (const [name, text] of Object.entries(once)) runOnce(name, text);
     remake(db);
   });
 
-  // A link is what the `link` view says opens something: a member's, or one of the app's own (a customer's). With a
-  // secret said, each is encrypted where it stands, a table's `token`, so it opens what it did: at the first start, or
-  // whenever a secret is first said. With none, links are kept as they are; missing or wrong secrets were already
-  // refused before any migration ran.
-  if (sealed)
-    for (const name of linkTables(db))
-      // every member's link, ended or not (one given back its days opens again); an app's own, those it says
-      db.run(
-        `update ${quote(name)} set token = encrypt(token) where token not like 'sealed.%'` +
-          (name === "catboat_link" ? "" : ` and token in (select token from link)`),
-      );
-  // and so is a credential given to compute before a secret was said
-  if (sealed && has(db, "catboat_compute_credential"))
-    db.run(`update catboat_compute_credential set value = encrypt(value) where value not like 'sealed.%'`);
-
-  db.run(`insert into member (id, name, said) values (1, 'Root', ?) on conflict do nothing`, [JSON.stringify(owner)]);
-  // a new ROOT_TOKEN is the first member's link replaced: it signs them out everywhere and clears their account binding
-  db.run(
-    `delete from catboat_session where member = 1
-      and not exists (select 1 from catboat_link where member = 1 and label is null and token = encrypt(?))`,
-    [root],
-  );
-  db.run(
-    `delete from catboat_account where member = 1
-      and not exists (select 1 from catboat_link where member = 1 and label is null and token = encrypt(?))`,
-    [root],
-  );
-  // update in place so member 1's own link keeps a stable row id
-  const kept = db.run(`update catboat_link set token = encrypt(?) where member = 1 and label is null`, [root]).changes;
-  if (!kept) db.run(`insert into catboat_link (token, member) values (encrypt(?), 1)`, [root]);
-  // every unbound member has a link of their own (bound members in AUTH mode keep none; non-Root person links expire)
-  db.run(
-    `insert into catboat_link (token, member, until)
-     select encrypt(lower(hex(randomblob(16)))), id,
-       iif(
-         exists (select 1 from catboat_auth where mode = 'accounts') and not m.agent and m.id <> 1,
-         strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+7 days'),
-         null
-       )
-     from member m
-     where not exists (select 1 from catboat_link where member = m.id and label is null)
-       and not exists (select 1 from catboat_account where member = m.id)`,
-  );
+  if (isEncrypted) encryptLinks(db);
+  seatFirstMember(db, root, owner);
+  giveLinks(db);
   return remake;
 }

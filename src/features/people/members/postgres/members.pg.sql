@@ -1,5 +1,7 @@
--- The trust network's views and table trigger for Postgres (`catboat/postgres`), remade at every start
--- before the app's own SQL.
+-- The members' views on PostgreSQL, made again at every start, before the app's own SQL. `members.sql` is SQLite's, and says what each
+-- one is for.
+
+-- What SQLite's `json_patch` does: puts the fields of one object in another, and takes out each that is null.
 
 create or replace function catboat_json_patch(target jsonb, patch jsonb)
 returns jsonb language plpgsql immutable as $$
@@ -34,6 +36,7 @@ begin
 end;
 $$;
 
+-- When a member is removed, their account and their sessions go too.
 create or replace function catboat_member_gone_fn() returns trigger language plpgsql as $$
 begin
   delete from catboat_account where member = old.id;
@@ -53,7 +56,7 @@ begin
 end;
 $$;
 
--- Active presence aggregated across all live Bun instances (rows older than 60s expire automatically).
+-- Who has a page open now, on any server. Each server says so again every 20 seconds, so one that stopped is forgotten in a minute.
 create or replace view catboat_present (who) as
 select distinct who
 from catboat_present_instance
@@ -73,7 +76,8 @@ select id::text, name from member where agent <> 0
 union all
 select 'agent/' || id::text, label from catboat_link where label is not null;
 
--- A member's doc sources read as `compute/<id>`, an agent of theirs, where the store holds compute's cells.
+-- Everyone who can ask for a doc (`who`), and the member they ask for: a member, an agent with a member's link, and, where the store has
+-- cells to compute, a member's doc sources.
 create or replace view asks (who, member, agent) as
 select id::text, id, agent from member
 union all
@@ -84,7 +88,8 @@ select 'compute/' || id::text, id, 1 from member where agent = 0 and to_regclass
 create or replace view catboat_member_colour (member, colour) as
 select id, ((id - 1) % 6) + 1 from member;
 
--- The `members` doc: `token` stays sealed at rest when LINK_KEY is set and is unsealed in Bun on read.
+-- The doc `members`. `path` has the link as it is kept. If that is encrypted, the server decrypts it as the doc is read, so PostgreSQL is
+-- never told the secret.
 create or replace view members (who, doc, kind, key, fields) as
 select
   a.who,

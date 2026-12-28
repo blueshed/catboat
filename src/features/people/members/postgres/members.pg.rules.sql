@@ -1,5 +1,7 @@
--- Default `link` view, `doc_members`, and `INSTEAD OF` triggers for Postgres (`catboat/postgres`).
--- Runs after the app's own SQL.
+-- What a write to the doc `members` does on PostgreSQL, and who may make it. `members.rules.sql` is SQLite's, and says what each rule
+-- is for. This is run after the app's SQL, at every start.
+
+-- The views `link` and `doc_members`, unless the app has its own.
 
 do $$
 begin
@@ -18,6 +20,7 @@ begin
 end;
 $$;
 
+-- Whether this is a moment as catboat writes one, 2027-01-31T00:00:00Z, or none.
 create or replace function catboat_valid_until(val text) returns boolean language plpgsql immutable as $$
 begin
   if val is null then return true; end if;
@@ -28,6 +31,7 @@ exception when others then
 end;
 $$;
 
+-- A new link, as it is to be kept. Before a write, the server gives some that it has encrypted, as PostgreSQL isn't told the secret.
 create or replace function catboat_next_token() returns text language plpgsql as $$
 declare
   pool jsonb;

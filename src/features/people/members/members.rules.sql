@@ -1,16 +1,13 @@
--- The doc `members`, default `link` view, and what a write to `members` means: run after the app's SQL.
--- `link` is `member_links` unless the app defined its own `link (token, who, agent)` with guest links.
+-- What a write to the doc `members` does, and who may make it. This is run after the app's SQL, at every start.
+
+-- Who each link is. An app that has links for guests makes this view itself, and then this one isn't made.
 create view if not exists link (token, who, agent) as select token, who, agent from member_links;
 
--- `doc_members` is `members` as it is, unless the app has said it with more (each member's role, as it may be);
--- either way it is made again at each start, so these rules are its own.
+-- The doc. An app that shows more of each member, such as a role, makes this view itself.
 create view if not exists doc_members (who, doc, kind, key, fields) as select * from members;
 
--- What else goes with a member who is removed is the app's to say, on its own tables or by a trigger
--- `before delete on member`.
-
--- You invite as yourself, and the invitation is a link. An invitation that says `agent` is an agent's: a
--- member itself, who comes in by the door.
+-- Add a member: invite somebody, who is given a link. With `agent`, it is an agent, whose link opens the MCP endpoint. Where people sign
+-- in with accounts, the link is an invitation, and ends after a week.
 create trigger catboat_invite instead of insert on doc_members
 when new.doc = 'members' and new.kind = 'a-member' and exists (select 1 from asks where who = new.who) begin
   select raise(abort, 'an agent doesn''t invite') where exists (select 1 from asks where who = new.who and agent);
@@ -29,7 +26,7 @@ when new.doc = 'members' and new.kind = 'a-member' and exists (select 1 from ask
     );
 end;
 
--- You name only yourself; an agent names nobody, its member included.
+-- Change a name. You may change only your own, and an agent changes nobody's.
 create trigger catboat_name_member instead of update on doc_members
 when old.kind = 'a-member' and trim(new.fields ->> 'name') is not old.fields ->> 'name' begin
   select raise(abort, 'an agent doesn''t name members') where exists (select 1 from asks where who = old.who and agent);
@@ -39,8 +36,7 @@ when old.kind = 'a-member' and trim(new.fields ->> 'name') is not old.fields ->>
   update member set name = trim(new.fields ->> 'name') where id = old.key;
 end;
 
--- `{ replace: 1 }` replaces a member's link in place: the old one opens nothing, and every session of theirs ends.
--- `path` is read-only.
+-- `{ replace: 1 }` gives a member another link. The old one stops working, and they are signed out everywhere.
 create trigger catboat_replace_member_link instead of update on doc_members
 when old.kind = 'a-member' and new.fields ->> 'replace' is not null begin
   select raise(abort, 'write { replace: 1 } to replace a link')
@@ -56,7 +52,7 @@ when old.kind = 'a-member' and new.fields ->> 'replace' is not null begin
   delete from catboat_session where member = old.key;
 end;
 
--- `{ rebind: 1 }` clears a bound member's account and sessions and rotates their invitation link (7-day expiry).
+-- `{ rebind: 1 }` invites a member again, to sign in with another account. The old one is no longer theirs, and they are signed out.
 create trigger catboat_rebind_member instead of update on doc_members
 when old.kind = 'a-member' and new.fields ->> 'rebind' is not null begin
   select raise(abort, 'write { rebind: 1 } to re-invite a member')
@@ -73,8 +69,8 @@ when old.kind = 'a-member' and new.fields ->> 'rebind' is not null begin
     where member = old.key and label is null;
 end;
 
--- You remove only those you invited (the first member, anyone). Those they invited move up to whoever
--- invited them, and their links open nothing. An agent removes nobody.
+-- Remove a member. You may remove only those you invited, and the first member may remove anybody. Those they had invited are now
+-- taken to be invited by whoever invited them.
 create trigger catboat_remove_member instead of delete on doc_members
 when old.kind = 'a-member' begin
   select raise(abort, 'an agent doesn''t remove members') where exists (select 1 from asks where who = old.who and agent);
@@ -84,7 +80,7 @@ when old.kind = 'a-member' begin
   delete from member where id = old.key;
 end;
 
--- A link of your own for an agent: it acts as you. It may have an end (`until`).
+-- Add a link for an agent, which then acts as you. It may have an end (`until`).
 create trigger catboat_agent_link instead of insert on doc_members
 when new.doc = 'members' and new.kind = 'a-link' and exists (select 1 from asks where who = new.who) begin
   select raise(abort, 'links are a person''s to give') where exists (select 1 from asks where who = new.who and agent);
@@ -94,8 +90,7 @@ when new.doc = 'members' and new.kind = 'a-link' and exists (select 1 from asks 
     values (encrypt(lower(hex(randomblob(16)))), new.who, coalesce(trim(new.fields ->> 'name'), ''), new.fields ->> 'until');
 end;
 
--- Its name is changed as any name is, its end as its name is, and `{ replace: 1 }` rotates its token in place
--- (keeping its `id` and `agent/<id>` identity stable). `path` is read-only.
+-- Change its name or its end, or give it another token by `{ replace: 1 }`. The agent is still the same one to the app.
 create trigger catboat_name_link instead of update on doc_members
 when old.kind = 'a-link' and coalesce(trim(new.fields ->> 'name'), '') is not old.fields ->> 'name' begin
   update catboat_link set label = coalesce(trim(new.fields ->> 'name'), '') where id = old.key;
@@ -120,7 +115,7 @@ when old.kind = 'a-link' begin
   delete from catboat_link where id = old.key;
 end;
 
--- Ending one of your own sessions in account mode leaves your other browsers signed in.
+-- Sign out one of your browsers.
 create trigger catboat_drop_session instead of delete on doc_members
 when old.kind = 'a-session' begin
   delete from catboat_session where sid = old.key and member = old.who;

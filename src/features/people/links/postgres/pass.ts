@@ -1,5 +1,5 @@
-// A pass: what a page's frame or an agent reads a file or a draft's code by, for a few minutes. It is a row, so any of the
-// servers sharing the database can say whose it is.
+// Passes on PostgreSQL (`src/features/people/links/pass.ts` says what one is). Each is a row of the store, so whichever server is
+// asked, of those that share the database, can say who it was given to.
 import { randomBytes } from "node:crypto";
 
 import type { Catboat } from "../../../../runtime/loop.ts";
@@ -7,12 +7,16 @@ import type { PostgresDocStore } from "../../../../store/postgres/postgres.ts";
 import { reading } from "../../../../store/postgres/transaction.ts";
 import { hooksOf, type Who } from "../../../../store/store.ts";
 
-/** Issue a short-lived multi-replica pass (`file` or `code` scope) in `catboat_pass` so any Bun replica can verify it. */
+type PassScope = "file" | "code";
+/** Who has a pass, and the link they had when it was given, as the store keeps it. */
+type Holder = { who: string; link: string };
+
+/** Give somebody a pass, for some `minutes`. `link` is theirs, as the store keeps it. */
 export async function issuePgPass(
   store: PostgresDocStore,
   who: Who,
-  sealedLink: string,
-  scope: "file" | "code",
+  link: string,
+  scope: PassScope,
   minutes = 10,
 ): Promise<{ pass: string; until: number }> {
   const pass = randomBytes(16).toString("hex");
@@ -23,7 +27,7 @@ export async function issuePgPass(
       await tx`delete from catboat_pass where until < ${now}`;
       await tx`
         insert into catboat_pass (pass, who, link, scope, until)
-        values (${pass}, ${String(who)}, ${sealedLink}, ${scope}, ${until})
+        values (${pass}, ${String(who)}, ${link}, ${scope}, ${until})
       `;
     },
     { lock: false },
@@ -31,39 +35,35 @@ export async function issuePgPass(
   return { pass, until };
 }
 
-/** Verify a multi-replica `catboat_pass` row and confirm its underlying link still authorizes the same `who`. */
+/** Who a pass was given to, if it still works and opens this. */
 export async function verifyPgPass(
   store: PostgresDocStore,
   s: Catboat,
   pass: string,
-  scope: "file" | "code",
+  scope: PassScope,
 ): Promise<{ who: Who } | undefined> {
-  const row = await reading(
-    store.sql,
-    store.schema,
-  )(async (tx) => {
-    const rows = (await tx`
-      select who, link from catboat_pass where pass = ${pass} and scope = ${scope} and until > ${Date.now()}
-    `) as { who: string; link: string }[];
-    return rows[0];
-  });
-  if (!row) return undefined;
-  const who = await whoStill(store, s, row, scope === "file");
+  const read = reading(store.sql, store.schema);
+  const [holder] = await read(
+    async (tx) =>
+      (await tx`
+        select who, link from catboat_pass where pass = ${pass} and scope = ${scope} and until > ${Date.now()}
+      `) as Holder[],
+  );
+  const who = holder && (await whoStill(store, s, holder, scope === "file"));
   return who == null ? undefined : { who };
 }
 
-/** Who a pass was given to, while the link it was given for still opens the app as them: an `agent`'s, or a page's. */
+/** Who has a pass, if the link they had then still lets them in, as an `agent` or to a page. */
 export async function whoStill(
   store: PostgresDocStore,
   s: Catboat,
-  { who, link }: { who: string; link: string },
+  { who, link }: Holder,
   agent: boolean,
 ): Promise<Who | undefined> {
-  const hooks = hooksOf(store)!;
-  const plain = hooks.links.unseal(link);
+  const { links } = hooksOf(store)!;
+  const plain = links.unseal(link);
   if (!plain) return undefined;
-  const live = agent
-    ? await s.whoHas(plain, true)
-    : ((s.guest() ? await hooks.links.guestWhose(link) : null) ?? (await s.whoHas(plain, false)));
-  return live != null && String(live) === who ? live : undefined;
+  const guest = !agent && s.guest() ? await links.guestWhose(link) : null;
+  const now = guest ?? (await s.whoHas(plain, agent));
+  return now != null && String(now) === who ? now : undefined;
 }

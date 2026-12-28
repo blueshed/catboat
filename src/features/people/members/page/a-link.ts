@@ -1,5 +1,4 @@
-// A link a member made for an agent, drawn: one row, as a member's is. An app whose members are catboat's
-// (`catboat/members`) takes it by importing it.
+// `<a-link>`: a link that a member made for an agent, as one row of the members' list. Only the member who made it is shown it.
 import { AGENT, asks, define, drop, icon, template, Thing } from "../../../../runtime/page/thing.ts";
 
 const display = template(
@@ -9,14 +8,13 @@ const display = template(
     asks("Delete the link “{name}”? An agent using it is shut out.", "Delete"),
 );
 
-/** A link I made for an agent, begun with a robot in my colour: its name copies it; ↻ replaces it; × takes it
- * away, asked first; and beneath, the last day it opens (none: it doesn't end). */
+/** Its name copies the link, ↻ replaces it, and × deletes it, after asking. Beneath them is the last day it works. */
 export class ALink extends Thing {
   constructor() {
     super(display);
     this.$("words").addEventListener("click", () => this.copy());
     this.$("replace").addEventListener("click", () => void this.write({ replace: 1 }));
-    // it ends as that day does, by the world's clock; cleared, it doesn't end
+    // it works until the end of that day, in UTC. With no day, it doesn't end
     const until = this.$<HTMLInputElement>("until");
     until.addEventListener("change", () => void this.write({ until: until.value ? `${until.value}T23:59:59Z` : null }));
   }

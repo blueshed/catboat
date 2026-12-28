@@ -1,5 +1,5 @@
-// catboat as an app takes it (`catboat`): the runtime loop on its store, and who comes in to it: by sign-in links, or, given a
-// `provider`, by the sessions of people who sign in with accounts.
+// `catboat()`, which an app starts with: the runtime loop on the app's store, with people in it. They come in by sign-in links; or,
+// given a `provider`, by signing in with an account.
 export { type PatchOp } from "../../store/patch.ts";
 export { No, Unchanged, type Write } from "../../store/write.ts";
 import { Database } from "bun:sqlite";
@@ -23,24 +23,25 @@ export type { Provider, Told };
 export type Catboat = ReturnType<typeof catboat>;
 
 export type CatboatOptions = {
-  /** Whether a guest page takes a link in its address, `?link=…` (as `GUEST_LINKS` says: yes, unless `0`). */
+  /** Whether a guest page takes a link in its address, `?link=…`. If this isn't given, `GUEST_LINKS` says: yes, unless it is `0`. */
   guestLinks?: boolean;
-  /** Whether a file `anyone` may have is given without a link (as `PUBLIC_FILES` says: yes, unless `0`). */
+  /** Whether a file in a doc of `anyone`'s is given without a link. If this isn't given, `PUBLIC_FILES` says: yes, unless it is `0`. */
   publicFiles?: boolean;
-  /** Whether the server can't answer just now: its routes say `503`, and its sockets close to come back. */
+  /** Whether the server can't answer just now. Its routes then say `503`, and its pages are closed and come back later. */
   unavailable?: () => boolean;
 };
 
 const envFlag = (name: string) => !["0", "false"].includes(process.env[name]?.trim().toLowerCase() ?? "");
 
-/** Stop where a store's people sign in with accounts and the server would let them in by link. */
+/** Refuse to start without a sign-in on a store whose people sign in with accounts, as a link alone would then let them in. */
 export function refuseLinkModeOnAccountStore(db: Database, hasProvider: boolean) {
   if (!hasProvider && usesAccounts(db)) throw new Error(USES_ACCOUNTS);
 }
 
-/** The server's side of an app: `routes`, `page` and `websocket` for `Bun.serve`, and reading and writing docs from code.
- * With a `secret`, links are kept sealed; `members(db, sql, { secret })` has said it already. A `provider` signs people
- * in in place of links. `relay` is given every change in place of the pages (an assembly's preview). */
+/** The server's side of an app: `routes`, `page` and `websocket` for `Bun.serve`, and calls to read and write docs from code.
+ *
+ * With a `secret`, links are encrypted in the store. It is the one given to `members(db, sql, { secret })`. A `provider` signs
+ * people in with accounts, in place of links. `relay` is told of every change in place of the pages, as an assembly's preview is. */
 export function catboat(
   source: Database | DocStore,
   secret?: string,

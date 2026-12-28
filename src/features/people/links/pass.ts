@@ -1,25 +1,32 @@
-// A pass: words in an address, in place of a link, by which a page's frame or an agent reads a file, a draft's code, or the
-// copy of the store an assembly is tried on, for a few minutes. Kept in memory, as a store on SQLite is one server's
-// (`src/features/people/links/postgres/pass.ts` keeps PostgreSQL's in the store).
+// A pass is a random word that stands in for a link in an address, for a few minutes. A link is never put in an address, where it
+// could be copied or logged, so a page's frame, or an agent, is given a pass to read a file with, or a draft's code, or the copy of
+// the store that an assembly is tried on.
+//
+// Passes are kept in memory here, as a store on SQLite has one server. PostgreSQL's are rows of the store
+// (`src/features/people/links/postgres/pass.ts`).
 import { randomBytes } from "node:crypto";
 
 import type { Catboat } from "../../../runtime/loop.ts";
 import { gone } from "../../../runtime/old-names.ts";
 import type { Who } from "../../../store/store.ts";
 
-/** What a pass opens: files, the code of an app's page, or the copy of the store an assembly is tried on. */
+/** What a pass opens: files, the code of an app's page, or the copy of the store that an assembly is tried on. */
 type PassScope = "file" | "code" | "try";
 
-/** A pass given: who it is for, whether what gave it holds still (`holds`), when it ends, what it opens, and the copy
- * of the app it is for, if it is a copy's. */
-type Given = { who: Who; holds: () => boolean | Promise<boolean>; until: number; scope: PassScope; copy?: Catboat };
-/** The passes given, for each app. Kept here and nowhere else: a start forgets them. */
+type Given = {
+  who: Who;
+  /** Whether whoever was given the pass may still use it: their link still works, say. */
+  holds: () => boolean | Promise<boolean>;
+  until: number;
+  scope: PassScope;
+  /** The copy of the app that the pass is for, if it isn't for the app itself. */
+  copy?: Catboat;
+};
+/** The passes of each app. They are gone when the server stops. */
 const given = new WeakMap<Catboat, Map<string, Given>>();
-const passes = (s: Catboat) => given.get(s) ?? given.set(s, new Map()).get(s)!;
+const passesOf = (s: Catboat) => given.get(s) ?? given.set(s, new Map()).get(s)!;
 
-/** A pass: words that say who asks for a file or module, put in an address in place of a link (a link is never put in
- * another address), good while what gave it `holds`, for a while (minutes). Answers it, and when it ends. A copy's
- * reads through the copy's docs, and keeps nothing. */
+/** Give somebody a pass. It works for some `minutes`, for as long as it `holds`. With a `copy`, it reads through the copy's docs. */
 export function pass(
   s: Catboat,
   who: Who,
@@ -28,19 +35,21 @@ export function pass(
   copy?: Catboat,
   scope: PassScope = "file",
 ) {
-  const all = passes(s);
-  for (const [p, { until }] of all) if (until < Date.now()) all.delete(p);
-  const p = randomBytes(16).toString("hex");
+  const passes = passesOf(s);
+  for (const [old, { until }] of passes) if (until < Date.now()) passes.delete(old);
+  const word = randomBytes(16).toString("hex");
   const until = Date.now() + minutes * 60_000;
-  all.set(p, { who, holds, until, scope, copy });
-  return { pass: p, until };
+  passes.set(word, { who, holds, until, scope, copy });
+  return { pass: word, until };
 }
 
-/** What a pass was given for, while it is good, if it opens one of these. */
+/** What a pass was given for, if it still works and opens one of these. */
 export async function whosePass(s: Catboat, token: string, ...scopes: PassScope[]) {
-  const held = passes(s).get(token);
-  return held && held.until > Date.now() && scopes.includes(held.scope) && (await held.holds()) ? held : undefined;
+  const found = passesOf(s).get(token);
+  if (!found || found.until <= Date.now() || !scopes.includes(found.scope)) return undefined;
+  return (await found.holds()) ? found : undefined;
 }
 
-/** @deprecated `whosePass`, awaited: it asks before something is given, so the old name fails where it is called. */
+/** @deprecated It is `whosePass`, which is awaited. This name throws where it is called, as code that didn't await the answer would
+ * let everybody in. */
 export const heldPass = gone("heldPass(…)", "whosePass(…)") as (s: Catboat, ...given: string[]) => never;

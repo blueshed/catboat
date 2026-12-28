@@ -493,7 +493,7 @@ enforceEncrypted: function enforceEncrypted(on: Database): void;
 
 makeAgain: const makeAgain: (on: Database, parts: Parts) => void;
 
-members: function members(db: Database, sql: SQL, { secret, root, owner, migrations: once }: Options): ((on: Database) => void) & {
+members: function members(db: Database, sql: SQL, { secret, root, owner, migrations: appMigrations }: Options): ((on: Database) => void) & {
     ready: (on: Database) => undefined;
     parts: (on: Database) => string[];
     seal: `${string}-${string}-${string}-${string}-${string}` | undefined;

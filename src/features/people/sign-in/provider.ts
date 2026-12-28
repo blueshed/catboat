@@ -1,113 +1,102 @@
-// Sessions: people sign in with accounts, and a `provider` says whose each browser's session is. A guest and an agent
-// come by a link still, as neither has an account.
+// Lets people in by a session, where they sign in with an account. A `provider` says who each session is. Guests and agents have no
+// account, so they still come in by a link.
 import type { BunRequest } from "bun";
 
 import type { Auth, AuthOn, Socket, Visitor } from "../../../runtime/who/auth.ts";
 import { LEASE_LOST } from "../../../runtime/who/close-codes.ts";
 import { ANYONE, type MaybePromise, type Who } from "../../../store/store.ts";
 import { FencedError } from "../../../store/write.ts";
-import { guestLink, linksIn, wayOut } from "../links/links.ts";
+import { createLinkLookup, linkInAddress, signOutRoute } from "../links/links.ts";
 
-/** Who a browser's session is, where people sign in with accounts in place of links (`catboat/sign-in`). It is asked at
- * every message and before each change is told, so it answers from the store; what waits on another service is in
- * `routes`. */
+/** Says who each session is (`catboat/sign-in` makes one). It is asked at every message and before each change is sent, so it answers
+ * from the store. What has to wait for another service is done in `routes`. */
 export type Provider = {
-  /** The name of the cookie a session is in. */
+  /** The name of the cookie that holds a session. */
   cookie: string;
-  /** Whose a session is now, or null. */
+  /** Who a session is now, or null. */
   who(session: string): Who | null;
-  /** The same, where the store is PostgreSQL; `tx` is a transaction already open. */
+  /** The same, for a store on PostgreSQL. `tx` is a transaction that is already open. */
   whoAsync?(session: string, tx?: unknown): Promise<Who | null>;
-  /** End a session. Its pages are closed whatever this does. */
+  /** End a session. Its pages are closed even if this fails. */
   out?(session: string): void | Promise<void>;
-  /** A session was used: a page was loaded, or a write kept. */
+  /** Called when a session is used: a page was loaded, or something was written. */
   touch?(session: string): void | Promise<void>;
-  /** Where people sign in, added to the app's routes. One of these may answer `/in/:link`, which opens nothing without
-   * it; none replaces `/out` or `/live`. */
+  /** The routes to sign in, added to the app's. One may answer `/in/:link`, which otherwise opens nothing. None can replace `/out` or
+   * `/live`. */
   routes?: Record<string, (req: BunRequest) => Response | Promise<Response>>;
 };
 
-/** Said in place of a provider's own error, which could hold a session. */
-const PROVIDER_FAILED = "the browser sign-in provider failed";
+/** Log that the provider failed, and not its own error, which could have a session in it. A lost lease isn't its failure, and is
+ * thrown on. */
+function providerFailed(e: unknown) {
+  if (e instanceof FencedError) throw e;
+  console.error("the browser sign-in provider failed");
+  return null;
+}
+const notAnyone = (who: Who | null) => (who === ANYONE ? null : who);
 
-/** Everyone comes in by a session of `provider`'s; `guests`, by a link in a guest page's address too. */
+/** Lets people in by the sessions of a `provider`. With `guests`, a guest page takes a link in its address too. */
 export const byProvider =
   (provider: Provider, guests = true): AuthOn =>
   (on): Auth => {
-    // a cookie no browser would keep signs nobody in: Bun says so of its name now
+    // Bun throws if a cookie can't have this name, so the app fails at its start and not at the first sign-in
     new Bun.Cookie(provider.cookie, "");
     const { sqlite, unavailable } = on;
-    const store = on.store.links;
-    const links = linksIn(on, guests);
+    const { links } = on.store;
+    const lookup = createLinkLookup(on, guests);
     const signsIn = !!provider.routes?.["/sign-in"];
     const SHUT = [4401, signsIn ? "Sign in to come in." : "Your session ended."] as const;
 
-    const known = (me: Who | null) => (me === ANYONE ? null : me);
-    const failed = (e: unknown) => {
-      if (e instanceof FencedError) throw e;
-      console.error(PROVIDER_FAILED);
-      return null;
-    };
-    /** Whose a session is: at once, but where the provider answers later. */
-    function whose(session: string, tx?: unknown): MaybePromise<Who | null> {
+    /** Who a session is. On SQLite the answer is there at once, as it is asked inside a write. */
+    function whoHasSession(session: string, tx?: unknown): MaybePromise<Who | null> {
       if (!session) return null;
       if (!sqlite && provider.whoAsync)
         return Promise.try(() => provider.whoAsync!(session, tx))
-          .then(known)
-          .catch(failed);
+          .then(notAnyone)
+          .catch(providerFailed);
       try {
-        return known(provider.who(session));
+        return notAnyone(provider.who(session));
       } catch (e) {
-        return failed(e);
+        return providerFailed(e);
       }
     }
-    const whoseKept = (kept: string, tx?: unknown) => whose(store.unseal(kept) ?? "", tx);
+    const whoKept = (kept: string, tx?: unknown) => whoHasSession(links.unseal(kept) ?? "", tx);
 
     async function visitor(req: BunRequest, guest: boolean): Promise<Visitor> {
-      const link = guestLink(req, guest && guests);
+      const link = linkInAddress(req, guest && guests);
       if (link) {
-        const kept = store.seal(link)!;
-        const me = await store.guestWhose(kept);
+        const kept = links.seal(link)!;
+        const me = await links.guestWhose(kept);
         if (me != null) return { me, token: link, kept, isGuest: true };
       }
       const token = req.cookies.get(provider.cookie) ?? "";
-      const kept = store.seal(token)!;
-      return { me: await whoseKept(kept), token, kept, isGuest: false };
+      const kept = links.seal(token)!;
+      return { me: await whoKept(kept), token, kept, isGuest: false };
     }
 
-    /** A session keeps only the page of who it was opened for. */
+    /** A page stays open only while its session is still the same person's. */
     function current({ data: { link, who, guest } }: Socket, tx?: unknown): MaybePromise<Who | null> {
       if (guest && !guests) return null;
-      const still = (me: Who | null) => (String(me) === String(who) ? me : null);
-      const found = guest ? store.guestWhose(link, tx) : whoseKept(link, tx);
-      return found instanceof Promise ? found.then(still) : still(found);
+      const ifSame = (now: Who | null) => (String(now) === String(who) ? now : null);
+      const now = guest ? links.guestWhose(link, tx) : whoKept(link, tx);
+      return now instanceof Promise ? now.then(ifSame) : ifSame(now);
     }
 
-    /** Note that a page's session was used. What it was used for doesn't wait for it. */
+    /** Tell the provider that a page's session was used. The write it was used for doesn't wait. */
     function wrote(ws: Socket) {
-      const session = provider.touch && !ws.data.guest && !unavailable() && store.unseal(ws.data.link);
+      if (!provider.touch || ws.data.guest || unavailable()) return;
+      const session = links.unseal(ws.data.link);
       if (!session) return;
-      void Promise.try(() => provider.touch!(session)).catch((e) => {
-        if (e instanceof FencedError) ws.close(...LEASE_LOST);
-        else console.error(PROVIDER_FAILED);
-      });
-    }
-
-    /** End a session. */
-    async function end(session: string) {
-      try {
-        await provider.out?.(session);
-      } catch (e) {
-        if (e instanceof FencedError) throw e;
-        console.error(PROVIDER_FAILED);
-      }
+      void Promise.try(() => provider.touch!(session))
+        .catch(providerFailed)
+        .catch(() => ws.close(...LEASE_LOST));
     }
 
     return {
       visitor,
       current,
-      whoHas: (link, agent, tx) => (agent ? links.whoHas(link, true, tx) : whose(link ?? "", tx)),
-      mayChange: store.mayChangeLinks,
+      whoHas: (link, agent, tx) => (agent ? lookup.whoHas(link, true, tx) : whoHasSession(link ?? "", tx)),
+      mayChange: links.mayChangeLinks,
       renewed: () => null,
       loaded: (session) => provider.touch?.(session),
       wrote,
@@ -116,13 +105,14 @@ export const byProvider =
       guests,
       signsIn,
       routes: (cameBy) => ({
-        // it opens nothing here, unless the provider answers it (an invitation)
+        // a link opens nothing here, unless the provider has this route, for invitations
         "/in/:link": () => new Response(SHUT[1], { status: 401 }),
         ...provider.routes,
-        "/out": wayOut(provider.cookie, async (session) => {
-          const kept = store.seal(session)!;
-          if (!cameBy.some(kept) && (await whose(session)) == null) return;
-          await end(session);
+        "/out": signOutRoute(provider.cookie, async (session) => {
+          const kept = links.seal(session)!;
+          const isKnown = cameBy.some(kept) || (await whoHasSession(session)) != null;
+          if (!isKnown) return;
+          await Promise.try(() => provider.out?.(session)).catch(providerFailed);
           cameBy.shut(kept);
         }),
       }),
