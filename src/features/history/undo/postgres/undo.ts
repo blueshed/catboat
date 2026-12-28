@@ -41,7 +41,8 @@ function undoStorePg(s: Catboat, store: PostgresDocStore): UndoStore {
 
 /** Begin undo in an app whose schema has its table, and in each copy of the app. */
 export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoOptions = {}) {
-  const { around, keeping } = undoing(undoStorePg(s, store), undoBy(s, options));
+  const limits = undoBy(s, options);
+  const { around, keeping } = undoing(undoStorePg(s, store), limits);
   const recorder = recordedByPg(store, keeping);
   const hook: PgAround = (me, w, run, tx) => {
     // the write that undoes something goes through the app's other hooks, and not these two again
@@ -51,7 +52,7 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
   };
   store.around(hook);
   store.recorded(recorder);
-  onCopy(s, (copy) => attachUndoPg(copy, copy.store as PostgresDocStore, options));
+  onCopy(s, (copy) => attachUndoPg(copy, copy.store as PostgresDocStore, limits));
 }
 
 /** Put undo around an app's SQL. */

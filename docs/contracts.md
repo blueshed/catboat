@@ -2,8 +2,8 @@
 
 What the parts of catboat's library promise each other. [The spec](spec.md) says what the two loops promise an app and a page.
 
-**Status: Peter hasn't approved this.** It is built, in the order that section 4 says. A reason marked _(inferred)_ is read from the
-code: nobody had written it down.
+**Status: Peter hasn't approved this.** It says what is built. A reason marked _(inferred)_ is read from the code: nobody had written
+it down.
 
 ## The whole shape
 
@@ -62,34 +62,36 @@ type Feature<Sql, Store> = {
 };
 ```
 
-It isn't new. `trail()`, `undo()`, `assemblies()` and their PostgreSQL halves answered it already, and an app can call them by
-hand. What is new is that every feature is joined by it. `src/app/features.ts` makes and orders them for both databases, and is given
-how each is made on one (`src/app/parts.ts`, `src/app/postgres/postgres.ts`):
+It isn't new. `trail()` and `undo()` answered it already, on both databases, and `assemblies()` did but for wanting `remake`. An app
+can still call them by hand. What is new is that every feature is joined by it. `src/app/features.ts` makes and orders them for both
+databases, and is given how each is made on one (`src/app/parts.ts`, `src/app/postgres/postgres.ts`), where a public function of
+another shape is fitted to it.
 
 ```mermaid
 flowchart LR
-  A["make each, in order, from the SQL so far"] --> B["members run all the SQL"] --> C["serve each, in the same order"]
-  C -. "onCopy" .-> D["a Preview's copy of the app is joined, in the same order"]
+  A["make each, in order, from the SQL so far"] --> B["members run all the SQL"] --> C["serve each, assemblies last"]
+  C -. "onCopy" .-> D["a Preview's copy of the app is joined, in the order served"]
 ```
 
-**There is one order: assemblies, compute, trail, undo, files, door.**
+**They are made in one order: assemblies, compute, trail, undo, files, door.** They are served in it too, but for assemblies, which
+are last (`tests/core/app/features.test.ts`).
 
-- **Assemblies** are first, as what is live of them is the app's own SQL, and the rest works on their docs too.
+- **Assemblies** are made first, as what is live of them is the app's own SQL, and the rest works on their docs too. They are served
+  last, as they begin at once to try the drafts that wait, and a start that another feature refuses is to leave those alone.
 - **Compute** is before the trail and undo, as they keep what is written to its docs. It is served before undo, so that undo
   keeps what a write's formulas became.
 - **The trail and undo** are after every doc there is.
-- **Files and the door** have routes, and no view. The door is last, as it is given what the others have.
+- **Files and the door** have routes, and no view. The door is given what the others have.
 - **Members** aren't in the list. They run it: their own views, then the list's SQL, then their rules.
 
 Once served, a feature joins the loop by `s.around` (do something in place of a write, or about it), `s.recorded` (keep something in the
-write's own transaction), `s.hear` (a page's messages), `s.onStop`, and `onCopy(s, …)`. On PostgreSQL the first two are the store's, as
+write's own transaction), `s.hear` (a page's messages), `s.store.watch` (which tables a commit changed), `s.onStop`, and `onCopy(s, …)`. On PostgreSQL the first two are the store's, as
 what they are handed is a connection.
 
-**`onCopy` (`src/runtime/feature.ts`) is the one new thing.** A Preview runs the app on a copy of its store, and formulas and undo work there. Building used
-to attach them by name, on each database, finding undo's options in a map that undo kept for it. Now a feature that a copy has too says
-so as it is served (`onCopy(s, (copy) => …)`), and a Preview calls `joinCopy(s, copy)`. It takes away building's imports of compute's
-and undo's attaching, on both databases, and what PostgreSQL's Previews knew of compute's needs. A feature added later is in Previews
-without building being changed.
+**`onCopy` (`src/runtime/feature.ts`) is how a feature is in Previews.** A Preview runs the app on a copy of its store, and formulas
+and undo work there. A feature that a copy has too says so as it is served (`onCopy(s, (copy) => …)`), and a Preview calls
+`joinCopy(s, copy)`. So building attaches no feature by name, on either database, and one added later is in Previews without building
+being changed.
 
 ### Each feature against it
 
@@ -110,9 +112,10 @@ without building being changed.
 2. **Whether compute is on depends on the app**, as an app may have a doc of its own called `cells`. SQLite knows as compute is made, and
    PostgreSQL only inside the start's transaction. So compute answers `on()` beside the two. Only what is served asks it (compute itself, the
    door and assemblies), and by then both databases know.
-3. **Files make their tables as their SQL is asked for**, on both databases, inside the start's transaction. They made them as
-   they were served, or before the start's SQL where the store is in a bucket, or on PostgreSQL. A start that fails now leaves none. It can't be
-   sooner on SQLite: a store from 0.3 has the tables by older names, and SQLite renames none while a view reads what isn't there.
+3. **Files make their tables as their SQL is asked for**, on both databases, inside the start's transaction, so a start that fails
+   leaves none. It can't be sooner for every store: one from 0.3 has the tables by older names, and SQLite renames none while a view reads
+   what isn't there. A store in a bucket has them made before the app's migrations as well, as it always did, and a migration may read
+   them.
 4. **Assemblies need `remake` to serve**, which members make after them. No other feature does, so the app hands it over where it makes
    assemblies, and `serve` doesn't take it.
 5. **Assemblies have SQL to run before the app's migrations**, for stores from before 0.5: `migrations` on SQLite, and `promote`
@@ -122,8 +125,9 @@ without building being changed.
 
 ### What features still know of each other
 
-Files used to be known to building and the door. A pass now opens a Preview's copy on both databases, so files needn't be told of
-Previews. The door shows an agent the images in a doc, and finds one half swept away as files do: by the store (`src/store/kept-file.ts`).
+A Preview's pass opens its copy of the app. SQLite keeps the copy with the pass. On PostgreSQL building says how to find one
+(`copiesByPass`, beside the passes), as another server may have it. So files needn't be told of Previews. The door shows an agent the
+images in a doc, and finds one half swept away as files do: by the store (`src/store/kept-file.ts`).
 
 | Arrow              | What it is, and why it stays                                                                                                                                                    |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -139,25 +143,27 @@ a doc is missing. Spread over the features, a forgotten `credentials` would be h
 
 ## 3. Decisions
 
-| Topic                               | Decision                                           | Why, and what was rejected                                                                                                                                                                                                                                        |
-| ----------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The contract's shape                | What the public functions answer already           | An app put together by hand goes on working, and nothing has to be wrapped. Rejected: a new contract of `tables`, `rules`, `serve` and `preview`. It is tidier alone, but each public function would be kept as a wrapper around it, or go in a breaking release. |
-| How a feature gets what another has | By arguments, in the one place that makes the list | Each need can be read there. Rejected: a registry that features put things in, as catboat-slim's `ServerWiring` is. Two features here need anything of another.                                                                                                   |
-| How a feature joins a Preview       | It says so as it is served (`onCopy`)              | Rejected: giving building the list. An app put together by hand gives it none, and its Previews would lose undo and formulas without a word.                                                                                                                      |
-| Recording a write                   | In the write's own transaction                     | A write and its record stand or fall together. Rejected: keeping the record after the commit, as a crash between the two loses it.                                                                                                                                |
-| Which features are on               | The list says                                      | Rejected: a table of capabilities. One question is asked, whether compute is on.                                                                                                                                                                                  |
-| Commands that describe themselves   | No                                                 | An agent has a few tools that write to any doc. What a doc takes is its view and triggers, which the agent reads in the doc `code`, and a refusal is in the trigger's own words. A description beside them would say each rule twice, and the two would drift.    |
+| Topic                               | Decision                                           | Why, and what was rejected                                                                                                                                                                                                                                               |
+| ----------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The contract's shape                | What the public functions answer already           | An app put together by hand goes on working, and no public function has to change. Rejected: a new contract of `tables`, `rules`, `serve` and `preview`. It is tidier alone, but each public function would be kept as a wrapper around it, or go in a breaking release. |
+| How a feature gets what another has | By arguments, in the one place that makes the list | Each need can be read there. Rejected: a registry that features put things in, as catboat-slim's `ServerWiring` is. Two features here need anything of another.                                                                                                          |
+| How a feature joins a Preview       | It says so as it is served (`onCopy`)              | Rejected: giving building the list. An app put together by hand gives it none, and its Previews would lose undo and formulas without a word.                                                                                                                             |
+| Recording a write                   | In the write's own transaction                     | A write and its record stand or fall together. Rejected: keeping the record after the commit, as a crash between the two loses it.                                                                                                                                       |
+| Which features are on               | The list says                                      | Rejected: a table of capabilities. One question is asked, whether compute is on.                                                                                                                                                                                         |
+| Commands that describe themselves   | No                                                 | An agent has a few tools that write to any doc. What a doc takes is its view and triggers, which the agent reads in the doc `code`, and a refusal is in the trigger's own words. A description beside them would say each rule twice, and the two would drift.           |
 
 **Not taken from catboat-slim:** documents kept as JSON and changed by JSON Patch (SQL keeps the rows, and the views say who sees
 what); `DocProvider` (a view and its triggers are that boundary); `StorageBackend`, a store of keys and values (features keep rows, and
 join them to the app's); attributes that tell a page which features are on (no page has asked). **Taken from it:** this document,
 agreed before the code, with a reason for each decision and what was rejected.
 
-## 4. How it was built
+## 4. Adding a feature
 
-Each was a change of its own, with every test passing on both databases:
-
-1. A test that undo keeps what a formula became. No test held it: undo served before compute failed none.
-2. `onCopy`, and Previews that name no feature.
-3. A Preview's copy opened by its pass on PostgreSQL too, and the door's import of files gone.
-4. One list, in one order, on both databases, and a test that the arrows above are the imports there are.
+1. Write it in `src/features/<name>/`, answering `{ sql, serve }`, with PostgreSQL's half in `postgres/`. It calls `onCopy` as it is
+   served, if Previews are to have it.
+2. Give the app a way to ask for it (`AppOptions`, in `src/app/parts.ts`).
+3. Put it in the order (`src/app/features.ts`), and say how each database makes it (`src/app/parts.ts`,
+   `src/app/postgres/postgres.ts`).
+4. Give it its layer (`tests/core/layers.ts`), and draw it above.
+5. If it has a doc, add that to `src/features/history/catboat-docs.ts`; if it has tables, to `src/building/schema/catboat-tables.ts`
+   and to the move to PostgreSQL (`src/app/to-postgres/`).

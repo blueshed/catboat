@@ -3,6 +3,7 @@
 // lost the lease, and as it stops.
 import type { Database } from "bun:sqlite";
 
+import { fileTables } from "../features/files/files.ts";
 import { catboat } from "../features/people/catboat.ts";
 import { signedInBy } from "../features/people/sign-in/sign-in.ts";
 import { type Catboat } from "../runtime/loop.ts";
@@ -51,6 +52,8 @@ export async function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
     await store.mutate((db) => {
       checkStart(db, settled);
       prepare?.(db);
+      // before the app's migrations, which may put a trigger on one
+      if (options.files) fileTables(db);
       parts = prepareParts(db, sql, settled);
       // who was here when the last server was lost
       if (has(db, "catboat_present")) db.run(`delete from catboat_present`);

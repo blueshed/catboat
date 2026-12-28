@@ -1,5 +1,5 @@
-// What a feature is (`docs/contracts.md`), and what it uses beside the loop's own hooks: work done every hour while the app is up,
-// and a way to join each copy of the app too.
+// What a feature is (`docs/contracts.md`), and what it uses beside the loop's own hooks: a way to join each copy of the app too,
+// and work done every hour while the app is up.
 import type { MaybePromise } from "../store/store.ts";
 import { logged } from "../store/write.ts";
 import type { Catboat } from "./loop.ts";
@@ -11,6 +11,18 @@ export type Feature<Sql, Store> = {
   /** Join the live app, by the loop's hooks, and answer the feature's routes if it has any. `store` is the app's. */
   serve?(s: Catboat, store: Store): MaybePromise<object | void>;
 };
+
+type Join = (copy: Catboat) => MaybePromise<void>;
+const joins = new WeakMap<Catboat, Join[]>();
+
+/** Have `join` done to each copy of the app `s`. A Preview runs the app on a copy of its store, and the app's formulas and undo
+ * work there. Whoever makes the copy needn't know which features the app has: each says, as it joins the app. */
+export const onCopy = (s: Catboat, join: Join) => void joins.set(s, [...(joins.get(s) ?? []), join]);
+
+/** Have the features of the app `s` join a copy of it, in the order that they joined the app. */
+export async function joinCopy(s: Catboat, copy: Catboat) {
+  for (const join of joins.get(s) ?? []) await join(copy);
+}
 
 const HOUR = 60 * 60_000;
 
@@ -32,16 +44,4 @@ export function hourly(s: Catboat, what: string, work: () => Promise<unknown>) {
     clearInterval(timer);
     await running;
   });
-}
-
-type Join = (copy: Catboat) => MaybePromise<void>;
-const joins = new WeakMap<Catboat, Join[]>();
-
-/** Have `join` done to each copy of the app `s`. A Preview runs the app on a copy of its store, and the app's formulas and undo
- * work there. Whoever makes the copy needn't know which features the app has: each says, as it joins the app. */
-export const onCopy = (s: Catboat, join: Join) => void joins.set(s, [...(joins.get(s) ?? []), join]);
-
-/** Have the features of the app `s` join a copy of it, in the order that they joined the app. */
-export async function joinCopy(s: Catboat, copy: Catboat) {
-  for (const join of joins.get(s) ?? []) await join(copy);
 }

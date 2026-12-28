@@ -1171,3 +1171,12 @@ test("a sign-in with no way in is refused before the snapshot is one of accounts
   expect(await s.whoHas("foo")).toBe(1);
   await stop();
 });
+
+test("an app's first migration may read the files' tables, on a store in a bucket", async () => {
+  const migration = `create table kept (name text);
+    create trigger keep_name after insert on catboat_file begin insert into kept values (new.name); end;`;
+  const { objects } = memoryObjects();
+  const options = { root: "foo", signals: false, files: { file: () => Bun.file("nowhere") } };
+  const { stop } = await snapshotApp(objects, { migration }, options);
+  await stop();
+});

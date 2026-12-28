@@ -54,12 +54,14 @@ export async function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, optio
   const provider = signIn && signedInBy(accounts, signIn, session);
 
   const [everyStart, migrations] = typeof appSql === "object" ? ["", appSql] : [appSql, {}];
+  // what assemblies do before the app's migrations, where the app has them
   let beforeMigrate: PostgresMembersOptions["beforeMigrate"];
   const features = makeFeatures(everyStart, options, {
     assemblies(sofar, hasCompute) {
       const asked = options.assemblies === true ? {} : options.assemblies;
       const made = postgresAssemblies(sql, sofar, { ...asked, schema, secret });
       beforeMigrate = made.promote;
+      // `remake` is made below, before anything is served
       return { ...made, serve: (s: Catboat, on: PostgresDocStore) => made.serve(s, on, remake, hasCompute()) };
     },
     told: postgresAssemblies.told,
@@ -92,7 +94,7 @@ export async function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, optio
   }
 
   const s: Catboat = catboat(store, secret, provider, undefined, { guestLinks, publicFiles });
-  for (const feature of features.all) Object.assign(s.routes, await feature.serve?.(s, store));
+  for (const feature of features.served) Object.assign(s.routes, await feature.serve?.(s, store));
 
   const door = agent && (await store.mutate((tx) => agentDoorPg(tx, secret, agent)));
   const stop = async () => {

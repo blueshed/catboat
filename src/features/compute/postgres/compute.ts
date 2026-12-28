@@ -90,6 +90,7 @@ export function postgresCompute(appSql: PgAppSql, secret: string, options: Compu
       const copy = await attachComputePg(s, store, secret);
       await runSourcesOnOneServer(s, store, copy, options);
       s.onStop(copy.close);
+      // here, where `attachComputePg` is told a copy's needs: a copy has those of the assembly that is previewed
       onCopy(s, async (preview) => {
         const itsStore = preview.store as PostgresDocStore;
         const cells = await attachComputePg(preview, itsStore, secret, await liveNeeds(itsStore));

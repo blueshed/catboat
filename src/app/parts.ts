@@ -62,12 +62,14 @@ export type Parts = ReturnType<typeof prepareParts>;
 export function prepareParts(db: Database, appSql: SQL | Migrations, options: AppOptions) {
   const { root = ROOT, secret, owner, agent, signIn, session } = options;
   const [everyStart, appMigrations] = typeof appSql === "object" ? ["", appSql] : [appSql, {}];
+  // with the assemblies' own, once they are made, which is before anything here reads it
   let migrations = appMigrations;
 
   const features = makeFeatures(everyStart, options, {
     assemblies(sql) {
       const made = assemblies(db, sql);
       migrations = { ...made.migrations, ...appMigrations };
+      // `remake` is made below, before anything is served
       return { ...made, serve: (s: Catboat) => made.serve(s, remake) };
     },
     told: assemblies.told,
@@ -101,7 +103,7 @@ export function prepareParts(db: Database, appSql: SQL | Migrations, options: Ap
 
 export function serveParts(s: Catboat, { features }: Parts) {
   // on SQLite each answers at once
-  for (const feature of features.all) Object.assign(s.routes, feature.serve?.(s, s.store) as object | undefined);
+  for (const feature of features.served) Object.assign(s.routes, feature.serve?.(s, s.store) as object | undefined);
 }
 
 /** What a start gives an app of its parts, beside the server. */

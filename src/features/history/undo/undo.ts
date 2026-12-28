@@ -81,7 +81,8 @@ const undoStoreOn = (s: Catboat, store: SqliteDocStore): UndoStore => ({
 /** Begin undo in an app whose store has its table, and in each copy of the app. */
 export function attachUndo(s: Catboat, options: UndoOptions = {}) {
   const store = s.store as SqliteDocStore;
-  const { around, keeping } = undoing(undoStoreOn(s, store), undoBy(s, options));
+  const limits = undoBy(s, options);
+  const { around, keeping } = undoing(undoStoreOn(s, store), limits);
 
   const recorder = recordedBy(keeping);
   const hook: Around = (me, w, run, on) => {
@@ -99,7 +100,7 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
   };
   s.around(hook);
   s.recorded(recorder);
-  onCopy(s, (copy) => attachUndo(copy, options));
+  onCopy(s, (copy) => attachUndo(copy, limits));
 }
 
 /** Put undo around an app's SQL. Give `sql` to `app()` in its place, and call `serve(s)` before the app is served. */

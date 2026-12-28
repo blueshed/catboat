@@ -5,6 +5,8 @@ import { expect, test } from "bun:test";
 import { No, Unchanged } from "catboat";
 import { attachUndo, undo, undoOptionsOf } from "catboat/undo";
 
+import { joinCopy } from "../../../../../src/runtime/feature.ts";
+import type { Catboat } from "../../../../../src/runtime/loop.ts";
 import { household } from "../../people/household.ts";
 import { keeping } from "../keeping.ts";
 import { PRIORITY_SQL, PRIORITY_TABLES, REDO, UNDO } from "./priorities.ts";
@@ -617,4 +619,18 @@ test("a store from before steps kept an agent's name is brought forward, its ste
   const { s } = keeping(sql, { db, root: "ann", undo: true });
   expect((await s.read(1, "undo"))[0]?.fields).toMatchObject({ undo: 1, last: "n", lastBy: null });
   db.close();
+});
+
+test("undo on each copy of an app skips what it skips in the app, however that was given", async () => {
+  const [s, one, another] = [1, 2, 3].map(() => household("", { db: new Database(":memory:") }).s) as [
+    Catboat,
+    Catboat,
+    Catboat,
+  ];
+  // an iterator, which can be read once
+  attachUndo(s, { max: 7, skip: ["draft"].values() });
+  await joinCopy(s, one);
+  await joinCopy(s, another);
+  for (const copy of [one, another]) expect(undoOptionsOf(copy)).toEqual(undoOptionsOf(s));
+  expect(undoOptionsOf(another)!.skip).toContain("draft");
 });
