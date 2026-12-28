@@ -2,7 +2,8 @@
 import { readBounded } from "../../../runtime/bounded-body.ts";
 import { every } from "../../../runtime/page/attrs.ts";
 import type { Thing } from "../../../runtime/read/json.ts";
-import { openKept, type Store } from "../../files/files.ts";
+import { openKept } from "../../../store/kept-file.ts";
+import type { Store } from "../../../store/store.ts";
 
 /** The most an agent is shown at once, as it reads every image it is sent. */
 const MAX_IMAGES = 8;

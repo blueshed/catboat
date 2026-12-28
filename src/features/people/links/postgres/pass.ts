@@ -35,13 +35,20 @@ export async function issuePgPass(
   return { pass, until };
 }
 
-/** Who a pass was given to, if it still works and opens this. */
+type Opened = { who: Who; copy?: Catboat };
+/** For an app with Previews: whose Preview a pass opens, and its copy of the app. Building keeps those passes, each with its
+ * Preview, as any server may be asked to open one. */
+export const copiesByPass = new WeakMap<Catboat, (pass: string) => Promise<Opened | undefined>>();
+
+/** Who a pass was given to, if it still works and opens this. A Preview's pass opens files too, read through its copy of the app. */
 export async function verifyPgPass(
   store: PostgresDocStore,
   s: Catboat,
   pass: string,
   scope: PassScope,
-): Promise<{ who: Who } | undefined> {
+): Promise<Opened | undefined> {
+  const preview = scope === "file" && (await copiesByPass.get(s)?.(pass));
+  if (preview) return preview;
   const read = reading(store.sql, store.schema);
   const [holder] = await read(
     async (tx) =>

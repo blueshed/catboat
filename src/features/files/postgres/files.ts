@@ -25,9 +25,6 @@ export const postgresFilePaths =
   async (me: Who, at: string, link: string) =>
     addresses(at, await issuePgPass(store, me, hooksOf(store)!.links.seal(link)!, "file", minutes));
 
-/** For an app with a Preview: whose Preview a pass is for, and that copy of the app. */
-export const previewCopies = new WeakMap<Catboat, (pass: string) => Promise<{ who: Who; t: Catboat } | undefined>>();
-
 /** What files need of a database, on PostgreSQL, which several servers may share. */
 export function postgresFileStore(s: Catboat, store: PostgresDocStore): FileStore {
   const read = reading(store.sql, store.schema);
@@ -50,10 +47,7 @@ export function postgresFileStore(s: Catboat, store: PostgresDocStore): FileStor
         await Promise.allSettled([conn.release()]);
       }
     },
-    async bearer(pass) {
-      const tried = await previewCopies.get(s)?.(pass);
-      return tried ? { who: tried.who, copy: tried.t } : verifyPgPass(store, s, pass, "file");
-    },
+    bearer: (pass) => verifyPgPass(store, s, pass, "file"),
   };
 }
 

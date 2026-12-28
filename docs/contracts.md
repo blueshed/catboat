@@ -120,7 +120,7 @@ without building being changed.
 ### What features still know of each other
 
 Files used to be known to building and the door. A pass now opens a Preview's copy on both databases, so files needn't be told of
-Previews. How the bytes of a file being swept are found is the store of files' own, so the door asks that.
+Previews. The door shows an agent the images in a doc, and finds one half swept away as files do: by the store (`src/store/kept-file.ts`).
 
 | Arrow              | What it is, and why it stays                                                                                                                                                    |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -156,6 +156,6 @@ In order, each a commit with every test passing on both databases:
 
 1. **Built.** A test that undo keeps what a formula became. No test held it.
 2. **Built.** `onCopy`, and Previews that name no feature.
-3. A Preview's copy opened by its pass on PostgreSQL too, and the door's import of files gone.
+3. **Built.** A Preview's copy opened by its pass on PostgreSQL too, and the door's import of files gone.
 4. One list, in one order, on both databases.
 5. A test that the arrows above are the imports there are.

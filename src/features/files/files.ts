@@ -18,8 +18,9 @@ import type { FileStore } from "./record.ts";
 import { fileTables, sqliteFileStore } from "./sqlite/files.ts";
 
 export { readBounded } from "../../runtime/bounded-body.ts";
+export { openKept } from "../../store/kept-file.ts";
 export { heldPass, pass, whosePass } from "../people/links/pass.ts";
-export { type FilesOptions, openKept } from "./kept-files.ts";
+export type { FilesOptions } from "./kept-files.ts";
 export type { FileStore } from "./record.ts";
 export { fileTables } from "./sqlite/files.ts";
 export type { Store };

@@ -6,6 +6,10 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Building and the door know nothing of files. On PostgreSQL a Preview's pass is looked for where every pass is
+  (`src/features/people/links/postgres/pass.ts`), as on SQLite. Finding a file that a sweep left half taken away is said beside the store of
+  files (`src/store/kept-file.ts`), so the door shows an agent an image without asking files' code. `openKept` is imported from
+  `catboat/files` as it was.
 - A Preview no longer names the features that its copy of the app has. Compute and undo each say, as they join an app, how they join a
   copy of it (`src/runtime/feature.ts`), on both databases, so building imports neither's attaching, and a feature added later can be in
   Previews with building as it is. An app that has turned compute or undo off has neither in a Preview, on SQLite as on PostgreSQL.

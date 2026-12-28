@@ -4,8 +4,7 @@
 // server. A tool reads and writes docs just as a page does, through the same app, so an agent can do no more than the views and
 // triggers let its member do. How each tool is described to an agent is in `described.ts`.
 import type { Catboat } from "../../../runtime/loop.ts";
-import type { Who } from "../../../store/store.ts";
-import type { Store } from "../../files/files.ts";
+import type { Store, Who } from "../../../store/store.ts";
 import type { AppInstructions } from "../instructions.ts";
 import { describeTools, type Tool, type ToolName } from "./described.ts";
 import { imagesIn } from "./images.ts";

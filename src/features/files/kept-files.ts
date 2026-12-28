@@ -5,6 +5,7 @@
 import { readBounded } from "../../runtime/bounded-body.ts";
 import { hourly } from "../../runtime/feature.ts";
 import type { Catboat } from "../../runtime/loop.ts";
+import { copyOf, openKept } from "../../store/kept-file.ts";
 import { ANYONE, type Kept, type Store, type Who } from "../../store/store.ts";
 import { logged, OutOfReach } from "../../store/write.ts";
 import { type FileStore, recordIn } from "./record.ts";
@@ -17,8 +18,6 @@ const DAY = 24 * 60 * 60_000;
 const NAME = /^file:[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
 const keyOf = (name: string) => name.slice("file:".length);
 const typeOf = (key: string) => Bun.file(key).type;
-/** Where a sweep puts its copy of a file while it takes the file away. */
-const copyOf = (key: string) => `${key}.sweeping`;
 
 /** Options for `files()`. */
 export type FilesOptions = {
@@ -146,12 +145,6 @@ export function keptFiles(
   }
 
   return { keep, give };
-}
-
-/** A file in the store; or its copy, where a sweep stopped before it put the file back. */
-export async function openKept(store: Store, key: string): Promise<Kept | null> {
-  for (const file of [store.file(key), store.file(copyOf(key))]) if (await file.exists()) return file;
-  return null;
 }
 
 /** Ask the store of files for something. If it fails, the error says that the store is out of reach, which the route answers

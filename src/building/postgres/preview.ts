@@ -7,9 +7,8 @@ import { randomBytes } from "node:crypto";
 import type { SQL } from "bun";
 
 import type { Preview as FindPreview } from "../../features/door/mcp.ts";
-import { previewCopies } from "../../features/files/postgres/files.ts";
 import { catboat } from "../../features/people/catboat.ts";
-import { whoHolds } from "../../features/people/links/postgres/pass.ts";
+import { copiesByPass, whoHolds } from "../../features/people/links/postgres/pass.ts";
 import { joinCopy } from "../../runtime/feature.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { type Told } from "../../runtime/tell/compare.ts";
@@ -237,9 +236,9 @@ export function createPostgresPreviews(serving: Serving) {
 
   const appOf = (row: CopyRow) => [...open.values()].find(({ id }) => id === row.id)?.app ?? joined.join(row);
 
-  previewCopies.set(s, async (pass) => {
+  copiesByPass.set(s, async (pass) => {
     const row = await findRow("pass", pass);
-    return row && { who: row.who, t: await appOf(row) };
+    return row && { who: row.who, copy: await appOf(row) };
   });
 
   /** The Preview an agent asks to join by its id, if it is one of their own member's. */

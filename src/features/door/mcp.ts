@@ -8,9 +8,8 @@ import type { BunRequest } from "bun";
 
 import { type Catboat } from "../../runtime/loop.ts";
 import { secure, whileUp } from "../../runtime/routes.ts";
-import { type Who } from "../../store/store.ts";
+import { type Store, type Who } from "../../store/store.ts";
 import { FencedError, RevokedError } from "../../store/write.ts";
-import type { Store } from "../files/files.ts";
 import { appInstructions, type Instructions } from "./instructions.ts";
 import {
   aboutServer,
