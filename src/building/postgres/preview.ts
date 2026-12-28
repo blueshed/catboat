@@ -8,7 +8,7 @@ import type { SQL } from "bun";
 
 import type { Preview as FindPreview } from "../../features/door/mcp.ts";
 import { catboat } from "../../features/people/catboat.ts";
-import { copiesByPass, whoHolds } from "../../features/people/links/postgres/pass.ts";
+import { copiesByPass, hashPass, keptOf, whoHolds } from "../../features/people/links/postgres/pass.ts";
 import { joinCopy } from "../../runtime/feature.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { type Told } from "../../runtime/tell/compare.ts";
@@ -171,7 +171,7 @@ export function createPostgresPreviews(serving: Serving) {
         await tx`delete from catboat_preview where until < ${Date.now()}`;
         await tx`
           insert into catboat_preview (id, pass, who, link, assembly, draft, version, copy, until)
-          values (${id}, ${pass}, ${String(me)}, ${link}, ${Number(assembly)}, ${draft}, ${version},
+          values (${id}, ${hashPass(pass)}, ${String(me)}, ${link}, ${Number(assembly)}, ${draft}, ${version},
             ${copy.schema}, ${expiresAt})`;
       },
       { lock: false },
@@ -189,7 +189,7 @@ export function createPostgresPreviews(serving: Serving) {
         copy,
         app: copy.app,
         pass: randomBytes(16).toString("hex"),
-        link: ws.data.link,
+        link: keptOf(store, ws.data),
         expiresAt: Date.now() + previewMinutes * 60_000,
       };
       try {
@@ -203,9 +203,9 @@ export function createPostgresPreviews(serving: Serving) {
     async hasTimeLeft(preview, ws) {
       if (preview.expiresAt <= Date.now()) return false;
       // the page's link was replaced: the Preview is good while the new one is
-      if (preview.link !== ws.data.link) {
+      const link = keptOf(store, ws.data);
+      if (preview.link !== link) {
         const { id } = preview;
-        const { link } = ws.data;
         preview.link = link;
         await store.mutate(async (tx) => void (await tx`update catboat_preview set link = ${link} where id = ${id}`), {
           lock: false,
@@ -218,7 +218,7 @@ export function createPostgresPreviews(serving: Serving) {
     isServerUp,
   });
 
-  /** The row of an open Preview, on whichever server its page is, by its id or its pass: while the page's link still lets in
+  /** The row of an open Preview, on whichever server its page is, by its id or its pass's hash: while the page's link still lets in
    * the same person, and the assembly and the app are still as the Preview shows them. */
   async function findRow(by: "id" | "pass", value: string) {
     const [row] = await readPg(
@@ -248,7 +248,7 @@ export function createPostgresPreviews(serving: Serving) {
     }
   }
 
-  copiesByPass.set(s, (pass) => findCopy("pass", pass));
+  copiesByPass.set(s, (pass) => findCopy("pass", hashPass(pass)));
 
   /** The Preview an agent asks to join by its id, if it is one of their own member's. */
   const find: FindPreview = async (agent, id) => {
@@ -265,7 +265,7 @@ export function createPostgresPreviews(serving: Serving) {
     handle: (...asked: Parameters<typeof handle>) => background.follow(handle(...asked)),
     /** What reads the files live in the Preview that a pass opens. */
     files: async (pass: string) => {
-      const row = await findRow("pass", pass);
+      const row = await findRow("pass", hashPass(pass));
       if (!row) return undefined;
       const copy = quoteName(row.copy);
       return async (name: string) => {

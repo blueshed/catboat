@@ -42,6 +42,7 @@ Provider: type Provider = {
     out?(session: string): void | Promise<void>;
     touch?(session: string): void | Promise<void>;
     routes?: Record<string, (req: BunRequest) => Response | Promise<Response>>;
+    hashed?: Hashed;
 };
 
 Recorded: type Recorded = (me: Who, write: Write, db: Database) => void | (() => void);

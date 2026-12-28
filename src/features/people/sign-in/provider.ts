@@ -4,7 +4,7 @@ import type { BunRequest } from "bun";
 
 import type { Auth, AuthOn, Socket, Visitor } from "../../../runtime/who/auth.ts";
 import { LEASE_LOST } from "../../../runtime/who/close-codes.ts";
-import { ANYONE, type MaybePromise, type Who } from "../../../store/store.ts";
+import { ANYONE, type MaybePromise, type StoreHooks, type Who } from "../../../store/store.ts";
 import { FencedError, isPassing } from "../../../store/write.ts";
 import { createLinkLookup, linkInAddress, signOutRoute } from "../links/links.ts";
 
@@ -24,7 +24,15 @@ export type Provider = {
   /** The routes to sign in, added to the app's. One may answer `/in/:link`, which otherwise opens nothing. None can replace `/out` or
    * `/live`. */
   routes?: Record<string, (req: BunRequest) => Response | Promise<Response>>;
+  /** A hash of a session, and who the session of a hash is now. A pass on PostgreSQL is a row (`links/postgres/pass.ts`) that has
+   * the page's session: by its hash, given this, and without it as the store keeps a link, which is as it is where there is no
+   * `LINK_KEY`. */
+  hashed?: Hashed;
 };
+type Hashed = { hash(session: string): string; who(hash: string): Promise<Who | null> };
+
+/** The `hashed` of the provider that a store's people come in by, if it has one. */
+export const hashedOn = new WeakMap<StoreHooks["links"], Hashed>();
 
 /** Log that the provider failed, and not its own error, which could have a session in it. A lost lease isn't its failure, and is
  * thrown on. */
@@ -50,6 +58,7 @@ export const byProvider =
     const { sqlite, unavailable } = on;
     const { links } = on.store;
     const lookup = createLinkLookup(on, guests);
+    if (provider.hashed) hashedOn.set(links, provider.hashed);
     const signsIn = !!provider.routes?.["/sign-in"];
     const SHUT = [4401, signsIn ? "Sign in to come in." : "Your session ended."] as const;
 

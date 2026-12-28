@@ -61,8 +61,8 @@ export function signedInBy(store: Pick<DocStore, "auth">, signIn: SignIn, opts: 
   const touchEveryMs = idleMs ? Math.min(MINUTE, idleMs / 2) : MINUTE;
   /** A session has ended if it was made, or last used, no later than these. */
   const endedBy = (now: number) => [now - maxAgeMs, idleMs ? now - idleMs : -1] as const;
-  const findSession = (session: string, tx?: unknown) =>
-    store.auth.findSession(hash(session), ...endedBy(Date.now()), tx);
+  const findHashed = (hashed: string, tx?: unknown) => store.auth.findSession(hashed, ...endedBy(Date.now()), tx);
+  const findSession = (session: string, tx?: unknown) => findHashed(hash(session), tx);
 
   const setCookie = (req: BunRequest, name: string, value: string, ms: number) =>
     req.cookies.set(name, value, {
@@ -127,6 +127,7 @@ export function signedInBy(store: Pick<DocStore, "auth">, signIn: SignIn, opts: 
       return store.auth.touchSession(hash(session), now, now - touchEveryMs);
     },
     out: (session) => store.auth.deleteSession(hash(session)),
+    hashed: { hash, who: async (hashed) => (await findHashed(hashed))?.member ?? null },
     routes: { ...routes, "/in/:link": openInvitation, "/session": whichSession },
   };
 }

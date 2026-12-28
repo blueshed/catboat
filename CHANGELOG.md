@@ -55,6 +55,11 @@ What each version of catboat changes, newest first; how a line is written is [CL
   - A Preview that ends while an agent uses it, or a file or a script of it is asked for, says that it has ended, and not what
     PostgreSQL says of a copy that has gone. A copy that is still being read as it is dropped is dropped at a second try.
   - One part of a stop that fails keeps none of the others from stopping, nor a bucket's lease from being given up.
+- On PostgreSQL, a page that signed in with an account left its session, as its cookie has it, in the database while it read the app's
+  code or had a Preview open, unless `LINK_KEY` was set. So a copy of the database could let somebody in, though the guide said that it
+  opens nothing. It was so in 0.5.1. A hash of the session is there now (`catboat_pass`, `catboat_preview`), and of each pass. No table
+  changes. A pass from before the upgrade opens nothing: a page that was open comes back, asks for another and loads again by itself. A
+  row that 0.5.1 left goes when its time is up and another pass is given. A provider of an app's own gives the hash by `hashed`.
 - `s.open` takes a third argument, `onOpened`, which has the doc's things before any change to them is told; `SnapshotStore`'s `commit`
   takes a second, called as the commit is kept; and `waiting` is exported beside `migrations`. An app needs none of them.
 - Todos 660 and 661 are what else review 134 found: a bucket handed over as an upload fails, and compute's sources on PostgreSQL as they
