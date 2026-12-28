@@ -1171,7 +1171,7 @@ pgTest(
   },
 );
 
-test("a copy of the cells that can't be brought up to date is closed, and hears no more", async () => {
+pgTest("a copy of the cells that can't be brought up to date is closed, and hears no more", async () => {
   const { attachComputePg } = await import("../../../../../src/features/compute/postgres/compute.ts");
   let isWatched = false;
   const store = {

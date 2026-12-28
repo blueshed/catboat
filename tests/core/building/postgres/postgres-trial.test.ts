@@ -1,6 +1,6 @@
 // How a draft is tried on PostgreSQL, in the background and in Preview: who may run its SQL, what is said of a failure,
 // how long it is given, and what is left behind of it. Needs `POSTGRES_URL`.
-import { expect, setSystemTime, spyOn, test } from "bun:test";
+import { expect, setSystemTime, spyOn } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -547,18 +547,21 @@ pgTest(
   },
 );
 
-test("a copy that somebody is reading still is dropped at the second try, and no other fault is tried again", async () => {
-  const { dropTrialSchema } = await import("../../../../src/building/postgres/copy.ts");
-  const drop = async (errno: string, times: number) => {
-    let tries = 0;
-    const unsafe = async () => {
-      if (++tries <= times) throw Object.assign(new Error("no"), { errno });
+pgTest(
+  "a copy that somebody is reading still is dropped at the second try, and no other fault is tried again",
+  async () => {
+    const { dropTrialSchema } = await import("../../../../src/building/postgres/copy.ts");
+    const drop = async (errno: string, times: number) => {
+      let tries = 0;
+      const unsafe = async () => {
+        if (++tries <= times) throw Object.assign(new Error("no"), { errno });
+      };
+      await dropTrialSchema({ unsafe } as never, "trial_pv_1").catch(() => tries--);
+      return tries;
     };
-    await dropTrialSchema({ unsafe } as never, "trial_pv_1").catch(() => tries--);
-    return tries;
-  };
-  expect([await drop("40P01", 1), await drop("42501", 1)]).toEqual([2, 0]);
-});
+    expect([await drop("40P01", 1), await drop("42501", 1)]).toEqual([2, 0]);
+  },
+);
 
 pgTest("a Preview that ends as another server opens its copy is refused there as one that has ended", async () => {
   const { blankPostgres } = await loadPg();
