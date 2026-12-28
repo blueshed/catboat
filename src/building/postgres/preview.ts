@@ -1,11 +1,13 @@
-// Previews on PostgreSQL: what a page is told and may do is `src/building/preview.ts`'s, on either database; here each is a
-// copy of the app's schema, which a file or an agent may come to by another server than its page's.
+// Previews on PostgreSQL: each on a copy of the app's schema. What a Preview is, and what a page may do in one, is
+// `src/building/preview.ts`'s. A page's Preview is made by the server that the page is on. But its frame may ask another server for
+// a file, or an agent may join it from another, so each is recorded in `catboat_preview`, and a server that hasn't made it
+// opens the copy too.
 import { randomBytes } from "node:crypto";
 
 import type { SQL } from "bun";
 
 import { attachComputePg } from "../../features/compute/postgres/compute.ts";
-import type { Preview } from "../../features/door/mcp.ts";
+import type { Preview as FindPreview } from "../../features/door/mcp.ts";
 import { previewCopies } from "../../features/files/postgres/files.ts";
 import { attachUndoPg } from "../../features/history/undo/postgres/undo.ts";
 import { undoOptionsOf } from "../../features/history/undo/undo.ts";
@@ -13,53 +15,52 @@ import { catboat } from "../../features/people/catboat.ts";
 import { whoStill } from "../../features/people/links/postgres/pass.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { type Told } from "../../runtime/tell/compare.ts";
-import { type Socket } from "../../runtime/who/auth.ts";
 import type { Rows } from "../../store/in-write.ts";
 import { openPostgresDocStore, type PostgresDocStore } from "../../store/postgres/postgres.ts";
 import { quoteName, rowsPg } from "../../store/postgres/sql.ts";
 import { reading } from "../../store/postgres/transaction.ts";
 import { type Who } from "../../store/store.ts";
 import { logged, No } from "../../store/write.ts";
-import { isStill, keepSeen, mayJoin, previewing, previewRefuses, type Trying } from "../preview.ts";
+import { createPreviews, isRefusedInPreview, isStillSo, mayJoin, type Preview, recordSeen } from "../preview.ts";
 import { dropTrialSchema, makeTrialSchemaName } from "./copy.ts";
-import { type App, fitPg } from "./sql.ts";
-import { copyForTrial, runInTrial, tryLive } from "./trial.ts";
+import { type App, explainPg } from "./sql.ts";
+import { applyToCopy, copyForTrial, runInCopy } from "./trial.ts";
 
-/** Work begun that nobody waits for, but a server told to stop: what fails of it is said. */
-export function doings() {
-  const all = new Set<Promise<unknown>>();
-  /** Waited for at the end too, by whoever stops the server. */
-  function also<T>(work: Promise<T>) {
-    const done: Promise<unknown> = work.catch(() => {}).finally(() => all.delete(done));
-    all.add(done);
+/** Work that nobody waits for until the server stops. A fault in it goes to the log. */
+export function createBackgroundWork() {
+  const going = new Set<Promise<unknown>>();
+  /** Have the server's stop wait for work that someone else waits for too. */
+  function follow<T>(work: Promise<T>) {
+    const done: Promise<unknown> = work.catch(() => {}).finally(() => going.delete(done));
+    going.add(done);
     return work;
   }
   return {
-    also,
-    begin: (what: string, work: Promise<unknown>) => void also(work).catch((e) => logged(`${what} failed:`, e)),
+    follow,
+    begin: (what: string, work: Promise<unknown>) => void follow(work).catch((e) => logged(`${what} failed:`, e)),
     async end() {
-      while (all.size) await Promise.all(all);
+      while (going.size) await Promise.all(going);
     },
   };
 }
 
-/** What a server does assemblies with: the app and its store, whether it still goes, and what it has begun. */
+/** What a server tries and previews assemblies with. */
 export type Serving = {
-  timeout: number;
-  previewMinutes: number;
   s: Catboat;
-  sql: SQL;
-  trialSql?: SQL;
   store: PostgresDocStore;
   app: App;
-  goes: () => boolean;
-  doing: ReturnType<typeof doings>;
+  sql: SQL;
+  trialSql?: SQL;
+  timeout: number;
+  previewMinutes: number;
+  isServerUp: () => boolean;
+  background: ReturnType<typeof createBackgroundWork>;
 };
 
-/** A page's Preview, with its copy, and the page's link. */
-type Its = Trying & { preview: Awaited<ReturnType<typeof openAssemblyPreviewPg>>; link: string };
-/** A Preview as every server reads it. */
-type Kept = {
+type PreviewHere = Preview & { copy: Awaited<ReturnType<typeof openCopy>>; link: string };
+
+/** A Preview as `catboat_preview` has it. `copy` is its schema's name. */
+type PreviewRow = {
   id: string;
   who: string;
   link: string;
@@ -69,110 +70,100 @@ type Kept = {
   copy: string;
   until: number;
 };
-/** Where a Preview's copy is, and until when. */
-type Copy = Pick<Kept, "id" | "copy" | "until">;
 
-/** Compute on a Preview's copy: its formulas are worked out as the app's are, and no source is run. */
-async function previewCompute(t: Catboat, store: PostgresDocStore, secret: string) {
-  const live = await reading(
-    store.sql,
-    store.schema,
-  )(
+type CopyRow = Pick<PreviewRow, "id" | "copy" | "until">;
+
+/** Work out the formulas on a Preview's copy, as the app would. No source is run: the examples that the needs give stand in for
+ * what sources bring. */
+async function attachPreviewCompute(app: Catboat, store: PostgresDocStore, secret: string) {
+  const readPg = reading(store.sql, store.schema);
+  const needs = await readPg(
     async (tx) =>
       (await tx`
         select l.name, c.code from catboat_assembly_live l
         join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name where l.name like '%.needs.json'
       `) as { name: string; code: string }[],
   );
-  const copy = await attachComputePg(t, store, secret, live);
-  t.onStop(copy.close);
+  const cells = await attachComputePg(app, store, secret, needs);
+  app.onStop(cells.close);
 }
 
-async function openAssemblyPreviewPg(
-  sql: SQL,
+/** Copy the app's schema, make an assembly live there, and open the app on it. */
+async function openCopy(
+  { sql, trialSql, timeout, app: { remake, secret, compute } }: Serving,
   fromSchema: string,
   assembly: Who,
-  { trialSql, timeoutMs, relay, ...app }: App & { trialSql?: SQL; timeoutMs: number; relay: (change: Told) => void },
+  tell: (change: Told) => void,
 ) {
-  const { secret, compute } = app;
-  const trialSchema = makeTrialSchemaName("pv");
+  const schema = makeTrialSchemaName("pv");
   try {
-    const execSql = await copyForTrial(sql, fromSchema, trialSchema, assembly, { secret, trialSql });
-    await runInTrial(execSql, trialSchema, timeoutMs, async (tx) => {
-      await app.remake(tx, trialSchema);
-      await tryLive(tx, trialSchema, app, assembly);
+    const trial = await copyForTrial(sql, fromSchema, schema, assembly, { secret, trialSql });
+    await runInCopy(trial, schema, timeout, async (tx) => {
+      await remake(tx, schema);
+      await applyToCopy(tx, schema, { remake, secret, compute }, assembly);
     });
-    // it listens: an agent that joins it may write by another server
-    const store = await openPostgresDocStore(execSql, { schema: trialSchema, secret, timeoutMs });
-    const t = catboat(store, secret, undefined, relay);
-    if (compute) await previewCompute(t, store, secret);
+    // it listens for changes, as an agent may join on another server, and write there
+    const store = await openPostgresDocStore(trial, { schema, secret, timeoutMs: timeout });
+    const app = catboat(store, secret, undefined, tell);
+    if (compute) await attachPreviewCompute(app, store, secret);
     return {
-      schema: trialSchema,
+      schema,
       store,
-      t,
+      app,
       close: async () => {
-        await t.drain();
-        await Promise.allSettled([dropTrialSchema(execSql, trialSchema)]);
+        await app.drain();
+        await Promise.allSettled([dropTrialSchema(trial, schema)]);
       },
     };
   } catch (e) {
-    const words = await fitPg(trialSql ?? sql, trialSchema, e);
-    await Promise.allSettled([dropTrialSchema(trialSql ?? sql, trialSchema)]);
-    throw new No(words, { cause: e });
+    const why = await explainPg(trialSql ?? sql, schema, e);
+    await Promise.allSettled([dropTrialSchema(trialSql ?? sql, schema)]);
+    throw new No(why, { cause: e });
   }
 }
 
-/** What is said where a copy, or a Preview's row, couldn't be taken away. */
-const takenAway = "taking away what a page left";
+const TAKING_AWAY = "taking away what a page left";
 
-/** Copies another server made, joined by this one for a file or an agent: each left by the next joined once its Preview has
- * ended. */
-function joining({
-  s,
-  sql,
-  trialSql,
-  app,
-  timeout,
-  doing,
-}: Pick<Serving, "s" | "sql" | "trialSql" | "app" | "timeout" | "doing">) {
-  const { secret, compute } = app;
-  const joined = new Map<string, { t: Promise<Catboat>; until: number }>();
+/** The copies that another server made, and this one has opened for a file or an agent. Each is closed once its Preview has
+ * ended, when another is next asked for. */
+function createJoinedCopies({ s, sql, trialSql, timeout, background, app: { secret, compute } }: Serving) {
+  const joined = new Map<string, { app: Promise<Catboat>; until: number }>();
 
   function leave(id: string) {
-    const at = joined.get(id);
+    const copy = joined.get(id);
     joined.delete(id);
-    if (at)
-      doing.begin(
-        takenAway,
-        at.t.then((t) => t.drain()),
+    if (copy)
+      background.begin(
+        TAKING_AWAY,
+        copy.app.then((app) => app.drain()),
       );
   }
 
-  async function join(copy: string) {
+  async function open(schema: string) {
     const store = await openPostgresDocStore(trialSql ?? sql, {
-      schema: copy,
+      schema,
       secret,
       listen: false,
       timeoutMs: timeout,
       joins: true,
     });
-    const t = catboat(store, secret);
-    if (compute) await previewCompute(t, store, secret);
+    const app = catboat(store, secret);
+    if (compute) await attachPreviewCompute(app, store, secret);
     const undo = undoOptionsOf(s);
-    if (undo) attachUndoPg(t, store, undo);
-    return t;
+    if (undo) attachUndoPg(app, store, undo);
+    return app;
   }
 
   return {
-    on({ id, copy, until }: Copy) {
-      for (const [was, at] of joined) if (at.until < Date.now()) leave(was);
-      const had = joined.get(id);
-      if (had) return had.t;
-      const t = join(copy);
-      joined.set(id, { t, until });
-      // one that couldn't be opened is asked for again the next time
-      t.catch(() => joined.delete(id));
-      return t;
+    join({ id, copy, until }: CopyRow) {
+      for (const [other, { until }] of joined) if (until < Date.now()) leave(other);
+      const held = joined.get(id);
+      if (held) return held.app;
+      const app = open(copy);
+      joined.set(id, { app, until });
+      // one that couldn't be opened is tried again the next time it is asked for
+      app.catch(() => joined.delete(id));
+      return app;
     },
     leaveAll() {
       for (const id of joined.keys()) leave(id);
@@ -180,124 +171,119 @@ function joining({
   };
 }
 
-/** The Previews open, on this server and on any other: each a copy of the store of its own, with the assembly it tries
- * made. */
-export function previewingPg({ s, sql, trialSql, store, app, timeout, previewMinutes, goes, doing }: Serving) {
+export function createPostgresPreviews(serving: Serving) {
+  const { s, sql, trialSql, store, previewMinutes, isServerUp, background } = serving;
   const readPg = reading(sql, store.schema);
-  const joined = joining({ s, sql, trialSql, app, timeout, doing });
-
   const rows: Rows = (text, ...given) => readPg((tx) => rowsPg(tx)(text, ...given));
+  const joined = createJoinedCopies(serving);
 
-  /** Take a Preview away: no server serves it from here on, and its copy goes. */
-  function drop({ id, preview }: Its) {
-    doing.begin(
-      takenAway,
+  function drop({ id, copy }: PreviewHere) {
+    background.begin(
+      TAKING_AWAY,
       store.mutate(async (tx) => void (await tx`delete from catboat_preview where id = ${id}`), { lock: false }),
     );
-    doing.begin(takenAway, preview.close());
+    background.begin(TAKING_AWAY, copy.close());
   }
 
-  const { trying, endAll, letGo, trial } = previewing<Its>({
+  /** Record a Preview where every server finds it, and take away those whose time is up. */
+  const record = ({ id, pass, link, assembly, draft, version, copy, expiresAt }: PreviewHere, me: Who) =>
+    store.mutate(
+      async (tx) => {
+        await tx`delete from catboat_preview where until < ${Date.now()}`;
+        await tx`
+          insert into catboat_preview (id, pass, who, link, assembly, draft, version, copy, until)
+          values (${id}, ${pass}, ${String(me)}, ${link}, ${Number(assembly)}, ${draft}, ${version},
+            ${copy.schema}, ${expiresAt})`;
+      },
+      { lock: false },
+    );
+
+  const { open, close, endAll, handle } = createPreviews<PreviewHere>({
     rows,
-    async make({ id, ws, me, relay, assembly, draft, version }) {
-      const preview = await openAssemblyPreviewPg(sql, store.schema, assembly, {
-        ...app,
-        trialSql,
-        timeoutMs: timeout,
-        relay,
-      });
+    async make({ id, ws, me, tell, assembly, draft, version }) {
+      const copy = await openCopy(serving, store.schema, assembly, tell);
       const undo = undoOptionsOf(s);
-      if (undo) attachUndoPg(preview.t, preview.store, undo);
-      const made: Its = {
+      if (undo) attachUndoPg(copy.app, copy.store, undo);
+      const preview: PreviewHere = {
         id,
         assembly,
         draft,
         version,
-        t: preview.t,
-        preview,
+        copy,
+        app: copy.app,
         pass: randomBytes(16).toString("hex"),
         link: ws.data.link,
         expiresAt: Date.now() + previewMinutes * 60_000,
       };
-      const { pass, link, expiresAt } = made;
       try {
-        await store.mutate(
-          async (tx) => {
-            await tx`delete from catboat_preview where until < ${Date.now()}`;
-            await tx`
-              insert into catboat_preview (id, pass, who, link, assembly, draft, version, copy, until)
-              values (${id}, ${pass}, ${String(me)}, ${link}, ${Number(assembly)}, ${draft}, ${version},
-                ${preview.schema}, ${expiresAt})`;
-          },
-          { lock: false },
-        );
+        await record(preview, me);
       } catch (e) {
-        drop(made);
+        drop(preview);
         throw e;
       }
-      return made;
+      return preview;
     },
-    async lasts(at, ws) {
-      if (at.expiresAt <= Date.now()) return false;
-      // its page's link was replaced since: it stands by the new one
-      if (at.link !== ws.data.link) {
-        at.link = ws.data.link;
-        await store.mutate(
-          async (tx) => void (await tx`update catboat_preview set link = ${at.link} where id = ${at.id}`),
-          { lock: false },
-        );
+    async hasTimeLeft(preview, ws) {
+      if (preview.expiresAt <= Date.now()) return false;
+      // the page's link was replaced: the Preview is good while the new one is
+      if (preview.link !== ws.data.link) {
+        const { id } = preview;
+        const { link } = ws.data;
+        preview.link = link;
+        await store.mutate(async (tx) => void (await tx`update catboat_preview set link = ${link} where id = ${id}`), {
+          lock: false,
+        });
       }
       return true;
     },
     drop,
-    seen: (at, me) => store.mutate(async (tx) => void (await keepSeen(rowsPg(tx), at, me))),
-    goes,
+    recordSeen: (preview, me) => store.mutate(async (tx) => void (await recordSeen(rowsPg(tx), preview, me))),
+    isServerUp,
   });
 
-  /** An open Preview, by its ID or its pass, on whichever server its page is, while its page's link opens the app as it
-   * did, and what it tried is still so. */
-  const previewBy = async (by: "id" | "pass", value: string) => {
-    const [kept] = await readPg(
+  /** The row of an open Preview, on whichever server its page is, by its id or its pass: while the page's link still lets in
+   * the same person, and the assembly and the app are still as the Preview shows them. */
+  async function findRow(by: "id" | "pass", value: string) {
+    const [row] = await readPg(
       async (tx) =>
         (await tx.unsafe(
           `select id, who, link, assembly, draft, version, copy, until::float8 as until from catboat_preview
            where ${by} = $1 and until > $2`,
           [value, Date.now()],
-        )) as Kept[],
+        )) as PreviewRow[],
     );
-    if (!kept || !(await isStill(rows, kept))) return undefined;
-    const who = await whoStill(store, s, kept, false);
-    return who == null ? undefined : { ...kept, who };
-  };
+    if (!row || !(await isStillSo(rows, row))) return undefined;
+    const who = await whoStill(store, s, row, false);
+    return who == null ? undefined : { ...row, who };
+  }
 
-  /** The app on a Preview's copy: this server's, or one joined. */
-  const appOn = (kept: Copy) => [...trying.values()].find(({ id }) => id === kept.id)?.t ?? joined.on(kept);
+  const appOf = (row: CopyRow) => [...open.values()].find(({ id }) => id === row.id)?.app ?? joined.join(row);
 
   previewCopies.set(s, async (pass) => {
-    const kept = await previewBy("pass", pass);
-    return kept && { who: kept.who, t: await appOn(kept) };
+    const row = await findRow("pass", pass);
+    return row && { who: row.who, t: await appOf(row) };
   });
 
-  /** The copy an agent joins by its trial's id: only one let in for the person who holds that Preview. */
-  const lookup: Preview = async (agent, id) => {
-    const kept = await previewBy("id", id);
-    if (kept && (await mayJoin(rows, agent, kept.who))) return { t: await appOn(kept), refuses: previewRefuses };
+  /** The Preview an agent asks to join by its id, if it is one of their own member's. */
+  const find: FindPreview = async (agent, id) => {
+    const row = await findRow("id", id);
+    if (row && (await mayJoin(rows, agent, row.who))) return { t: await appOf(row), refuses: isRefusedInPreview };
   };
 
   return {
+    close,
     endAll,
-    letGo,
-    lookup,
-    trial: (ws: Socket, m: Record<string, unknown>, me: Who) => doing.also(trial(ws, m, me)),
-    /** A file live in the Preview a pass opens. */
-    tried: async (pass: string) => {
-      const kept = await previewBy("pass", pass);
-      if (!kept) return undefined;
-      const at = quoteName(kept.copy);
+    find,
+    handle: (...asked: Parameters<typeof handle>) => background.follow(handle(...asked)),
+    /** What reads the files live in the Preview that a pass opens. */
+    files: async (pass: string) => {
+      const row = await findRow("pass", pass);
+      if (!row) return undefined;
+      const copy = quoteName(row.copy);
       return async (name: string) => {
         const [file] = (await (trialSql ?? sql).unsafe(
-          `select c.code from ${at}.catboat_assembly_live l
-           join ${at}.catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
+          `select c.code from ${copy}.catboat_assembly_live l
+           join ${copy}.catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
            where l.name = $1`,
           [name],
         )) as { code: string }[];

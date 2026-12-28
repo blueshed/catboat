@@ -1,9 +1,9 @@
-// What of catboat's own tables a copy of the store hasn't. A table added to catboat is added here, and a test
-// (`tests/core/app/own.test.ts`) says so where it isn't.
+// Which of catboat's own tables have rows in a copy of the store. A table added to catboat is added here, and a test
+// (`tests/core/catboat-tables.test.ts`) fails where it isn't.
 
-/** Each of catboat's own tables, and whether its rows are in a copy of the store, which a draft's SQL may read: who did
- * what, how people sign in, and what is a server's own aren't. What a copy has of a link or a credential's value is its
- * own, whichever table it is in. */
+/** Each table, and whether a copy has its rows. An assembly's SQL can read a copy, so it has none that say who did what or how
+ * people sign in, nor those that only a running server uses. A link and a credential are replaced in the copy itself
+ * (`trial/copy.ts`). */
 export const IN_A_COPY: Record<string, boolean> = {
   catboat_account: false,
   catboat_assembly: true,
@@ -35,5 +35,5 @@ export const IN_A_COPY: Record<string, boolean> = {
   catboat_undo: false,
 };
 
-/** Those a copy has none of the rows of. */
+/** The tables that are empty in a copy. */
 export const CLEARED = Object.keys(IN_A_COPY).filter((table) => !IN_A_COPY[table]);

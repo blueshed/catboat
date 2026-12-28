@@ -1,6 +1,6 @@
--- What a write to `assemblies` means beneath it, on `doc_assemblies` for Postgres (`catboat/postgres`).
+-- What each write to the `assemblies` doc does, on PostgreSQL. `src/building/schema/assemblies.rules.sql` is SQLite's, and says what each is.
 
--- An assembly says what it needs only where a member has cells to set up: where compute's rules are.
+-- Refuse a needs file where compute is off, as no member then has cells to set up.
 create or replace function catboat_needs_held(code jsonb) returns void language plpgsql as $$
 begin
   if exists (select 1 from jsonb_each_text(code) where key like '%.needs.json' and value <> '')
@@ -32,7 +32,7 @@ begin
   end if;
   select name into agent_name from catboat_agent_name where who = new.who;
 
-  -- Revert branch
+  -- a revert
   if new.fields ? 'revert' and new.fields -> 'revert' <> 'null'::jsonb then
     if jsonb_typeof(new.fields -> 'revert') <> 'number'
       or (new.fields ->> 'revert') <> '1'
@@ -65,7 +65,7 @@ begin
       (select coalesce(max(version), 0) from catboat_assembly)
     )
     returning id into new_id;
-    -- each live file the last held, with the code it had before that, or taken away where it had none
+    -- each file of the last one, with the code it had before that, or none, which takes it away
     insert into catboat_assembly_code (assembly, name, code, since)
     select new_id, c.name, coalesce(
         (
@@ -84,7 +84,7 @@ begin
     return new;
   end if;
 
-  -- New assembly branch
+  -- a new assembly
   if not (new.fields ? 'code')
     or jsonb_typeof(new.fields -> 'code') <> 'object'
     or not exists (select 1 from jsonb_each(new.fields -> 'code'))
@@ -147,7 +147,7 @@ begin
   says_changed := (new.fields ->> 'says') is distinct from (old.fields ->> 'says');
   places_changed := coalesce(new.fields -> 'places', 'null'::jsonb) is distinct from coalesce(old.fields -> 'places', 'null'::jsonb);
 
-  -- Approve branch
+  -- approved
   if new.fields ? 'approve' and new.fields -> 'approve' <> 'null'::jsonb then
     if exists (select 1 from asks where who = old.who and agent <> 0) then
       raise exception 'approving is a person''s' using errcode = 'P0001';
@@ -195,7 +195,7 @@ begin
       raise exception 'it has been edited: preview it before approving' using errcode = 'P0001';
     end if;
 
-    -- the server then makes it live, in the same transaction (`makeLive`, `src/building/sql.ts`)
+    -- the server then makes it live, in the same transaction (`approveAssembly`, `src/building/approval.ts`)
     update catboat_assembly
     set approved = to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
         approver = (select member from asks where who = old.who)
@@ -204,7 +204,7 @@ begin
     return new;
   end if;
 
-  -- Edit branch
+  -- written again
   if not (code_changed or says_changed or places_changed) then
     return null;
   end if;
@@ -259,7 +259,7 @@ begin
       draft = draft + 1,
       tested = case when code_changed or places_changed then null else tested end,
       fails = case when code_changed or places_changed then null else fails end,
-      -- a trial under way is of the draft before: this one is free to be tried
+      -- a server that is trying it has the draft before: any server may take this one
       trying_until = null,
       via = (select name from catboat_agent_name where who = old.who),
       at = to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),

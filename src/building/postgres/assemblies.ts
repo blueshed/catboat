@@ -1,6 +1,6 @@
-// Assemblies kept in PostgreSQL (`catboat/postgres`), as `src/building/assemblies.ts` keeps them in SQLite: one written is tried
-// in a copy of the app's schema (`trial_…`), a person tries it in a Preview, which has another, and one approved is made
-// live in the write's own transaction, for every server there is.
+// Assemblies on PostgreSQL, as `src/building/assemblies.ts` has them on SQLite. What differs is that the app may have several
+// servers on one database. So a trial and a Preview are each on a copy of the app's schema (`trial_…`), which any server can
+// reach; one server at a time takes a draft to try; and the passes that pages read by are kept in the database.
 import type { SQL, TransactionSQL } from "bun";
 
 import postgresRef from "../../../.claude/skills/catboat/reference/postgres.md" with { type: "text" };
@@ -16,47 +16,36 @@ import type { PostgresDocStore } from "../../store/postgres/postgres.ts";
 import { checkIdent, rowsPg } from "../../store/postgres/sql.ts";
 import { reading } from "../../store/postgres/transaction.ts";
 import { type Who } from "../../store/store.ts";
-import { logged, No } from "../../store/write.ts";
+import { No } from "../../store/write.ts";
 import { served, told, words } from "../agent-docs.ts";
+import { approveAssembly, isApproval } from "../approval.ts";
+import { FILE_AT_VERSION, handleMessage, moduleRoutes } from "../browser/serve.ts";
 import { PREVIEW_MINUTES } from "../preview.ts";
-import { approves, CODE_AT, heard, moduleRoutes } from "../serve.ts";
-import { approving } from "../sql.ts";
 import pgGuideMd from "./assemblies.pg.md" with { type: "text" };
 import assembliesRulesSql from "./assemblies.pg.rules.sql" with { type: "text" };
 import assembliesViewsSql from "./assemblies.pg.sql" with { type: "text" };
 import assembliesTablesSql from "./assemblies.pg.tables.sql" with { type: "text" };
 import { sweepTrialSchemas } from "./copy.ts";
-import { doings, previewingPg, type Serving } from "./preview.ts";
-import { fitPg, forwardPg, StepError } from "./sql.ts";
-import { testAssemblyPg } from "./trial.ts";
-import { promote } from "./upgrade.ts";
+import { createBackgroundWork, createPostgresPreviews, type Serving } from "./preview.ts";
+import { explainPg, FileError, migratePg } from "./sql.ts";
+import { createPostgresTrials } from "./trial.ts";
+import { promote, renewNameCheck } from "./upgrade.ts";
 
-/** A store made before an assembly said what it needs, or held its words in `.md`, holds its code to older names: it is
- * held to those that can. */
-async function namedAnew(tx: TransactionSQL) {
-  const held = (await tx`
-    select conname from pg_constraint where conrelid = 'catboat_assembly_code'::regclass
-      and conname in (
-        'code name must be like lists.sql, an-item.js or lists.css',
-        'code name must be like a.sql, a.js, a.css or a.needs.json'
-      )
-  `) as { conname: string }[];
-  for (const { conname } of held)
-    await tx.unsafe(`alter table catboat_assembly_code drop constraint "${conname}",
-      add constraint "code name must be like a.sql, a.js, a.css, a.md or a.needs.json"
-        check (name is not null and name ~ '^[a-z][a-z0-9.-]*\\.(css|js|sql|md|needs\\.json)$')`);
-}
-
-/** A file of the example, its name and its SQL: `a.sql`, a colon, and the SQL fenced. */
+/** A file of the example in the words: its name in backquotes, a colon, and its SQL in a fence. */
 const SQL_FILE = /^`([a-z.]+)`[^\n]*:\n\n```sql\n([\s\S]*?)```\n*/gm;
-/** What is told on PostgreSQL: that it is, first, and then the same words, each of the example's files in its SQL. */
-function inPg(words: string, pg: string) {
-  const files = new Map([...pg.matchAll(SQL_FILE)].map(([, name, sql]) => [name, sql!]));
-  return `${pg.replace(SQL_FILE, "").trim()}\n\n${words.replace(SQL_FILE, (all, name: string, sql: string) => all.replace(sql, () => files.get(name) ?? sql))}`;
+
+/** The words that SQLite's assemblies have, after what is said of PostgreSQL (`pgWords`), with each SQL file of the example as
+ * PostgreSQL has it. */
+function inPostgres(sqliteWords: string, pgGuide: string) {
+  const files = new Map([...pgGuide.matchAll(SQL_FILE)].map(([, name, sql]) => [name, sql!]));
+  const withPgFiles = sqliteWords.replace(SQL_FILE, (all, name: string, sql: string) =>
+    all.replace(sql, () => files.get(name) ?? sql),
+  );
+  return `${pgGuide.replace(SQL_FILE, "").trim()}\n\n${withPgFiles}`;
 }
 
 const pgWords = {
-  instructions: inPg(words.instructions, served(pgGuideMd, "assemblies.pg.md")),
+  instructions: inPostgres(words.instructions, served(pgGuideMd, "assemblies.pg.md")),
   named: { ...words.named, postgres: served(postgresRef, "postgres") },
 } satisfies Instructions;
 
@@ -70,94 +59,86 @@ export type PostgresAssembliesOptions = {
   trialSql?: SQL;
 };
 
-/** Tries what is written and not yet tried, one at a time, each by the server that takes it first. */
-function testingPg({ sql, trialSql, store, app, timeout, goes }: Serving) {
-  /** Try the next there is; whether there was one. */
-  async function next() {
-    // one server alone takes it, for as long as a trial may last by PostgreSQL's clock, which is the one they share
-    const [draft] = await store.mutate(
+/** The passes that pages read the app's code by, one for each page that is open here. They are kept in the database, so that
+ * any server can answer a page. */
+function createCodePasses({ store, background }: Serving) {
+  const passes = new Map<Socket, { pass: string; until: number; link: string }>();
+  let isStopped = false;
+
+  function end(ws: Socket) {
+    const held = passes.get(ws);
+    passes.delete(ws);
+    // once the server is stopping, a pass is left to end when its time does
+    if (!held || isStopped) return;
+    background.begin(
+      "taking away what a page left",
+      store.mutate(async (tx) => void (await tx`delete from catboat_pass where pass = ${held.pass}`), { lock: false }),
+    );
+  }
+
+  return {
+    end,
+    of: async (ws: Socket, me: Who) => {
+      const { link } = ws.data;
+      const held = passes.get(ws);
+      // a pass is good only while the link it was made for is, and the page may have been given a new one
+      if (held && held.until > Date.now() && held.link === link) return held.pass;
+      end(ws);
+      const made = await issuePgPass(store, me, link, "code", 24 * 60);
+      passes.set(ws, { ...made, link });
+      if (ws.readyState !== WebSocket.OPEN) end(ws);
+      return made.pass;
+    },
+    stop: () => {
+      isStopped = true;
+    },
+  };
+}
+
+/** Try whatever waits to be tried, now and whenever there is more, and tell of each version of the app that is approved, by
+ * whichever server. Answers how to stop. */
+function watchAssemblies(
+  { sql, store, background, isServerUp }: Serving,
+  { tryWaiting, onNewVersion }: { tryWaiting: () => Promise<void>; onNewVersion: () => void },
+) {
+  const readPg = reading(sql, store.schema);
+  let version = 0;
+  let nextLook: ReturnType<typeof setTimeout> | undefined;
+
+  async function look() {
+    if (!isServerUp()) return;
+    // `wait` is how long until a draft is free to try: below 0 where one is now, and null where none waits
+    const [now] = await readPg(
       async (tx) =>
         (await tx`
-          update catboat_assembly set trying_until = (extract(epoch from clock_timestamp()) * 1000)::bigint + ${timeout + 15_000}
-          where id = (
-            select id from catboat_assembly
-            where tested is null and approved is null
-              and (trying_until is null or trying_until < (extract(epoch from clock_timestamp()) * 1000)::bigint)
-            order by id limit 1)
-          returning id, draft, (select coalesce(max(version), 0)::int from catboat_assembly) as version
-        `) as { id: number; draft: number; version: number }[],
+          select coalesce(max(version), 0)::int as version, (
+            select min(coalesce(trying_until, 0)) - (extract(epoch from clock_timestamp()) * 1000)::bigint
+            from catboat_assembly where tested is null and approved is null)::float8 as wait
+          from catboat_assembly where approved is not null
+        `) as { version: number; wait: number | null }[],
     );
-    if (!draft || !goes()) return false;
-    const { words, fails } = await testAssemblyPg(sql, store.schema, draft.id, {
-      ...app,
-      trialSql,
-      timeoutMs: timeout,
-    });
-    if (!goes()) return false;
-    await store.mutate(async (tx) => {
-      await tx`
-        update catboat_assembly
-        set tested = ${words}, fails = ${fails}, trying_until = null
-        where id = ${draft.id} and draft = ${draft.draft} and approved is null and tested is null
-          and (select coalesce(max(version), 0) from catboat_assembly) = ${draft.version}
-      `;
-    });
-    return true;
+    if (!isServerUp()) return;
+    if (version !== (version = now!.version)) onNewVersion();
+    clearTimeout(nextLook);
+    const { wait } = now!;
+    if (wait == null) return;
+    if (wait < 0) void background.follow(tryWaiting());
+    // another server took it, and may be lost before it is done
+    else nextLook = setTimeout(lookNow, wait + 1).unref();
   }
-  let busy = false;
-  let again = false;
-  return async () => {
-    again = true;
-    if (busy) return;
-    busy = true;
-    while (again && goes()) {
-      again = false;
-      try {
-        while (goes() && (await next()));
-      } catch (e) {
-        logged("trying an assembly, or telling what it did, failed:", e);
-      }
-    }
-    busy = false;
+
+  const lookNow = () => background.begin("looking for a draft to try", look());
+  const unwatch = store.watch((tables) => {
+    if (tables.some((table) => table === "*" || table.startsWith("catboat_assembly"))) lookNow();
+  }, lookNow);
+  lookNow();
+  return () => {
+    clearTimeout(nextLook);
+    unwatch();
   };
 }
 
-/** The pass each page reads a draft's code by, kept in the store while the page is here, so any server serves it. */
-function pagePasses({ store, doing }: Serving) {
-  let stopped = false;
-  const livePasses = new Map<Socket, { pass: string; until: number; link: string }>();
-  const end = (ws: Socket) => {
-    const held = livePasses.get(ws);
-    livePasses.delete(ws);
-    if (!held || stopped) return;
-    doing.begin(
-      "taking away what a page left",
-      store.mutate(async (tx) => void (await tx`delete from catboat_pass where pass = ${held.pass}`), {
-        lock: false,
-      }),
-    );
-  };
-  const of = async (ws: Socket, me: Who) => {
-    let held = livePasses.get(ws);
-    // a page whose link was replaced since needs one of the new link's
-    if (!held || held.until <= Date.now() || held.link !== ws.data.link) {
-      const { link } = ws.data;
-      end(ws);
-      held = { ...(await issuePgPass(store, me, link, "code", 24 * 60)), link };
-      livePasses.set(ws, held);
-      if (ws.readyState !== WebSocket.OPEN) end(ws);
-    }
-    return held.pass;
-  };
-  /** The server stops: what a page leaves from here on ends when its time does. */
-  const stop = () => {
-    stopped = true;
-  };
-  return { of, end, stop };
-}
-
-/** The app's SQL and the assemblies' around it, and what serves them (`serve`), as `assemblies` is on SQLite, for as many
- * servers as the app has. */
+/** The app's SQL with the assemblies' around it, and what serves them (`serve`). */
 export function postgresAssemblies(
   sql: SQL,
   appSql: PgAppSql,
@@ -175,117 +156,88 @@ export function postgresAssemblies(
     await tx.unsafe(assembliesTablesSql);
     await tx.unsafe(`alter table catboat_assembly add column if not exists trying_until bigint`);
     await tx`insert into catboat_forward (name) values ('assembly sql runs once') on conflict do nothing`;
-    await namedAnew(tx);
+    await renewNameCheck(tx);
     return [await evalAppSql(appSql, tx), assembliesViewsSql, assembliesRulesSql]
       .filter((part) => part.trim())
       .join("\n;\n");
   };
-
-  let join: Preview | undefined;
+  let findPreview: Preview | undefined;
 
   return {
-    preview: ((agent, id) => join?.(agent, id)) as Preview,
+    preview: ((agent, id) => findPreview?.(agent, id)) as Preview,
     sql: composed,
     promote: (tx: TransactionSQL) => promote(tx, schema),
     words: pgWords,
 
-    /** `compute` is whether the app has it: a trial, a Preview and what an approval changes of the cells are given it. */
+    /** Try, preview and approve assemblies on a server. `compute` is whether the app has it. */
     serve(s: Catboat, store: PostgresDocStore, remake: PostgresRemake, compute = false) {
-      let stopped = false;
-      const goes = () => !stopped && !s.unavailable();
-      const doing = doings();
+      let isStopped = false;
+      const background = createBackgroundWork();
       const app = { remake, secret, compute };
-      const serving = { s, sql, trialSql, store, app, timeout, previewMinutes, goes, doing };
-      const test = testingPg(serving);
-      const previews = previewingPg(serving);
-      join = previews.lookup;
-      const passes = pagePasses(serving);
-      const readPg = reading(sql, store.schema);
+      const isServerUp = () => !isStopped && !s.unavailable();
+      const serving = { s, sql, trialSql, store, app, timeout, previewMinutes, isServerUp, background };
+      const previews = createPostgresPreviews(serving);
+      const codePasses = createCodePasses(serving);
+      findPreview = previews.find;
 
-      store.around(async (_me, w, run, tx) => {
-        if (w.doc !== "assemblies" || w.kind !== "an-assembly" || !approves(w)) return run();
-        const key = Number(w.key);
-        const make = async () => {
-          // what its trial ran on a copy, so given a time to end too: pages wait behind it to write
+      store.around(async (_me, asked, write, tx) => {
+        if (asked.doc !== "assemblies" || asked.kind !== "an-assembly" || !isApproval(asked)) return write();
+        const assembly = Number(asked.key);
+        const migrate = async () => {
+          // every other write waits for this one, so it has a limit too
           await tx.unsafe(`set local statement_timeout = ${4 * timeout}`);
           await tx
-            .savepoint((sp) => forwardPg(sp, key, app))
+            .savepoint((inner) => migratePg(inner, assembly, app))
             .catch(async (e: unknown) => {
               if (e instanceof No) throw e;
-              const words = await fitPg(tx, store.schema, e);
-              throw new No(e instanceof StepError ? words : `its SQL: ${words}`, { cause: e });
+              const why = await explainPg(tx, store.schema, e);
+              throw new No(e instanceof FileError ? why : `its SQL: ${why}`, { cause: e });
             });
         };
         await tx.unsafe(`set local lock_timeout = '10s'`);
-        if (!(await runAsync(approving(rowsPg(tx), key, run, make)))) return;
-        // a server trying one tries it on what was live: it is free for whichever server is first
+        if (!(await runAsync(approveAssembly(rowsPg(tx), assembly, write, migrate)))) return;
+        // a server that is trying another is trying it on what was live, so any server may take it now
         await tx`update catboat_assembly set trying_until = null where approved is null`;
+        // with this, the write is told to every server as a change to all the docs (`src/store/postgres/write/write.ts`)
         await tx`select set_config('catboat.ddl', '1', true)`;
       });
 
-      let version = 0;
-      let freed: ReturnType<typeof setTimeout> | undefined;
-      /** Ask how the assemblies stand: whether another was approved, by whichever server, and what there is to try. */
-      async function look() {
-        if (!goes()) return;
-        const [now] = await readPg(
-          async (tx) =>
-            (await tx`
-              select coalesce(max(version), 0)::int as version, (
-                select min(coalesce(trying_until, 0)) - (extract(epoch from clock_timestamp()) * 1000)::bigint
-                from catboat_assembly where tested is null and approved is null)::float8 as wait
-              from catboat_assembly where approved is not null
-            `) as { version: number; wait: number | null }[],
-        );
-        if (!goes()) return;
-        if (version !== (version = now!.version)) previews.endAll();
-        // when the next is free to try: now, or once the server that took it has had its time
-        clearTimeout(freed);
-        const { wait } = now!;
-        if (wait == null) return;
-        if (wait < 0) void doing.also(test());
-        else freed = setTimeout(looks, wait + 1).unref();
-      }
-      const looks = () => doing.begin("looking for a draft to try", look());
-      const unwatch = store.watch((tables) => {
-        if (tables.some((t) => t === "*" || t.startsWith("catboat_assembly"))) looks();
-      }, looks);
-      looks();
-
-      // the copies of a server that is gone are taken away: those older than any still in use
+      const unwatch = watchAssemblies(serving, {
+        tryWaiting: createPostgresTrials(serving),
+        onNewVersion: previews.endAll,
+      });
+      // a server that was lost leaves its copies: those older than any still in use are dropped
       hourly(s, "sweeping orphaned trial schemas", () =>
         sweepTrialSchemas(trialSql ?? sql, { pvMaxAgeMs: (previewMinutes + 60) * 60_000 }),
       );
-
       s.onStop(async () => {
-        stopped = true;
-        passes.stop();
-        clearTimeout(freed);
+        isStopped = true;
+        codePasses.stop();
         unwatch();
         previews.stop();
-        await doing.end();
+        await background.end();
       });
-
       s.hear({
-        message(ws, m, me) {
-          return heard(ws, m, me, { trial: previews.trial, passOf: passes.of });
+        message(ws, message, me) {
+          return handleMessage(ws, message, me, { inPreview: previews.handle, codePassFor: codePasses.of });
         },
         close(ws) {
-          passes.end(ws);
-          previews.letGo(ws);
+          codePasses.end(ws);
+          previews.close(ws);
         },
       });
 
+      const readPg = reading(sql, store.schema);
       return moduleRoutes(s, {
-        holds: async (pass) => !!(await verifyPgPass(store, s, pass, "code")),
-        live: (name, version) =>
-          readPg(async (tx) => ((await tx.unsafe(CODE_AT, [name, version])) as { code: string }[])[0]?.code),
-        tried: previews.tried,
+        isCodePass: async (codePass) => !!(await verifyPgPass(store, s, codePass, "code")),
+        fileAt: (name, version) =>
+          readPg(async (tx) => ((await tx.unsafe(FILE_AT_VERSION, [name, version])) as { code: string }[])[0]?.code),
+        previewFiles: previews.files,
       });
     },
   };
 }
 
 postgresAssemblies.words = pgWords;
-/** Given to `postgresApp` as its `mcp`, which says whether it has compute. */
+/** What an app gives as its `mcp`, told whether it has compute. */
 postgresAssemblies.told = (compute: boolean) => told(pgWords, compute);

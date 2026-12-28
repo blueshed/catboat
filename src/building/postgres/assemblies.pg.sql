@@ -1,5 +1,5 @@
--- Assemblies' views for Postgres (`catboat/postgres`), remade at every start after the app's and live assemblies' SQL.
--- Ensure default `link` and `approvers` views exist when neither the app nor a live assembly defined them.
+-- The assemblies' docs on PostgreSQL, made again at each start, after the app's SQL. `src/building/schema/assemblies.sql` is SQLite's, and
+-- says what each is. First, the views `link` and `approvers`, where the app has made none of its own.
 do $$
 begin
   if not exists (
@@ -17,9 +17,6 @@ begin
 end;
 $$;
 
--- Where each name an assembly holds would stand, were it approved now: approving it puts them there, and so does
--- Preview's copy. One live keeps its place; one a revert puts back stands where it stood; one new comes after
--- every live name, in the order the assembly gives (`places`), then by name.
 create or replace view catboat_assembly_place (assembly, name, since) as
 select
   assembly,
@@ -50,7 +47,8 @@ from (
   where c.code <> '' and c.name not like '%.sql'
 ) sub;
 
--- Create `doc_code` and `doc_assemblies` only if not already created (so a broken assembly overriding them is caught by guards).
+-- An assembly that made a doc by one of these names keeps it here, and is then refused for taking the real one away
+-- (`checkGuards`, `src/building/approval.ts`).
 do $$
 begin
   if not exists (
@@ -80,7 +78,7 @@ begin
       join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
       where l.name like '%.js' or l.name like '%.css' or l.name like '%.md'
       union all
-      -- and to a bearer who isn't a member (a customer, by their own link): its web components and styles, not its SQL
+      -- for a guest: only the styles and the scripts
       select
         b.who::text,
         'code'::text,

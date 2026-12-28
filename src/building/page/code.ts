@@ -1,151 +1,147 @@
-// The code that is everyone's, drawn: `<catboat-doc doc="code">` holds it, each a thing of its kind, and each is
-// what its name says. An `a-style` (`lists.css`) is how the page looks; an `a-plan` (`scripts`) names the web
-// components to load as native browser ES modules from version- or preview-snapshot URLs
-// (`/code/v/<version>-<when it was approved>/<name>` or `/code/try/<pass>/<name>`), with `catboat/*` resolved by the page's import map. What the page
-// holds is a web component's: the page at `/` places `<home-page>` and the page at `/customer` places
-// `<customer-page>`, before the doc that holds the code, and whichever web component defines it draws what the page
-// holds inside itself (`display: contents`). An `a-migration` (`lists.sql`) is the store's, and drawn as nothing. The last assembly
-// approved, for a day after (`a-change`), is said: what it says it does, as a notice (`said`), once in a browser.
+// Draws the app's code on a page. `<catboat-doc doc="code">` holds it, and each thing in that doc is drawn by an element here:
+//
+//   a-style       a stylesheet
+//   a-plan        the scripts to load, in order, as modules
+//   a-component   a script's own row, which draws nothing, as the plan loads it
+//   a-change      what the last assembly approved says it does, shown once in a browser, for a day
+//
+// A page is drawn by the element named for its path: `<home-page>` at `/`, `<customer-page>` at `/customer`. It is put before the
+// doc that holds the code, and whichever script defines it draws the page.
+//
+// A module can't be unloaded. So where the plan changes by more than scripts added at its end, the page is loaded again.
 import { define } from "../../runtime/page/thing.ts";
 
-/** What was planned, each `[name, assembly]` in order; the names that ran; and those that failed, as a plan with more
- * loads the page again after one. */
-const loaded: [string, number][] = [];
-const executed: string[] = [];
-const failedLoads = new Set<string>();
-/** The app's version, with when it was approved, and a guest's pass, as the first scripts were loaded by them: a script
- * added later has the same address as those beside it, so what it imports is what is loaded already. */
-let baseVersion: string | undefined;
-let pinnedCodePass: string | undefined;
-/** Whether the page is being loaded again: what is told now is said by the page loaded, not this one. */
-let reloading = false;
-/** How many times scripts were added: `frame.ts` sees by it whether more have come. */
-let generation = 0;
-/** Scripts run one after another in it, in the plan's order; `frame.ts` waits for its end. */
-let queue: Promise<void> = Promise.resolve();
-/** How a module is loaded: `import()`, or a test's own (`globalThis.__catboatImport`). */
-type Importer = (url: string) => Promise<unknown>;
-const loadModule: Importer = (url) =>
-  ((globalThis as { __catboatImport?: Importer }).__catboatImport ?? ((u: string) => import(/* @vite-ignore */ u)))(
-    url,
-  );
+/** A script in the plan: its name, and the assembly that it is from. */
+type Planned = [name: string, assembly: number];
 
-/** Load the page again, once: its modules are then all of one version. */
+/** The scripts planned so far, those of them that ran, and those that failed. */
+const planned: Planned[] = [];
+const ran: string[] = [];
+const failed = new Set<string>();
+/** The version of the app that the first scripts were loaded at, and, on a guest's page, the pass they were loaded by. A script
+ * added later is loaded by the same, so that what it imports is what is loaded already, and not a second copy. */
+let loadedVersion: string | undefined;
+let loadedPass: string | undefined;
+/** Whether the page is about to be loaded again. */
+let isReloading = false;
+let generation = 0;
+/** Ends when every script planned so far has run or failed. */
+let queue: Promise<void> = Promise.resolve();
+
+type Importer = (url: string) => Promise<unknown>;
+/** `import()`, or what a test has put in its place. */
+const importModule: Importer = (url) => {
+  const { __catboatImport } = globalThis as { __catboatImport?: Importer };
+  return __catboatImport ? __catboatImport(url) : import(/* @vite-ignore */ url);
+};
+
 function reloadOnce() {
-  if (reloading) return;
-  reloading = true;
+  if (isReloading) return;
+  isReloading = true;
   location.reload();
 }
 
 /** @internal Begin again, for a test. */
 export function resetCode() {
-  loaded.length = 0;
-  executed.length = 0;
-  failedLoads.clear();
-  baseVersion = undefined;
-  pinnedCodePass = undefined;
-  reloading = false;
+  planned.length = 0;
+  ran.length = 0;
+  failed.clear();
+  loadedVersion = undefined;
+  loadedPass = undefined;
+  isReloading = false;
   generation = 0;
   queue = Promise.resolve();
 }
 
-/** The scripts the page has loaded, in plan completion order: what Preview shows. */
-export const order = () => [...executed];
+/** The scripts that have run, in order. */
+export const order = () => [...ran];
 
-/** Once the scripts planned so far have run, or failed. */
+/** Resolves once every script planned so far has run or failed. */
 export const ready = () => queue;
 
-/** How many times scripts were added. */
+/** How many times scripts have been added: Preview's frame tells by it whether more have come. */
 export const planGeneration = () => generation;
 
-/** The pass a guest's page reads its code by, once it is told it: opened by `?link=`, it has no cookie. */
-function waitCodePass(): Promise<string> {
-  const existing = document.documentElement.dataset.codePass;
-  if (existing) return Promise.resolve(existing);
+/** The pass that a guest's page reads code by, once the server has sent it (`catboat-doc`). */
+function guestPass(): Promise<string> {
+  const { codePass } = document.documentElement.dataset;
+  if (codePass) return Promise.resolve(codePass);
   return new Promise((resolve) =>
     addEventListener("code-pass", () => resolve(document.documentElement.dataset.codePass!), { once: true }),
   );
 }
 
-/** Where a script is read from: a Preview's by its pass, a guest's by theirs, and a member's by the app's version. */
-async function moduleUrl(name: string) {
+/** Where a script is loaded from. In Preview's frame that is by the Preview's pass, and on a page opened by `?link=`, which has no
+ * cookie, by the guest's. Answers nothing where the page has to be loaded again first. */
+async function addressOf(name: string): Promise<string | undefined> {
   const { pass, origin } = document.documentElement.dataset;
   if (pass) return `${origin || location.origin}/code/try/${encodeURIComponent(pass)}/${name}`;
-  if (new URLSearchParams(location.search).has("link")) {
-    const codePass = await waitCodePass();
-    // told another pass since, as it connected again: a script read by it would import every module anew
-    if (pinnedCodePass && pinnedCodePass !== codePass) {
-      reloadOnce();
-      return null;
-    }
-    pinnedCodePass ??= codePass;
-    return `${location.origin}/code/p/${encodeURIComponent(codePass)}/v/${baseVersion}/${name}`;
-  }
-  return `${location.origin}/code/v/${baseVersion}/${name}`;
+  if (!new URLSearchParams(location.search).has("link")) return `${location.origin}/code/v/${loadedVersion}/${name}`;
+  const codePass = await guestPass();
+  // the page connected again and was given another pass, by which every import would be loaded a second time
+  if (loadedPass && loadedPass !== codePass) return void reloadOnce();
+  loadedPass = codePass;
+  return `${location.origin}/code/p/${encodeURIComponent(codePass)}/v/${loadedVersion}/${name}`;
 }
 
-/** Said where a refusal is, by the script of that name, and in the console under its name, for whoever wrote it. */
-function fault(el: HTMLElement, name: string, e: unknown) {
-  console.error(name, e);
-  el.dispatchEvent(
-    new CustomEvent("no", { detail: `${name}: ${e instanceof Error ? e.message : String(e)}`, bubbles: true }),
-  );
+/** Whether a new plan is the one loaded with more at its end. A script that failed can only be tried again by a new page. */
+function isAddedTo(next: Planned[]) {
+  const isSame = planned.every(([name, assembly], i) => next[i]?.[0] === name && next[i][1] === assembly);
+  const isRetry = next.length > planned.length && planned.some(([name]) => failed.has(name));
+  return isSame && !isRetry;
 }
 
-/** Load the scripts a plan adds. Where it isn't those loaded and more (one is replaced, gone, or moved), or adds to one
- * that failed, the page is loaded again instead. */
-function applyPlan(host: HTMLElement, next: [string, number][], version: string) {
-  if (reloading) return;
-  if (
-    loaded.some(
-      ([name, from], i) =>
-        next[i]?.[0] !== name || next[i]?.[1] !== from || (failedLoads.has(name) && next.length > loaded.length),
-    )
-  )
-    return reloadOnce();
-  const added = next.slice(loaded.length);
+/** Load the scripts that a plan adds, or load the page again. A fault is told where `plan` is. */
+function applyPlan(plan: HTMLElement, next: Planned[], version: string) {
+  if (isReloading) return;
+  if (!isAddedTo(next)) return reloadOnce();
+  const added = next.slice(planned.length).map(([name]) => name);
   if (!added.length) return;
-  if (baseVersion === undefined) baseVersion = version;
-  for (const entry of added) loaded.push(entry);
+  loadedVersion ??= version;
+  planned.push(...next.slice(planned.length));
   generation++;
-  queue = queue.then(async () => {
-    // all are asked for at once, and run one after another, in the plan's order
-    for (const [name] of added) {
-      const href = await moduleUrl(name);
-      if (href) document.head.append(Object.assign(document.createElement("link"), { rel: "modulepreload", href }));
-    }
-    for (const [name] of added) {
-      if (reloading) return;
-      try {
-        const url = await moduleUrl(name);
-        if (!url || reloading) return;
-        await loadModule(url);
-        executed.push(name);
-      } catch (e) {
-        failedLoads.add(name);
-        fault(host, name, e);
-      }
-    }
-  });
+  queue = queue.then(() => load(added, plan));
 }
 
-/** The element the page is drawn by: named for its path, `home-page` at `/`, `customer-page` at `/customer`. A
- * frame that tries an assembly is told which page it is (`data-page`: a frame's own address is none). */
+/** Load some scripts: they are all fetched at once, and run one after another. */
+async function load(names: string[], plan: HTMLElement) {
+  for (const name of names) {
+    const href = await addressOf(name);
+    if (href) document.head.append(Object.assign(document.createElement("link"), { rel: "modulepreload", href }));
+  }
+  for (const name of names) {
+    if (isReloading) return;
+    try {
+      const url = await addressOf(name);
+      if (!url || isReloading) return;
+      await importModule(url);
+      ran.push(name);
+    } catch (e) {
+      failed.add(name);
+      console.error(name, e);
+      const detail = `${name}: ${e instanceof Error ? e.message : String(e)}`;
+      plan.dispatchEvent(new CustomEvent("no", { detail, bubbles: true }));
+    }
+  }
+}
+
+/** The name of the element that draws this page. Preview's frame has no address, and is told its path (`data-page`). */
 export function page() {
-  const at = (document.documentElement.dataset.page ?? location.pathname).slice(1) || "home";
-  return /^[a-z][a-z0-9-]*$/.test(at) ? `${at}-page` : undefined;
+  const name = (document.documentElement.dataset.page ?? location.pathname).slice(1) || "home";
+  return /^[a-z][a-z0-9-]*$/.test(name) ? `${name}-page` : undefined;
 }
 
-/** The paths of the pages some code draws, by its names: `chat-page.js` draws `/chat`, and `home-page.js` draws `/`. */
+/** The paths of the pages that some scripts draw, by their names: `chat-page.js` draws `/chat`, and `home-page.js` draws `/`. */
 export const pagesIn = (names: string[]) =>
   names.flatMap((name) => {
-    const at = /^([a-z][a-z0-9-]*)-page\.js$/.exec(name)?.[1];
-    return at ? (at === "home" ? "/" : `/${at}`) : [];
+    const page = /^([a-z][a-z0-9-]*)-page\.js$/.exec(name)?.[1];
+    if (!page) return [];
+    return page === "home" ? "/" : `/${page}`;
   });
 
-/** Place the page's own custom element once before `<catboat-doc doc="code">`, marking it `data-catboat-page` so it
- * takes no layout box of its own even when already written in HTML. */
-function ensurePageElement(from: Element) {
+/** Put the page's element before the doc that holds the code, unless the HTML has it already. It is marked, so that catboat's
+ * stylesheet gives it no box of its own. */
+function placePageElement(from: Element) {
   const tag = page();
   if (!tag) return;
   let placed = document.querySelector(tag);
@@ -156,15 +152,14 @@ function ensurePageElement(from: Element) {
   placed.setAttribute("data-catboat-page", "");
 }
 
-/** Code that is everyone's, drawn as its name says: an `a-style` or an `a-component`. */
+/** A style or a script of the app's. A style is put on the page, and a script is loaded by the plan. */
 export class Part extends HTMLElement {
   static observedAttributes = ["data-code"];
-  /** A style's sheet, and the code that was drawn. */
   #sheet?: HTMLStyleElement;
   #drawn?: string;
 
   connectedCallback() {
-    ensurePageElement(this);
+    placePageElement(this);
     this.draw();
   }
   attributeChangedCallback() {
@@ -173,24 +168,23 @@ export class Part extends HTMLElement {
   draw() {
     const name = this.getAttribute("key") ?? "";
     const code = this.getAttribute("data-code");
-    // a thing is put in its doc before it is told what it holds: until then there is nothing to draw
+    // it is on the page a moment before it has its code
     if (code == null || code === this.#drawn || !name.endsWith(".css")) return;
     this.#drawn = code;
-    // its sheet is inside it, so the sheets stand in the doc's order, however its things are moved; a
-    // style changed where it stands comes where it did among the others
+    // the sheet is inside this element, so that the sheets apply in the doc's order, wherever each is moved to
     this.#sheet ??= this.appendChild(document.createElement("style"));
     this.#sheet.textContent = code;
   }
 }
 for (const kind of ["a-style", "a-component"]) define(kind, class extends Part {});
 
-/** The plan of the scripts, as the code doc says it: each `[name, assembly]` in order, the app's version, and when
- * that was approved. */
+/** The plan: the scripts in order, the app's version, and when that was approved. Its attributes are set one by one, so it is
+ * read once they all are. */
 define(
   "a-plan",
   class extends HTMLElement {
     static observedAttributes = ["data-scripts", "data-version", "data-approved"];
-    #due = false;
+    #isScheduled = false;
     connectedCallback() {
       this.#schedule();
     }
@@ -198,51 +192,49 @@ define(
       if (this.isConnected) this.#schedule();
     }
     #schedule() {
-      if (this.#due) return;
-      this.#due = true;
+      if (this.#isScheduled) return;
+      this.#isScheduled = true;
       queueMicrotask(() => {
-        this.#due = false;
+        this.#isScheduled = false;
         if (!this.isConnected) return;
-        const raw = this.getAttribute("data-scripts");
-        if (!raw) return;
-        // a browser keeps a module by its address for a year, and another store at this one, or this one emptied and
-        // begun again, has a version of the same number: when it was approved tells them apart
-        const { version = "0", approved = "" } = this.dataset;
-        const at = [version, approved.replace(/\D/g, "")].filter(Boolean).join("-");
-        applyPlan(this, JSON.parse(raw) as [string, number][], at);
+        const { scripts, version = "0", approved = "" } = this.dataset;
+        if (!scripts) return;
+        // a browser keeps a module for a year by its address, and if the store is emptied and begun again, its versions
+        // have the same numbers: when each was approved tells them apart
+        const address = [version, approved.replace(/\D/g, "")].filter(Boolean).join("-");
+        applyPlan(this, JSON.parse(scripts) as Planned[], address);
       });
     }
   },
 );
 
-/** Whether this browser was told it already; if not, it is now. */
-function told(notice: string) {
+/** Whether a notice has been shown in this browser, which remembers the last one. */
+function wasShown(notice: string) {
   try {
     if (localStorage.getItem("catboat-said") === notice) return true;
     localStorage.setItem("catboat-said", notice);
   } catch {
-    // a frame of no origin of its own keeps nothing
+    // Preview's frame has no storage, and shows it each time
   }
   return false;
 }
 
-/** The last assembly approved: what it says it does, said as a notice, once in a browser: what it said last
- * is kept in the browser's storage. A frame of no origin of its own has none, and says it once it is on the page. */
+/** What the last assembly approved says it does, shown as a notice (`catboat/said`). */
 define(
   "a-change",
   class extends HTMLElement {
     static observedAttributes = ["data-says"];
-    /** What it said last: put on the page, or moved in it, it says it once. */
-    #said: string | null = null;
+    /** What it last showed, so that it doesn't again when it is moved on the page. */
+    #shown: string | null = null;
     connectedCallback() {
       this.attributeChangedCallback();
     }
     attributeChangedCallback() {
       const says = this.getAttribute("data-says");
-      // a change comes after its code (`doc_code`'s order): code that loads the page again leaves it to that page
-      if (!says || !this.isConnected || says === this.#said || reloading) return;
-      this.#said = says;
-      if (told(`${this.getAttribute("key")} ${says}`)) return;
+      // the doc has this after the code, so where that has the page loaded again, the new page is the one to show it
+      if (!says || !this.isConnected || says === this.#shown || isReloading) return;
+      this.#shown = says;
+      if (wasShown(`${this.getAttribute("key")} ${says}`)) return;
       this.dispatchEvent(new CustomEvent("said", { detail: says, bubbles: true }));
     }
   },

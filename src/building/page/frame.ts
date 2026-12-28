@@ -1,47 +1,47 @@
-// The page inside a frame trying an assembly (`catboat/an-assembly`): a frame of no origin of its own, with
-// nothing of the page that holds it but what it is told. Its `parent` is a document that lets it navigate nowhere and
-// passes messages between it and that page (`confined`). Its socket is that page: what it says is passed on, marked as
-// the assembly's, and what is said to it is passed back. So it is drawn from a copy of the store with the assembly made,
-// and its docs and their elements are catboat's as anywhere.
+// The script of the page in Preview's frame (`catboat/an-assembly`, `preview-page.ts`). The page is drawn as anywhere, by the same
+// elements, but its socket is the page that holds the frame (`frame-socket.ts`), and its docs come from a copy of the store.
+// Once the page has settled, this tells that page what failed in it, and which scripts ran.
 import { pendingOpens } from "./frame-socket.ts";
 
-const post = (msg: object) => {
-  const draw = document.documentElement.dataset.draw;
-  parent.postMessage(draw ? { draw, ...msg } : msg, "*");
+/** Tell the page that holds the frame. `parent` is a document between the two, which passes messages on (`preview-page.ts`). */
+const post = (message: object) => {
+  const { draw } = document.documentElement.dataset;
+  parent.postMessage(draw ? { draw, ...message } : message, "*");
 };
 post({ booted: 1 });
 addEventListener("pagehide", () => post({ left: 1 }));
 
-// A link to a place in the page (`#/list/1`) is read against the page that holds the frame, which has an
-// address; the frame has none, so followed it would leave the frame for that page. It moves within it instead.
+// A link to a place in the page (`#/list/1`) would be read against the address of the page that holds the frame, as the frame
+// has none, and would leave it. So it is followed here.
 addEventListener("click", (e) => {
-  const a = e.composedPath().find((n): n is HTMLAnchorElement => n instanceof HTMLAnchorElement);
-  const href = a?.getAttribute("href");
+  const link = e.composedPath().find((node): node is HTMLAnchorElement => node instanceof HTMLAnchorElement);
+  const href = link?.getAttribute("href");
   if (!href?.startsWith("#") || e.defaultPrevented) return;
   e.preventDefault();
   location.hash = href;
 });
 
-// heard from before catboat-doc is imported, so nothing that fails early is missed
-const failed: string[] = [];
+// What fails is gathered from the start, before anything that could fail is imported.
+const failures: string[] = [];
 addEventListener("error", (e) => {
   const { message, filename } = e as ErrorEvent;
-  const from = filename?.slice(filename.lastIndexOf("/") + 1);
-  failed.push(`${from ? `${from}: ` : ""}${message.replace(/^Uncaught /, "")}`);
+  const file = filename?.slice(filename.lastIndexOf("/") + 1);
+  failures.push(`${file ? `${file}: ` : ""}${message.replace(/^Uncaught /, "")}`);
 });
 addEventListener("unhandledrejection", (e) => {
-  const why: unknown = (e as PromiseRejectionEvent).reason;
-  const message = (why as { message?: string | number | boolean } | null)?.message;
-  failed.push(String(message ?? (why as string | number | boolean)));
+  const reason: unknown = (e as PromiseRejectionEvent).reason;
+  const message = (reason as { message?: string | number | boolean } | null)?.message;
+  failures.push(String(message ?? (reason as string | number | boolean)));
 });
-const MONITORED = new Set(["catboat-doc", "a-plan", "a-style", "a-component"]);
+/** The elements whose refusals are the page's own fault, and not a person's who tried something there. */
+const PAGE_PARTS = new Set(["catboat-doc", "a-plan", "a-style", "a-component"]);
 addEventListener("no", (e) => {
-  const name = (e.target as Element | null)?.localName;
-  if (name && MONITORED.has(name)) failed.push((e as CustomEvent<string>).detail);
+  const element = (e.target as Element | null)?.localName;
+  if (element && PAGE_PARTS.has(element)) failures.push((e as CustomEvent<string>).detail);
 });
 
-// Imported here, not above: `frame-socket.ts` has to have taken the place of `WebSocket` before catboat-doc draws the docs on
-// the page, whatever order the build puts them in. They are waited for last, as `opened` may come before they are done.
+// These draw the docs that are on the page, so they are imported here, once `frame-socket.ts` has replaced `WebSocket`: a build
+// may put imports at the top in another order.
 const imports = Promise.all([
   import("../../runtime/page/catboat-doc.ts"),
   import("../../runtime/page/shell/said.ts"),
@@ -50,28 +50,40 @@ const imports = Promise.all([
   import("../../features/history/undo/page/the-undo.ts"),
 ]);
 
-let said = false;
-const idle = globalThis.requestIdleCallback ?? ((then: () => void) => setTimeout(then));
-/** Say what ran here and what failed, once every doc is said and every script has run. */
+let isReported = false;
+const whenIdle = globalThis.requestIdleCallback ?? ((then: () => void) => setTimeout(then));
+
+/** Say how the page runs, once every doc has come and every script has run. If a script then opens another doc, or more scripts
+ * come, this is called again when those are in. */
 async function report() {
-  if (said) return;
+  if (isReported) return;
   const [, , { order, page, planGeneration, ready }] = await imports;
   await ready();
-  const gen = planGeneration();
-  idle(() => {
-    // a doc a script opened may not have been said yet, or more scripts have come: this is heard again then
-    if (said || pendingOpens() > 0 || planGeneration() !== gen) return;
-    said = true;
-    const [tag, ran] = [page(), order()];
-    const pages = ran.filter((name) => name.endsWith("-page.js"));
-    // scripts ran, and none defined this page's element: said, unless they draw only pages at other paths
-    if (tag && ran.length && (!pages.length || pages.includes(`${tag}.js`)) && !customElements.get(tag))
-      failed.push(`nothing defined <${tag}> for this page`);
-    // each once, and how often, as one thing that fails for every row it draws is one fault
-    const times = new Map<string, number>();
-    for (const f of failed) times.set(f, (times.get(f) ?? 0) + 1);
-    post({ ran: [...times].map(([f, n]) => (n > 1 ? `${f} (${n} times)` : f)), order: ran });
+  const generation = planGeneration();
+  whenIdle(() => {
+    if (isReported || pendingOpens() > 0 || planGeneration() !== generation) return;
+    isReported = true;
+    const [element, ran] = [page(), order()];
+    if (element && isUndefined(element, ran)) failures.push(`nothing defined <${element}> for this page`);
+    post({ ran: counted(failures), order: ran });
   });
 }
+
+/** Whether scripts ran, and none of them defined the element that draws this page. It is no fault where they draw only pages at
+ * other paths. */
+function isUndefined(element: string, ran: string[]) {
+  const pages = ran.filter((name) => name.endsWith("-page.js"));
+  const isExpected = ran.length > 0 && (!pages.length || pages.includes(`${element}.js`));
+  return isExpected && !customElements.get(element);
+}
+
+/** Each failure once, with how often it came: what fails in every row of a list is one fault. */
+function counted(all: string[]) {
+  const times = new Map<string, number>();
+  for (const failure of all) times.set(failure, (times.get(failure) ?? 0) + 1);
+  return [...times].map(([failure, count]) => (count > 1 ? `${failure} (${count} times)` : failure));
+}
+
+// heard from now, as `opened` may come before the imports are done
 addEventListener("opened", () => void report());
 await imports;

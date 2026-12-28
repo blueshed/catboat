@@ -1,9 +1,7 @@
-// The `catboat/*` modules a page and an assembly may import: served under `/_catboat/` (`browser-modules.ts`),
-// allowed in an assembly's code (`trial.ts`), and mapped in Preview's frame (`preview-page.ts`). One list, so
-// what is allowed and mapped are the same, and served, but for compute's where an app has none; blank's own page's
-// (`SHELL_MODULES`) are served beside them.
+// The `catboat/*` modules, by name. One list says which an assembly may import (`trial/check-files.ts`), which Preview's frame
+// has in its import map (`page/preview-page.ts`), and which are served under `/_catboat/` (`browser-modules.ts`).
 
-/** Those that show a member's compute, not an assembly's to import where the app has none. */
+/** Those that show a member's compute. An assembly may import them only where the app has compute. */
 export const COMPUTE_MODULES = ["the-credentials", "the-cell", "the-cells", "the-needs"] as const;
 
 export const PUBLIC_MODULES = [
@@ -20,6 +18,6 @@ export const PUBLIC_MODULES = [
   ...COMPUTE_MODULES,
 ] as const;
 
-/** The modules blank's own page is made of beside those: served under `/_catboat/` too, so the page loads every one
- * from there, as an app's code does, and a window holds one of each; but not an assembly's to import. */
+/** The other modules of Blank's own page. They are served from the same place, so that a page never loads two copies of a module,
+ * but an assembly may not import them. */
 export const SHELL_MODULES = ["code", "an-assembly", "a-write"] as const;

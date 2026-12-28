@@ -1,6 +1,7 @@
-// The modules a page loads from `/_catboat/`, built in memory: those an import map names, blank's own page's, and
-// Preview's `frame.js`. Their sources are in the program itself, as bytes, so they are built the same from source, inside
-// `node_modules` and in an app compiled to one file; not as text, which Bun 1.5's merged coverage counts as code never run.
+// The modules a page loads from `/_catboat/`, built in memory: those that an import map names, those of Blank's own page, and
+// Preview's `frame.js`. Their sources are imported here, so that they are part of the program however it is run: from source,
+// inside `node_modules`, or compiled to one file. They are imported as bytes, because Bun 1.5's coverage counts one imported
+// as text as code that never ran.
 import cards from "../../features/compute/page/card/cards.ts" with { type: "bytes" };
 import cellCard from "../../features/compute/page/card/cell-card.ts" with { type: "bytes" };
 import cellKinds from "../../features/compute/page/card/cell-kinds.ts" with { type: "bytes" };
@@ -34,7 +35,7 @@ import sql from "../../store/sqlite/sql.ts" with { type: "bytes" };
 import anAssembly from "../page/an-assembly.ts" with { type: "bytes" };
 import assemblySays from "../page/assembly-says.ts" with { type: "bytes" };
 import code from "../page/code.ts" with { type: "bytes" };
-import relay from "../page/frame-socket.ts" with { type: "bytes" };
+import frameSocket from "../page/frame-socket.ts" with { type: "bytes" };
 import frame from "../page/frame.ts" with { type: "bytes" };
 import previewPage from "../page/preview-page.ts" with { type: "bytes" };
 import { PUBLIC_MODULES, SHELL_MODULES } from "./public-modules.ts";
@@ -42,7 +43,7 @@ import publicModules from "./public-modules.ts" with { type: "bytes" };
 
 const utf8 = new TextDecoder();
 
-/** Each source, by its path in `src/`. A trial reads them too, for what a `catboat/*` module exports. */
+/** Each source, by its path in `src/`. A trial reads them too, to know what each `catboat/*` module exports. */
 export const BROWSER_SOURCES: Record<string, string> = {
   "/doc.ts": `export * from "./runtime/page/catboat-doc.ts";\n`,
   "/features/people/members/page/a-link.ts": utf8.decode(aLink),
@@ -66,7 +67,7 @@ export const BROWSER_SOURCES: Record<string, string> = {
   "/building/page/frame.ts": utf8.decode(frame),
   "/store/patch.ts": utf8.decode(patch),
   "/runtime/page/shell/qr.ts": utf8.decode(qr),
-  "/building/page/frame-socket.ts": utf8.decode(relay),
+  "/building/page/frame-socket.ts": utf8.decode(frameSocket),
   "/runtime/page/shell/route.ts": utf8.decode(route),
   "/runtime/page/shell/said.ts": utf8.decode(said),
   "/features/compute/page/card/chart-sandbox.ts": utf8.decode(chartSandbox),
@@ -89,37 +90,40 @@ export { PUBLIC_MODULES };
 /** Where a module's source is, by the module's name. */
 export const sourceOf = (module: string) => Object.keys(BROWSER_SOURCES).find((path) => path.endsWith(`/${module}.ts`));
 
-const ENTRYPOINTS = [...PUBLIC_MODULES, ...SHELL_MODULES, "frame"].map((m) => sourceOf(m)!);
+const ENTRYPOINTS = [...PUBLIC_MODULES, ...SHELL_MODULES, "frame"].map((module) => sourceOf(module)!);
 
-type BuiltModule = { code: string; etag: string; chunk: boolean };
+type BuiltModule = { code: string; etag: string; isChunk: boolean };
 
 let built: Promise<Map<string, BuiltModule>> | undefined;
 
-/** The modules, and the chunks they share, by name: built once, and again after a build that failed. */
+/** The modules by name, with the chunks they share. They are built once, and again only if that failed. A test gives its own
+ * `build`. */
 export function browserModules(build: typeof Bun.build = Bun.build): Promise<Map<string, BuiltModule>> {
   if (build !== Bun.build) built = undefined;
-  return (built ??= (async () => {
-    const res = await build({
-      entrypoints: ENTRYPOINTS,
-      files: BROWSER_SOURCES,
-      target: "browser",
-      format: "esm",
-      splitting: true,
-      minify: true,
-      publicPath: "./",
-      // each is served by its name alone, wherever its source is
-      naming: "[name].[ext]",
-    });
-    const out = new Map<string, BuiltModule>();
-    for (const file of res.outputs) {
-      const name = file.path.slice(file.path.lastIndexOf("/") + 1);
-      const code = await file.text();
-      const hash = new Bun.CryptoHasher("sha256").update(code).digest("hex").slice(0, 16);
-      out.set(name, { code, etag: `"cb-${hash}"`, chunk: /^chunk-[a-z0-9]+\.js$/i.test(name) });
-    }
-    return out;
-  })().catch((e) => {
+  return (built ??= buildModules(build).catch((e: unknown) => {
     built = undefined;
     throw e;
   }));
+}
+
+async function buildModules(build: typeof Bun.build) {
+  const { outputs } = await build({
+    entrypoints: ENTRYPOINTS,
+    files: BROWSER_SOURCES,
+    target: "browser",
+    format: "esm",
+    splitting: true,
+    minify: true,
+    publicPath: "./",
+    // each is served by its name alone, wherever its source is
+    naming: "[name].[ext]",
+  });
+  const modules = new Map<string, BuiltModule>();
+  for (const file of outputs) {
+    const name = file.path.slice(file.path.lastIndexOf("/") + 1);
+    const code = await file.text();
+    const hash = new Bun.CryptoHasher("sha256").update(code).digest("hex").slice(0, 16);
+    modules.set(name, { code, etag: `"cb-${hash}"`, isChunk: /^chunk-[a-z0-9]+\.js$/i.test(name) });
+  }
+  return modules;
 }

@@ -1,5 +1,6 @@
-// A copy of a schema, for an assembly to be tried on: its tables and rows, with no link in it that opens anything, and dropped
-// when it is done with.
+// A copy of the app's schema, `trial_…`, for an assembly to be made live on: for its trial (`bg`), and for each Preview of it
+// (`pv`). Nothing in the copy lets anyone into the app: each link in it is replaced, every credential is empty, and the tables
+// that say who did what, or how people sign in, have no rows.
 import { randomBytes } from "node:crypto";
 
 import type { SQL, TransactionSQL } from "bun";
@@ -7,19 +8,18 @@ import type { SQL, TransactionSQL } from "bun";
 import { copyMadePg, migratedPg } from "../../store/postgres/migrations.ts";
 import { checkIdent, quoteName } from "../../store/postgres/sql.ts";
 import { sealer } from "../../store/sqlite/who/seal.ts";
-import { CLEARED } from "../trial/catboat-tables.ts";
+import { CLEARED } from "../schema/catboat-tables.ts";
 
 const TRIAL_NAME_RE = /^trial_(bg|pv)_([0-9a-z]+)_[0-9a-f]{12}$/;
 
-/** Generate a timestamped trial schema name (`trial_bg_<base36sec>_<hex>` or `trial_pv_<base36sec>_<hex>`) so
- * orphaned schemas from crashed processes can be swept safely without an extra bookkeeping table. */
+/** Name a copy `trial_<kind>_<when>_<random>`, where `when` is seconds in base 36. A server that is lost can't drop its copies,
+ * and another tells how old each is by its name alone. */
 export function makeTrialSchemaName(kind: "bg" | "pv", nowMs = Date.now()): string {
-  const sec = Math.floor(nowMs / 1000).toString(36);
-  return `trial_${kind}_${sec}_${randomBytes(6).toString("hex")}`;
+  const seconds = Math.floor(nowMs / 1000).toString(36);
+  return `trial_${kind}_${seconds}_${randomBytes(6).toString("hex")}`;
 }
 
-/** Sweep orphaned `trial_bg_*` / `trial_pv_*` schemas older than their respective TTLs. One that can't be dropped is
- * said, and the rest are. */
+/** Drop the copies that are older than any still in use, and answer their names. One that can't be dropped is logged. */
 export async function sweepTrialSchemas(
   sql: SQL,
   {
@@ -33,11 +33,10 @@ export async function sweepTrialSchemas(
   `) as { name: string }[];
   const dropped: string[] = [];
   for (const { name } of rows) {
-    const m = TRIAL_NAME_RE.exec(name);
-    if (!m) continue;
-    const createdMs = Number.parseInt(m[2]!, 36) * 1000;
-    const maxAge = m[1] === "bg" ? bgMaxAgeMs : pvMaxAgeMs;
-    if (nowMs - createdMs < maxAge) continue;
+    const [, kind, seconds] = TRIAL_NAME_RE.exec(name) ?? [];
+    if (!seconds) continue;
+    const ageMs = nowMs - Number.parseInt(seconds, 36) * 1000;
+    if (ageMs < (kind === "bg" ? bgMaxAgeMs : pvMaxAgeMs)) continue;
     try {
       await dropTrialSchema(sql, name);
       dropped.push(name);
@@ -48,12 +47,12 @@ export async function sweepTrialSchemas(
   return dropped;
 }
 
-/** A copy being made, in `tx`: from one schema to another. */
+/** A copy being made, in the transaction `tx`, of the schema `from`. */
 type Copying = { tx: TransactionSQL; from: string; to: string };
 
-/** Clone all base tables, constraints, foreign keys, sequences, non-sensitive rows, and what migrations made, from `fromSchema` into an
- * isolated `trial_*` schema inside one `REPEATABLE READ` snapshot, scrubbing every `token` column with fake copy
- * tokens and optionally transferring ownership to `trialRole`. A partitioned table is copied as one plain table. */
+/** Copy a schema: its tables, their rows, sequences and constraints, and what its migrations made. It is read as it is at one
+ * moment. The foreign keys come after the rows, so that the tables can be filled in any order. A partitioned table becomes
+ * one plain table. The copy is then `trialRole`'s, if one is given. */
 export async function cloneTrialSchema(
   sql: SQL,
   fromSchema: string,
@@ -86,7 +85,6 @@ export async function cloneTrialSchema(
         `alter table ${quoteName(trialSchema)}.${quoteName(table)} add constraint ${quoteName(name)} ${def}`,
       );
     await replaceTokens(copying, secret);
-    // nor is a member's credential, though sealed, any draft's to read
     if (tables.includes("catboat_compute_credential"))
       await tx.unsafe(`update ${quoteName(trialSchema)}.catboat_compute_credential set value = ''`);
     if (trialRole) await giveTo(copying, trialRole, tables, sequences);
@@ -94,7 +92,7 @@ export async function cloneTrialSchema(
   });
 }
 
-/** A schema's tables, by name. */
+/** The names of a schema's tables, without the partitions of one. */
 async function tablesOf(tx: TransactionSQL, schema: string) {
   const tables = (await tx`
     select c.relname as name
@@ -106,14 +104,14 @@ async function tablesOf(tx: TransactionSQL, schema: string) {
   return tables.map(({ name }) => name);
 }
 
-/** Make a table as it is, with no row in it. */
+/** Make a table in the copy, with its columns, checks and indexes, and no rows. */
 const copyShape = ({ tx, from, to }: Copying, table: string) =>
   tx.unsafe(
     `create table ${quoteName(to)}.${quoteName(table)} (like ${quoteName(from)}.${quoteName(table)} including all)`,
   );
 
-/** Detach any serial `nextval()` defaults of a copied table that still reference sequences of the schema it is from, and
- * bind ownership to the column. Answers the sequences made. */
+/** Give each `serial` column of a copied table a sequence of the copy's own, and answer their names. The column still takes its
+ * numbers from the app's sequence until this is done. */
 async function copySequences({ tx, to }: Copying, table: string) {
   const at = `${quoteName(to)}.${quoteName(table)}`;
   const defaults = (await tx`
@@ -127,16 +125,16 @@ async function copySequences({ tx, to }: Copying, table: string) {
     where n.nspname = ${to} and c.relname = ${table} and pg_get_expr(d.adbin, d.adrelid) ~* '^nextval\\('
   `) as { col: string; seq: string }[];
   for (const { col, seq } of defaults) {
-    const its = `${quoteName(to)}.${quoteName(seq)}`;
-    await tx.unsafe(`create sequence if not exists ${its} owned by ${at}.${quoteName(col)}`);
+    const sequence = `${quoteName(to)}.${quoteName(seq)}`;
+    await tx.unsafe(`create sequence if not exists ${sequence} owned by ${at}.${quoteName(col)}`);
     await tx.unsafe(
-      `alter table ${at} alter column ${quoteName(col)} set default nextval('${its.replaceAll("'", "''")}'::regclass)`,
+      `alter table ${at} alter column ${quoteName(col)} set default nextval('${sequence.replaceAll("'", "''")}'::regclass)`,
     );
   }
   return defaults.map(({ seq }) => seq);
 }
 
-/** Copy a table's rows, naming each column that isn't generated, so one with `generated always as (...) stored` is copied. */
+/** Copy a table's rows. A generated column is left out, as PostgreSQL works it out and won't be given it. */
 async function copyRows({ tx, from, to }: Copying, table: string) {
   const columns = (await tx`
     select a.attname as col
@@ -154,7 +152,7 @@ async function copyRows({ tx, from, to }: Copying, table: string) {
   );
 }
 
-/** Put each identity and serial sequence of the copy past the rows it has. */
+/** Move each of the copy's sequences past the highest number in its column. */
 async function moveSequencesOn({ tx, to }: Copying) {
   const columns = (await tx`
     select c.relname as tbl, a.attname as col
@@ -169,17 +167,17 @@ async function moveSequencesOn({ tx, to }: Copying) {
   `) as { tbl: string; col: string }[];
   for (const { tbl, col } of columns) {
     const at = `${quoteName(to)}.${quoteName(tbl)}`;
-    const [its] = (await tx`select pg_get_serial_sequence(${at}, ${col}) as seq`) as { seq: string | null }[];
-    if (its?.seq)
+    const [found] = (await tx`select pg_get_serial_sequence(${at}, ${col}) as seq`) as { seq: string | null }[];
+    if (found?.seq)
       await tx.unsafe(
         `select setval($1::regclass, greatest(max(${quoteName(col)}), 1), max(${quoteName(col)}) is not null) from ${at}`,
-        [its.seq],
+        [found.seq],
       );
   }
 }
 
-/** A schema's foreign keys, read with it alone in the search path: each names its table without a schema, so that, made
- * with the copy's in the path, it points within the copy. */
+/** A schema's foreign keys. They are read with that schema in the search path, so that none names its table's schema: made
+ * again with the copy in the path, each points within the copy. */
 const foreignKeysOf = async (tx: TransactionSQL, schema: string) =>
   (await tx`
     select c.relname as "table", con.conname as name, pg_get_constraintdef(con.oid) as def
@@ -190,7 +188,7 @@ const foreignKeysOf = async (tx: TransactionSQL, schema: string) =>
     order by c.relname, con.conname
   `) as { table: string; name: string; def: string }[];
 
-/** Put words of the copy's own in every `token` column, so no link of the app's opens anything in it. */
+/** Replace every link. Each is in a column named `token`, whether the table is catboat's or the app's. */
 async function replaceTokens({ tx, to }: Copying, secret: string) {
   const { seal } = sealer(secret);
   const tables = (await tx`
@@ -213,8 +211,8 @@ async function replaceTokens({ tx, to }: Copying, secret: string) {
   }
 }
 
-/** Give the schema, and every table and sequence in it, to `role`, and go on as it: migrations and view remakes (`alter
- * table`, `drop view`, `create index`) work there, while the role holds nothing of the live schema. */
+/** Make `role` the owner of the copy and all in it, and go on as that role: only an owner may alter a table or drop a view, and
+ * this role can do nothing in the app's own schema. */
 async function giveTo({ tx, to }: Copying, role: string, tables: Iterable<string>, sequences: Iterable<string>) {
   await tx.unsafe(`alter schema ${quoteName(to)} owner to ${quoteName(role)}`);
   for (const name of tables)
@@ -224,7 +222,7 @@ async function giveTo({ tx, to }: Copying, role: string, tables: Iterable<string
   await tx.unsafe(`set local role ${quoteName(role)}`);
 }
 
-/** Drop an isolated `trial_*` schema and every object inside it. */
+/** Drop a copy, and all in it. */
 export async function dropTrialSchema(sql: SQL, trialSchema: string) {
   checkIdent(trialSchema, "trialSchema");
   if (!trialSchema.startsWith("trial_")) throw new Error("refusing to drop non-trial schema");

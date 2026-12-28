@@ -1,4 +1,5 @@
--- What a write to `assemblies` means beneath it, on `doc_assemblies`: run after the app's SQL.
+-- What each write to the `assemblies` doc does: one is written, written again, approved, reverted, or taken away. These are made
+-- again at each start, after the app's SQL. `src/building/assemblies.md` says how each is written.
 
 create trigger catboat_write_assembly instead of insert on doc_assemblies
 when new.doc = 'assemblies' and new.kind = 'an-assembly' and json_type(new.fields, '$.revert') is null
@@ -54,11 +55,11 @@ when old.kind = 'an-assembly' and json_type(new.fields, '$.approve') is null
     where id = old.key;
 end;
 
--- who approves, where the app says none: any person
+-- An app says who approves by making this view itself. Where it doesn't, any person does.
 create view if not exists approvers (member) as select id from member where not agent;
 
--- Approval carries its own evidence of what was shown: `{"approve": {"draft": n, "version": m}}`.
--- Because `approve` is not a field returned by `doc_assemblies`, `json_patch` can never pre-fill `draft` or `version`.
+-- Approving names the draft and the app's version that the person was shown: `{"approve": {"draft": n, "version": m}}`. The doc has
+-- no `approve` field, so a write that leaves either out is refused, and isn't filled in from what is there.
 create trigger catboat_approve_assembly instead of update on doc_assemblies
 when old.kind = 'an-assembly' and json_type(new.fields, '$.approve') is not null begin
   select raise(abort, 'approving is a person''s') where exists (select 1 from asks where who = old.who and agent);
@@ -86,7 +87,7 @@ when old.kind = 'an-assembly' and json_type(new.fields, '$.approve') is not null
   select raise(abort, 'it has been edited: preview it before approving')
     where cast(old.fields ->> 'draft' as integer) > 1
       and old.fields ->> 'seen' is not old.fields ->> 'version';
-  -- the server then makes it live, in the same transaction (`makeLive`, `src/building/sql.ts`)
+  -- the server then makes it live, in the same transaction (`approveAssembly`, `src/building/approval.ts`)
   update catboat_assembly set approved = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
     approver = (select member from asks where who = old.who)
     where id = old.key;
@@ -109,7 +110,7 @@ when new.doc = 'assemblies' and new.kind = 'an-assembly' and json_type(new.field
       (select coalesce(max(version), 0) from catboat_assembly)
     from asks a, (select id, says from catboat_assembly where version = (select max(version) from catboat_assembly)) l
     where a.who = new.who;
-  -- each name the last held, with the code it had before that, or taken away where it had none
+  -- each file of the last one, with the code it had before that, or none, which takes it away
   insert into catboat_assembly_code (assembly, name, code, since)
     select (select max(id) from catboat_assembly), c.name, coalesce((select p.code from catboat_assembly_code p
         join catboat_assembly d on d.id = p.assembly

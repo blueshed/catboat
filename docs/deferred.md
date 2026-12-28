@@ -162,7 +162,7 @@ doc.
 ## P. A connection a policy doesn't stop
 
 Preview runs an unapproved draft in a sandboxed frame. Its policy stops requests, sockets and forms, and the document
-holding it (`confined` in `src/building/page/an-assembly.ts`) stops it navigating to another address. Two ways out remain, tried in
+holding it (`confine` in `src/building/page/preview-page.ts`) stops it navigating to another address. Two ways out remain, tried in
 Chrome 159 and WebKit on 22 Dec 2026, and neither sends an HTTP request:
 
 - **`<link rel="preconnect">`** opens a connection to the server it names. What a draft reads could be put in that

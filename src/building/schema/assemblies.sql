@@ -1,7 +1,8 @@
--- Assemblies' views, remade at every start by `assemblies()` (its tables are created once from assemblies.tables.sql).
--- Where each name an assembly holds would stand, were it approved now: approving it puts them there, and so does
--- Try's copy. One live keeps its place; one a revert puts back stands where it stood; one new comes after
--- every live name, in the order the assembly gives (`places`), then by name.
+-- The assemblies' docs, made again at each start, before the app's SQL.
+
+-- Where each file of an assembly that waits would come among the live ones, if it were approved now: styles apply, and scripts
+-- run, in that order. A file that is live keeps its place, and one that a revert puts back has the place it had. A new one
+-- comes after them all, in the order that the assembly gives (`places`), and then by name.
 create view catboat_assembly_place (assembly, name, since) as
 select assembly, name, coalesce(kept, back, (select coalesce(max(since), 0) from catboat_assembly_live)
     + row_number() over (partition by assembly order by given is null, given, name))
@@ -11,6 +12,8 @@ select assembly, name, coalesce(kept, back, (select coalesce(max(since), 0) from
     left join catboat_assembly_live l on l.name = c.name
     where c.code <> '' and c.name not glob '*.sql');
 
+-- The `code` doc: what is live, for each page to draw (`src/building/page/code.ts`), and for an agent to read. First a member's: the
+-- styles, the scripts, and the words for agents.
 create view doc_code (who, doc, kind, key, fields, sort) as
 select a.who, 'code', case
     when l.name glob '*.js' then 'a-component'
@@ -23,8 +26,7 @@ select a.who, 'code', case
   from asks a, catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
   where l.name glob '*.js' or l.name glob '*.css' or l.name glob '*.md'
 union all
--- and to a bearer who isn't a member (a customer, by their own link): its web components and styles, which draw
--- their page; not its SQL or agent words
+-- for a guest, who comes by a link that the app made (a customer, say): only the styles and the scripts, which draw their page
 select b.who, 'code', iif(l.name glob '*.js', 'a-component', 'a-style'), l.name,
   iif(l.name glob '*.js', json_object('code', c.code, 'assembly', l.assembly), json_object('code', c.code)),
   printf('%d %010d %s', iif(l.name glob '*.js', 3, 2), l.since, l.name)
@@ -32,12 +34,14 @@ select b.who, 'code', iif(l.name glob '*.js', 'a-component', 'a-style'), l.name,
     catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
   where l.name glob '*.css' or l.name glob '*.js'
 union all
+-- the scripts in the order they run, each with its assembly, and the app's version
 select w.who, 'code', 'a-plan', 'scripts', json_object('scripts', json((select json_group_array(json_array(name, assembly))
       from (select name, assembly from catboat_assembly_live where name glob '*.js' order by since, name))),
     'version', (select coalesce(max(version), 0) from catboat_assembly),
     'approved', (select approved from catboat_assembly where version is not null order by version desc limit 1)), '3'
   from (select who from asks union select who from link) w
 union all
+-- the store's own SQL, for a member and their agent to read: tables, and then views and triggers, without what catboat makes
 select a.who, 'code', 'a-table', t.name, json_object('sql', t.sql), '4 ' || t.name
   from asks a join sqlite_master t on t.type = 'table' and t.name not glob 'sqlite_*' and t.name not glob 'catboat_*'
 union all
@@ -49,10 +53,18 @@ select a.who, 'code', 'a-' || s.type, s.name, json_object('sql', s.sql),
       select value from catboat_forward, json_each(made) where name = 'what a start makes'
     )
 union all
+-- what the last assembly approved says it does, for a day
 select a.who, 'code', 'a-change', d.version, json_object('says', d.says), '5'
   from asks a, (select version, says from catboat_assembly
     where approved > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day') order by version desc limit 1) d;
 
+-- The `assemblies` doc: those that wait. Beside what was written, each says:
+--   `draft`     which draft it is, from 1
+--   `tested`    what its trial said, once it has ended, and `fails`, whether it failed
+--   `mine`      whether the one who reads it wrote it, and `approves`, whether they may approve it
+--   `against`   the app's version it was written on, `version`, the one there is now, and `changed`, its files changed since
+--   `seen`      the version on which the one who reads it last previewed this draft
+--   `replaces`  its files that are live already, each with what the assembly it is from says
 create view doc_assemblies (who, doc, kind, key, fields, sort) as
 select a.who, 'assemblies', 'an-assembly', d.id, json_object('says', d.says, 'by', m.name, 'via', d.via,
       'draft', d.draft, 'tested', d.tested, 'fails', d.fails, 'mine', d.by = a.member, 'colour', c.colour,

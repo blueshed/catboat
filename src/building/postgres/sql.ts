@@ -1,5 +1,5 @@
-// An assembly's SQL on PostgreSQL: how it is read and run, and what is said where it fails. The order it goes in, and what
-// must hold after, are `src/building/sql.ts`'s, on either database.
+// An assembly's SQL on PostgreSQL: how it is run (`migratePg`), and what may be told of a fault in it (`explainPg`). What it may
+// not do is checked by `ownPg` (`src/store/postgres/sql.ts`), and the order things are done in is `approval.ts`'s.
 import type { SQL, TransactionSQL } from "bun";
 
 import { settlePg } from "../../features/compute/postgres/copy.ts";
@@ -9,13 +9,13 @@ import { guardAssemblyMigrationPg } from "../../store/postgres/migrations.ts";
 import { ownPg, quoteName, rowsPg } from "../../store/postgres/sql.ts";
 import { viewOf } from "../../store/store.ts";
 import { No } from "../../store/write.ts";
-import { checkGuards, madeAtStarts, runSteps, twice } from "../sql.ts";
+import { checkGuards, firstRepeated, runMigrations, type SqlFile, whyRemade } from "../approval.ts";
 
-/** Whether `words` are written in the schema's views and functions, or in an assembly's code, quoted as SQL quotes them;
- * a name (`ident`), as a word of its own too. */
-async function writtenPg(on: SQL, schema: string, words: string, ident = false): Promise<boolean> {
-  const quoted = [`'${words.replaceAll("'", "''")}'`, ...(ident ? [`"${words.replaceAll('"', '""')}"`] : [])];
-  const bare = ident && /^[a-z_][a-z0-9_]*$/.test(words) ? `\\m${words}\\M` : null;
+/** Whether some words are written, as a quoted string, in the schema's views and functions or in an assembly's code. A name
+ * (`isName`) may be written there with no quotes, too. */
+async function isWrittenInSql(on: SQL, schema: string, words: string, isName = false): Promise<boolean> {
+  const quoted = [`'${words.replaceAll("'", "''")}'`, ...(isName ? [`"${words.replaceAll('"', '""')}"`] : [])];
+  const bare = isName && /^[a-z_][a-z0-9_]*$/.test(words) ? `\\m${words}\\M` : null;
   const rows = (await on.unsafe(
     `select 1 from (
        select code from ${quoteName(schema)}.catboat_assembly_code
@@ -33,83 +33,88 @@ async function writtenPg(on: SQL, schema: string, words: string, ident = false):
   return rows.length > 0;
 }
 
-/** What went wrong with an assembly's SQL, in words a writer may read, as `fit` says it on SQLite: what Postgres quotes
- * may be a value from any member's row, so it is told only where SQL says it. `on` can read `schema`. */
-export async function fitPg(on: SQL, schema: string, e: unknown): Promise<string> {
-  if (e instanceof StepError) return `${e.file}: ${await fitPg(on, schema, e.raw)}`;
+/** What PostgreSQL said of a fault, as the writer of an assembly may be told it (`explain`, `src/building/sql.ts`): what it
+ * quotes may come from any member's row, and is told only where it is written in SQL. `on` must be able to read `schema`. */
+export async function explainPg(on: SQL, schema: string, e: unknown): Promise<string> {
+  if (e instanceof FileError) return `${e.file}: ${await explainPg(on, schema, e.why)}`;
   const { errno, message } = e as { errno?: string; message: string };
   if (typeof errno !== "string") return message;
-  if (/^P0/.test(errno))
-    return (await writtenPg(on, schema, message)) ? message : "a rule refused it, in words its SQL doesn't say";
-  let out = message;
-  for (const m of message.matchAll(/(?:'((?:[^']|'')*)'|"([^"]+)")/g)) {
-    const isSingle = m[1] !== undefined;
-    const inner = isSingle ? m[1]!.replaceAll("''", "'") : m[2]!;
-    if (!(await writtenPg(on, schema, inner, !isSingle))) out = out.replace(m[0], isSingle ? "'…'" : '"…"');
+  const isRaised = errno.startsWith("P0");
+  if (isRaised)
+    return (await isWrittenInSql(on, schema, message)) ? message : "a rule refused it, in words its SQL doesn't say";
+  let told = message;
+  for (const [all, words, name] of message.matchAll(/(?:'((?:[^']|'')*)'|"([^"]+)")/g)) {
+    const isName = name !== undefined;
+    const quoted = isName ? name : words!.replaceAll("''", "'");
+    if (!(await isWrittenInSql(on, schema, quoted, isName))) told = told.replace(all, isName ? '"…"' : "'…'");
   }
-  return out;
+  return told;
 }
 
-/** What failed of an assembly's own files, by its name. */
-export class StepError extends Error {
+/** A fault in one of an assembly's own files. */
+export class FileError extends Error {
   constructor(
     readonly file: string,
-    readonly raw: unknown,
+    readonly why: unknown,
   ) {
-    super(`${file}: ${(raw as Error).message}`);
+    super(`${file}: ${(why as Error).message}`);
   }
 }
 
-/** The app an assembly is made on: what makes its docs and rules, how its links are sealed, and whether it has compute. */
+/** The app an assembly is made live on: what makes its docs and rules, what its links are encrypted with, and whether it has
+ * compute. */
 export type App = { remake: PostgresRemake; secret: string; compute: boolean };
 
-/** Run an assembly's migrations, make the docs and rules again, and see that what must hold does; what they changed of the
- * cells is worked out with them, as a write's is. It is done where `tx` is: the app's own schema, or a `copy` of it. All its
- * SQL is read first (`ownPg`), beside the schemas this database has. */
-export async function forwardPg(tx: TransactionSQL, assembly: number, { remake, secret, compute }: App, copy?: string) {
+/** Run an assembly's migrations, make the app's docs and rules again, and check what must still hold. The formulas that read a
+ * cell they changed are worked out, as they are after any write. It is done in the schema that `tx` is in: the app's, or
+ * a copy of it (`copy`). */
+export async function migratePg(tx: TransactionSQL, assembly: number, { remake, secret, compute }: App, copy?: string) {
+  // every file is checked before any is run
   const files = (await tx`
     select name, code from catboat_assembly_code where assembly = ${assembly} and name like '%.sql' and code <> ''
-  `) as { name: string; code: string }[];
-  const schemas = ((await tx`select nspname as name from pg_namespace`) as { name: string }[]).map((s) => s.name);
+  `) as SqlFile[];
+  const schemas = ((await tx`select nspname as name from pg_namespace`) as { name: string }[]).map(({ name }) => name);
   for (const { name, code } of files)
     try {
       ownPg(code, schemas);
     } catch (e) {
-      throw new StepError(name, e);
+      throw new FileError(name, e);
     }
-  const run = ({ name, code }: { name: string; code: string }) =>
+
+  const runFile = ({ name, code }: SqlFile) =>
     tx.unsafe(code).catch((e: unknown) => {
-      throw new StepError(name, e);
+      throw new FileError(name, e);
     });
   await guardAssemblyMigrationPg(
     tx,
     copy ?? remake.schema,
-    () => runAsync(runSteps(rowsPg(tx), assembly, run)),
-    (name, kind, onView) => new No(madeAtStarts(name, kind, onView)),
+    () => runAsync(runMigrations(rowsPg(tx), assembly, runFile)),
+    (name, kind, onView) => new No(whyRemade(name, kind, onView)),
   );
   await remake(tx, copy);
   await runAsync(checkGuards(rowsPg(tx), "1"));
   if (compute) await settlePg(tx, secret);
 }
 
-/** Words for a thing a doc says twice, differently, as anyone sees it; or nothing: as `findTwice` says it in a trial on SQLite. */
-export async function findTwicePg(tx: TransactionSQL, schema: string): Promise<string | undefined> {
-  const suspect = (await tx`
+/** Say which thing a doc gives twice, with fields that differ, if any doc does, as a trial on SQLite says it
+ * (`whatIsRepeated`, `src/building/sql.ts`). */
+export async function whatIsRepeatedPg(tx: TransactionSQL, schema: string): Promise<string | undefined> {
+  const suspects = (await tx`
     select distinct who, doc from docs where who not like 'compute/%'
     group by who, doc, kind, key
     having count(distinct coalesce(fields::text, 'null')) > 1 or bool_or(fields::text ~ '"fields": (\\{|null)')
   `) as { who: string; doc: string }[];
-  for (const { who, doc } of suspect) {
-    const thing = twice(
+  for (const { who, doc } of suspects) {
+    const thing = firstRepeated(
       await tx`select kind, key, fields::text as fields from docs where who = ${who} and doc = ${doc}`,
     );
     if (!thing) continue;
     const view = viewOf(doc);
-    const [there] = (await tx`
+    const [found] = (await tx`
       select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = ${schema} and c.relname = ${view} and c.relkind = 'v'
     `) as unknown[];
-    const kind = (await writtenPg(tx, schema, thing.kind)) ? thing.kind : "a thing";
-    return `${kind} is said twice in ${there ? `a doc of ${view}` : "a doc"}, differently`;
+    const kind = (await isWrittenInSql(tx, schema, thing.kind)) ? thing.kind : "a thing";
+    return `${kind} is said twice in ${found ? `a doc of ${view}` : "a doc"}, differently`;
   }
 }

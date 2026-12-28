@@ -205,10 +205,10 @@ test("upgrading a 0.4.5 store invalidates waiting SQL drafts, orders live SQL by
     expect(res.fails).toBe(1);
     expect(res.tested).toContain("an assembly makes nothing temporary");
   }
-  // In-process check of own() temp guard: refuses temp.* target and allows `temp.a` after `as`
-  const { own } = await import("../../../../src/building/sql.ts");
-  expect(() => own("create view temp.link as select 1;")).toThrow("an assembly makes nothing temporary");
-  expect(own("create view v as select temp.a from temp;")).toContain("create view v");
+  // In-process check of checkSql() temp guard: refuses temp.* target and allows `temp.a` after `as`
+  const { checkSql } = await import("../../../../src/building/sql.ts");
+  expect(() => checkSql("create view temp.link as select 1;")).toThrow("an assembly makes nothing temporary");
+  expect(checkSql("create view v as select temp.a from temp;")).toContain("create view v");
   // 632: Exact served query.md doc_members replacement snippet passes trial and approves in Blank
   const queryRef = assemblies.words.named.query!;
   const snippet = /drop view if exists doc_members;[^`]+/.exec(queryRef)?.[0];

@@ -31,7 +31,7 @@ test("HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pass/v/:ver
   const allMods = await browserModules();
   let chunkName = "";
   for (const [modName, mod] of allMods) {
-    if (mod.chunk) chunkName = modName;
+    if (mod.isChunk) chunkName = modName;
     expect(mod.code).not.toMatch(/["']\/chunk-/);
     for (const [, rel] of mod.code.matchAll(/["']\.\/([^"']+\.js)["']/g)) {
       expect(allMods.has(rel!)).toBe(true);
@@ -185,14 +185,14 @@ test("HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pass/v/:ver
   on.close();
 });
 
-test("revert validation, lost-instructions notice with safe redaction, scoped health, per-file own(), and single-binary trial args", async () => {
+test("revert validation, lost-instructions notice with safe redaction, scoped health, each file's checkSql(), and single-binary trial args", async () => {
   const { runTrialInMemory, runTrialStdin, trialSpawnArgs } = await import("../../../src/building/trial/trial.ts");
 
   // 1. Single-binary trial worker args and stdin runner
-  expect(trialSpawnArgs("file:///Users/me/catboat/src/building/try.ts", "/opt/bun")).toEqual([
+  expect(trialSpawnArgs("file:///Users/me/catboat/src/building/trial/trial-process.ts", "/opt/bun")).toEqual([
     "/opt/bun",
     "--no-env-file",
-    "/Users/me/catboat/src/building/try.ts",
+    "/Users/me/catboat/src/building/trial/trial-process.ts",
   ]);
   expect(trialSpawnArgs("file:///$bunfs/root/try.ts", "/app/blank")).toEqual(["/app/blank"]);
   const worker = async (task: object) => {

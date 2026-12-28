@@ -1,9 +1,12 @@
-// An assembly waiting, drawn: one row, for the page of an app grown from blank (`catboat/assemblies`). Preview opens the page
-// as it would be with the assembly, in a frame that can reach nothing (`preview-page.ts`): its socket is relayed through this
-// page (`src/building/page/frame.ts`), and a copy of the store in memory answers it. A draft that tries to navigate closes Preview.
+// `<an-assembly>`: a row for an assembly that waits to be approved, on the page of an app that grows (`catboat/assemblies`). It
+// says what the assembly does, and offers Preview, and Approve to whoever approves.
+//
+// Preview opens the page as it would be with the assembly, in a frame that can reach nothing (`preview-page.ts`). What the frame
+// would send to the server, it sends to this page (`frame.ts`), which passes it on, marked with this assembly's key, and
+// passes back what is answered. The server answers from a copy of the store (`src/building/preview.ts`).
 import type { CatboatDoc } from "../../runtime/page/catboat-doc.ts";
 import { COPY, define, drop, icon, template, Thing } from "../../runtime/page/thing.ts";
-import { account } from "./assembly-says.ts";
+import { accountOf } from "./assembly-says.ts";
 import { pagesIn } from "./code.ts";
 import { previewPage } from "./preview-page.ts";
 
@@ -28,129 +31,152 @@ const display = template(
     `<iframe part="page" sandbox="allow-scripts allow-forms" title="The page, with this assembly"></iframe></dialog>`,
 );
 
-/** How long the preview frame has to boot, and then to say that it ran before Preview is offered again. */
+/** How long the frame has to start, and then to say that the page runs. After either, Preview is offered again. */
 const START_MS = 10_000;
-let drawSeq = 0;
 
-/** An assembly: what it says it does; whose it is, and the agent that wrote it; what it adds, replaces and takes away;
- * the app's version it was written against, and what has changed since; what it did on a copy of the store; Preview
- * opens the page with it, in a sandboxed frame; Approve, offered to whoever approves, makes the draft shown on the
- * app version shown live; × takes away one of mine; and beneath, folded away, its code and how its docs are asked. */
+/** What the frame shows: a draft of the assembly, on a version of the app, and which page. */
+type Shown = {
+  draft: number;
+  version: number;
+  page: string;
+  /** Marks each message to this drawing of the frame and from it, so that one from an earlier drawing isn't taken for its. */
+  draw: string;
+  expiresAt?: number;
+  hasStarted?: boolean;
+};
+
+type FrameMessage = {
+  draw?: string;
+  /** What the page in the frame sends to the server. */
+  say?: Record<string, unknown>;
+  booted?: number;
+  /** Once the page has settled: what failed there, and the scripts that ran, in order. */
+  ran?: string[];
+  order?: string[];
+};
+
+type ServerMessage = {
+  try?: string | number;
+  /** The id an agent joins the Preview by. */
+  trial?: string;
+  expiresAt?: number;
+  expired?: unknown;
+  no?: unknown;
+  [field: string]: unknown;
+};
+
+let drawCount = 0;
+
 export class AnAssembly extends Thing {
   readonly #dialog = this.$<HTMLDialogElement>("trying");
-  /** The frame the page is drawn in: a new one each time, so what the one before it still loads is never taken for this
-   * one's, as it would be in Chrome. */
+  /** The frame the page is drawn in. Each drawing has a new one: in Chrome, what an old one goes on loading would be taken for
+   * the new page's. */
   #frame = this.$<HTMLIFrameElement>("page");
-  /** Approve in the row, and in the frame's bar. */
-  readonly #approves = [...this.root.querySelectorAll<HTMLButtonElement>(`[part~="approve"]`)];
-  /** The doc it was tried from: taken off the page, it is in none, and the copy is let go by it. */
-  #from: CatboatDoc | null = null;
-  /** What the frame shows: the draft, on which version of the app, and the page by its path; its draw's own mark, which
-   * each message to it and from it has; when its copy ends; and whether it has booted. */
-  #shown?: { draft: number; version: number; page: string; draw: string; expiresAt?: number; booted?: boolean };
-  /** The page Preview draws, by its path, of those it draws: this one if it is among them, till another is chosen. */
-  readonly #at = this.$<HTMLSelectElement>("at");
-  /** Whether Preview is open and waits for the draft's trial on a copy of the store. */
-  #waiting = false;
-  /** Waits for the preview frame to boot, and then to say that it ran. */
+  /** Approve in the row, and in Preview's bar. */
+  readonly #approveButtons = [...this.root.querySelectorAll<HTMLButtonElement>(`[part~="approve"]`)];
+  /** The doc this was in when Preview was opened. By it the server is told that Preview is shut, even once this is off the
+   * page, and in no doc. */
+  #openedFrom: CatboatDoc | null = null;
+  #shown?: Shown;
+  /** Which page Preview shows, of those the assembly draws, by its path. */
+  readonly #pageSelect = this.$<HTMLSelectElement>("at");
+  /** Whether Preview is open, and waits for the draft's trial to end. */
+  #isWaiting = false;
   #startTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
     super(display);
-    // Approve names what the person was shown, never what has come since
-    const [listed, framed] = this.#approves;
-    // held back until it is previewed on the app as it is, the list's Approve says so, and a tap opens Preview,
-    // where it is approved
-    listed!.addEventListener("click", () => {
-      if (this.#held()) return void this.show();
-      void this.write({ approve: { draft: this.number("draft") ?? 1, version: this.#now() } });
-    });
-    framed!.addEventListener("click", () => {
-      if (!this.#shown) return;
-      if (this.#shown.expiresAt != null && Date.now() >= this.#shown.expiresAt) return void this.#expired();
-      // approved where it was seen: a page at another path is gone to, as nothing on this one leads to it yet
-      const at = this.#shown.page;
-      void this.write({ approve: { draft: this.#shown.draft, version: this.#shown.version } }).then((no) => {
-        if (!no && at !== location.pathname) location.assign(at);
-      });
-    });
+    const [inRow, inPreview] = this.#approveButtons;
+    inRow!.addEventListener("click", () => this.#approveFromRow());
+    inPreview!.addEventListener("click", () => void this.#approveFromPreview());
     this.$("try").addEventListener("click", () => this.show());
     this.$("again").addEventListener("click", () => this.draw());
-    this.#at.addEventListener("change", () => this.draw());
-    // the trial ID for an agent is a panel over the page, opened by its own button, as who's in is (`the-members`)
+    this.#pageSelect.addEventListener("change", () => this.draw());
     this.$<HTMLButtonElement>("agent-toggle").popoverTargetElement = this.$("agent");
-    // the ID is words to read and select, with a button named for what it does at their end: a click on either
-    // copies it, and the panel says so, or that it couldn't be (no clipboard on plain HTTP, or the browser refuses),
-    // since a notice at the page's top is behind Preview
-    this.$("trial-row").addEventListener("click", () => {
-      void (
-        navigator.clipboard?.writeText(this.$("trial").textContent) ?? Promise.reject(new Error("no clipboard"))
-      ).then(
-        () => (this.$("copied").textContent = "Copied: paste it to your agent"),
-        () => (this.$("copied").textContent = "It couldn’t be copied here: select it, and copy it"),
-      );
-    });
-    // opened or closed, the panel says nothing of the last copy
+    this.$("trial-row").addEventListener("click", () => void this.#copyTrialId());
     this.$("agent").addEventListener("toggle", () => (this.$("copied").textContent = ""));
-    // said after it closes: opened again since, it stays as it is
+    // this is heard a little after it closes, and by then it may be open again
     this.#dialog.addEventListener("close", () => this.#dialog.open || this.hide());
+  }
+  /** Approving names the draft and the version that the person was shown, so that nothing newer is approved unseen. */
+  #approveFromRow() {
+    if (this.#needsPreview()) return this.show();
+    void this.write({ approve: { draft: this.number("draft") ?? 1, version: this.#appVersion() } });
+  }
+  async #approveFromPreview() {
+    if (!this.#shown) return;
+    const { draft, version, page, expiresAt } = this.#shown;
+    if (expiresAt != null && Date.now() >= expiresAt) return this.#showExpired();
+    const refused = await this.write({ approve: { draft, version } });
+    // a new page at another path is gone to, as nothing leads to it yet
+    if (!refused && page !== location.pathname) location.assign(page);
+  }
+  /** Say in the panel whether it was copied: a notice at the top of the page would be behind Preview. There is no clipboard on
+   * plain HTTP, and a browser may refuse. */
+  async #copyTrialId() {
+    let said = "Copied: paste it to your agent";
+    try {
+      if (!navigator.clipboard) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(this.$("trial").textContent);
+    } catch {
+      said = "It couldn’t be copied here: select it, and copy it";
+    }
+    this.$("copied").textContent = said;
   }
   protected override changed(name: string, was: string | null, now: string | null) {
     if (!this.#dialog.open) return;
-    // written again while open: the old copy is shut, and the new draft waits for its trial, or is drawn
-    if (name === "draft" && was != null && was !== now) return void this.draw();
-    // another approved while open: what the frame shows is an app that is no longer
-    if (name === "version" && this.#shown && this.#shown.version !== this.#now()) return void this.#gone();
-    // its trial is done: it is drawn, or why it fails is said
-    if ((name === "tested" || name === "fails") && this.#waiting && this.field("tested") != null) this.draw();
+    const isRewritten = name === "draft" && was != null && was !== now;
+    const isTried = (name === "tested" || name === "fails") && this.#isWaiting && this.field("tested") != null;
+    if (isRewritten || isTried) return void this.draw();
+    if (name === "version" && this.#shown && this.#shown.version !== this.#appVersion()) this.#showOutOfDate();
   }
   render() {
     const [by, via] = [this.field("by") ?? "", this.field("via")];
-    const [code, replaces] = [this.#map("code"), this.#map("replaces")];
+    const code = this.#byFile("code");
     const names = Object.keys(code);
-    this.#offers();
+    this.#listPages();
     this.$("words").textContent = this.$("trying-words").textContent = this.field("says") || names.join(", ");
     this.$("whose").textContent = via ? `${by}, by ${via}` : by;
-    // each said where there is something to say, and taking no line where there isn't
-    const does = account(code, replaces);
-    for (const [part, words] of [
-      ["account", does],
-      ["trying-account", does],
-      ["version", this.#version()],
-    ] as const)
-      Object.assign(this.$(part), { textContent: words, hidden: !words });
-    // its first line is for whoever approves it; the rest is for whoever wrote it, and is with its code (`ranWords`).
-    // One that fails says why, on as many lines as it takes
+    const account = accountOf(code, this.#byFile("replaces"));
+    this.#showIfAny("account", account);
+    this.#showIfAny("trying-account", account);
+    this.#showIfAny("version", this.#versionWords());
+    // where it passed, the first line is for whoever approves it, and the rest, for whoever wrote it, goes with its code
     const tested = this.field("tested") ?? "";
-    const [did = "", ...asked] = this.yes("fails") ? [tested] : tested.split("\n");
-    this.$("tested").textContent = did;
-    this.$("asked").textContent = asked.join("\n");
+    const [outcome = "", ...forWriter] = this.yes("fails") ? [tested] : tested.split("\n");
+    this.$("tested").textContent = outcome;
+    this.$("asked").textContent = forWriter.join("\n");
     this.$("lines").textContent = names.map((name) => `── ${name}\n${code[name] || "(it is taken away)"}`).join("\n\n");
-    // pending or failed can't be approved, as `tested` says; behind or edited without a preview on the current
-    // version is previewed first, as the button itself says
-    const listed = this.#approves[0]!;
-    listed.disabled = this.field("tested") == null || this.yes("fails");
-    const held = !listed.disabled && this.#held();
-    listed.textContent = held ? "Preview to approve" : "Approve";
-    listed.title = held
+    this.#renderApprove();
+  }
+  #showIfAny(part: string, words: string) {
+    Object.assign(this.$(part), { textContent: words, hidden: !words });
+  }
+  /** One that has still to be tried, or fails, can't be approved. Where it must be previewed first, Approve says so and opens
+   * Preview, which then needs no button of its own. */
+  #renderApprove() {
+    const button = this.#approveButtons[0]!;
+    button.disabled = this.field("tested") == null || this.yes("fails");
+    const isPreviewFirst = !button.disabled && this.#needsPreview();
+    button.textContent = isPreviewFirst ? "Preview to approve" : "Approve";
+    button.title = isPreviewFirst
       ? "See it on the app as it is first: Approve is there"
       : "Make it live: every page has it at once";
-    // whoever approves has one button to Preview, not two
-    this.$("try").hidden = held && this.yes("approves");
+    this.$("try").hidden = isPreviewFirst && this.yes("approves");
   }
-  /** A field that says something of each file, by the file's name: nothing of any where it says none, or is malformed. */
-  #map(field: "code" | "replaces") {
+  /** A field that is JSON, with something for each file by its name. */
+  #byFile(field: "code" | "replaces") {
     try {
       return JSON.parse(this.field(field) || "{}") as Record<string, string>;
     } catch {
       return {};
     }
   }
-  /** The pages it draws, offered in Preview where there are more than one. */
-  #offers() {
-    const code = this.#map("code");
+  /** Offer the pages that it draws, where there is more than one: this page first, if it is among them. */
+  #listPages() {
+    const code = this.#byFile("code");
     const pages = pagesIn(Object.keys(code).filter((n) => code[n]));
-    const at = this.#at;
+    const at = this.#pageSelect;
     const chosen = at.hidden ? "" : at.value;
     at.hidden = pages.length < 2;
     if (pages.join() === Array.from(at.options, (o) => o.value).join()) return;
@@ -158,221 +184,193 @@ export class AnAssembly extends Thing {
     at.replaceChildren(...pages.map((page) => Object.assign(document.createElement("option"), { textContent: page })));
     at.value = shown ?? pages[0] ?? "";
   }
-  /** This assembly's numeric key. */
   #key() {
     return Number(this.getAttribute("key"));
   }
   /** The app's version, 0 before any assembly is approved. */
-  #now() {
+  #appVersion() {
     return this.number("version") ?? 0;
   }
-  /** Whether the app has moved on since it was written (or when it was written isn't known); whether the one who
-   * asks has tried it on the app as it is. */
-  #behind() {
-    return this.number("against") !== this.#now();
+  /** Whether the app has changed since this was written. */
+  #isBehind() {
+    return this.number("against") !== this.#appVersion();
   }
-  /** Whether it is approved only once it has been previewed on the app as it is: the app has moved on, or it was edited. */
-  #held() {
-    return (this.#behind() || Number(this.field("draft")) > 1) && !this.#seen();
+  #isEdited() {
+    return Number(this.field("draft")) > 1;
   }
-  #seen() {
-    return this.number("seen") === this.#now();
+  /** Whether the person asking has previewed this draft on the app as it is now. */
+  #isSeen() {
+    return this.number("seen") === this.#appVersion();
   }
-  /** Where it stands against the app: written on its version, or before, and what has changed since; and whether the
-   * one who asks has tried it, as against its having run on a copy. */
-  #version() {
-    const seen = this.#seen() ? "You have previewed it on the app as it is." : "";
-    if (!this.#behind())
-      return (
-        seen ||
-        (this.field("tested") != null && !this.yes("fails") && Number(this.field("draft")) > 1
-          ? "Edited — preview before approving."
-          : "")
-      );
-    const changed = this.field("changed");
+  /** Whether it has to be previewed before it can be approved, as the store's rules ask. */
+  #needsPreview() {
+    return (this.#isBehind() || this.#isEdited()) && !this.#isSeen();
+  }
+  /** How it stands against the app as it is now, and whether the person asking has previewed it there. */
+  #versionWords() {
+    const seen = this.#isSeen() ? "You have previewed it on the app as it is." : "";
+    if (!this.#isBehind()) {
+      const isPassed = this.field("tested") != null && !this.yes("fails");
+      return seen || (isPassed && this.#isEdited() ? "Edited — preview before approving." : "");
+    }
     const against = this.number("against");
-    return [
-      `Since it was written, the app has moved ${against == null ? "" : `from version ${against} `}to version ${this.#now()}${changed ? `, changing ${changed}` : ""}.`,
-      seen || "Preview it on the app as it is before approving it.",
-    ].join(" ");
+    const from = against == null ? "" : `from version ${against} `;
+    const changed = this.field("changed") ? `, changing ${this.field("changed")}` : "";
+    return `Since it was written, the app has moved ${from}to version ${this.#appVersion()}${changed}. ${seen || "Preview it on the app as it is before approving it."}`;
   }
   override disconnectedCallback() {
     super.disconnectedCallback();
     this.hide();
   }
 
-  /** What the frame says, said on this page's socket as this assembly's; and what is said back, passed to it.
-   * Each has its draw's own mark, so one still queued from an earlier draw is dropped. */
-  readonly #heard = (
-    e: MessageEvent<
-      | { draw?: string; say?: Record<string, unknown>; booted?: number; ran?: string[]; order?: string[] }
-      | null
-      | undefined
-    >,
-  ) => {
+  readonly #onFrameMessage = (e: MessageEvent<FrameMessage | null | undefined>) => {
     const shown = this.#shown;
     if (!shown || e.source !== this.#frame.contentWindow || e.data?.draw !== shown.draw) return;
-    if (e.data.booted && !shown.booted && shown.version === this.#now()) {
-      shown.booted = true;
+    const { booted, say, ran, order } = e.data;
+    // where another assembly was approved since, Preview says so already, and how this one runs is no matter
+    const isUpToDate = shown.version === this.#appVersion();
+    if (booted && !shown.hasStarted && isUpToDate) {
+      shown.hasStarted = true;
       clearTimeout(this.#startTimer);
-      this.#startTimer = setTimeout(() => this.#says("Preview is taking a while…", "ran", true), START_MS);
+      this.#startTimer = setTimeout(() => this.#showStatus("Preview is taking a while…", "ran", true), START_MS);
     }
-    // that it was seen, or is shut, is Preview's own to say
-    if (e.data.say != null) void this.doc.say({ ...e.data.say, try: this.#key(), seen: undefined, shut: undefined });
-    // the page with it, settled: it runs, or what failed, and the plan load order of its scripts; said of an app
-    // that is no longer, it is not heard
-    if (Array.isArray(e.data.ran) && shown.version === this.#now()) {
-      shown.booted = true;
-      clearTimeout(this.#startTimer);
-      const fails = e.data.ran.length > 0;
-      if (!fails) void this.doc.say({ try: this.#key(), seen: 1 });
-      const order: string[] = Array.isArray(e.data.order) ? e.data.order : [];
-      const said = [
-        fails
-          ? `It fails: ${e.data.ran.join("; ")}`
-          : `It runs on the page${shown.page === location.pathname ? "" : ` at ${shown.page}`}`,
-        ...(order.length ? [`Its scripts loaded in plan order: ${order.join(", ")}`] : []),
-      ];
-      this.#says(said.map((words) => `${words}.`).join(" "), fails ? "ran fails" : "ran");
-      this.#approves[1]!.disabled = fails;
-    }
+    // the page in the frame may not say that it was seen, or shut: that is for this one
+    if (say != null) void this.doc.say({ ...say, try: this.#key(), seen: undefined, shut: undefined });
+    if (Array.isArray(ran) && isUpToDate) this.#showRan(shown, ran, Array.isArray(order) ? order : []);
   };
-  readonly #told = (e: Event) => {
+  /** The page has settled: say that it runs, and let it be approved, or say what failed. */
+  #showRan(shown: Shown, failures: string[], order: string[]) {
+    shown.hasStarted = true;
+    clearTimeout(this.#startTimer);
+    const fails = failures.length > 0;
+    if (!fails) void this.doc.say({ try: this.#key(), seen: 1 });
+    const where = shown.page === location.pathname ? "" : ` at ${shown.page}`;
+    const words = [
+      fails ? `It fails: ${failures.join("; ")}.` : `It runs on the page${where}.`,
+      ...(order.length ? [`Its scripts loaded in plan order: ${order.join(", ")}.`] : []),
+    ];
+    this.#showStatus(words.join(" "), fails ? "ran fails" : "ran");
+    this.#approveButtons[1]!.disabled = fails;
+  }
+  readonly #onServerMessage = (e: Event) => {
     const shown = this.#shown;
     if (!shown) return;
-    const {
-      try: key,
-      trial,
-      expired,
-      expiresAt,
-      ...said
-    } = (
-      e as CustomEvent<{
-        try?: string | number;
-        trial?: string;
-        expired?: unknown;
-        expiresAt?: number;
-        no?: unknown;
-        [k: string]: unknown;
-      }>
-    ).detail;
+    const { try: key, trial, expired, expiresAt, ...said } = (e as CustomEvent<ServerMessage>).detail;
     if (String(key) !== this.getAttribute("key")) return;
-    if (trial) this.#trial(trial);
+    if (trial) this.#showTrialId(trial);
     if (typeof expiresAt === "number") shown.expiresAt = expiresAt;
-    if (expired) this.#expired(typeof said.no === "string" ? said.no : undefined);
+    if (expired) this.#showExpired(typeof said.no === "string" ? said.no : undefined);
     this.#frame.contentWindow?.postMessage({ draw: shown.draw, said }, "*");
   };
 
-  /** A click in the frame is the frame's own, and the browser closes no panel of this page for it: the page's
-   * window loses the keys to the frame instead, and the Agent panel goes then. Lost to another window (to paste
-   * the ID where the agent is), the panel stays. */
-  readonly #away = () => this.root.activeElement === this.#frame && this.#shut();
-  /** The Agent panel, shut if it is open. */
-  #shut() {
+  /** A click in the frame isn't heard here, so it wouldn't close the Agent panel, but the window does lose the keyboard to the
+   * frame. The panel stays where another window takes it, as that may be where the id is to be pasted. */
+  readonly #onBlur = () => this.root.activeElement === this.#frame && this.#closeAgentPanel();
+  #closeAgentPanel() {
     const panel = this.$("agent");
     if (panel.matches(":popover-open")) panel.hidePopover();
   }
-  /** The trial ID the Agent panel gives. With none (not yet said, or its copy ended), Agent isn't offered, and its
-   * panel is shut and says nothing of an earlier copy. */
-  #trial(id: string) {
+  /** Show the id that an agent joins this Preview by. With none, as before it opens and once it ends, Agent isn't offered. */
+  #showTrialId(id: string) {
     this.$("trial").textContent = id;
     this.$("copied").textContent = "";
     this.$("agent-toggle").hidden = !id;
-    if (!id) this.#shut();
+    if (!id) this.#closeAgentPanel();
   }
 
-  /** Say how Preview goes, or why it fails, in its bar: with Approve held back there till the page is said to run, and
-   * Preview offered again, or not. */
-  #says(words: string, how: "ran" | "ran fails" = "ran", again = false) {
+  /** Say how Preview goes in its bar, and whether to offer it `again`. It can't be approved there until the page runs. */
+  #showStatus(words: string, how: "ran" | "ran fails" = "ran", again = false) {
     this.$("ran").textContent = words;
     this.$("ran").setAttribute("part", how);
     this.$("again").hidden = !again;
-    this.#approves[1]!.disabled = true;
+    this.#approveButtons[1]!.disabled = true;
   }
 
-  /** Let the copy it was drawn from go, and take its frame away for an empty one, or for one that draws `page`. */
-  #refill(page?: string) {
+  /** Put a new frame in place of the one there, empty or with a `page` in it, and have the server throw away the copy that the
+   * old one was drawn from. */
+  #replaceFrame(page?: string) {
     clearTimeout(this.#startTimer);
-    this.#trial("");
+    this.#showTrialId("");
     this.#shown = undefined;
-    if (this.#frame.srcdoc) void this.#from?.say({ try: this.#key(), shut: 1 });
+    if (this.#frame.srcdoc) void this.#openedFrom?.say({ try: this.#key(), shut: 1 });
     else if (page === undefined) return;
     const frame = this.#frame.cloneNode() as HTMLIFrameElement;
     frame.removeAttribute("srcdoc");
     if (page !== undefined) {
       frame.srcdoc = page;
-      // a load after its first means the draft tried to leave it (`confined`)
-      frame.addEventListener("load", () => frame.addEventListener("load", () => this.#navigated()), { once: true });
+      // it loads again only when the assembly's page tries to go somewhere else (`preview-page.ts`)
+      frame.addEventListener("load", () => frame.addEventListener("load", () => this.#showNavigatedAway()), {
+        once: true,
+      });
     }
     this.#frame.replaceWith(frame);
     this.#frame = frame;
   }
-  #navigated() {
+  #showNavigatedAway() {
     if (!this.#shown) return;
-    this.#refill();
-    this.#says("Preview closed: the draft navigated away.", "ran fails", true);
+    this.#replaceFrame();
+    this.#showStatus("Preview closed: the draft navigated away.", "ran fails", true);
   }
 
   /** Open the page with this assembly, in its frame. */
   show() {
-    this.#from = this.closest<CatboatDoc>("catboat-doc");
-    addEventListener("message", this.#heard);
-    addEventListener("try", this.#told);
-    addEventListener("blur", this.#away);
+    this.#openedFrom = this.closest<CatboatDoc>("catboat-doc");
+    addEventListener("message", this.#onFrameMessage);
+    addEventListener("try", this.#onServerMessage);
+    addEventListener("blur", this.#onBlur);
     this.#dialog.showModal();
     this.draw();
   }
-  /** Draw the frame anew, once the draft's trial has passed; till then, or where it failed, say so. */
+  /** Draw the page in a new frame, if the draft's trial has passed, or say that it hasn't. */
   draw() {
     const tested = this.field("tested");
-    this.#waiting = tested == null;
+    this.#isWaiting = tested == null;
     if (tested == null || this.yes("fails")) {
-      this.#refill();
-      this.#says(tested ?? "Testing on a copy of the store…", tested == null ? "ran" : "ran fails");
+      this.#replaceFrame();
+      this.#showStatus(tested ?? "Testing on a copy of the store…", tested == null ? "ran" : "ran fails");
       return;
     }
-    // written again with other pages, it is drawn before `render`: the page is one of those it has now
-    this.#offers();
-    // the page chosen, or, where it draws none, this one
-    const at = this.#at.value || location.pathname;
-    const draw = `${++drawSeq}-${Math.random().toString(36).slice(2, 10)}`;
-    this.#refill(previewPage(at, draw));
-    this.#shown = { draft: this.number("draft") ?? 1, version: this.#now(), page: at, draw };
-    this.#says("Running it…");
+    // where it was written again, this comes before `render`, and its pages may be others now
+    this.#listPages();
+    // where it draws no page of its own, this one is shown with it
+    const page = this.#pageSelect.value || location.pathname;
+    const draw = `${++drawCount}-${Math.random().toString(36).slice(2, 10)}`;
+    this.#replaceFrame(previewPage(page, draw));
+    this.#shown = { draft: this.number("draft") ?? 1, version: this.#appVersion(), page, draw };
+    this.#showStatus("Running it…");
     this.#startTimer = setTimeout(() => {
-      this.#refill();
-      this.#says(
+      this.#replaceFrame();
+      this.#showStatus(
         "Preview didn’t start. If it doesn’t again, this browser may not let a frame reach the app: open this page in another.",
         "ran fails",
         true,
       );
     }, START_MS);
   }
-  /** Another approved since it was drawn: what it shows is an app that is no longer, and isn't approved from here.
-   * Previewed again, it is drawn anew, from a copy of the app as it is. */
-  #gone() {
+  /** Another assembly was approved while this was open: what it shows is an app that is no longer. */
+  #showOutOfDate() {
     clearTimeout(this.#startTimer);
-    this.#trial("");
-    this.#says(
+    this.#showTrialId("");
+    this.#showStatus(
       "Another assembly has been approved since this was drawn. Preview again to see it on the app as it is: what you did here goes.",
       "ran fails",
       true,
     );
   }
-  /** Its copy has had its time, as the server says, or as this page finds when it is approved there. */
-  #expired(words = "This preview ended. Preview again from live to open a fresh copy: what you did here goes.") {
+  /** Its time is up, as the server says, or as this page finds when it is approved here. */
+  #showExpired(words = "This preview ended. Preview again from live to open a fresh copy: what you did here goes.") {
     clearTimeout(this.#startTimer);
     this.#shown = undefined;
-    this.#trial("");
-    this.#says(words, "ran fails", true);
+    this.#showTrialId("");
+    this.#showStatus(words, "ran fails", true);
   }
-  /** Closed: nothing more is said to it, or for it, and the copy it was drawn from goes. */
+  /** Close Preview. Its copy of the store is thrown away. */
   hide() {
-    this.#waiting = false;
-    removeEventListener("message", this.#heard);
-    removeEventListener("try", this.#told);
-    removeEventListener("blur", this.#away);
-    this.#refill();
+    this.#isWaiting = false;
+    removeEventListener("message", this.#onFrameMessage);
+    removeEventListener("try", this.#onServerMessage);
+    removeEventListener("blur", this.#onBlur);
+    this.#replaceFrame();
     if (this.#dialog.open) this.#dialog.close();
   }
 }

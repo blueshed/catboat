@@ -1,84 +1,82 @@
-// What an assembly does, in words, for whoever approves it to weigh: what it adds, replaces and takes away, what its needs ask
-// of each member, and what its SQL can reach.
+// What an assembly does, in words, for whoever approves it: the files it adds, replaces and takes away, what it needs of each
+// member's compute, and what its SQL could read that members are never shown.
 import { describeSource } from "../../features/compute/page/source-says.ts";
 import { uncommented } from "../../store/sqlite/sql.ts";
 import { pagesIn } from "./code.ts";
 
-/** What an assembly does to what is live, in words: each name it adds, replaces (and what the assembly it is
- * from says it does), takes away, and runs once. */
-export function account(code: Record<string, string>, replaces: Record<string, string>) {
+/** `code` is each of the assembly's files by its name, empty where it takes one away. `replaces` is, for each that is live
+ * already, what the assembly it came from says it does. */
+export function accountOf(code: Record<string, string>, replaces: Record<string, string>) {
   const names = Object.keys(code);
-  const once = names.filter((n) => n.endsWith(".sql") && code[n]);
-  const kept = names.filter((n) => code[n] && !once.includes(n));
-  // what the assembly says, quoted without the stop it ends with, as the sentence has its own
-  const from = (n: string) => (replaces[n] ? `${n}, from “${replaces[n].replace(/[.!?]$/, "")}”` : n);
-  return (
-    [
-      ["Adds", kept.filter((n) => !(n in replaces))],
-      ["Replaces", kept.filter((n) => n in replaces).map(from)],
-      ["Takes away", names.filter((n) => !code[n]).map(from)],
-      ["Runs once:", once],
-    ] as [string, string[]][]
-  )
-    .filter(([, them]) => them.length)
-    .map(([does, them]) => `${does} ${them.join("; ")}.`)
-    .concat(pagesIn(kept).map((at) => (at === "/" ? "" : `Its page is at ${at}.`)))
-    .concat(needs(code), reaches(code))
+  const once = names.filter((name) => name.endsWith(".sql") && code[name]);
+  const kept = names.filter((name) => code[name] && !once.includes(name));
+  const taken = names.filter((name) => !code[name]);
+  const withOrigin = (name: string) =>
+    replaces[name] ? `${name}, from “${replaces[name].replace(/[.!?]$/, "")}”` : name;
+  return [
+    listing(
+      "Adds",
+      kept.filter((name) => !(name in replaces)),
+    ),
+    listing("Replaces", kept.filter((name) => name in replaces).map(withOrigin)),
+    listing("Takes away", taken.map(withOrigin)),
+    listing("Runs once:", once),
+    ...pagesIn(kept)
+      .filter((path) => path !== "/")
+      .map((path) => `Its page is at ${path}.`),
+    needsOf(code),
+    ...whatSqlReaches(code),
+  ]
     .filter(Boolean)
-    .join(" ")
-    .trim();
+    .join(" ");
 }
 
-/** What its SQL reaches past what each member is shown, in words, for whoever approves it to weigh: every member's cells,
- * shared or not; what each has changed, in every doc; and what is kept sealed, a credential or a sign-in link, which SQL that runs in the store can open. */
-function reaches(code: Record<string, string>) {
-  const naming = (what: RegExp) =>
-    Object.keys(code).filter((n) => n.endsWith(".sql") && what.test(uncommented(code[n]!)));
-  return (
-    [
-      ["Its SQL can read every member's cells, shared or not", naming(/\b(catboat_cell|doc_cells)\b/i)],
-      ["Its SQL can read what members changed, in every doc, and what it was before", naming(/\bcatboat_undo\b/i)],
-      [
-        "Its SQL can open members' credentials and sign-in links",
-        naming(/\b(decrypt|catboat_compute_credential|catboat_link)\b/i),
-      ],
-    ] as [string, string[]][]
-  )
-    .filter(([, them]) => them.length)
-    .map(([does, them]) => `${does}: ${them.join(", ")}.`);
+const listing = (does: string, names: string[]) => (names.length ? `${does} ${names.join("; ")}.` : "");
+
+/** SQL runs in the store, past what each member is shown. These are the tables there that hold what is a member's own, or
+ * secret, and the function that decrypts. */
+const REACHES: [says: string, naming: RegExp][] = [
+  ["Its SQL can read every member's cells, shared or not", /\b(catboat_cell|doc_cells)\b/i],
+  ["Its SQL can read what members changed, in every doc, and what it was before", /\bcatboat_undo\b/i],
+  ["Its SQL can open members' credentials and sign-in links", /\b(decrypt|catboat_compute_credential|catboat_link)\b/i],
+];
+
+function whatSqlReaches(code: Record<string, string>) {
+  const sql = Object.entries(code).filter(([name]) => name.endsWith(".sql"));
+  return REACHES.map(([says, naming]) => {
+    const files = sql.filter(([, text]) => naming.test(uncommented(text))).map(([name]) => name);
+    return files.length ? `${says}: ${files.join(", ")}.` : "";
+  });
 }
 
-/** What its needs files ask of each member's compute, in words: its sources, each with what it does (where it reaches,
- * and with which credential), its cells, and its credentials, each with where it goes and whether to post, those a member
- * may do without said so; or nothing. One that isn't JSON is said by its trial (`src/features/compute/needs/needs.ts`). */
-function needs(code: Record<string, string>) {
-  const named: Record<"sources" | "cells" | "credentials", string[]> = { sources: [], cells: [], credentials: [] };
-  const say = (to: string[], name: string, need: unknown, does = "") => {
-    const more = [does, (need as { optional?: unknown } | null)?.optional === true ? "optional" : ""].filter(Boolean);
-    to.push(more.length ? `${name} (${more.join("; ")})` : name);
+type Need = { optional?: unknown; json?: unknown; host?: string; posts?: boolean } | null;
+
+/** What its needs files ask of each member: sources, with what each does, cells, and credentials, with where each goes. A file
+ * that isn't JSON is passed over, as the trial says what is wrong with it. */
+function needsOf(code: Record<string, string>) {
+  const sources: string[] = [];
+  const cells: string[] = [];
+  const credentials: string[] = [];
+  const describe = (name: string, need: Need, does = "") => {
+    const more = [does, need?.optional === true ? "optional" : ""].filter(Boolean);
+    return more.length ? `${name} (${more.join("; ")})` : name;
   };
-  for (const [name, text] of Object.entries(code))
-    if (name.endsWith(".needs.json") && text)
-      try {
-        const { cells = {}, credentials = {} } = JSON.parse(text) as Record<string, Record<string, unknown>>;
-        for (const [cell, need] of Object.entries(cells))
-          if (cell.startsWith("sources/"))
-            say(
-              named.sources,
-              cell.slice("sources/".length),
-              need,
-              describeSource((need as { json?: unknown })?.json, "their"),
-            );
-          else say(named.cells, cell, need);
-        for (const [credential, need] of Object.entries(credentials)) {
-          const { host, posts } = need as { host?: string; posts?: boolean };
-          say(named.credentials, credential, need, `for ${host}${posts ? ", to post with" : ""}`);
-        }
-      } catch {
-        // its trial says why it can't be read
-      }
-  const said = Object.entries(named)
-    .filter(([, them]) => them.length)
-    .map(([what, them]) => `${what} ${them.join(", ")}`);
-  return said.length ? `Needs of each member: ${said.join("; ")}.` : "";
+  for (const [file, text] of Object.entries(code)) {
+    if (!file.endsWith(".needs.json") || !text) continue;
+    try {
+      const needs = JSON.parse(text) as { cells?: Record<string, Need>; credentials?: Record<string, Need> };
+      for (const [name, need] of Object.entries(needs.cells ?? {}))
+        if (name.startsWith("sources/"))
+          sources.push(describe(name.slice("sources/".length), need, describeSource(need?.json, "their")));
+        else cells.push(describe(name, need));
+      for (const [name, need] of Object.entries(needs.credentials ?? {}))
+        credentials.push(describe(name, need, `for ${need!.host}${need!.posts ? ", to post with" : ""}`));
+    } catch {
+      // as above
+    }
+  }
+  const lists = Object.entries({ sources, cells, credentials })
+    .filter(([, names]) => names.length)
+    .map(([what, names]) => `${what} ${names.join(", ")}`);
+  return lists.length ? `Needs of each member: ${lists.join("; ")}.` : "";
 }

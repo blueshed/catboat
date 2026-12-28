@@ -1,41 +1,44 @@
--- Assemblies' tables and indexes, created once by `assemblies()`.
+-- The assemblies' tables, made once (`tables.ts`).
 create table if not exists catboat_assembly (
   id integer primary key autoincrement,
   says,
   by integer references member,
   via,
   at default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-  -- draft revision of this waiting assembly (starts at 1, increments when edited)
+  -- from 1, and one more each time it is written again
   draft integer not null default 1,
-  -- result of testing on a copy of the store (null while pending)
+  -- what its trial said: null until it has ended
   tested,
-  -- 0 where the test passed, 1 where it failed, null while pending
+  -- 1 where the trial failed, 0 where it passed, null until then
   fails integer,
   approved,
   approver integer references member,
-  -- app version this assembly became when approved (monotonic integer; null while waiting)
+  -- the app's version that it became as it was approved: null while it waits
   version integer,
-  -- app version this assembly was last written against
+  -- the app's version when it was last written
   against integer,
-  -- the order it gives its names, where it gives one, as a folder brought in does: a JSON list
+  -- the order of its files, as a JSON list of their names, where it gives one
   places
 );
+-- Each file of each assembly. One with no code takes away the live file by its name.
 create table if not exists catboat_assembly_code (
   assembly integer not null references catboat_assembly on delete cascade,
   name constraint "code is named as lists.sql, an-item.js, lists.css, lists.md or lists.needs.json" check (
     name is not null and name glob '[a-z]*' and name not glob '*[^a-z0-9.-]*'
     and (name glob '*?.css' or name glob '*?.js' or name glob '*?.sql' or name glob '*?.md' or name glob '*?.needs.json')),
   code text not null default '',
-  -- where the name stood before the assembly was approved, so reverting puts it there again; in a revert,
-  -- where it puts the name back
+  -- the place the live file by this name had as this assembly was approved, for a revert to give back; and in a revert, the
+  -- place it gives back
   since integer,
   primary key (assembly, name)
 );
+-- The files that are live, each with the assembly it is from, and its place among them (`since`).
 create table if not exists catboat_assembly_live (
   name primary key,
   assembly integer not null references catboat_assembly,
   since integer not null default 0
 );
+-- The draft that each member last previewed, and the app's version then.
 create table if not exists catboat_assembly_seen (
   assembly integer not null references catboat_assembly on delete cascade,
   member integer not null references member on delete cascade,

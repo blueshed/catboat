@@ -6,6 +6,11 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- The building loop is written for somebody reading the code for the first time (`src/building/`). What approving does, in
+  order, is one file for both databases (`approval.ts`). A trial is parted into the process it runs in, the check of an assembly's
+  scripts and needs, and the words it answers (`trial/`). Previews are parted from what each database does for them
+  (`preview.ts`, `preview-copies.ts`, `postgres/preview.ts`). The upgrade of a 0.3.x store is steps, with the rewriting of SQL and of
+  scripts apart (`schema/`). An assembly is written, tried, previewed and approved as it was, and stores are as they were.
 - Compute is written for somebody reading the code for the first time (`src/features/compute/`). Looking a value up, the functions a
   formula may call, the order formulas are worked out in and the writes a source makes are each a file (`cells/`); so are checking
   a needs file, trying its formulas and showing it in Preview (`needs/`), and the forms a cell is edited in (`page/edit/`).
