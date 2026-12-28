@@ -2,7 +2,19 @@
 // changes what a row says by attributes on the list, which is the `<catboat-doc>` of the members: `data-asks` is the question asked
 // before somebody is removed (`{name}` is theirs), and `data-roles` names the fields shown beside a name where they are 1
 // (`front kitchen`).
-import { AGENT, asks, define, drop, icon, PERSON, template, Thing } from "../../../../runtime/page/thing.ts";
+import { qrDialog, showQr } from "../../../../runtime/page/shell/qr.ts";
+import {
+  address,
+  AGENT,
+  asks,
+  define,
+  drop,
+  icon,
+  PERSON,
+  QR_CODE,
+  template,
+  Thing,
+} from "../../../../runtime/page/thing.ts";
 
 const ASKS = "Remove {name}? Their link will open nothing, and those they invited pass to whoever invited them.";
 const display = template(
@@ -11,18 +23,24 @@ const display = template(
     `<small part="role" hidden></small>` +
     `<button part="does rename" aria-label="Change my name" title="Change my name">✎</button>` +
     `<form part="leave" method="post" action="/out"><button part="does out" aria-label="Sign out" title="Sign out">⇥</button></form>` +
+    `<button part="does qr" aria-label="Show this link as a QR code" title="Show this link as a QR code">${icon(QR_CODE, "qr-icon")}</button>` +
     `<button part="does replace" aria-label="Replace this link" title="Replace this link">↻</button>${drop("Remove")}` +
-    asks(ASKS, "Remove"),
+    asks(ASKS, "Remove") +
+    qrDialog(),
 );
 
-/** Their name copies their link, if I may see it, and ↻ replaces it. × removes them, if I may, after asking. On my own row, ✎ changes
- * my name, and ⇥ signs this browser out. */
+/** Their name copies their link, if I may see it, its QR code shows it for a phone to scan, and ↻ replaces it. × removes them, if I
+ * may, after asking. On my own row, ✎ changes my name, and ⇥ signs this browser out. */
 export class AMember extends Thing {
   constructor() {
     super(display);
     const words = this.$("words");
     const field = this.$<HTMLInputElement>("name");
     words.addEventListener("click", () => this.copy());
+    this.$("qr").addEventListener("click", () => {
+      const name = this.field("name");
+      showQr(this.root, address(this.field("path")!), `Scan to sign in as ${name}`, `QR code of ${name}’s link`);
+    });
     this.$("replace").addEventListener("click", () => void this.write({ replace: 1 }));
     // the field is shown in place of the name while I change it
     const showField = (shown: boolean) => {

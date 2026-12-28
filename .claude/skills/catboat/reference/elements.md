@@ -138,11 +138,13 @@ Offer nothing that would be refused.
 
 ## Other help
 
-- `icon(PERSON, part, label)`, and `AGENT`, `CLIP` (a file), `COPY`, from `catboat/thing`, are small drawings.
+- `icon(PERSON, part, label)`, and `AGENT`, `CLIP` (a file), `COPY`, `QR_CODE`, from `catboat/thing`, are small drawings.
 - `file()`, from `catboat/thing`, in a display lets the thing hold a file in its field `file`: the picture, or a link to the file, with
   buttons to give it one and take it off. To do it yourself, `this.doc.keep(file)` keeps a file and answers its name, to write in
   a field, and `this.doc.href(name)` is where to read it.
 - `qr(text, label)`, from `catboat/qr`, is a QR code as an `<svg>`.
+- `address(path)`, from `catboat/thing`, is a path of the app as a whole address, for a link to copy or to show as a QR code:
+  the page's own, at the host name that `LINK_HOST` says, where it says one (`docs/guide.md`, A link is who you are).
 
 ## A canvas, a worker, and sound
 

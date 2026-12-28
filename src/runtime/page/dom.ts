@@ -11,9 +11,20 @@ function html({ kind, key, fields }: Thing): string {
   return `<${kind}${attributes.join("")}>${inside.map(html).join("")}</${kind}>`;
 }
 
-/** A page with each `<catboat-doc>` filled in with what `read` answers for it, and given the attribute `mark`, if any. */
-export const filled = (page: string, read: (doc: string) => Promise<Whole> | undefined, mark?: string) =>
+/** A page with each `<catboat-doc>` filled in with what `read` answers for it, and given the attribute `mark`, if any. Given a
+ * `linkHost`, its `<html>` says so (`data-link-host`), for the links that the page copies and shows (`address`, in `thing.ts`). */
+export const filled = (
+  page: string,
+  read: (doc: string) => Promise<Whole> | undefined,
+  mark?: string,
+  linkHost?: string,
+) =>
   new HTMLRewriter()
+    .on("html", {
+      element(el) {
+        if (linkHost) el.setAttribute("data-link-host", linkHost);
+      },
+    })
     .on("catboat-doc", {
       async element(el) {
         if (mark) el.setAttribute(mark, "");

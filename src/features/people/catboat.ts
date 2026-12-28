@@ -27,11 +27,23 @@ export type CatboatOptions = {
   guestLinks?: boolean;
   /** Whether a file in a doc of `anyone`'s is given without a link. If this isn't given, `PUBLIC_FILES` says: yes, unless it is `0`. */
   publicFiles?: boolean;
+  /** The host name that links carry when a page copies one or shows its QR code, where it isn't the page's own: this machine's
+   * name on the network, for a page opened at `localhost`. A name alone, with no `http://` and no port. If this isn't given,
+   * `LINK_HOST` says. */
+  linkHost?: string;
   /** Whether the server can't answer just now. Its routes then say `503`, and its pages are closed and come back later. */
   unavailable?: () => boolean;
 };
 
 const envFlag = (name: string) => !["0", "false"].includes(process.env[name]?.trim().toLowerCase() ?? "");
+
+/** A host name for links to carry, or none. Anything more than a name stops the start, as a link made with it would open nothing. */
+function hostName(said = "") {
+  const name = said.trim().toLowerCase();
+  if (name && !(URL.canParse(`http://${name}`) && new URL(`http://${name}`).host === name))
+    throw new Error(`LINK_HOST=${said} isn't a host name: say the name alone, with no http:// and no port`);
+  return name || undefined;
+}
 
 /** Refuse to start without a sign-in on a store whose people sign in with accounts, as a link alone would then let them in. */
 export function refuseLinkModeOnAccountStore(db: Database, hasProvider: boolean) {
@@ -55,5 +67,6 @@ export function catboat(
     relay,
     unavailable: options.unavailable,
     publicFiles: options.publicFiles ?? envFlag("PUBLIC_FILES"),
+    linkHost: hostName(options.linkHost ?? process.env.LINK_HOST),
   });
 }

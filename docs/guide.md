@@ -74,6 +74,10 @@ An app says whose each sign-in link is, in a view `link (token, who, agent)`: `a
   and its pages are closed before they are told anything more. The one page spared is the one that replaced its own link:
   it goes on with the new one. Other pages of that person's, in the same browser too, must be loaded again.
 - Guest links are turned off by `GUEST_LINKS=0`, or `app`'s `guestLinks: false`.
+- A link that a page copies, or shows as a QR code, is at the page's own address. `LINK_HOST` (or `catboat()`'s `linkHost`)
+  says another host name for it to carry: this machine's name on the network, for a page opened at `localhost`, whose own
+  address no other machine can open. A name alone, with no `http://` and no port. Behind a proxy or on a domain it isn't
+  needed, as the page's own address is the one people use.
 - Links can be kept [encrypted](../.claude/skills/catboat/reference/members-and-links.md#encrypted-links), so that a copy of
   the database opens nothing.
 

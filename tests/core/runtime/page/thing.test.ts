@@ -141,6 +141,14 @@ test("a name is written where it stands: Return writes it, Escape leaves it, and
   expect(label.value).toBe("Window");
 });
 
+test("a link's address is the page's own, at the host that the server says links carry", async () => {
+  const { address } = await import("catboat/thing");
+  expect(address("/in/abc")).toBe("http://localhost/in/abc");
+  document.documentElement.dataset.linkHost = "mac.local";
+  expect(address("/order?link=1")).toBe("http://mac.local/order?link=1");
+  delete document.documentElement.dataset.linkHost;
+});
+
 test("its link is copied, and said; a browser that refuses is said too", async () => {
   const copied: string[] = [];
   const clipboard = spyOn(navigator.clipboard, "writeText").mockImplementation(async (text) => void copied.push(text));

@@ -144,7 +144,7 @@ test("as a list: the panel is in the page, with no way in; taken away, it watche
   expect(part(document.querySelector("the-members"), "trigger").querySelector("svg")).not.toBeNull();
 });
 
-test("a member's row: their name copies their link; ✎ renames me; ↻ replaces; × asks first", async () => {
+test("a member's row: their name copies their link; its QR code shows it; ✎ renames me; ↻ replaces; × asks first", async () => {
   document.body.innerHTML = `<the-members as="list"><catboat-doc doc="members"></catboat-doc></the-members>`;
   fill(document.querySelector("catboat-doc")!);
   const [root, me] = [...document.querySelectorAll("a-member")];
@@ -159,6 +159,16 @@ test("a member's row: their name copies their link; ✎ renames me; ↻ replaces
   part(me, "words").click();
   await until(() => clipboard.mock.calls.length, "copied");
   clipboard.mockRestore();
+
+  // their link as a QR code, for a phone to scan, in a dialog of the row's own
+  const { qr } = await import("catboat/qr");
+  part(me, "qr").click();
+  const shown = part<HTMLDialogElement>(me, "qr-dialog");
+  expect([shown.open, part(me, "qr-title").textContent]).toEqual([true, "Scan to sign in as sam"]);
+  const code = part(me, "qr-code").querySelector("svg")!;
+  expect(code.getAttribute("aria-label")).toBe("QR code of sam’s link");
+  expect(qr("http://localhost/in/s")).toContain(`d="${code.querySelector("path")!.getAttribute("d")}"`);
+  shown.close();
 
   const field = part<HTMLInputElement>(me, "name");
   part(me, "rename").click();

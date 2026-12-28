@@ -404,8 +404,9 @@ catboat-doc ::part(whose) {
   font-weight: 400;
   font-size: smaller;
 }
-/* a question the page asks is a dialog of its own, never the browser's */
-catboat-doc ::part(ask) {
+/* a question the page asks is a dialog of its own, never the browser's; a member's QR code is shown in one as it is */
+catboat-doc ::part(ask),
+a-member::part(qr-dialog) {
   box-sizing: border-box;
   max-width: min(22rem, calc(100% - 2rem));
   padding: 1rem 1.25rem;
@@ -414,12 +415,22 @@ catboat-doc ::part(ask) {
   font-size: 1rem;
   font-weight: 400;
 }
-catboat-doc ::part(ask)::backdrop {
+catboat-doc ::part(ask)::backdrop,
+a-member::part(qr-dialog)::backdrop {
   background: rgb(0 0 0 / 0.35);
 }
-catboat-doc ::part(asks) {
+catboat-doc ::part(asks),
+a-member::part(qr-title) {
   margin: 0 0 1rem;
   text-wrap: pretty;
+}
+/* the code itself: white whatever the page's colours, as a camera reads it so */
+a-member::part(qr-code) {
+  inline-size: min(14rem, 100%);
+  margin: 0 auto 1rem;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  line-height: 0;
 }
 /* its buttons keep to the right, what it does furthest right */
 catboat-doc ::part(answers) {
@@ -455,7 +466,8 @@ catboat-doc ::part(armed) {
   border-radius: 1rem;
 }
 /* offered only to who may: a list's and a share's × to the list's maker; a member's × to who may remove them,
-   ✎ to themself, ↻ where their link is mine to see and isn't the first */
+   ✎ to themself, ↻ where their link is mine to see and isn't the first, its QR code where it is mine to see and
+   a person's, as an agent scans nothing */
 /* Sign out is a button in a form, which takes no room of its own */
 a-member::part(leave) {
   display: contents;
@@ -465,6 +477,8 @@ a-member:not([data-me="1"])::part(rename),
 a-member:not([data-me="1"])::part(out),
 a-member:not([data-path])::part(replace),
 a-member:not([data-by])::part(replace),
+a-member:not([data-path])::part(qr),
+a-member[data-agent="1"]::part(qr),
 a-member:not([data-present="1"])::part(present) {
   display: none;
 }
@@ -478,6 +492,10 @@ a-member::part(mark) {
 }
 a-member::part(kind) {
   margin-inline-start: 0;
+}
+a-member::part(qr-icon) {
+  inline-size: 1rem;
+  block-size: 1rem;
 }
 a-member::part(present) {
   position: absolute;

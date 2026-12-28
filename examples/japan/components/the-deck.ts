@@ -1,5 +1,5 @@
 import { qrDialog, showQr } from "catboat/qr";
-import { asks, define, template, Thing } from "catboat/thing";
+import { address, asks, define, template, Thing } from "catboat/thing";
 
 import { deckDay, dotted, sums } from "./format.ts";
 
@@ -24,7 +24,7 @@ export class TheDeck extends Thing {
     this.$("link").addEventListener("click", () => this.copy(this.field("name")));
     this.$("qr").addEventListener("click", () => {
       const name = this.field("name")!;
-      showQr(this.root, new URL(this.field("path")!, location.origin).href, name, `QR code for ${name}`);
+      showQr(this.root, address(this.field("path")!), name, `QR code for ${name}`);
     });
   }
   render() {

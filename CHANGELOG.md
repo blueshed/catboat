@@ -6,6 +6,15 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- A member's row shows their link as a QR code, in a dialog, for a phone that the link can't be pasted to: a button beside
+  their name, where their link is shown and they are a person (`catboat/a-member`). `catboat/thing` gives its icon, `QR_CODE`, as
+  it does the others (`tests/core/exports.txt`).
+- A link copied or shown as a QR code can carry a host name other than the page's own: `LINK_HOST`, or `catboat()`'s `linkHost`. A
+  page opened at `localhost` gave links that no other machine could open, and one opened by the machine's name on plain http has
+  no clipboard to copy with. The server says the name on the page's `<html>` (`data-link-host`), and `address(path)`, new in
+  `catboat/thing`, makes the link: a thing's `copy()`, a member's QR code, and the café's and Japan's use it. More than a name
+  stops the start. `CatboatOptions` and `LoopOptions` gain `linkHost` (`tests/core/exports.txt`).
+
 - Every feature joins an app by one contract, and one file has them in one order for both databases (`src/app/features.ts`): given the
   SQL so far, a feature answers it with its own around it, and what to do as the app is served. They were joined by name, in a file
   for each database. Files' tables are made inside the start's transaction on SQLite too, so a start that fails leaves

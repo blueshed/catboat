@@ -50,9 +50,11 @@ type Parts = {
   fill: (me: Who, doc: string) => Promise<Whole>;
   /** Makes the route for a page's websocket. */
   live: (guest: boolean) => (req: BunRequest, server: Server<Socket["data"]>) => Promise<Response | undefined>;
+  /** The host name that a page's links carry, where it isn't the page's own. */
+  linkHost?: string;
 };
 
-export function createRoutes(on: OnStore, { auth, cameBy, fill, live }: Parts) {
+export function createRoutes(on: OnStore, { auth, cameBy, fill, live, linkHost }: Parts) {
   let hasGuestPage = false;
 
   /** The routes of one page, to spread into `Bun.serve({ routes })`. `shell` is its HTML, answered at `path` with each
@@ -75,7 +77,7 @@ export function createRoutes(on: OnStore, { auth, cameBy, fill, live }: Parts) {
       if (me != null && token && !isGuest) await auth.loaded(token);
       const html = await bundled(server).catch((e: Error) => e);
       if (html instanceof Error) return new Response(html.message, { status: 503 });
-      const body = await filled(html, (doc) => (me == null || !doc ? undefined : fill(me, doc)), mark);
+      const body = await filled(html, (doc) => (me == null || !doc ? undefined : fill(me, doc)), mark, linkHost);
       const headers = {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
