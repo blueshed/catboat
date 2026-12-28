@@ -22,7 +22,6 @@ function start(answers: (typeof ANSWERS)[number], links: Record<string, Who>, mo
   const on = fake(answers, says, { db: { run: () => {} } as never });
   const its = auth({
     current: (ws) => links[ws.data.link] ?? null,
-    renewed: (who) => Object.keys(links).find((l) => links[l] === who) ?? null,
     mayChange: () => true,
     shut: SHUT,
     ...more,
@@ -52,7 +51,8 @@ test.each(ANSWERS)(
     for (const p of [ann, other, ben]) pages.add(p.ws);
     delete links.a;
     links["a new one"] = 1;
-    await pages.closeShutOut(undefined, ann.ws);
+    ann.ws.data.next = "a new one"; // its own write gave it that, as it was kept
+    await pages.closeShutOut();
     expect([ann.closed, other.closed, ben.closed]).toEqual([[], [[...SHUT]], []]);
     expect(ann.ws.data.link).toBe("a new one");
   },

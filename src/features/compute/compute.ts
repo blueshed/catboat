@@ -15,7 +15,7 @@ import type { Database } from "bun:sqlite";
 
 import { onCopy } from "../../runtime/feature.ts";
 import { type Catboat } from "../../runtime/loop.ts";
-import { has, left } from "../../store/sqlite/migrations.ts";
+import { has, left, waiting } from "../../store/sqlite/migrations.ts";
 import { viewsLeft } from "../../store/sqlite/sql.ts";
 import { type ChangeTracker, trackChanges } from "../../store/sqlite/write/touched.ts";
 import {
@@ -52,11 +52,32 @@ const sqlText = (sql: SQL, db: Database) => (typeof sql === "string" ? sql : sql
 export function besides(db: Database, sql: SQL, once: Migrations, asked: boolean | ComputeOptions | undefined) {
   if (!asked) return { sql, compute: undefined };
   const options = asked === true ? {} : asked;
-  const appSql = [...left(db, { ...migrationsOn(sql), ...once }), sqlText(sql, db)];
-  if (!mayStart(viewsLeft(appSql), holdsAssemblies(db))) return { sql, compute: undefined };
+  const migrations = { ...migrationsOn(sql), ...once };
+  const every = sqlSoFar(sql, db, migrations);
+  if (!mayStart(viewsLeft([...left(db, migrations), every ?? ""]), holdsAssemblies(db)))
+    return { sql, compute: undefined };
   computeTables(db);
-  return { sql: computeSql(sql), compute: options };
+  return { sql: computeSql(every === undefined ? checkedLater(sql) : sql), compute: options };
 }
+
+/** The app's SQL as the store is before its migrations. It is undefined where one is still to be run and the SQL can't be had
+ * without it, as where the app's function reads a table that the migration makes. */
+function sqlSoFar(sql: SQL, db: Database, migrations: Migrations) {
+  try {
+    return sqlText(sql, db);
+  } catch (e) {
+    if (!waiting(db, migrations).length) throw e;
+  }
+}
+
+/** The app's SQL, refused as `mayStart` refuses it once it can be had. That is in the transaction that makes it, so the app's
+ * tables are left as they were. */
+const checkedLater = (sql: SQL) =>
+  madeAround(sql, (db: Database) => {
+    const every = sqlText(sql, db);
+    mayStart(viewsLeft([every]), false);
+    return every;
+  });
 
 /** Whether compute may start beside the app's own `views`. It may not where the app has a doc by the name of one of
  * compute's: `cells`, `credentials` and, where the store holds assemblies (`holds`), `needs`. An app written before compute

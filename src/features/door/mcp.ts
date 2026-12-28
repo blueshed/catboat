@@ -9,7 +9,7 @@ import type { BunRequest } from "bun";
 import { type Catboat } from "../../runtime/loop.ts";
 import { secure, whileUp } from "../../runtime/routes.ts";
 import { type Store, type Who } from "../../store/store.ts";
-import { FencedError, RevokedError } from "../../store/write.ts";
+import { FencedError, isPassing, RevokedError } from "../../store/write.ts";
 import { appInstructions, type Instructions } from "./instructions.ts";
 import {
   aboutServer,
@@ -79,7 +79,8 @@ export function mcp(
         const answered = await tools.use(agent, params?.name, params?.arguments ?? {});
         return result({ ...(modern && WHOLE_ANSWER), ...answered });
       } catch (e) {
-        if (e instanceof FencedError) throw e;
+        // a write that failed so is refused in words, not here: it may have been kept, and isn't to be sent again unread
+        if (e instanceof FencedError || isPassing(e)) throw e;
         if (e instanceof RevokedError) return noLink();
         // the app refused, and changed nothing. The agent is told why in the app's own words
         const content = [{ type: "text", text: (e as Error).message }];

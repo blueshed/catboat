@@ -32,6 +32,11 @@ export function app(db: Database, sql: SQL | Migrations, options: AppOptions = {
   const parts = prepareParts(db, sql, settled);
   // `undefined`, as its changes go to its pages. A Preview has a function there, to take them
   const s = catboat(store, secret, provider, undefined, { guestLinks, publicFiles });
-  serveParts(s, parts);
+  try {
+    serveParts(s, parts);
+  } catch (e) {
+    void s.drain(); // or what was served before it, such as compute's sources, would go on
+    throw e;
+  }
   return { s, ...partsGiven(parts) };
 }

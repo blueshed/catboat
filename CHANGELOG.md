@@ -26,7 +26,34 @@ What each version of catboat changes, newest first; how a line is written is [CL
     PostgreSQL too, which ran none: `PgAppSql` can have them, as `SQL` can. What `trail`, `undo` and `assemblies` answer as `sql` says that
     it has them (655).
   - A Preview that is still being made as another assembly is approved isn't opened, as the app it shows is no longer (656).
-  - What stays as it was in 0.5.1, on PostgreSQL alone but for a server that is stopping, is 657 and 658.
+- **What may come between two steps of the core is looked at in every place where it waits, on all three kinds of store.** The list is in
+  [the contracts](docs/contracts.md) (5), each place with why it is right. Tests make another write, a telling, a page that comes or
+  goes, a stop or a lost connection happen at each question the core asks its store (`tests/core/app/postgres/overlaps.test.ts` and
+  `answered.test.ts`). It began with review 134. Mended, and new since 0.5.1:
+  - On a store in a bucket, somebody who replaced their own link as another page opened was shut out, and a write just after a
+    `store.mutate` was answered with nothing. What a write changed, and its page's new link, now go with the write from the moment it is
+    kept, whichever telling comes first, on every kind of store (134, finding 1).
+  - A Preview could still open on the app as it was, where another assembly was approved as it was made (134, finding 5). A page could
+    be told a change to a doc of its Preview before the doc.
+  - An app whose SQL is a function that reads a table its own migration makes didn't start on SQLite with compute on (134, finding 4).
+- Mended with those, most of it in 0.5.1 too:
+  - On PostgreSQL, writes that several pages send at once are made in the order they came (657), and a write is answered with what it
+    changed though another telling told it first, as it is on a server that is stopping (658). What a write is answered with where
+    it can't be told at all is 659.
+  - Where the connection to PostgreSQL is lost for a moment, nobody who signed in with an account is sent to sign in again: a page is
+    answered `503` or its socket closes, and it comes back. An agent's door answers `503` too, and not PostgreSQL's own words (134,
+    finding 2). An agent whose write is kept, and whose doc then can't be read, is answered with what is known of it.
+  - A start that fails stops what it had begun: compute's sources, what it listens on and its hourly work (134, finding 3).
+  - A page that went as a doc was being opened for it left the doc open until the server stopped.
+  - On PostgreSQL a member who has signed in with an account can be removed. The database refused, and whoever tried was told
+    "that couldn't be written". A member taken away in the middle of signing in has no session.
+  - The pass a page reads the app's code by ends as its holder is removed, on SQLite too, and not as their socket closes. On
+    SQLite no trial begins on a server that is stopping.
+  - An agent in a Preview that ends as they use it is told that it has ended, as its page is.
+- `s.open` takes a third argument, `onOpened`, which has the doc's things before any change to them is told; `SnapshotStore`'s `commit`
+  takes a second, called as the commit is kept; and `waiting` is exported beside `migrations`. An app needs none of them.
+- Todos 660 and 661 are what else review 134 found: a bucket handed over as an upload fails, and compute's sources on PostgreSQL as they
+  stop or move.
 - The browser suite (`bun run test:browser`) uses every example and every assembly. Each example is started by its own `main.ts` on a
   new store, and a change made on one page is seen on a second. Each folder of `examples/assemblies/` is written in through
   Blank's door, seen in Preview, approved there and used, on SQLite; and on PostgreSQL, those with no SQL that is SQLite's alone
@@ -100,7 +127,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
   same text, runs the code on each database, hears each part asked, and fails where a diagram says otherwise. catboat has no part of
   Mermaid in it.
 - A file kept or read while the bucket or the database can't be reached is answered `503`, to be asked again, and the log says
-  why. It was `500`, as if the app were wrong. Every route is so where PostgreSQL's connection is lost.
+  why. It was `500`, as if the app were wrong. Each of catboat's routes is so where PostgreSQL's connection is lost. But an agent's write
+  that fails is answered in words, as it may have been kept, and signing out goes on.
 - A file of `src/` is named for what is in it, where its name said nothing until it was opened: `shows.ts`, `edits.ts` and
   `series.ts` are `cell-views.ts`, `cell-editors.ts` and `chart-sandbox.ts`; `settle.ts` is `recalculate.ts`; two of three
   `said.ts`, and both `kept.ts`, have names of their own. PostgreSQL's half of a thing has the name SQLite's has

@@ -81,14 +81,16 @@ export function signedInBy(store: Pick<DocStore, "auth">, signIn: SignIn, opts: 
     const member =
       (await store.auth.findAccount(issuer, subject)) ??
       (await store.auth.bindInvite(req.cookies.get("invited") ?? "", issuer, subject));
-    if (member == null)
-      return new Response("Nobody has invited this account: open your invitation, then sign in.", { status: 403 });
+    const isNobodys = () =>
+      new Response("Nobody has invited this account: open your invitation, then sign in.", { status: 403 });
+    if (member == null) return isNobodys();
 
     const session = randomBytes(32).toString("base64url");
     const publicId = randomBytes(8).toString("hex");
     const replaced = req.cookies.get("session") ?? "";
     const now = Date.now();
     await store.auth.createSession(hash(session), publicId, member, now, ...endedBy(now), hash(replaced));
+    if (!(await findSession(session))) return isNobodys(); // the member was taken away meanwhile, and has no session
     req.cookies.delete({ name: "invited", path: "/" });
     setCookie(req, "session", session, maxAgeMs);
     return new Response(null, { status: 302, headers: { location: "/" } });

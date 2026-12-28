@@ -5,7 +5,7 @@ import type { BunRequest } from "bun";
 import type { Auth, AuthOn, Socket, Visitor } from "../../../runtime/who/auth.ts";
 import { LEASE_LOST } from "../../../runtime/who/close-codes.ts";
 import { ANYONE, type MaybePromise, type Who } from "../../../store/store.ts";
-import { FencedError } from "../../../store/write.ts";
+import { FencedError, isPassing } from "../../../store/write.ts";
 import { createLinkLookup, linkInAddress, signOutRoute } from "../links/links.ts";
 
 /** Says who each session is (`catboat/sign-in` makes one). It is asked at every message and before each change is sent, so it answers
@@ -33,6 +33,12 @@ function providerFailed(e: unknown) {
   console.error("the browser sign-in provider failed");
   return null;
 }
+/** As `providerFailed`, where it was asked whose a session is. A store that can't be reached just now says nothing of that, so
+ * nobody is signed out for it: that is thrown on too, and they are asked to come again. */
+function noAnswer(e: unknown) {
+  if (isPassing(e)) throw e;
+  return providerFailed(e);
+}
 const notAnyone = (who: Who | null) => (who === ANYONE ? null : who);
 
 /** Lets people in by the sessions of a `provider`. With `guests`, a guest page takes a link in its address too. */
@@ -53,11 +59,11 @@ export const byProvider =
       if (!sqlite && provider.whoAsync)
         return Promise.try(() => provider.whoAsync!(session, tx))
           .then(notAnyone)
-          .catch(providerFailed);
+          .catch(noAnswer);
       try {
         return notAnyone(provider.who(session));
       } catch (e) {
-        return providerFailed(e);
+        return noAnswer(e);
       }
     }
     const whoKept = (kept: string, tx?: unknown) => whoHasSession(links.unseal(kept) ?? "", tx);

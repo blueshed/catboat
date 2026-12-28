@@ -16,6 +16,7 @@
 // `src/runtime/loop.ts` says how these work together, from a page that opens a doc to a page told of a change.
 import type { Database } from "bun:sqlite";
 
+import type { Step } from "./in-write.ts";
 import type { Invalidation } from "./invalidation.ts";
 import type { ChangeTracker } from "./sqlite/write/touched.ts";
 import type { Outcome, Write } from "./write.ts";
@@ -87,7 +88,7 @@ export interface AuthStore {
   ): MaybePromise<{ member: number; sid: string } | null>;
   /** Note that a session is in use, unless that was noted since `staleBefore`. */
   touchSession(tokenHash: string, now: number, staleBefore?: number): Promise<void>;
-  /** Make a session, and delete those that are over and the one it replaces. */
+  /** Make a session, if the member is still there, and delete those that are over and the one it replaces. */
   createSession(
     tokenHash: string,
     sid: string,
@@ -136,12 +137,15 @@ export type AskAgain = {
   onFailed: (e: Error) => void;
 };
 
-/** Who is making a write, by the link or session they came with. */
+/** Who is making a write, and what is to be done as it is kept: before anything can read what it changed, or another telling
+ * could come between the two. */
 export type Writer = {
-  /** Who that is now. It is asked again as the write is made. */
-  who: (tx?: unknown) => MaybePromise<Who | null>;
-  /** Give them their new link, if the write changed links. */
-  renew?: (tx: unknown) => Promise<void>;
+  /** Who that is now, by the link or session they came with. It is asked again as the write is made. */
+  who?: (tx?: unknown) => MaybePromise<Who | null>;
+  /** Give their page its new link, if the write replaced the one they came with. */
+  renew?: (tx?: unknown) => Step<void>;
+  /** Hear that the write is kept. On PostgreSQL that is just before it is, as the other servers can read it at once. */
+  kept?: () => void;
 };
 
 /** What sign-in links and sessions ask of a store (`src/features/people/`). A link that is `kept` is as the store keeps it, which

@@ -2,6 +2,7 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
 
 import { createDocWriter } from "../../../../src/runtime/socket/write.ts";
+import { runAsync } from "../../../../src/store/in-write.ts";
 import { NOTHING } from "../../../../src/store/invalidation.ts";
 import { FencedError, No, type Outcome, RevokedError, Unchanged, type Write } from "../../../../src/store/write.ts";
 import { ANSWERS, auth, fake, page } from "../fake.ts";
@@ -23,14 +24,19 @@ function start(
   const links: Record<string, number> = { a: 1, agent: 1 };
   const on = fake(answers, {
     async write(me, _msg, _skip, writer) {
-      void writer?.renew?.(undefined);
-      return answer(() => writer && writer.who() === me);
+      if (writer?.renew) await runAsync(writer.renew());
+      writer?.kept?.();
+      return answer(() => writer?.who && writer.who() === me);
     },
   });
   const told: unknown[] = [];
   const used: unknown[] = [];
   const teller = {
-    tellWrite: async (make: () => Promise<unknown>, to: unknown) => (told.push([await make(), to]), TOLD),
+    async tellWrite(make: (kept: () => void) => Promise<unknown>, writer: unknown) {
+      let isKept = false;
+      told.push([await make(() => (isKept = true)), writer]);
+      return isKept ? TOLD : [];
+    },
     watcher: () => {},
   };
   const asked = auth({
@@ -45,7 +51,7 @@ function start(
 test.each(ANSWERS)("a write kept is told, whose it is with it, and answers what was told, kept %s", async (answers) => {
   const { told, write } = start(answers, () => ({ wrote: WROTE }));
   expect(await write(1, add)).toEqual(TOLD);
-  expect(told).toEqual([[WROTE, { writer: 1, by: undefined }]]);
+  expect(told).toEqual([[WROTE, 1]]);
 });
 
 test("a write refused, or that changed nothing, tells nobody", async () => {
@@ -94,11 +100,13 @@ test("a page whose own write replaced what it came with is given what it goes on
   const linked = by("a new one");
   await linked.write(1, add, ws);
   expect(ws.data.next).toBe("a new one");
+  ws.data.next = undefined;
   const signed = by();
   await signed.write(1, add, ws);
   expect(ws.data.next).toBeUndefined();
   ws.data.link = "a";
   await linked.write(1, add, ws);
+  expect(ws.data.next).toBeUndefined();
   expect(may).toEqual([false, false, true]);
   expect(linked.used).toEqual([ws, ws]);
 });

@@ -70,6 +70,7 @@ export async function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
     started = await start();
   } catch (e) {
     isReady = false;
+    await server?.drain();
     await snapshot.release();
     throw e;
   }

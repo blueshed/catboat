@@ -80,7 +80,7 @@ both: const both: (v: string | number) => [string | number, string];
 
 catboat: function catboat(source: Database | DocStore, secret?: string, provider?: Provider, relay?: (change: Told) => void | Promise<void>, options?: CatboatOptions): {
     read: (me: Who, doc: string) => Promise<Held[]>;
-    open: (me: Who, doc: string) => Promise<Held[]>;
+    open: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
     close: (who: Who, docs: string[]) => void;
     write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
     changed: () => Promise<void>;
@@ -135,7 +135,7 @@ catboat: function catboat(source: Database | DocStore, secret?: string, provider
     };
 } & {
     readAsync: (me: Who, doc: string) => Promise<Held[]>;
-    openAsync: (me: Who, doc: string) => Promise<Held[]>;
+    openAsync: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
     writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
     changedAsync: () => Promise<void>;
     listAsync: (who: Who) => Promise<string[]>;
@@ -207,7 +207,7 @@ app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
     door?: string | undefined;
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
-        open: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         close: (who: Who, docs: string[]) => void;
         write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changed: () => Promise<void>;
@@ -262,7 +262,7 @@ app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
         };
     } & {
         readAsync: (me: Who, doc: string) => Promise<Held[]>;
-        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        openAsync: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changedAsync: () => Promise<void>;
         listAsync: (who: Who) => Promise<string[]>;
@@ -305,7 +305,7 @@ snapshotApp: function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
     door?: string | undefined;
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
-        open: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         close: (who: Who, docs: string[]) => void;
         write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changed: () => Promise<void>;
@@ -360,7 +360,7 @@ snapshotApp: function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
         };
     } & {
         readAsync: (me: Who, doc: string) => Promise<Held[]>;
-        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        openAsync: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changedAsync: () => Promise<void>;
         listAsync: (who: Who) => Promise<string[]>;
@@ -611,7 +611,7 @@ SnapshotOptions: type SnapshotOptions = {
 SnapshotStore: type SnapshotStore = {
     readonly db: Database;
     readonly fenced: boolean;
-    commit<T>(mutate: (db: Database) => T): Promise<T>;
+    commit<T>(mutate: (db: Database) => T, onKept?: () => void): Promise<T>;
     release(): Promise<void>;
 };
 
@@ -732,7 +732,7 @@ postgresApp: function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, optio
     } | undefined;
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
-        open: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         close: (who: Who, docs: string[]) => void;
         write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changed: () => Promise<void>;
@@ -787,7 +787,7 @@ postgresApp: function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, optio
         };
     } & {
         readAsync: (me: Who, doc: string) => Promise<Held[]>;
-        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        openAsync: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changedAsync: () => Promise<void>;
         listAsync: (who: Who) => Promise<string[]>;
@@ -918,6 +918,8 @@ making: function making(on: Database, work: () => void): void;
 migrations: function migrations(db: Database): (name: string, how: string | (() => void)) => void;
 
 record: const record: (db: Database, name: string) => undefined;
+
+waiting: function waiting(db: Database, migrations: Migrations): string[];
 
 withoutViews: function withoutViews(on: Database, work: () => void): void;
 
@@ -1479,7 +1481,7 @@ blank: function blank(file?: string, options?: BlankOptions): {
     }>;
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
-        open: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         close: (who: Who, docs: string[]) => void;
         write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changed: () => Promise<void>;
@@ -1534,7 +1536,7 @@ blank: function blank(file?: string, options?: BlankOptions): {
         };
     } & {
         readAsync: (me: Who, doc: string) => Promise<Held[]>;
-        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        openAsync: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changedAsync: () => Promise<void>;
         listAsync: (who: Who) => Promise<string[]>;
@@ -1561,7 +1563,7 @@ blankSnapshot: function blankSnapshot(objects: ObjectStore, options?: BlankSnaps
     }>;
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
-        open: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         close: (who: Who, docs: string[]) => void;
         write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changed: () => Promise<void>;
@@ -1616,7 +1618,7 @@ blankSnapshot: function blankSnapshot(objects: ObjectStore, options?: BlankSnaps
         };
     } & {
         readAsync: (me: Who, doc: string) => Promise<Held[]>;
-        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        openAsync: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changedAsync: () => Promise<void>;
         listAsync: (who: Who) => Promise<string[]>;
@@ -1699,7 +1701,7 @@ blankPostgres: function blankPostgres(sql: SQL, options?: BlankPostgresOptions):
     } | undefined;
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
-        open: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         close: (who: Who, docs: string[]) => void;
         write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changed: () => Promise<void>;
@@ -1754,7 +1756,7 @@ blankPostgres: function blankPostgres(sql: SQL, options?: BlankPostgresOptions):
         };
     } & {
         readAsync: (me: Who, doc: string) => Promise<Held[]>;
-        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        openAsync: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changedAsync: () => Promise<void>;
         listAsync: (who: Who) => Promise<string[]>;

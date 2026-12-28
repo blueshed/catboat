@@ -50,7 +50,10 @@ export async function writeFor(
 /** The things a write changed, each with all its fields. A page is sent only some of them where it has the rest (`some`), and
  * an agent has none. */
 async function inFull(app: Catboat, who: Who, doc: string, changed: Told[]) {
-  const now = changed.some((change) => change.some) ? every(await app.read(who, doc)) : [];
+  // it is kept by now, so if the doc can't be read, the agent is told what is known and not that its write failed
+  const things = changed.some((change) => change.some) ? await app.read(who, doc).catch(() => undefined) : [];
+  if (!things) return changed.map(({ kind, key, fields }) => ({ kind, key, fields }));
+  const now = every(things);
   const fieldsOf = new Map(now.map(([thing]) => [pair(thing.kind, thing.key), thing.fields]));
   return changed.map(({ kind, key, fields, some }) => ({
     kind,

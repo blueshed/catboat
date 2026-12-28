@@ -141,11 +141,15 @@ export function guardAssemblyMigration(
     );
 }
 
+/** The SQL of each migration that is still to be run. */
+export function waiting(db: Database, migrations: Migrations) {
+  const isWaiting = (name: string) => !has(db, "catboat_forward") || !hasRun(db, name);
+  return Object.entries(migrations).flatMap(([name, sql]) => (isWaiting(name) ? [sql] : []));
+}
+
 /** The SQL of everything that a store's migrations will have made: what stands now, and each that is still to be run. */
 export function left(db: Database, migrations: Migrations) {
-  const isWaiting = (name: string) => !has(db, "catboat_forward") || !hasRun(db, name);
-  const waiting = Object.entries(migrations).filter(([name]) => isWaiting(name));
-  return [...byMaker(db).byMigration.map(({ sql }) => sql), ...waiting.map(([, sql]) => sql)];
+  return [...byMaker(db).byMigration.map(({ sql }) => sql), ...waiting(db, migrations)];
 }
 
 /** Do some work in one transaction, in which a row may point at one that isn't there yet. */

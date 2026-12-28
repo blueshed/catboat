@@ -351,6 +351,31 @@ test("what a member keeps is in the store, and there again after a restart", asy
   expect(await cells(s, 1)).toEqual({ count: 2, invites: ["Dan", "Eve"] });
 });
 
+test("an app's SQL that reads a table its migration makes has compute from its first start", async () => {
+  const migrations = { stock: "create table stock (name text primary key); insert into stock values ('jam')" };
+  // the view is made of what the table holds, so the SQL can't be had before the table
+  const doc = (called?: string) => (db: Database) => {
+    const { name } = db.query<{ name: string }, []>("select name from stock").get()!;
+    return `create view doc_${called ?? name} (who, doc, kind, key, fields) as
+      select who, '${called ?? name}', 'a-stock', '${name}', '{}' from asks`;
+  };
+  const db = storeAt();
+  for (const _ of ["first", "second"]) {
+    const { s } = computing(Object.assign(doc(), { migrations }), { db, root: "alice" });
+    await add(s, 1, { name: "two", formula: "1 + 1" });
+    expect((await cells(s, 1)).two).toBe(2);
+    expect((await s.read(1, "jam")).map(({ key }) => key)).toEqual(["jam"]);
+  }
+  // one that has a doc of compute's name is refused as another is, and its migration is undone
+  const refused = storeAt();
+  expect(() => computing(Object.assign(doc("cells"), { migrations }), { db: refused })).toThrow(
+    "the app has a doc of its own called cells",
+  );
+  expect(refused.query("select 1 from sqlite_master where name = 'stock'").get()).toBeNull();
+  // and SQL that fails with nothing left to run says why
+  expect(() => computing(doc())).toThrow("no such table: stock");
+});
+
 test("an app with a doc of its own that compute has too is refused before its store is changed, and starts once it's renamed", async () => {
   const db = storeAt();
   db.run(`create table note (id integer primary key, words text)`);

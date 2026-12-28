@@ -107,6 +107,8 @@ export function createPreviews<P extends Preview>(store: PreviewStore<P>) {
   const open = new Map<Socket, P>();
   /** The pages whose Preview was ended for them: of which assembly, and why. They are told so if they go on using it. */
   const ended = new Map<Socket, { assembly: Who; why: No }>();
+  /** How many times they were all ended. One that was being made meanwhile isn't to be opened. */
+  let timesEnded = 0;
 
   function close(ws: Socket) {
     const preview = open.get(ws);
@@ -123,6 +125,7 @@ export function createPreviews<P extends Preview>(store: PreviewStore<P>) {
 
   /** End them all, as another assembly has been approved: each shows an app that is no longer. */
   function endAll() {
+    timesEnded++;
     for (const [ws, { assembly }] of open)
       end(ws, assembly, new No("another assembly has been approved since: try it again"));
   }
@@ -147,11 +150,13 @@ export function createPreviews<P extends Preview>(store: PreviewStore<P>) {
     const tell = ({ who, ...change }: Told) => {
       if (String(who) === String(me) && isHeld()) ws.send(JSON.stringify({ try: shown.assembly, ...change }));
     };
+    const endedBefore = timesEnded;
     const preview = await store.make({ ...shown, id, ws, me, tell, isHeld });
     try {
       await setUpNeeds(store.rows, preview, me);
       // an approval ends every Preview that is open, and this one isn't until it is made
-      if (!(await isStillSo(store.rows, shown))) throw new No("it changed while its Preview was made: try it again");
+      if (!(await isStillSo(store.rows, shown)) || timesEnded !== endedBefore)
+        throw new No("it changed while its Preview was made: try it again");
       if (!store.isServerUp() || ws.readyState > WebSocket.OPEN) throw new No("the page has gone");
     } catch (e) {
       store.drop(preview);
@@ -198,7 +203,10 @@ export function createPreviews<P extends Preview>(store: PreviewStore<P>) {
         if (mark !== undefined) tell({ doc, done: mark });
       }
     } catch (e) {
-      tell({ doc, no: (e as Error).message, mark, ...(e instanceof PreviewExpired && { expired: 1 }) });
+      // it may have been ended while this was done on it: that is why, and not what its closed copy says
+      const its = ended.get(ws);
+      const why = its && String(its.assembly) === String(assembly) ? its.why : (e as Error);
+      tell({ doc, no: why.message, mark, ...(why instanceof PreviewExpired && { expired: 1 }) });
     }
     if (opens !== undefined) tell({ doc: opens, opened: 1 });
   }
@@ -207,7 +215,7 @@ export function createPreviews<P extends Preview>(store: PreviewStore<P>) {
     if (isRefusedInPreview("read_doc", doc)) return;
     const { app, pass, id, expiresAt } = await previewOrRefusal(ws, assembly, me);
     tell({ pass, trial: id, expiresAt });
-    tell({ doc, things: await app.open(me, doc) });
+    await app.open(me, doc, (things) => tell({ doc, things }));
   }
 
   async function closeDoc(ws: Socket, assembly: Who, me: Who, doc: string) {

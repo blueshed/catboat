@@ -12,7 +12,7 @@ export const isGone = (ws: Socket) => ws.readyState > WebSocket.OPEN;
 
 export type Pages = ReturnType<typeof createPages>;
 
-export function createPages({ store, local, unavailable }: OnStore, { current, mayChange, renewed, shut }: Auth) {
+export function createPages({ store, local, unavailable }: OnStore, { current, mayChange, shut }: Auth) {
   const { presence } = store;
   // whoever was here when the last server stopped isn't now
   if (presence && local) local.db.run(`delete from catboat_present`);
@@ -25,9 +25,9 @@ export function createPages({ store, local, unavailable }: OnStore, { current, m
   let isChecking = false;
   let someoneLeftMeanwhile = false;
 
-  /** Close every page whose link or session no longer opens anything, and answer whether anybody left. A page whose own write
-   * replaced its link (`writtenBy`) goes on with the new one. A page that can't be checked is closed, and comes back. */
-  async function closeShutOut(what = EVERYTHING, writtenBy?: Socket): Promise<boolean> {
+  /** Close every page whose link or session no longer opens anything, and answer whether anybody left. A page that can't be
+   * checked is closed, and comes back. */
+  async function closeShutOut(what = EVERYTHING): Promise<boolean> {
     if (!pages.size || !(await mayChange(what))) return false;
     let anyLeft = false;
     isChecking = true;
@@ -37,7 +37,7 @@ export function createPages({ store, local, unavailable }: OnStore, { current, m
         someoneLeftMeanwhile = false;
         const all = [...pages];
         await store.read(async (tx) => {
-          for (const ws of all) if (!isGone(ws)) await check(ws, ws === writtenBy, tx);
+          for (const ws of all) if (!isGone(ws)) await check(ws, tx);
         });
         anyLeft ||= someoneLeftMeanwhile;
       } while (someoneLeftMeanwhile);
@@ -49,16 +49,20 @@ export function createPages({ store, local, unavailable }: OnStore, { current, m
     return anyLeft;
   }
 
-  async function check(ws: Socket, isWriter: boolean, tx: unknown): Promise<void> {
+  /** Whose page a socket is, or null if its link or session no longer opens anything. A page whose own write replaced its link
+   * goes on with the new one (`next`), whoever asks first. */
+  async function whoIs(ws: Socket, tx?: unknown): Promise<Who | null> {
+    const who = await current(ws, tx);
+    const { next } = ws.data;
+    if (who != null || !next) return who;
+    ws.data.next = undefined;
+    ws.data.link = next;
+    return current(ws, tx);
+  }
+
+  async function check(ws: Socket, tx: unknown): Promise<void> {
     try {
-      if ((await current(ws, tx)) != null) return;
-      const newLink = ws.data.next ?? (isWriter && (await renewed(ws.data.who, tx)));
-      ws.data.next = undefined;
-      if (newLink) {
-        ws.data.link = newLink;
-        if ((await current(ws, tx)) != null) return;
-      }
-      ws.close(...shut);
+      if ((await whoIs(ws, tx)) == null) ws.close(...shut);
     } catch (e) {
       closeToRetry(ws, e);
     }
@@ -104,5 +108,5 @@ export function createPages({ store, local, unavailable }: OnStore, { current, m
     },
   };
 
-  return { closeShutOut, closeToRetry, add, remove, closeAll, cameBy };
+  return { whoIs, closeShutOut, closeToRetry, add, remove, closeAll, cameBy };
 }

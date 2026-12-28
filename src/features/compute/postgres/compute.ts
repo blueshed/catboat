@@ -47,7 +47,10 @@ const liveNeeds = (store: PostgresDocStore) =>
  * files, whose examples are put in the cells that the sources would feed. */
 export async function attachComputePg(s: Catboat, store: PostgresDocStore, secret: string, previewNeeds?: NeedsFile[]) {
   const copy = liveCopy(store, secret);
-  await copy.caughtUp();
+  await copy.caughtUp().catch(async (e: unknown) => {
+    await copy.close();
+    throw e;
+  });
   if (previewNeeds) addNeedsFiles(copy, previewNeeds);
   const { links } = hooksOf(store)!;
   store.recorded(async (me, write, tx) => {
@@ -88,8 +91,8 @@ export function postgresCompute(appSql: PgAppSql, secret: string, options: Compu
     async serve(s: Catboat, store: PostgresDocStore) {
       if (!isOn) return;
       const copy = await attachComputePg(s, store, secret);
-      await runSourcesOnOneServer(s, store, copy, options);
-      s.onStop(copy.close);
+      // the copy is closed once the sources, which work on it, have stopped, and if they can't be started too
+      await runSourcesOnOneServer(s, store, copy, options).finally(() => s.onStop(copy.close));
       // here, where `attachComputePg` is told a copy's needs: a copy has those of the assembly that is previewed
       onCopy(s, async (preview) => {
         const itsStore = preview.store as PostgresDocStore;

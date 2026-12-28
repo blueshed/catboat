@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 
 import type { TransactionSQL } from "bun";
 
+import { runAsync } from "../../in-write.ts";
 import { EVERYTHING, NOTHING } from "../../invalidation.ts";
 import { applyPatch, deepEqual } from "../../patch.ts";
 import type { sealer } from "../../sqlite/who/seal.ts";
@@ -123,6 +124,7 @@ export function createPgWriter(
   { tellWatchers, tellServers }: Pick<Listener, "tellWatchers" | "tellServers">,
   { seal, sealed }: Pick<ReturnType<typeof sealer>, "seal" | "sealed">,
   channel: string,
+  hasCatboatLink: boolean,
 ) {
   const arounds: PgAround[] = [];
   const recorders: PgRecorded[] = [];
@@ -200,12 +202,14 @@ export function createPgWriter(
   /** Do one write to a doc. A refusal in the app's own words is an answer. Anything else that goes wrong is thrown. */
   async function commitWrite(me: Who, write: Write, skip: Watcher, writer?: Writer): Promise<Outcome> {
     const work = async (tx: TransactionSQL) => {
-      if (writer && String(await writer.who(tx)) !== String(me)) throw new RevokedError();
+      if (writer?.who && String(await writer.who(tx)) !== String(me)) throw new RevokedError();
       const meta = await inspectView(viewOf(write.doc), tx);
       const tables = await runWithHooks(tx, meta, me, write, { arounds, recorders });
-      if (tables.includes("catboat_link")) await writer?.renew?.(tx);
+      // an app may keep links in a table of its own, and then any write may have replaced one
+      if (writer?.renew && (!hasCatboatLink || tables.includes("catboat_link"))) await runAsync(writer.renew(tx));
       // an assembly that was approved may have changed any view. Approving it sets this (`src/building/postgres/assemblies.ts`)
       const [row] = (await tx`select coalesce(current_setting('catboat.ddl', true), '') as ddl`) as { ddl: string }[];
+      if (tables.length) writer?.kept?.();
       return { tables: row!.ddl === "1" ? ["*"] : tables };
     };
     try {

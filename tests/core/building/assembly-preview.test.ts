@@ -75,3 +75,61 @@ test("a Preview the store fails at is refused in catboat's words, and what faile
   }
   expect(told[0]).toEqual({ try: 1, doc: "lists", no: "the preview couldn't be opened: try again" });
 });
+
+/** Previews of an assembly that stays as it is, each on a copy of the app that `app` is, and a page of theirs. */
+function previewsOn(app: object, during = () => {}) {
+  const told: Record<string, unknown>[] = [];
+  const ws = { readyState: WebSocket.OPEN, send: (said: string) => void told.push(JSON.parse(said)) };
+  const previews = createPreviews({
+    rows: (() => [{ draft: 1, tested: "It runs on a copy of the store", fails: 0, version: 0 }]) as Rows,
+    async make({ id, assembly, tell }) {
+      Object.assign(app, { tell });
+      during();
+      return { id, assembly, draft: 1, version: 0, expiresAt: 1, pass: "p", app: { store: {}, ...app } } as never;
+    },
+    hasTimeLeft: async () => true,
+    drop: () => {},
+    recordSeen: async () => {},
+    isServerUp: () => true,
+  });
+  return { ...previews, told, ask: (message: object) => previews.handle(ws as never, { try: 1, ...message }, 1) };
+}
+
+test("a Preview isn't opened where all were ended as it was made, though its assembly reads the same", async () => {
+  const { endAll, ask, told, open } = previewsOn({ read: () => [] }, () => endAll());
+  await ask({ open: "lists" });
+  expect([told[0]!.no, open.size]).toEqual(["it changed while its Preview was made: try it again", 0]);
+});
+
+test("a page is given a doc of its Preview whole before what changes in it", async () => {
+  const app = {
+    tell: (_: object) => {},
+    read: () => [],
+    async open(_me: number, doc: string, onOpened: (things: object[]) => void) {
+      onOpened([{ key: 1 }]);
+      app.tell({ who: 1, doc, key: 2 });
+      return [];
+    },
+  };
+  const { ask, told } = previewsOn(app);
+  await ask({ open: "lists" });
+  expect(told.slice(1)).toEqual([
+    { try: 1, doc: "lists", things: [{ key: 1 }] },
+    { try: 1, doc: "lists", key: 2 },
+    { try: 1, doc: "lists", opened: 1 },
+  ]);
+});
+
+test("a Preview that is ended as it is used says so, and not what its closed copy did", async () => {
+  const { endAll, ask, told } = previewsOn({
+    read: () => [],
+    write() {
+      endAll();
+      throw new Error("Cannot use a closed database");
+    },
+  });
+  await ask({ doc: "lists", kind: "a-list", fields: {}, mark: 7 });
+  expect(told).toEqual([
+    { try: 1, doc: "lists", no: "another assembly has been approved since: try it again", mark: 7 },
+  ]);
+});

@@ -17,6 +17,7 @@ import {
 import { snapshotDocStore, type SqliteDocStore, sqliteDocStore } from "catboat/store";
 import { trail } from "catboat/trail";
 
+import { runAsync } from "../../../../src/store/in-write.ts";
 import {
   both,
   type DocStore,
@@ -647,9 +648,10 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
       close: async () => {},
       write: async (me, msg, skip, writer) => {
         if (forceRevoke) throw new RevokedError();
-        if (writer && String(await writer.who()) !== String(me)) throw new RevokedError();
+        if (writer?.who && String(await writer.who()) !== String(me)) throw new RevokedError();
+        writer?.kept?.();
         const out = await its.write(me, msg, skip);
-        if (msg.doc === "members") await writer?.renew?.(undefined);
+        if (msg.doc === "members") if (writer?.renew) await runAsync(writer.renew());
         await elsewhere?.();
         return out;
       },

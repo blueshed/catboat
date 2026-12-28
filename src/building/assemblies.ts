@@ -16,6 +16,7 @@ import type { Preview } from "../features/door/mcp.ts";
 import { pass, whosePass } from "../features/people/links/pass.ts";
 import { type Catboat } from "../runtime/loop.ts";
 import { type Socket } from "../runtime/who/auth.ts";
+import { isGone } from "../runtime/who/pages.ts";
 import { runSync } from "../store/in-write.ts";
 import { inOne } from "../store/sqlite/migrations.ts";
 import { rowsIn } from "../store/sqlite/write/in-write.ts";
@@ -68,8 +69,10 @@ function createCodePasses(s: Catboat) {
     of: async (ws: Socket, me: Who) => {
       const held = passes.get(ws);
       if (held && (await whosePass(s, held, "code"))) return held;
-      const made = pass(s, me, () => passes.has(ws), 24 * 60, undefined, "code").pass;
-      passes.set(ws, made);
+      // for as long as the page is open, and its link or session is still theirs
+      const isTheirs = async () => !isGone(ws) && String(await s.whoIs(ws)) === String(me);
+      const made = pass(s, me, isTheirs, 24 * 60, undefined, "code").pass;
+      if (!isGone(ws)) passes.set(ws, made);
       return made;
     },
     end: (ws: Socket) => passes.delete(ws),

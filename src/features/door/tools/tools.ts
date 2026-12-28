@@ -5,6 +5,7 @@
 // triggers let its member do. How each tool is described to an agent is in `described.ts`.
 import type { Catboat } from "../../../runtime/loop.ts";
 import type { Store, Who } from "../../../store/store.ts";
+import { isStoreGone } from "../../../store/write.ts";
 import type { AppInstructions } from "../instructions.ts";
 import { describeTools, type Tool, type ToolName } from "./described.ts";
 import { imagesIn } from "./images.ts";
@@ -29,6 +30,8 @@ type Uses = {
 
 /** One use of a tool: by whom, on which app (the live one, or a Preview's copy), and with what. */
 type Call = { tool: Tool; agent: Agent; app: Catboat; refuses: Trial["refuses"]; args: Record<string, unknown> };
+
+const TRIAL_ENDED = "This trial ended or is unavailable. Ask the member to open Preview again.";
 
 /** An app's tools, as `agentTools` makes them. */
 export type AgentTools = ReturnType<typeof agentTools>;
@@ -79,14 +82,20 @@ export function agentTools(s: Catboat, instructions: AppInstructions, { file, st
       args.trial === undefined ? { t: s, refuses: () => false } : await openTrial(agent, tool.name, args);
     const missing = tool.inputSchema.required.find((field) => args[field] == null);
     if (missing) throw new Error(`${tool.name} needs ${missing}`);
-    return run[tool.name]({ tool, agent, app, refuses, args });
+    try {
+      return await run[tool.name]({ tool, agent, app, refuses, args });
+    } catch (e) {
+      // the Preview was ended while it was used, and its copy closed
+      if (app !== s && (isStoreGone(e) || isStoreGone((e as Error).cause))) throw new Error(TRIAL_ENDED, { cause: e });
+      throw e;
+    }
   }
 
   /** The Preview that a tool is to be used in. */
   async function openTrial(agent: Agent, tool: ToolName, { trial, doc }: Record<string, unknown>): Promise<Trial> {
     if (!preview) throw new Error("This app doesn't expose preview trials over MCP.");
     const found = await preview(agent.who, trial as string);
-    if (!found) throw new Error("This trial ended or is unavailable. Ask the member to open Preview again.");
+    if (!found) throw new Error(TRIAL_ENDED);
     if (tool === "file_path" || (typeof doc === "string" && found.refuses(tool, doc)))
       throw new Error("That operation is unavailable in a trial.");
     return found;

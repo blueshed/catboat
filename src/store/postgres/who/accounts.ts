@@ -88,7 +88,7 @@ export function postgresAuth(
         `;
         await tx`
           insert into catboat_session (token, member, made, used, sid)
-          values (${tokenHash}, ${member}, ${now}, ${now}, ${sid})
+          select ${tokenHash}, id, ${now}::bigint, ${now}::bigint, ${sid} from member where id = ${member}
         `;
       }, WITHOUT_LOCK),
     deleteSession: (tokenHash) =>
