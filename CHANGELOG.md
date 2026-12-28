@@ -6,6 +6,172 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Every feature joins an app by one contract, and one file has them in one order for both databases (`src/app/features.ts`): given the
+  SQL so far, a feature answers it with its own around it, and what to do as the app is served. They were joined by name, in a file
+  for each database. Files' tables are made inside the start's transaction on SQLite too, so a start that fails leaves
+  none. An app imports and gives what it did (`PostgresAppOptions` is written by way of `AppOptions`, and what `app()` answers is listed
+  in another order). A test holds which part of the library imports which to the drawing in `docs/contracts.md`.
+- Building and the door know nothing of files. On PostgreSQL a Preview's pass is looked for where every pass is
+  (`src/features/people/links/postgres/pass.ts`), as on SQLite. Finding a file that a sweep left half taken away is said beside the store of
+  files (`src/store/kept-file.ts`), so the door shows an agent an image without asking files' code. `openKept` is imported from
+  `catboat/files` as it was.
+- A Preview no longer names the features that its copy of the app has. Compute and undo each say, as they join an app, how they join a
+  copy of it (`src/runtime/feature.ts`), on both databases, so building imports neither's attaching, and a feature added later can be in
+  Previews with building as it is. An app that has turned compute or undo off has neither in a Preview, on SQLite as on PostgreSQL.
+  Nothing in catboat reads `undoOptionsOf` now: it is kept, as an app can import it (650).
+- Undo keeps what a write's formulas became, and a test holds it, on both databases: compute has to be served before undo, and no
+  test failed when it wasn't.
+- What the parts of the library promise each other is a document (`docs/contracts.md`): the one contract a feature answers, the order
+  features are put in, what each still knows of another and why, and what was rejected.
+- What stopped somebody who read the library with no knowledge of it is made plain. The first file (`src/store/store.ts`) says what
+  a doc, a thing, a who and an assembly are. Two functions that were named as questions, and changed what they were asked about,
+  are named for what they do (`endWrite`, `takeChainDepth`). Told in one place now are when a page is told of a write, how a source that feeds
+  itself is stopped, what a sweep of files leaves if it stops partway, PostgreSQL's settings for a transaction, the states of a
+  Preview, and why the parts of an app go in the order they do. What the code does is as it was. What wasn't mended is
+  647 to 649.
+- What puts an app together is written for somebody reading the code for the first time (`src/app/`). Opening a store and its lock,
+  the settings taken from the process, the features in the order that they need each other, and an app whose store is in a bucket
+  are each a file (`database.ts`, `settings.ts`, `parts.ts`, `snapshot-app.ts`), and `app.ts` is the start that uses them. The start on PostgreSQL
+  goes in the same order. The move to PostgreSQL has its four steps at the top of `to-postgres.ts`. An app starts, stops and moves as it
+  did, and imports the same names; `postgresApp`'s third argument is shown as `options`.
+- The building loop is written for somebody reading the code for the first time (`src/building/`). What approving does, in
+  order, is one file for both databases (`approval.ts`). A trial is parted into the process it runs in, the check of an assembly's
+  scripts and needs, and the words it answers (`trial/`). Previews are parted from what each database does for them
+  (`preview.ts`, `preview-copies.ts`, `postgres/preview.ts`). The upgrade of a 0.3.x store is steps, with the rewriting of SQL and of
+  scripts apart (`schema/`). An assembly is written, tried, previewed and approved as it was, and stores are as they were.
+- Compute is written for somebody reading the code for the first time (`src/features/compute/`). Looking a value up, the functions a
+  formula may call, the order formulas are worked out in and the writes a source makes are each a file (`cells/`); so are checking
+  a needs file, trying its formulas and showing it in Preview (`needs/`), and the forms a cell is edited in (`page/edit/`).
+  Long functions are parted by what they do, and the comments, in the SQL too, are in plain sentences. What a cell, a source, a
+  credential and a need do is as it was. An app imports the same names; two types they show are renamed (`ReadableCell`, `CellRow`).
+- History is written for somebody reading the code for the first time (`src/features/history/`). What undo keeps is called a change,
+  and is a table of what each kind of one has; its rules, its rows, how one is kept and how one is undone are each a file
+  (`undo/changes/`). What the trail keeps and what undo does are as they were, and so is what an app calls.
+- People are written for somebody reading the code for the first time (`src/features/people/`). `members.ts` begins with what a
+  start makes, and in what order. What it held besides is in files of its own, for each database: the first member and their
+  agent (`first-member.ts`), the secret links are encrypted with (`keys.ts`), and the tables and their upgrades (`tables.ts`).
+  Signing in with Google is a function for each step. The comments in the members' SQL are in plain sentences. What people may do is as
+  it was, and so is what an app imports.
+- The stores are written for somebody reading them for the first time (`src/store/`): what makes a part is named for it
+  (`trackChanges`, `createWatchers`, `createListener`), SQLite's and PostgreSQL's halves of a thing share its name and its shape,
+  the checks of an assembly's SQL are said as a list of what is barred and why, and a comment says why in plain sentences. What
+  they do is as it was, and no store changes. PostgreSQL's tests also try a link that says a guest is a member or an agent.
+- The runtime loop is written for somebody reading it for the first time (`src/runtime/`): what makes a part is named for it
+  (`createTeller`, `createSubscriber`, `createPublisher`), names are whole words, long functions are parted by what they do,
+  and a comment says why in plain sentences. What it does is as it was, and an app imports and calls what it did.
+- The agent's door has the shape files have (`src/features/door/`): the route checks the link and the message, and answers over HTTP
+  (`mcp.ts`); the tools do the work, with no request in sight (`tools/tools.ts`), each one's words to an agent apart from what it
+  does (`tools/described.ts`); and what MCP itself asks, version by version, is on its own (`protocol.ts`). An agent is
+  answered as it was, and `mcp()` is called as it was.
+- The code of files is written for somebody reading it for the first time: names are whole words, a function does one thing,
+  and a comment says why in plain sentences (`src/features/files/`). What it does is as it was.
+- Files are parts where one file held them all (`src/features/files/`): the files themselves, asked to keep one or give one, with
+  no request in sight (`kept-files.ts`); the record of them (`record.ts`); what both ask of a database, SQLite's and PostgreSQL's
+  each in its own folder; and the route, which finds who asks and answers over HTTP (`files.ts`). An agent's address for a file
+  is made beside the route that takes it. What an app imports is as it was.
+- Files and the agent's door are drawn in UML (`docs/uml/files.md`, `docs/uml/door.md`): the parts and which asks which, an agent's
+  upload in order, and its edit in order. The diagrams are Mermaid text in the doc, which GitHub draws. `tests/core/uml/` reads the
+  same text, runs the code on each database, hears each part asked, and fails where a diagram says otherwise. catboat has no part of
+  Mermaid in it.
+- A file kept or read while the bucket or the database can't be reached is answered `503`, to be asked again, and the log says
+  why. It was `500`, as if the app were wrong. Every route is so where PostgreSQL's connection is lost.
+- A file of `src/` is named for what is in it, where its name said nothing until it was opened: `shows.ts`, `edits.ts` and
+  `series.ts` are `cell-views.ts`, `cell-editors.ts` and `chart-sandbox.ts`; `settle.ts` is `recalculate.ts`; two of three
+  `said.ts`, and both `kept.ts`, have names of their own. PostgreSQL's half of a thing has the name SQLite's has
+  (`migrations.ts`, `touched.ts`, `links.ts`, `accounts.ts`, `upgrade.ts`). Files alone are renamed, 51 of them: no function is,
+  nor what an app imports, so `said.ts`, `code.ts` and `frame.ts`, served to a page by those names, keep them.
+- `bun run verify` said 100% where PostgreSQL's tests were skipped, as Bun's coverage leaves out a file that no test loaded: 37
+  files of `src/` were in no report, and a new file with no test would have passed. A run of all the tests (`tests/run.ts`) now
+  says PostgreSQL wasn't tried, fails where any other file wasn't loaded, and ends with the names of the tests that failed.
+- The tests run side by side, as do the layers, each worker with a PostgreSQL database of its own, and as many workers as the
+  server has connections for. `bun run test --changed` runs those a change reaches. A role a test tries a draft as has a pool
+  of two connections, not ten: `postgres-trial.test.ts` alone held 101, more than PostgreSQL allows unless it is told.
+- `src/` was 121 files side by side, a feature's told apart only by its name. It is five modules now, each in folders of a few
+  files: `store/`, a database and what is asked of one; `runtime/`, the runtime loop of `docs/spec.md`; `features/`, what an
+  app adds to it (people, files, the door, history and compute); `building/`, the building loop; and `app/`, all of it put
+  together, on SQLite or PostgreSQL. An app imports by the names it did. The tests in `tests/core/` are in folders of the
+  same names.
+- The runtime loop and a store on SQLite are a catboat that runs by itself: `loop(sqliteDocStore(db))` serves an app's docs,
+  writes to them and tells what changed (`src/runtime/loop.ts`). Who someone is it asks of an `Auth`, a dozen questions said in
+  one type (`src/runtime/who/auth.ts`), and the one it has unless it is given another lets everyone through as one `who`.
+  Sign-in links and a provider's sessions are two others, which `catboat()` chooses between, as it did.
+- `src/` is ten layers, each standing on those before it: the core, a store kept as a snapshot, people, files, history,
+  compute, the door, building, an app, and PostgreSQL (`tests/core/layers.ts`). `bun run layers` runs each layer's tests on
+  a copy of the repository that holds nothing above it, and the gate runs it. `tests/core/layout.test.ts` fails where a file
+  asks something of a layer above its own, and where a folder of `src/` holds more than six files or five folders.
+- The tests in `tests/core/` are with the layer they try, and start no more than it: the core's with lists of their own in place
+  of `examples/lists`, a feature's with that feature alone (`household.ts`, `holding`, `keeping`, `computing`, `growing`) in
+  place of `app()` or blank. `catboat.test.ts`, 43 tests of everything, is parted among them. No test went. The stores of
+  older versions are in `tests/before/`, and a certificate for tests in `tests/tls/`.
+- A write, and why one is refused, is in a file of its own (`src/store/write.ts`), apart from what a store is.
+- A test holds what an app can import: each name of each of `package.json`'s `exports`, and how it is declared, is kept in
+  `tests/core/exports.txt`, and one that goes or is declared another way fails the gate. `bun run exports` writes the file
+  again (`tests/core/exports.ts`). Before, renaming `isStoreGone` passed every test on SQLite and the type check.
+- `catboat()` was one function of 731 lines that did every step of the runtime loop on the server. It now puts together the
+  files of `src/runtime/`, each a step, given what it asks by name and tried alone in `tests/core/runtime/` (551).
+- **Breaking, for an app's own code that asks `s`:** what `catboat()` is asked of its store answers a promise on every database:
+  `read`, `open`, `write`, `changed`, `list`, `holds`, `called`, `hasView`, `hasAssembliesFor` and `whoOf`. Before, SQLite answered some
+  of them at once, and each had an `Async` twin. The twins (`readAsync`, `openAsync`, `writeAsync`, `changedAsync`, `listAsync`,
+  `holdsAsync`, `calledAsync`, `hasViewAsync`, `hasAssembliesForAsync`, `whoAsync`, `whoOfAsync`) still work for this version, and go
+  in the next minor (646). `s.who(link)` is `s.whoHas(link)`, `s.current(ws)` is `s.whoIs(ws)`, and `heldPass()` is `whosePass()`:
+  the old three throw and say so, as each decides who comes in, and a promise is never null. No example changed, nor
+  does an app that only starts and serves. The guide lists each call (A database is brought forward). It closes 552.
+- The runtime loop is plain async functions (`src/runtime/`). Each of its steps was a generator, run one way for a store that
+  answered at once and another for one that didn't, and opening a doc was written twice. SQLite's part of the store is async
+  functions with no `await` in them, so a write and what is kept with it are still one transaction and one moment. What
+  is kept inside that transaction (undo, the trail, the record of files, an assembly as it is approved) is the one place that isn't
+  async, and `src/store/in-write.ts` says why. Previews and what a page says of assemblies are async too.
+- Writes from one server are kept and told one at a time, in the order they came, by `src/runtime/tell/turns.ts`. So on
+  PostgreSQL each write is answered with what it told itself: before, of several made at the same moment, some were answered
+  with nothing and others with their neighbour's. Twenty at the same moment take about 5 ms each there, where they took about 4.
+  `tests/core/app/postgres/at-once.test.ts` holds it on both databases.
+- `openPostgresDocStore()` was one function of 850 lines. It now puts together the files of `src/store/postgres/`: a transaction,
+  the views, asking them, the write, who a link is, who is present, the accounts, and what is told between servers, which
+  has tests that need no database (`tests/core/store/postgres/hear.test.ts`). What it asks PostgreSQL is what it asked (583, in part).
+- A store kept in a bucket is in files of its own, in `src/store/snapshot/`: which process has it (`lease.ts`), a bucket
+  (`objects.ts`), and Google's (`google.ts`). `src/store/snapshot/snapshot.ts` is left with the store and its commits (568). The lease is
+  tried without a store (`tests/core/store/snapshot/snapshot-lease.test.ts`). `catboat/snapshot` gives the names it gave.
+- A pass, by which a file, a draft's code or a trial's copy is read for a few minutes, is in a module of its own
+  (`src/features/people/links/pass.ts`), beside PostgreSQL's (564). `catboat/files` gives the names it gave.
+- What a trial says of a view's cost is out of the core, in `src/store/sqlite/read/view-health.ts` (556), and what a view reads, from its SQL,
+  is in `src/store/sqlite/read/view-parts.ts`, tried alone.
+- Compute is in files of its own, in `src/features/compute/`: what a formula reads (`cells.ts`), the formulas a write reaches
+  (`settle.ts`), a credential as it is given, and running the members' sources, which was one function of 256 lines
+  (`run.ts`). `catboat/compute` gives the names it gave, and `tests/core/features/compute/compute-steps.test.ts` tries the parts alone.
+- A member's sources are a file for each kind, in `src/features/compute/sources/kinds/`, and `sources()`, a function of 327 lines, runs them (570).
+- What of catboat's own docs and tables goes no further is said once, in `src/features/history/catboat-docs.ts` and
+  `src/building/trial/catboat-tables.ts`: the trail, undo and a copy of the store each kept a list of their own (554). A test fails where `src/` makes a doc or a table that isn't said there.
+- What an assembly does, in words, is in a file of its own (`src/building/page/assembly-says.ts`), and so is the page Preview draws it in,
+  with the policy that shuts it in (`src/building/page/preview-page.ts`). `an-assembly` draws the same row and the same Preview.
+- A cell's card is in files of its own: what a cell is and how it shows (`src/features/compute/page/card/cell-kinds.ts`, with tests of its own), its
+  front (`src/features/compute/page/card/cell-card.ts`) and its look (`src/features/compute/page/card/cell-look.ts`). `catboat/the-cell` turns them over, as it did.
+- The stores on SQLite are put together from files of their own, in `src/store/sqlite/`, as PostgreSQL's is: the query, the write,
+  the accounts, and what else catboat asks of a store. `catboat/store` gives the names it gave.
+- The move of a SQLite store to PostgreSQL is four steps, each a function: the store is read, its files are copied, all of
+  it is written in one transaction, and what was moved is told. Its parts, and those of compute there, have files of their
+  own, in `src/app/to-postgres/` and `src/features/compute/postgres/`.
+- A test of the harbour on PostgreSQL failed about one run in thirty, on a busy machine: happy-dom's window took the timers
+  of the server in the same process with it as a page was left, and that server never looked at its sources again. What
+  has no wait is Bun's own timer now, in the tests' page (`tests/dom.ts`). No app was touched by it.
+- Undo is in parts, in `src/features/history/undo/`: the rules a step is taken by, which ask no database and have tests of their own; the steps
+  as they are kept; how one is kept with a write; and how one is taken.
+- Assemblies on SQLite have files of their own for their tables as each version left them (`src/building/schema/tables.ts`), the copy
+  one is tried on (`src/building/trial/copy.ts`) and what an agent is told of them (`src/building/agent-docs.ts`).
+- The MCP endpoint's tools, the message it is sent and the images it shows with a doc are said in files of their own, in
+  `src/features/door/`.
+- A trial's copy of a PostgreSQL schema is made in steps, each a function (`src/building/postgres/copy.ts`), where it was one of
+  142 lines. The door says what an agent is told in `src/features/door/instructions.ts` and makes its writes in `write.ts`; how
+  another server is asked for a source is in `src/features/compute/sources/credentials/safe-fetch.ts`, and what a bag is still to keep
+  in `src/features/compute/postgres/bags.ts`.
+- Todo 576 is closed, as it is no longer so: a trial is given its SQL as a list. Four open todos (555, 581, 585, 587) name the
+  files their code is in now.
+- The tests of what PostgreSQL's servers tell each other try a store that doesn't listen too, so the gate holds every line
+  where there is no PostgreSQL.
+- Two faults of the tests' own, which failed now and then under load: a page left waits for its sockets to have closed, so
+  none tries again in the next test (`tests/dom.ts`), and a trial's role on PostgreSQL is dropped once no trial still going
+  has a copy of its own (`tests/pg.ts`).
+- A test that reads what another process prints has it print text, not a boolean: Bun colours a boolean where `FORCE_COLOR` is
+  set, so the test failed in a terminal and nowhere else (`tests/core/app/app.test.ts`).
 - **The proposal to track which columns a doc reads is archived as withdrawn (`docs/archive/column-dependencies.md`):**
   its trigger made valid SQLite writes fail, and it showed no general gain in speed. The checks by table stay.
 

@@ -72,9 +72,9 @@ async function run(c: Case, n: number) {
     routes: s.routes,
     websocket: {
       ...s.websocket,
-      message(ws, text) {
+      async message(ws, text) {
         if (text === "end") return void ws.send("end");
-        s.websocket.message(ws, text);
+        await s.websocket.message(ws, text);
         immediate = checks;
         if (started && later) admit(stay);
       },
@@ -173,8 +173,8 @@ async function run(c: Case, n: number) {
     start = performance.now();
     if (c.views === 1) pages[0]!.send(JSON.stringify({ ...edit, mark: 1 }));
     else {
-      if (c.views) s.write(1, edit);
-      else s.changed();
+      if (c.views) await s.write(1, edit);
+      else await s.changed();
       answer = performance.now() - start;
       immediate = checks;
       complete();
@@ -205,14 +205,14 @@ console.log(
 console.log("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
 for (const n of people ?? [16, 64, 256]) {
   for (const c of cases) {
-    // At most 32 docs besides the writer's are told before the answer (AT_ONCE in src/catboat.ts).
+    // At most 32 docs besides the writer's are told before the answer (TOLD_BEFORE_ANSWER in src/runtime/tell/tell.ts).
     if (c.half === "later" && n <= 33) continue;
     const runs: Awaited<ReturnType<typeof run>>[] = [];
     for (let i = 0; i < 5; i++) runs.push(await run(c, n));
     const { closed, received, immediate } = runs[0]!;
     if (runs.some((r) => r.immediate !== immediate)) throw new Error("provider counts varied");
-    // later, the pages are checked once a turn of delayed delivery, and a turn gives way after 10 ms (TURN in
-    // src/catboat.ts): how many turns it takes is the machine's, so the fewest and most are said where they differ
+    // later, the pages are checked once a turn of delayed delivery, and a turn gives way after 10 ms (TELL_FOR in
+    // src/runtime/tell/tell.ts): how many turns it takes is the machine's, so the fewest and most are said where they differ
     const spread = (k: "delayed" | "checks") => {
       const [least, most] = [Math.min(...runs.map((r) => r[k])), Math.max(...runs.map((r) => r[k]))];
       return least === most ? `${least}` : `${least}–${most}`;

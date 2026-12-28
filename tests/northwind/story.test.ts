@@ -35,8 +35,8 @@ function start(file = ":memory:") {
     body: Record<string, unknown> | null,
   ) => s.write(who, { doc, kind, key: id ?? undefined, fields: body });
   /** Whoever above invites an employee, by their name: answers the member's id. */
-  const invite = (by: Who, name: string) => {
-    write(by, "members", "a-member", null, { name });
+  const invite = async (by: Who, name: string) => {
+    await write(by, "members", "a-member", null, { name });
     return db.query<{ id: number }, [string]>(`select id from member where name = ?`).get(name)!.id;
   };
   return { ...app, read, write, invite };
@@ -81,7 +81,7 @@ test("a new store's orders are the last two years': the newest a week or so ago,
   expect(all()).toEqual([...before.slice(0, -1), { ...(before.at(-1) as object), shipped: "2026-12-11" }]);
 });
 
-test("employees: everyone below me, and each sees the very orders it is said they see", () => {
+test("employees: everyone below me, and each sees the very orders it is said they see", async () => {
   const { read, invite } = start();
   const us = read(1, "employees");
   expect(us.map((e) => [e.key, e.fields.deep, e.fields.me])).toEqual([
@@ -97,7 +97,7 @@ test("employees: everyone below me, and each sees the very orders it is said the
   ]);
   const all = read(1, "orders");
   for (const e of us) {
-    const who = e.key === 2 ? 1 : invite(1, e.fields.name);
+    const who = e.key === 2 ? 1 : await invite(1, e.fields.name);
     const theirs = read(who, "orders").map((o) => o.key);
     expect(all.filter((o) => e.fields.sees.includes(o.fields.employee)).map((o) => o.key)).toEqual(theirs);
     expect([e.fields.orders, e.fields.own]).toEqual([
@@ -111,10 +111,10 @@ test("employees: everyone below me, and each sees the very orders it is said the
   expect(read("customer/VINET", "employees")).toEqual([]);
 });
 
-test("the rule: you see the orders taken by you or by anyone below you", () => {
+test("the rule: you see the orders taken by you or by anyone below you", async () => {
   const { read, invite } = start();
-  const buchanan = invite(1, "Steven Buchanan");
-  const suyama = invite(buchanan, "Michael Suyama");
+  const buchanan = await invite(1, "Steven Buchanan");
+  const suyama = await invite(buchanan, "Michael Suyama");
   // the VP sees all of them, newest first; the manager his own and his three reps'; a rep their own
   const orders = read(1, "orders");
   expect([orders.length, orders[0]!.key, orders.at(-1)!.key]).toEqual([830, 11077, 10248]);
@@ -153,12 +153,12 @@ test("the rule: you see the orders taken by you or by anyone below you", () => {
   expect(read(buchanan, "employee/5").filter((t) => t.kind === "a-report").length).toBe(3);
 });
 
-test("who's in: each an employee, invited by whoever is above them, and keeping their name", () => {
+test("who's in: each an employee, invited by whoever is above them, and keeping their name", async () => {
   const { write, invite, db } = start();
   expect(() => write(1, "members", "a-member", null, { name: "Ana" })).toThrow(
     "a member is one of our employees, by their name",
   );
-  const suyama = invite(1, "Michael Suyama");
+  const suyama = await invite(1, "Michael Suyama");
   expect(() => write(suyama, "members", "a-member", null, { name: "Robert King" })).toThrow(
     "you invite only those below you",
   );
@@ -175,11 +175,11 @@ test("who's in: each an employee, invited by whoever is above them, and keeping 
   expect(db.query(`select name from member where id = 1`).get()).toEqual({ name: "Andrew Fuller" });
 });
 
-test("an order: taken by you, its lines until it ships, then only read", () => {
+test("an order: taken by you, its lines until it ships, then only read", async () => {
   const { read, write, invite, db } = start();
-  const suyama = invite(1, "Michael Suyama");
+  const suyama = await invite(1, "Michael Suyama");
   expect(() => write(suyama, "orders", "an-order", null, { customer: "NOONE" })).toThrow("no such customer");
-  write(suyama, "orders", "an-order", null, { customer: " alfki " });
+  await write(suyama, "orders", "an-order", null, { customer: " alfki " });
   const [order] = read(suyama, "orders");
   expect(order!.fields).toMatchObject({ customer: "ALFKI", by: "Michael Suyama", total: 0, shipped: null });
   const doc = `order/${order!.key}`;
@@ -190,9 +190,9 @@ test("an order: taken by you, its lines until it ships, then only read", () => {
   expect(() => write(suyama, doc, "an-order-line", null, { product: 1 })).toThrow(
     "a discontinued product can't be ordered",
   );
-  write(suyama, doc, "an-order-line", null, { product: 11, qty: 10 });
-  write(suyama, doc, "an-order-line", null, { product: 11 });
-  write(suyama, doc, "an-order-line", null, { product: 72 });
+  await write(suyama, doc, "an-order-line", null, { product: 11, qty: 10 });
+  await write(suyama, doc, "an-order-line", null, { product: 11 });
+  await write(suyama, doc, "an-order-line", null, { product: 72 });
   expect(() => write(suyama, doc, "an-order-line", 11, { qty: 0 })).toThrow("quantity must be at least one");
   for (const discount of [101, null])
     expect(() => write(suyama, doc, "an-order-line", 11, { discount })).toThrow(
@@ -201,8 +201,8 @@ test("an order: taken by you, its lines until it ships, then only read", () => {
   expect(() => write(suyama, doc, "the-order", Number(doc.split("/")[1]), { freight: null })).toThrow(
     "freight is a whole number of cents",
   );
-  write(suyama, doc, "an-order-line", 11, { discount: 10 });
-  write(suyama, doc, "an-order-line", 72, null);
+  await write(suyama, doc, "an-order-line", 11, { discount: 10 });
+  await write(suyama, doc, "an-order-line", 72, null);
   expect(read(suyama, doc).map((t) => [t.kind, t.fields.qty, t.fields.subtotal])).toEqual([
     ["the-order", undefined, undefined],
     // 11 × $21.00, less 10%
@@ -213,9 +213,9 @@ test("an order: taken by you, its lines until it ships, then only read", () => {
   expect(() => write(suyama, doc, "the-order", order!.key, { ship_via: 9 })).toThrow("no such shipper");
   expect(() => write(suyama, doc, "the-order", order!.key, { freight: -1 })).toThrow("freight can't be negative");
   expect(() => write(suyama, doc, "the-order", order!.key, { shipped: 1 })).toThrow("say who ships it first");
-  write(suyama, doc, "the-order", order!.key, { ship_via: 3, freight: 1250, required: "2027-01-31" });
+  await write(suyama, doc, "the-order", order!.key, { ship_via: 3, freight: 1250, required: "2027-01-31" });
   expect(() => write(suyama, doc, "the-order", order!.key, { ship_via: 3 })).toThrow("nothing changed");
-  write(suyama, doc, "the-order", order!.key, { shipped: 1 });
+  await write(suyama, doc, "the-order", order!.key, { shipped: 1 });
   const shipped = read(suyama, doc)[0]!.fields;
   expect(shipped).toMatchObject({ shipper: "Federal Shipping", freight: 1250, required: "2027-01-31", open: 0 });
   expect(shipped.shipped).toBe(db.query<{ d: string }, []>(`select date('now') d`).get()!.d);
@@ -227,30 +227,30 @@ test("an order: taken by you, its lines until it ships, then only read", () => {
   expect(() => write(suyama, doc, "an-order-line", 11, null)).toThrow("a shipped order is only read");
 });
 
-test("an order with no line doesn't ship", () => {
+test("an order with no line doesn't ship", async () => {
   const { read, write } = start();
-  write(1, "orders", "an-order", null, { customer: "VINET" });
+  await write(1, "orders", "an-order", null, { customer: "VINET" });
   const [order] = read(1, "orders");
   expect(() => write(1, `order/${order!.key}`, "the-order", order!.key, { ship_via: 1, shipped: 1 })).toThrow(
     "an order needs a line before it ships",
   );
 });
 
-test("a write is heard by whoever has it open and sees who wrote it", () => {
+test("a write is heard by whoever has it open and sees who wrote it", async () => {
   const { s, write, invite } = start();
-  const buchanan = invite(1, "Steven Buchanan");
-  const suyama = invite(buchanan, "Michael Suyama");
-  const king = invite(buchanan, "Robert King");
-  for (const who of [1, buchanan, suyama, king]) s.open(who, "orders");
-  const told = write(suyama, "orders", "an-order", null, { customer: "VINET" });
+  const buchanan = await invite(1, "Steven Buchanan");
+  const suyama = await invite(buchanan, "Michael Suyama");
+  const king = await invite(buchanan, "Robert King");
+  for (const who of [1, buchanan, suyama, king]) await s.open(who, "orders");
+  const told = await write(suyama, "orders", "an-order", null, { customer: "VINET" });
   expect(new Set(told.map((t) => t.who))).toEqual(new Set([1, buchanan, suyama]));
 });
 
-test("a customer: by their own link, their company and their orders, read; their address theirs to keep", () => {
+test("a customer: by their own link, their company and their orders, read; their address theirs to keep", async () => {
   const { s, read, write, db } = start();
   const path = read(1, "customer/VINET")[0]!.fields.path as string;
   const token = new URL(`http://x${path}`).searchParams.get("link")!;
-  const vinet = s.who(token)!;
+  const vinet = (await s.whoHas(token))!;
   expect(vinet).toBe("customer/VINET");
   expect(read(vinet, "customer").map((t) => t.kind)).toEqual(["the-customer", ...Array(5).fill("an-order")]);
   expect(read(vinet, "customer")[0]!.fields.path).toBeUndefined();
@@ -264,11 +264,11 @@ test("a customer: by their own link, their company and their orders, read; their
   expect(() => write(vinet, "order/10248", "an-order-line", 11, { qty: 1 })).toThrow("only we change an order");
   expect(() => write(vinet, "order/10248", "an-order-line", 11, null)).toThrow("only we change an order");
   // where they are is theirs to keep; their name is ours
-  write(vinet, "customer", "the-customer", "VINET", { phone: "26.47.15.11" });
+  await write(vinet, "customer", "the-customer", "VINET", { phone: "26.47.15.11" });
   expect(() => write(vinet, "customer", "the-customer", "VINET", { name: "Vins" })).toThrow(
     "only we rename a customer",
   );
-  write(1, "customer/VINET", "the-customer", "VINET", { name: "Vins Chevalier", city: "Reims " });
+  await write(1, "customer/VINET", "the-customer", "VINET", { name: "Vins Chevalier", city: "Reims " });
   expect(db.query(`select name, city, phone from customer where id = 'VINET'`).get()).toEqual({
     name: "Vins Chevalier",
     city: "Reims ",
@@ -276,13 +276,13 @@ test("a customer: by their own link, their company and their orders, read; their
   });
   // an agent of ours is told no customer's link
   db.run(`insert into catboat_link (token, member, label) values ('bot', 1, 'bot')`);
-  const agent = s.who("bot", true)!;
+  const agent = (await s.whoHas("bot", true))!;
   expect(read(agent, "customer/VINET")[0]!.fields.path).toBeNull();
 });
 
-test("customers: any of us adds one, by a code of five capital letters", () => {
+test("customers: any of us adds one, by a code of five capital letters", async () => {
   const { read, write, invite } = start();
-  const suyama = invite(1, "Michael Suyama");
+  const suyama = await invite(1, "Michael Suyama");
   expect(() => write(suyama, "customers", "a-customer", null, { code: "vinet", name: "Again" })).toThrow(
     "a customer with that code is already here",
   );
@@ -292,17 +292,17 @@ test("customers: any of us adds one, by a code of five capital letters", () => {
   expect(() => write(suyama, "customers", "a-customer", null, { code: "BLUES", name: " " })).toThrow(
     "a customer needs a name",
   );
-  write(suyama, "customers", "a-customer", null, { code: "blues", name: "Blueshed", country: "UK" });
+  await write(suyama, "customers", "a-customer", null, { code: "blues", name: "Blueshed", country: "UK" });
   expect(read(suyama, "customers").find((c) => c.key === "BLUES")!.fields).toMatchObject({
     name: "Blueshed",
     country: "UK",
   });
 });
 
-test("products and suppliers: kept by the VP and a manager, read by a rep", () => {
+test("products and suppliers: kept by the VP and a manager, read by a rep", async () => {
   const { read, write, invite } = start();
-  const buchanan = invite(1, "Steven Buchanan");
-  const suyama = invite(buchanan, "Michael Suyama");
+  const buchanan = await invite(1, "Steven Buchanan");
+  const suyama = await invite(buchanan, "Michael Suyama");
   // products in their categories, each a row of its own too
   const products = read(suyama, "products");
   expect(products.filter((t) => t.kind === "a-category").length).toBe(8);
@@ -323,7 +323,7 @@ test("products and suppliers: kept by the VP and a manager, read by a rep", () =
   expect(() => write(buchanan, "products", "a-product", null, { name: "Tea", category: 99 })).toThrow(
     "no such category",
   );
-  write(buchanan, "products", "a-product", null, { name: "Tea", category: 1 });
+  await write(buchanan, "products", "a-product", null, { name: "Tea", category: 1 });
   const tea = read(buchanan, "products").find((t) => t.kind === "a-product" && t.fields.name === "Tea")!;
   expect(read(buchanan, `product/${tea.key}`)[0]!.fields).toMatchObject({
     category: "Beverages",
@@ -342,7 +342,7 @@ test("products and suppliers: kept by the VP and a manager, read by a rep", () =
     ["discontinued", "discontinued is 0 or 1"],
   ] as const)
     expect(() => write(buchanan, "product/11", "the-product", 11, { [field]: null })).toThrow(says);
-  write(buchanan, "product/11", "the-product", 11, { price: 2250, stock: 30, discontinued: 1 });
+  await write(buchanan, "product/11", "the-product", 11, { price: 2250, stock: 30, discontinued: 1 });
   expect(read(suyama, "product/11")[0]!.fields).toMatchObject({ price: 2250, stock: 30, discontinued: 1 });
   // its supplier is set by whoever keeps it, from those there are; who only reads isn't offered them
   expect(read(suyama, `product/${tea.key}`)[0]!.fields.suppliers).toBe(null);
@@ -353,27 +353,27 @@ test("products and suppliers: kept by the VP and a manager, read by a rep", () =
   expect(() => write(buchanan, `product/${tea.key}`, "the-product", tea.key, { supplier: 99 })).toThrow(
     "no such supplier",
   );
-  write(buchanan, `product/${tea.key}`, "the-product", tea.key, { supplier: 5 });
+  await write(buchanan, `product/${tea.key}`, "the-product", tea.key, { supplier: 5 });
   expect(read(suyama, `product/${tea.key}`)[0]!.fields).toMatchObject({ supplier: 5 });
-  write(buchanan, `product/${tea.key}`, "the-product", tea.key, { supplier: null });
+  await write(buchanan, `product/${tea.key}`, "the-product", tea.key, { supplier: null });
   expect(read(suyama, `product/${tea.key}`)[0]!.fields.supplier).toBe(null);
 
   expect(() => write(suyama, "suppliers", "a-supplier", null, { name: "Us" })).toThrow(
     "only the VP and a manager add a supplier",
   );
-  write(1, "suppliers", "a-supplier", null, { name: "Bristol Teas", country: "UK" });
+  await write(1, "suppliers", "a-supplier", null, { name: "Bristol Teas", country: "UK" });
   expect(read(suyama, "suppliers").at(-1)!.fields).toMatchObject({ name: "Bristol Teas", products: 0 });
   expect(read(suyama, "supplier/5").map((t) => t.kind)).toEqual(["the-supplier", "a-product", "a-product"]);
   expect(() => write(suyama, "supplier/5", "the-supplier", 5, { phone: "0" })).toThrow(
     "only the VP and a manager change a supplier",
   );
-  write(buchanan, "supplier/5", "the-supplier", 5, { phone: "(98) 598 76 55" });
+  await write(buchanan, "supplier/5", "the-supplier", 5, { phone: "(98) 598 76 55" });
   expect(read(suyama, "supplier/5")[0]!.fields.phone).toBe("(98) 598 76 55");
 });
 
-test("who reports to whom is the VP's, and never to someone below them", () => {
+test("who reports to whom is the VP's, and never to someone below them", async () => {
   const { read, write, invite } = start();
-  const buchanan = invite(1, "Steven Buchanan");
+  const buchanan = await invite(1, "Steven Buchanan");
   expect(() => write(buchanan, "employee/6", "the-employee", 6, { reports_to: 2 })).toThrow(
     "only the VP says who reports to whom",
   );
@@ -392,7 +392,7 @@ test("who reports to whom is the VP's, and never to someone below them", () => {
   );
   expect(read(1, "employee/6")[0]!.fields.bosses.length).toBe(8);
   expect(read(buchanan, "employee/6")[0]!.fields.bosses).toBeNull();
-  write(1, "employee/6", "the-employee", 6, { reports_to: 2 });
+  await write(1, "employee/6", "the-employee", 6, { reports_to: 2 });
   // Suyama is no longer Buchanan's, nor are his orders
   expect(read(buchanan, "orders").length).toBe(42 + 72 + 43);
   expect(read(buchanan, "employee/6")).toEqual([]);
@@ -409,8 +409,8 @@ test("sales are read, never written", () => {
 test("an agent at the door acts for whoever made its link: told who they are and what they may, reads and writes as they may", async () => {
   const { server, read, write, invite } = start();
   // Suyama makes a link for his agent, as the members' panel does
-  const suyama = invite(1, "Michael Suyama");
-  write(suyama, "members", "a-link", null, { name: "Suyama's assistant" });
+  const suyama = await invite(1, "Michael Suyama");
+  await write(suyama, "members", "a-link", null, { name: "Suyama's assistant" });
   const link = read(suyama, "members").find((t) => t.kind === "a-link")!;
   expect(link.fields).toMatchObject({ name: "Suyama's assistant" });
   const call = async (name: string, args: object = {}) => {
@@ -447,7 +447,7 @@ test("an agent at the door acts for whoever made its link: told who they are and
   });
 });
 
-test("the skill, what the door tells an agent, is written for whom it works for: the VP, a manager, and no one", () => {
+test("the skill, what the door tells an agent, is written for whom it works for: the VP, a manager, and no one", async () => {
   const { read, invite } = start();
   const say = (who: Who) =>
     read(who, "instructions")
@@ -462,7 +462,7 @@ test("the skill, what the door tells an agent, is written for whom it works for:
   expect(vp).toContain("- Michael Suyama, Sales Representative, reports to Steven Buchanan (`employee/6`): 67 orders");
   expect([vp.includes("**Keep products.**"), vp.includes("**Say who reports to whom.**")]).toEqual([true, true]);
   // a manager: their own three, and the products, but not who reports to whom
-  const buchanan = say(invite(1, "Steven Buchanan"));
+  const buchanan = say(await invite(1, "Steven Buchanan"));
   expect(buchanan).toContain(
     "You see 224 orders: Steven's own, and those of the people below them:\n\n- Michael Suyama, Sales Representative (`employee/6`): 67 orders",
   );

@@ -33,7 +33,7 @@ function store(p: Pattern, people: number) {
 async function today(p: Pattern, people: number) {
   const db = store(p, people);
   const s = catboat(db, "bench");
-  for (const [who, doc] of p.open(people)) s.open(who, doc);
+  for (const [who, doc] of p.open(people)) await s.open(who, doc);
   const out: { ms: number; all: number; told: number; reps: number }[] = [];
   for (const { by } of p.writes) {
     const ts: number[] = [];
@@ -44,7 +44,7 @@ async function today(p: Pattern, people: number) {
       const [who, w] = by(db, people, i);
       const t = performance.now();
       try {
-        const said = s.write(who, w).length;
+        const said = (await s.write(who, w)).length;
         if (i === 0) told = said;
       } catch (e) {
         // a write that changes nothing tells nothing

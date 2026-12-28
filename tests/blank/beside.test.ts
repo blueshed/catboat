@@ -30,7 +30,7 @@ test("Lists goes beside them, their words and the changed stylesheet left as the
   await approved(await lists(door));
   expect(await told()).toEqual(["chat.md", "poll.md", "lists.md"]);
   expect((await live(door))["columns.css"]).toContain("--in: 1rem");
-  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
   await opened(`${at}/`);
   await until(() => $("#new-list"), "Lists' page");
   type($<HTMLInputElement>("#new-list input"), "Shopping");

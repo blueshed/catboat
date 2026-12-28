@@ -1,0 +1,133 @@
+// What an app answers over HTTP: its pages, with their docs already in the HTML; the routes to sign in and out; and `/live`,
+// where a page's websocket comes in.
+import type { BunRequest, HTMLBundle, Server } from "bun";
+
+import { type Who } from "../store/store.ts";
+import { FencedError, isPassing, logged, OutOfReach } from "../store/write.ts";
+import { filled } from "./page/dom.ts";
+import type { Whole } from "./read/parts.ts";
+import type { OnStore } from "./store-kind.ts";
+import type { Auth, CameBy, Socket } from "./who/auth.ts";
+
+/** Whether a request comes from one of this site's own pages, or from no page at all. */
+export const here = (req: Request) => {
+  const origin = req.headers.get("origin");
+  return origin == null || (URL.canParse(origin) && new URL(origin).host === req.headers.get("host"));
+};
+
+/** Whether a request was made over https, to this server or to a proxy in front of it. */
+export const secure = (req: Request) =>
+  new URL(req.url).protocol === "https:" || /^https\b/i.test(req.headers.get("x-forwarded-proto") ?? "");
+
+/** Wrap a route so that it answers `503`, to be tried again, whenever the database or the store of files can't be reached. */
+export const whileUp =
+  <Asked extends unknown[], Answer>(
+    { unavailable }: { unavailable: () => boolean },
+    answer: (...asked: Asked) => Answer | Promise<Answer>,
+  ) =>
+  async (...asked: Asked): Promise<Answer | Response> => {
+    const tryAgain = () =>
+      new Response("Service temporarily unavailable.", { status: 503, headers: { "retry-after": "1" } });
+    if (unavailable()) return tryAgain();
+    try {
+      return await answer(...asked);
+    } catch (e) {
+      if (e instanceof FencedError) return tryAgain();
+      if (!(e instanceof OutOfReach || isPassing(e))) throw e;
+      logged("what a route asks couldn't be reached:", e instanceof OutOfReach ? e.cause : e);
+      return tryAgain();
+    }
+  };
+
+type PageServer = Server<Socket["data"]>;
+/** A page's HTML: as Bun bundles it, or from a function. */
+type Shell = HTMLBundle | ((req: BunRequest) => Response | Promise<Response>);
+
+type Parts = {
+  auth: Auth;
+  cameBy: CameBy;
+  /** Reads a doc to put in a page. */
+  fill: (me: Who, doc: string) => Promise<Whole>;
+  /** Makes the route for a page's websocket. */
+  live: (guest: boolean) => (req: BunRequest, server: Server<Socket["data"]>) => Promise<Response | undefined>;
+};
+
+export function createRoutes(on: OnStore, { auth, cameBy, fill, live }: Parts) {
+  let hasGuestPage = false;
+
+  /** The routes of one page, to spread into `Bun.serve({ routes })`. `shell` is its HTML, answered at `path` with each
+   * `<catboat-doc>` filled in.
+   *
+   * - `fresh`: bundle the page again for each request, while developing.
+   * - `guest`: take a link in the page's address.
+   * - `without`: a selector for what this app hasn't got, to be left out of the page. */
+  function page(path: string, shell: Shell, { fresh = false, guest = false, without = "" } = {}) {
+    hasGuestPage ||= guest;
+    const suffix = path === "/" ? "" : path;
+    const shellPath = `/_shell${suffix}`;
+    const bundled = bundle(shellPath, without, fresh);
+    const mark = guest ? "guest" : auth.signsIn ? "data-sign-in" : undefined;
+
+    const answer = whileUp(on, async (req: BunRequest, server: PageServer) => {
+      const { me, token, isGuest } = await auth.visitor(req, guest);
+      if (me == null && !guest && auth.signsIn)
+        return new Response(null, { status: 302, headers: { location: "/sign-in" } });
+      if (me != null && token && !isGuest) await auth.loaded(token);
+      const html = await bundled(server).catch((e: Error) => e);
+      if (html instanceof Error) return new Response(html.message, { status: 503 });
+      const body = await filled(html, (doc) => (me == null || !doc ? undefined : fill(me, doc)), mark);
+      const headers = {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        // a guest's link is in the address, which other sites must not be sent
+        ...(guest && { "referrer-policy": "no-referrer" }),
+      };
+      return new Response(body, { headers });
+    });
+
+    const routes: Record<string, Shell | typeof answer | ReturnType<typeof live>> = {
+      [shellPath]: shell,
+      [path]: answer,
+    };
+    if (guest) routes[`/_live${suffix}`] = live(true);
+    return routes;
+  }
+
+  /** The routes to sign in and out, and any that a sign-in adds. */
+  const signIn = Object.fromEntries(
+    Object.entries(auth.routes(cameBy)).map(([path, answer]) => [path, whileUp(on, answer as never)]),
+  ) as {
+    "/in/:link": (req: BunRequest<"/in/:link">) => Promise<Response>;
+    "/out": (req: BunRequest<"/out">) => Promise<Response>;
+  };
+  /** The app's other routes, to spread into `Bun.serve({ routes: { ...s.page("/", page), ...s.routes } })`. */
+  const routes = {
+    "/_ready": whileUp(on, () => new Response("ok", { headers: { "cache-control": "no-store" } })),
+    ...signIn,
+    "/live": live(false),
+  };
+
+  return { page, routes, takesGuests: () => hasGuestPage };
+}
+
+/** A page's HTML with its scripts and styles bundled. Bun bundles a page only when it is asked for as a route, so the server
+ * asks itself for it, once, and keeps the answer unless `fresh`. */
+function bundle(shellPath: string, without: string, fresh: boolean) {
+  async function load(server: PageServer) {
+    // it asks itself by its own address, which its certificate may not name
+    const answer = await fetch(new URL(shellPath, server.url), { tls: { rejectUnauthorized: false } });
+    if (!answer.ok) throw new Error(`${shellPath} isn't given: ${answer.status}`);
+    if (!without) return answer.text();
+    return new HTMLRewriter()
+      .on(without, { element: (el) => void el.remove() })
+      .transform(answer)
+      .text();
+  }
+  let kept: Promise<string> | undefined;
+  return (server: PageServer) => {
+    if (fresh) return load(server);
+    kept ??= load(server);
+    kept.catch(() => (kept = undefined));
+    return kept;
+  };
+}

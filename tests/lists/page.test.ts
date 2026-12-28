@@ -1,5 +1,5 @@
 // Lists' page, in happy-dom, against the real server: each component, and the page's own script. One page for
-// the file, walked in order as a person would. (The doc element's own tests are tests/core/doc.test.ts.)
+// the file, walked in order as a person would. (The doc element's own tests are tests/core/runtime/page/doc.test.ts.)
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";

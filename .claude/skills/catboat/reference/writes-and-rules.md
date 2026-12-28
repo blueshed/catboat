@@ -11,7 +11,7 @@
 - [Trying the rules](#trying-the-rules)
 
 In catboat's repository, this is shown working in the triggers of `examples/northwind/northwind.migration.sql`, tested in
-`tests/northwind/story.test.ts`. There, test each rule as each writer with `s.write(who, { doc, kind, key, fields })` before
+`tests/northwind/story.test.ts`. There, test each rule as each writer with `await s.write(who, { doc, kind, key, fields })` before
 there is a page. Where SQL can't make a rule alone, `s.around((me, write, run, db) => …)` wraps each write, and `throw new
 No("…")` refuses in words; read and write on the `db` it is given, which on a snapshot store is the copy that is saved. An app without assemblies has no
 view `approvers`: below, for the owner alone, ask `member = 1`.

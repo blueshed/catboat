@@ -16,8 +16,14 @@ const said = (file: string) =>
 const written: string[] = [];
 for (const file of TAKEN) {
   const text = await Bun.file(`${from}/${file}`).text();
-  const to = file === "src/formula.ts" ? "src/shinko/formula.ts" : `tests/shinko/${file.slice("test/".length)}`;
-  await Bun.write(`${root}${to}`, said(file) + text.replaceAll(`"../src/formula"`, `"../../src/shinko/formula.ts"`));
+  const to =
+    file === "src/formula.ts"
+      ? "src/features/compute/cells/shinko/formula.ts"
+      : `tests/shinko/${file.slice("test/".length)}`;
+  await Bun.write(
+    `${root}${to}`,
+    said(file) + text.replaceAll(`"../src/formula"`, `"../../src/features/compute/cells/shinko/formula.ts"`),
+  );
   written.push(to);
 }
 await $`bun fmt ${written}`.cwd(root).quiet();

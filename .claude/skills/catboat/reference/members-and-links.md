@@ -10,7 +10,7 @@
 - [The MCP endpoint's instructions](#the-mcp-endpoints-instructions)
 
 Shown working in `examples/northwind/northwind.migration.sql` (`staff`, `us`, `link`, `doc_instructions`). catboat's own SQL for
-it is `src/members.sql` and `src/members.rules.sql`, and `asks` in `src/members.ts`.
+it is `src/features/people/members/members.sql` and `src/features/people/members/members.rules.sql`, and `asks` in `src/features/people/members/members.ts`.
 
 ## The members
 
@@ -53,7 +53,8 @@ select token, 'customer/' || id, 0 from customer;
   (`guest: true`, [the server](server.md#pages)).
 - Say a link with `decrypt(token)`: `'/customer?link=' || decrypt(c.token)`.
 - Tell an agent no link, by asking `agent`: `'path', iif(u.agent, null, …)`.
-- `s.who(link)` answers whose a person's or a customer's link is, and `s.who(link, true)` whose an agent's is.
+- `await s.whoHas(link)` answers whose a person's or a customer's link is, or null, and `await s.whoHas(link, true)` whose an
+  agent's is. `await s.whoOf(req)` answers who a request comes in as.
 
 ## Encrypted links
 
@@ -80,7 +81,7 @@ it.
 
 ## The MCP endpoint's instructions
 
-An agent calls `read_instructions` first. It is told catboat's own (`src/door.md`), and then the app's, in two parts:
+An agent calls `read_instructions` first. It is told catboat's own (`src/features/door/door.md`), and then the app's, in two parts:
 
 1. **For whom it works**: the app's doc `instructions` (`doc_instructions`), the `text` of each thing, in order. It is read as
    the agent's own who (`agent/<id>`), so join `asks`, or a view made from it. Northwind's says whom you work for, who they

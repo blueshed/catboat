@@ -25,7 +25,7 @@ export type BlankOptions = {
   undo?: boolean;
   max?: number;
   signIn?: SignIn;
-  /** Each member's cells and sources (`src/compute.ts`), on unless this is `false`; or the clock and net they run on. */
+  /** Each member's cells and sources (`src/features/compute/compute.ts`), on unless this is `false`; or the clock and net they run on. */
   compute?: AppOptions["compute"];
 };
 

@@ -52,8 +52,8 @@ test("TRAIL=1 enables the audit trail in blank, hides it from non-auditors, and 
   removeEventListener("try", hear);
 
   // a non-auditor member sees nothing in trail
-  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
-  expect(s.read(2, "trail")).toEqual([]);
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+  expect(await s.read(2, "trail")).toEqual([]);
 });
 
 test("TRAIL values other than '1' (such as 'false' or 'off') leave blank's trail off", async () => {

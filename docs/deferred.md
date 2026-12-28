@@ -71,7 +71,7 @@ machine (20).
 - **Whoever asks for a file has a view asked, with a link or none (193).** `GET /file/…?doc=…` asks the doc it names whether it says
   the file to `anyone`, on an app with nothing public too. Northwind's slowest takes 0.2 ms, for 830 orders.
 - **A PDF is downloaded, not shown (195).** Whoever is sent one keeps it, and has it by its name. To show it would be for every app
-  at once, or need an option. `SHOWN` in `src/files.ts` decides it.
+  at once, or need an option. `SHOWN` in `src/features/files/files.ts` decides it.
 
 **When:** films or files too big to be held in memory (34), a key that has got out (36), a failed read seen in production (40), a
 file that must be taken back from someone (41), a store filled by agents' files that no doc holds (135), a way for `anyone` to
@@ -102,7 +102,7 @@ out of its time (106).
 ## J. Functions on the server
 
 - **A function in TypeScript, called from SQL (130).** A total or a count is SQL in a doc's view. For what SQL can't work out, Bun's
-  `db.function()` gives it a function of the server's, as `src/seal.ts` does. An app's own would be code on the server, which an
+  `db.function()` gives it a function of the server's, as `src/store/sqlite/who/seal.ts` does. An app's own would be code on the server, which an
   assembly doesn't carry. It would have to be deterministic: catboat asks a doc again after a write, or each minute where its SQL
   reads the clock, and can't see that a function does.
 
@@ -162,7 +162,7 @@ doc.
 ## P. A connection a policy doesn't stop
 
 Preview runs an unapproved draft in a sandboxed frame. Its policy stops requests, sockets and forms, and the document
-holding it (`confined` in `src/an-assembly.ts`) stops it navigating to another address. Two ways out remain, tried in
+holding it (`confine` in `src/building/page/preview-page.ts`) stops it navigating to another address. Two ways out remain, tried in
 Chrome 159 and WebKit on 22 Dec 2026, and neither sends an HTTP request:
 
 - **`<link rel="preconnect">`** opens a connection to the server it names. What a draft reads could be put in that
@@ -223,7 +223,7 @@ it reads its code. Reading cells, it would be handed their values as it is run, 
 A `doc_` view has to say every name its docs have. It can say every `order/12` there is, and not every search, range of dates or
 page of results someone might ask for. Three ways to give those:
 
-1. **Read them beside catboat.** A route of the app's (`GET /search?q=…`, for whoever `s.who(…)` says is asking) runs a query. A search
+1. **Read them beside catboat.** A route of the app's (`GET /search?q=…`, for whoever `s.whoOf(req)` says is asking) runs a query. A search
    then costs a write nothing. But it isn't live, and an agent at the door doesn't have it.
 2. **Keep what each person asked for in the store**, a row for each person or each of their tabs, which the view reads. It is live,
    but every write asks an open search again. Calendar does this (`window/<tab>`).
@@ -251,7 +251,7 @@ catboat to wake them when a doc changes, so that they needn't keep asking.
 
 Measured on 22 Dec 2026 for Blank on Cloud Run, with Bun 1.5.0.
 
-- **A snapshot is sent as it is.** Each write to a store kept in a bucket (`src/snapshot.ts`) sends the whole store. Gzip makes one of
+- **A snapshot is sent as it is.** Each write to a store kept in a bucket (`src/store/snapshot/snapshot.ts`) sends the whole store. Gzip makes one of
   lists and dates 38% of its size, in 0.4 ms for 0.6 MB and 4 ms for 6 MB. At 50 MB a second that saves a write 7 ms and 69 ms. As
   it is, what is in the bucket is a SQLite file that anyone's tools open.
 - **Blank runs from its source.** Its first page comes 86 ms after `bun main.ts` is started, 71 ms after a program made by
@@ -264,8 +264,8 @@ Measured on 22 Dec 2026 for Blank on Cloud Run, with Bun 1.5.0.
 Two builds were made from [the spec](spec.md) alone. What they do that catboat doesn't, each weighed in
 [the comparison](archive/clean-room-builds.md):
 
-- **SQLite saying what a statement reads and writes** (`setAuthorizer`), where `src/touched.ts` keeps triggers and
-  `src/assembly-sql.ts` reads the words. `node:sqlite` has it in Bun, and `bun:sqlite` doesn't.
+- **SQLite saying what a statement reads and writes** (`setAuthorizer`), where `src/store/sqlite/write/touched.ts` keeps triggers and
+  `src/building/sql.ts` reads the words. `node:sqlite` has it in Bun, and `bun:sqlite` doesn't.
 - **A draft's modules linked by the engine** (`node:vm`'s `SourceTextModule`), where a trial bundles them.
 - **Blank's controls in a corner of the page,** and an assembly offered to start with, for whoever has no agent yet.
 - **One walk through both loops in a browser:** two people and an agent, from a draft to a restart.

@@ -1,6 +1,6 @@
 [test]
 root = "tests"
-preload = ["./tests/tmpdir.ts"]
+preload = ["./tests/tmpdir.ts", "./tests/worker.ts"]
 coverageSkipTestFiles = true
 # every line and function of what runs, the page's side too (happy-dom): `bun run verify` holds it
 coverageThreshold = { lines = 1.0, functions = 1.0 }
@@ -20,6 +20,10 @@ ignorePatterns = ["feedback/", "coverage/", "skills/", "tests/blank/before/"]
 [lint]
 typeAware = true
 
+[lint.rules]
+# what a store is asked answers a promise on every database, and SQLite's has nothing to wait for
+"@typescript-eslint/require-await" = "off"
+
 [[lint.overrides]]
 files = ["tests/**"]
 
@@ -31,13 +35,12 @@ files = ["tests/**"]
 "@typescript-eslint/no-unsafe-argument" = "off"
 "@typescript-eslint/no-unsafe-return" = "off"
 "@typescript-eslint/no-explicit-any" = "off"
-"@typescript-eslint/require-await" = "off"
 
 [[lint.overrides]]
 # shinko's formula language, brought from blueshed/shinko by `bun run shinko` and changed only there. An interpreter's
 # values are whatever a formula makes (`type Value = any`), so what reads them is unsafe by these rules; and shinko
 # writes a loop's two steps as one comma expression
-files = ["src/shinko/**"]
+files = ["src/features/compute/cells/shinko/**"]
 
 [lint.overrides.rules]
 "@typescript-eslint/no-explicit-any" = "off"

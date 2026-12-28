@@ -1,5 +1,5 @@
 // An app grown by an assembly read whole: a day for each job (`examples/assemblies/due/`), written into the Jobs app that
-// `src/assemblies.md` shows every agent at Blank's door. It is tried in private, approved, used from the page and through
+// `src/building/assemblies.md` shows every agent at Blank's door. It is tried in private, approved, used from the page and through
 // the door, undone, and there after a restart.
 import { beforeAll, expect, spyOn, test } from "bun:test";
 
@@ -8,7 +8,7 @@ import { folder } from "catboat/files";
 
 import { call, propose } from "../../examples/assemblies/door.ts";
 import { blank } from "../../examples/blank/server.ts";
-import { shown } from "../core/assemblies-harness.ts";
+import { shown } from "../core/building/assemblies-harness.ts";
 import { approve, part, sockets, spread, type, until } from "../dom.ts";
 import { opened, reopened, started } from "./started.ts";
 
@@ -28,7 +28,7 @@ const JOB = { doc: "jobs", kind: "a-job", key: 1 };
 beforeAll(async () => {
   await opened(`${at}/`);
   await until(() => sockets.at(-1)?.readyState === WebSocket.OPEN, "socket");
-  const jobs = shown(await Bun.file(`${import.meta.dir}/../../src/assemblies.md`).text());
+  const jobs = shown(await Bun.file(`${import.meta.dir}/../../src/building/assemblies.md`).text());
   await tried(await propose(door, { says: "Jobs for the house.", code: jobs }));
   await approve();
   await until(() => $("home-page form"), "Jobs");
@@ -90,7 +90,7 @@ test("approved, a day is set on the page and through the door, refused where the
   await until(() => day().value === "2028-03-01", "the day, moved by an agent");
   set("");
   await until(() => !row().hasAttribute("data-due"), "no day");
-  s.write(1, { doc: "jobs", kind: "a-job", fields: { words: "Paint the gate", due: "2028-04-01" } });
+  await s.write(1, { doc: "jobs", kind: "a-job", fields: { words: "Paint the gate", due: "2028-04-01" } });
   await until(() => document.querySelectorAll("a-job").length === 2, "a job added with its day");
   expect(part<HTMLInputElement>($(`a-job[key="2"]`), "due").value).toBe("2028-04-01");
 });
@@ -100,7 +100,7 @@ test("started again, the store has each day", async () => {
   db.close();
   const later = blank(file, { port: 0, root: "foo", store: folder(dir) });
   try {
-    expect(later.s.read(1, "jobs").map((t) => t.fields!.due)).toEqual([null, "2028-04-01"]);
+    expect((await later.s.read(1, "jobs")).map((t) => t.fields!.due)).toEqual([null, "2028-04-01"]);
   } finally {
     await later.server.stop(true);
     later.db.close();

@@ -13,7 +13,7 @@ const ran = ((globalThis as { ran?: string[] }).ran = [] as string[]);
 
 /** An assembly written and approved by the first member, as at their page: on the version the page shows. */
 async function approved(code: Record<string, string>, tick?: () => void) {
-  s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code } });
+  await s.write(1, { doc: "assemblies", kind: "an-assembly", fields: { code } });
   const key = db.query<{ id: number }, []>(`select max(id) id from catboat_assembly`).get()!.id;
   const ready = () => db.query(`select 1 from catboat_assembly where id = ? and tested is not null`).get(key);
   if (tick) {
@@ -24,18 +24,17 @@ async function approved(code: Record<string, string>, tick?: () => void) {
       await new Promise((resolve) => setImmediate(resolve));
     }
   } else await until(ready, "tested");
-  const { draft, version } = s.read(1, "assemblies").find((t) => t.key === key)!.fields as Record<string, number>;
-  s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approve: { draft, version } } });
+  const { draft, version } = (await s.read(1, "assemblies")).find((t) => t.key === key)!.fields as Record<
+    string,
+    number
+  >;
+  await s.write(1, { doc: "assemblies", kind: "an-assembly", key, fields: { approve: { draft, version } } });
 }
 const style = (colour: string) => `p.said-by { color: ${colour} }`;
 const script = (name: string) => `globalThis.ran.push(${JSON.stringify(name)});`;
 /** The styles the page has drawn, in its order, by what each says; and the doc's own order, as a fresh page has it. */
 const drawn = () => [...document.querySelectorAll("style")].map((el) => el.textContent.match(/color: (\w+)/)?.[1]);
-const told = (kind: string) =>
-  s
-    .read(1, "code")
-    .filter((t) => t.kind === kind)
-    .map((t) => t.key);
+const told = async (kind: string) => (await s.read(1, "code")).filter((t) => t.kind === kind).map((t) => t.key);
 const colour = () => getComputedStyle(document.querySelector("p.said-by")!).color;
 
 beforeAll(async () => {
@@ -48,8 +47,8 @@ beforeAll(async () => {
   await until(() => ran.length === 2, "its scripts");
 });
 
-test("a page opened fresh draws styles and runs scripts in the order their names came in", () => {
-  expect([told("a-style"), told("a-component")]).toEqual([
+test("a page opened fresh draws styles and runs scripts in the order their names came in", async () => {
+  expect([await told("a-style"), await told("a-component")]).toEqual([
     ["z.css", "a.css"],
     ["z.js", "a.js"],
   ]);
@@ -66,7 +65,7 @@ test("a page open through an approval puts what is new where a fresh page would:
   await approved({ "m.css": style("green"), "m.js": script("m") });
   await until(() => ran.length === 3, "m.js run");
   await until(() => drawn().length === 3, "m.css drawn");
-  expect([drawn(), ran, told("a-style"), told("a-component")]).toEqual([
+  expect([drawn(), ran, await told("a-style"), await told("a-component")]).toEqual([
     ["red", "blue", "green"],
     ["z", "a", "m"],
     ["z.css", "a.css", "m.css"],
@@ -78,7 +77,7 @@ test("a page open through an approval puts what is new where a fresh page would:
 test("replaced, a style keeps its place; taken away and written again, it comes in last", async () => {
   await approved({ "z.css": style("orange") });
   await until(() => drawn()[0] === "orange", "z.css replaced");
-  expect([drawn(), told("a-style"), colour()]).toEqual([
+  expect([drawn(), await told("a-style"), colour()]).toEqual([
     ["orange", "blue", "green"],
     ["z.css", "a.css", "m.css"],
     "green",
@@ -87,7 +86,7 @@ test("replaced, a style keeps its place; taken away and written again, it comes 
   await until(() => drawn().length === 2, "z.css gone");
   await approved({ "z.css": style("purple") });
   await until(() => drawn().length === 3, "z.css again");
-  expect([drawn(), told("a-style"), colour()]).toEqual([
+  expect([drawn(), await told("a-style"), colour()]).toEqual([
     ["blue", "green", "purple"],
     ["a.css", "m.css", "z.css"],
     "purple",
@@ -123,7 +122,7 @@ test("a page away while a style is taken away and written again comes back with 
     jest.useRealTimers();
   }
   await until(() => drawn().at(-1) === "blue", "a.css last");
-  expect([drawn(), told("a-style"), colour()]).toEqual([
+  expect([drawn(), await told("a-style"), colour()]).toEqual([
     ["green", "purple", "blue"],
     ["m.css", "z.css", "a.css"],
     "blue",
@@ -138,7 +137,7 @@ test("scripts run as modules do, what each imports first, in the order it says t
     "r.js": script("r"),
   });
   await until(() => ran.length === 6, "p.js, q.js and r.js run");
-  expect([ran, told("a-component")]).toEqual([
+  expect([ran, await told("a-component")]).toEqual([
     ["z", "a", "m", "r", "p", "q"],
     ["z.js", "a.js", "m.js", "p.js", "q.js", "r.js"],
   ]);

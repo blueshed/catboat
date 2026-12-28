@@ -74,7 +74,7 @@ before the change included, and answered yes or no. It is about the code, not th
 - Is anything there for a future need? It goes to `todo.jsonl` instead.
 - Are its tests about behaviour, including what must not happen, for every role acting on others and on itself?
 - Does it keep `src/` small, with nothing of one example in it?
-- Does it contradict `README.md`, `CLAUDE.md`, `src/door.md`, or itself?
+- Does it contradict `README.md`, `CLAUDE.md`, `src/features/door/door.md`, or itself?
 - Which phase of `docs/spec.md` does it change? Does that phase still give what it gave, and does it ask nothing
   new of an earlier phase or of the app?
 
@@ -92,7 +92,7 @@ before the change included, and answered yes or no. It is about the code, not th
 ## `diff`: is it correct, and true to catboat?
 
 - Once the straight answer is written, read the change against `docs/spec.md` (its phase, and the rule), then
-  `README.md`, `CLAUDE.md`, `src/door.md`, `todo.jsonl`, and the review or spec it answers.
+  `README.md`, `CLAUDE.md`, `src/features/door/door.md`, `todo.jsonl`, and the review or spec it answers.
 - The contract, as the `catboat` skill's references say it: each doc's view, `link`, refusals in the app's own
   words, never SQLite's or PostgreSQL's (and on PostgreSQL, `LINK_KEY` never sent to the database).
 - Look for silent failures, lost updates, seams between layers (a trigger, a websocket's link, a cookie, a
@@ -114,5 +114,5 @@ before the change included, and answered yes or no. It is about the code, not th
 - Code nobody calls, or called once and wrapped; a helper with one caller; triggers, rules or options nothing uses;
   tests that test the same thing twice.
 - What could be one: two triggers, two elements, two helpers, two ways to the same end.
-- Anything said twice (it is said once, and linked), or stale, in `README.md`, `CLAUDE.md`, `src/door.md`, `CHANGELOG.md`, `todo.jsonl`, `docs/` or the skills.
+- Anything said twice (it is said once, and linked), or stale, in `README.md`, `CLAUDE.md`, `src/features/door/door.md`, `CHANGELOG.md`, `todo.jsonl`, `docs/` or the skills.
 - The result is a review that takes things away and adds nothing new.

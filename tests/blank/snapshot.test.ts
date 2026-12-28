@@ -151,7 +151,7 @@ test("blankSnapshot persists assemblies, MCP trial preview, GCS file uploads, an
   await until(() => !!r1.s.db.query(`select 1 from catboat_assembly_seen where assembly = ?`).get(assemblyId));
 
   // Approve assembly, upload an image to GCS file store, and reference it in a note.
-  await r1.s.writeAsync(1, {
+  await r1.s.write(1, {
     doc: "assemblies",
     kind: "an-assembly",
     key: assemblyId,
@@ -219,7 +219,7 @@ test("blankSnapshot supports default options and auto-generated writer link acro
 
 test("a Blank from 0.3.16 kept in a bucket starts, with compute or without", async () => {
   const old = new Database(":memory:");
-  old.run(await Bun.file(new URL("../core/before/store-0.3.16.sql", import.meta.url)).text());
+  old.run(await Bun.file(new URL("../before/store-0.3.16.sql", import.meta.url)).text());
   // its people come in by their links
   old.run(`delete from member_account`);
   for (const compute of [false, true]) {
@@ -227,7 +227,11 @@ test("a Blank from 0.3.16 kept in a bucket starts, with compute or without", asy
     await objects.put("store.sqlite", old.serialize(), { ifGenerationMatch: "0", opId: "before" });
     const store = folder(`${tmpdir()}/catboat-blank-old-${crypto.randomUUID()}`);
     const { s, stop } = await blankSnapshot(objects, { port: 0, root: "foo", store, compute, signals: false });
-    expect([s.who("foo"), s.list(1).includes("notes"), await s.hasViewAsync("cells")]).toEqual([1, true, compute]);
+    expect([await s.whoHas("foo"), (await s.list(1)).includes("notes"), await s.hasView("cells")]).toEqual([
+      1,
+      true,
+      compute,
+    ]);
     await stop();
   }
   old.close();

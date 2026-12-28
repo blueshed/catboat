@@ -79,20 +79,20 @@ test("a follow-up fix leaves existing tables and rows untouched, its line includ
   expect(db.query(`select qty from order_line where ord = 11074 and product = 16`).get()).toEqual({ qty: 40 });
 });
 
-test("a customer, by their own link, reads the web components and styles, and none of its migration", () => {
+test("a customer, by their own link, reads the web components and styles, and none of its migration", async () => {
   const { token } = db
     .query<{ token: string }, []>(`select decrypt(token) token from customer where id = 'VINET'`)
     .get()!;
-  const vinet = s.who(token)!;
+  const vinet = (await s.whoHas(token))!;
   expect(vinet).toBe("customer/VINET");
-  const told = s.open(vinet, "code");
+  const told = await s.open(vinet, "code");
   s.close(vinet, ["code"]);
   // and the plan its scripts run by
   const code = told.filter((v) => v.kind !== "a-plan").map((v) => String(v.key));
   expect(told.filter((v) => v.kind === "a-plan").length).toBe(1);
   expect(code).toEqual(expect.arrayContaining(["customer-page.js", "home-page.js", "customer.css", "route.js"]));
   expect(code.filter((v) => !/\.(css|js)$/.test(v))).toEqual([]);
-  const [them] = s.open(vinet, "customer");
+  const [them] = await s.open(vinet, "customer");
   s.close(vinet, ["customer"]);
   expect(them!.fields!.name).toBe("Vins et alcools Chevalier");
 });

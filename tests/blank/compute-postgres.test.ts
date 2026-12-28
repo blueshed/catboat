@@ -46,9 +46,9 @@ pgTest("the harbour and the headcount, on PostgreSQL, are set up in Needs and wo
   });
   const at = `http://localhost:${server.port}`;
   const write1 = (doc: string, kind: string, key: unknown, fields: object, me = 1) =>
-    s.writeAsync(me, { doc, kind, key, fields } as Parameters<typeof s.writeAsync>[1]);
+    s.write(me, { doc, kind, key, fields } as Parameters<typeof s.write>[1]);
   const setUp = async (me: number, name: string, most: string[]) => {
-    for (const { key, fields } of await s.readAsync(me, "needs")) {
+    for (const { key, fields } of await s.read(me, "needs")) {
       const { file, met } = fields as unknown as { file: string; met: boolean };
       if (file === `${name}.needs.json` && !met && (!most.length || most.includes(String(key))))
         await write1("needs", "a-need", key, { use: "mine" }, me);
@@ -76,7 +76,7 @@ pgTest("the harbour and the headcount, on PostgreSQL, are set up in Needs and wo
       await write1("assemblies", "an-assembly", key, { approve: { draft: 1, version } });
     }
     // an agent is told of each, in the words beside its files
-    const words = (await s.readAsync(1, "code")).filter((t) => t.kind === "a-word").map((t) => t.key);
+    const words = (await s.read(1, "code")).filter((t) => t.kind === "a-word").map((t) => t.key);
     expect(words).toEqual(["harbour.md", "headcount.md"]);
     await write1("members", "a-member", 1, { name: "Peter" });
     await store.mutate(async (tx) => void (await tx`insert into member (name, inviter) values ('Ben', 1)`));
@@ -142,7 +142,7 @@ pgTest(
       ] as const)
         await Bun.write(`${at}/${name}`, css);
       await write(`http://localhost:${server.port}${writer}`, at);
-      expect((await s.readAsync(1, "assemblies"))[0]!.fields!.code).toEqual({
+      expect((await s.read(1, "assemblies"))[0]!.fields!.code).toEqual({
         "look.css": "b { color: blue; }\n",
         "more.css": "i { color: blue; }\n",
       });

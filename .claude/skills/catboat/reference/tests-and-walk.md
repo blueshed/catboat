@@ -17,13 +17,13 @@ Shown working in `tests/northwind/` and `tests/dom.ts`.
 ```ts
 const app = northwind(":memory:", 0, "foo");
 const write = (who, doc, kind, key, fields) => app.s.write(who, { doc, kind, key: key ?? undefined, fields });
-expect(() => write(suyama, "orders", "an-order", null, { customer: "NOONE" })).toThrow("no such customer");
+await expect(write(suyama, "orders", "an-order", null, { customer: "NOONE" })).rejects.toThrow("no such customer");
 ```
 
 - Assert what each who reads (`select … from docs where who = ? and doc = ?`) and each refusal's words, an
   agent's who (`agent/<id>`) included.
-- `s.write` answers what each reader was told. A thing that was there already says only the fields that changed, so assert
-  on those, or read the doc (`s.read(who, doc)`) for the whole of it.
+- `await s.write(…)` answers what each reader was told. A thing that was there already says only the fields that changed, so assert
+  on those, or read the doc (`await s.read(who, doc)`) for the whole of it.
 - Stop each server afterwards: `server.stop(true)`.
 
 ## The page, in happy-dom
@@ -40,8 +40,8 @@ expect(() => write(suyama, "orders", "an-order", null, { customer: "NOONE" })).t
 - Test what was asked, in its words: a write in the order is heard in its row beside it.
 - `sockets.at(-1)!.close()` loses the page's socket.
 - Compute: the page opens `cells` as any doc, and a test writes a member's as another page of theirs would,
-  `s.write(1, { doc: "cells", kind: "a-cell", fields })`. Give `compute` a clock that the test moves (`Timers`,
-  `tests/core/sources.test.ts`) and a `Net` of its own (`src/credentials.ts`), so that nothing waits or reaches the network.
+  `await s.write(1, { doc: "cells", kind: "a-cell", fields })`. Give `compute` a clock that the test moves (`Timers`,
+  `tests/core/features/compute/sources.test.ts`) and a `Net` of its own (`src/features/compute/sources/credentials/credentials.ts`), so that nothing waits or reaches the network.
   That `fetch` is asked for the address its `lookup` answered, with the name in the `Host` header and `tls.serverName`.
 - happy-dom has no popover, so mock `hidePopover`. Set `part` by its attribute, because happy-dom has no `a.part`.
   `tests/dom.ts` already gives elements their states (`:state`).
@@ -50,7 +50,7 @@ expect(() => write(suyama, "orders", "an-order", null, { customer: "NOONE" })).t
 
 `bun run verify` checks the format, the lint and the types, and runs the tests, which must reach every line and function of
 what runs: an example's tests cover all of that example. Without `POSTGRES_URL` it skips PostgreSQL's tests. So after a change
-to `src/postgres*.ts` or a `.pg.sql`, run `POSTGRES_URL=postgres://… bun run verify` too. Each test uses a schema of its own,
+to a `postgres/` folder of `src/`, run `POSTGRES_URL=postgres://… bun run verify` too. Each test uses a schema of its own,
 and drops it.
 
 ## The walk

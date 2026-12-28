@@ -27,8 +27,8 @@ beforeAll(async () => {
   await until(() => document.querySelector('#members > a-member[data-present="1"]'), "present");
 });
 
-test("at /clock, a Swiss railway clock, telling Zurich's time; and an agent is told where to change that", () => {
-  const [told] = s.read(1, "code").filter((t) => t.kind === "a-word");
+test("at /clock, a Swiss railway clock, telling Zurich's time; and an agent is told where to change that", async () => {
+  const [told] = (await s.read(1, "code")).filter((t) => t.kind === "a-word");
   expect([told!.key, told!.fields!.code]).toEqual([
     "clock.md",
     expect.stringContaining("change `data-zone` in `clock-page.js`"),

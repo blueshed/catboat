@@ -54,8 +54,8 @@ function mountPage(tag: string) {
 
 beforeAll(async () => {
   for (const name of SIX) await approved(await grow(name));
-  s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Peter" } });
-  s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+  await s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Peter" } });
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
   sam = db.query<{ id: number }, []>(`select id from member where name = 'Sam'`).get()!.id;
 
   await opened(`${at}/`);
@@ -86,7 +86,7 @@ beforeAll(async () => {
 });
 
 test("inbox pattern UI renders letters, toggles read state, and sends a reply", async () => {
-  s.write(sam, { doc: "inbox", kind: "a-letter", fields: { to: "Peter", text: "Keys are on the hook" } });
+  await s.write(sam, { doc: "inbox", kind: "a-letter", fields: { to: "Peter", text: "Keys are on the hook" } });
   mountPage("inbox-page");
   await until(() => document.querySelector("a-letter"), "incoming letter rendered");
   expect(part(document.querySelector("the-inbox"), "unread").textContent).toBe("1 unread");
@@ -107,7 +107,7 @@ test("inbox pattern UI renders letters, toggles read state, and sends a reply", 
   text.value = "Thanks!";
   document.getElementById("send")!.dispatchEvent(new Event("submit", { cancelable: true }));
   await until(
-    () => s.read(sam, "inbox").some((t) => t.kind === "a-letter" && t.fields?.text === "Thanks!"),
+    async () => (await s.read(sam, "inbox")).some((t) => t.kind === "a-letter" && t.fields?.text === "Thanks!"),
     "reply sent",
   );
 });
@@ -232,7 +232,7 @@ test("generated Blank assemblies (lists, northwind, japan) resolve all fallback-
     ...new Set([...css.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)\s*\)/g)].map((m) => m[1]!)),
   ];
   const base = new Set([
-    ...cssDefs(await Bun.file(`${root}src/page.css`).text()),
+    ...cssDefs(await Bun.file(`${root}src/runtime/page/page.css`).text()),
     ...cssDefs(await Bun.file(`${root}examples/blank/blank.css`).text()),
   ]);
   const missing: string[] = [];

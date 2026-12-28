@@ -9,17 +9,17 @@ afterAll(async () => {
   db.close();
 });
 
-test("a stop with no day of its own stands at its time in the deck's day, not before every other", () => {
-  s.write(1, { doc: "decks", kind: "a-deck", fields: { name: "Two days", day: "2027-04-01" } });
-  const deck = s.read(1, "decks").find((t) => t.fields!.name === "Two days")!.key;
+test("a stop with no day of its own stands at its time in the deck's day, not before every other", async () => {
+  await s.write(1, { doc: "decks", kind: "a-deck", fields: { name: "Two days", day: "2027-04-01" } });
+  const deck = (await s.read(1, "decks")).find((t) => t.fields!.name === "Two days")!.key;
   const doc = `deck/${deck}`;
   const add = (name: string, day: string | null, start: string | null, lat: number) =>
     s.write(1, { doc, kind: "a-card", fields: { name, mode: "see", day, start, mins: 30, lat, lng: 135 } });
-  add("Second day", "2027-04-02", "09:00", 35.2);
-  add("Morning", "2027-04-01", "09:00", 35);
-  add("Afternoon", null, "14:00", 35.1);
-  add("Some time", null, null, 35.1);
-  const stops = s.read(1, doc).filter((t) => t.kind === "a-card");
+  await add("Second day", "2027-04-02", "09:00", 35.2);
+  await add("Morning", "2027-04-01", "09:00", 35);
+  await add("Afternoon", null, "14:00", 35.1);
+  await add("Some time", null, null, 35.1);
+  const stops = (await s.read(1, doc)).filter((t) => t.kind === "a-card");
   expect(stops.map((t) => [t.fields!.seq, t.fields!.name, t.fields!.day])).toEqual([
     [1, "Morning", "2027-04-01"],
     [2, "Afternoon", "2027-04-01"],
@@ -27,5 +27,5 @@ test("a stop with no day of its own stands at its time in the deck's day, not be
     [4, "Second day", "2027-04-02"],
   ]);
   // and the way between them is measured in that order: 0.2 of a degree, and none of it twice
-  expect(stops.length && s.read(1, "decks").find((t) => t.key === deck)!.fields!.km).toBe(22.3);
+  expect(stops.length && (await s.read(1, "decks")).find((t) => t.key === deck)!.fields!.km).toBe(22.3);
 });

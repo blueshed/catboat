@@ -1,6 +1,6 @@
+// Static, bundle, CSS-variable, dialog-policy, and CLI checks across `src/` and `examples/`.
 import { expect, test } from "bun:test";
 
-// Static, bundle, CSS-variable, dialog-policy, and CLI checks across `src/` and `examples/`.
 import { Glob } from "bun";
 
 import { stylesheets } from "../../examples/assemblies/carry.ts";
@@ -29,7 +29,7 @@ test("every example HTML entrypoint bundles cleanly with no unexpected CSS or JS
       const res = await Bun.build({ entrypoints: [`${ROOT}${rel}`] });
       if (!res.success) issues.push(`${rel}: build failed`);
       for (const log of res.logs) {
-        // Bun's CSS parser does not yet recognise CustomStateSet `:state(...)`, which CatBoat uses in src/page.css.
+        // Bun's CSS parser does not yet recognise CustomStateSet `:state(...)`, which CatBoat uses in src/runtime/page/page.css.
         if (log.message.includes("Unsupported pseudo-class or pseudo-element 'state'")) continue;
         issues.push(`${rel}: [${log.level}] ${log.message}`);
       }
@@ -40,7 +40,7 @@ test("every example HTML entrypoint bundles cleanly with no unexpected CSS or JS
 
 test("every example and assembly CSS file resolves all fallback-free var(--*) custom properties", async () => {
   const [pageCss, blankCss] = await Promise.all([
-    Bun.file(`${ROOT}src/page.css`).text(),
+    Bun.file(`${ROOT}src/runtime/page/page.css`).text(),
     Bun.file(`${ROOT}examples/blank/blank.css`).text(),
   ]);
   const blankBase = new Set([...cssDefs(pageCss), ...cssDefs(blankCss)]);
@@ -133,5 +133,44 @@ test("Blank's commands, short of an argument, say what they need", () => {
     });
     expect(proc.exitCode).not.toBe(0);
     expect(proc.stderr.toString()).toContain(expected);
+  }
+});
+
+test("what a query inside a query makes is said to be JSON where another's JSON holds it", async () => {
+  // SQLite needn't carry what a value is out of a subquery: 3.54.0 (macOS's) does and 3.54.1 (Linux's) doesn't, so a
+  // list said without json(…) is a list on one and its text on the other
+  const bare: string[] = [];
+  for (const dir of ["src", "examples"])
+    for (const file of new Bun.Glob("**/*.sql").scanSync({
+      cwd: new URL(`../../${dir}`, import.meta.url).pathname,
+    }))
+      for (const [said] of (await Bun.file(new URL(`../../${dir}/${file}`, import.meta.url)).text()).matchAll(
+        /'\w+',\s*\(select json_\w+/g,
+      ))
+        bare.push(`${dir}/${file}: ${said}`);
+  expect(bare).toEqual([]);
+});
+
+test("catboat runs on Bun alone: no runtime dependency, and only Bun's types and happy-dom to develop it", async () => {
+  const pkg = await Bun.file(new URL("../../package.json", import.meta.url)).json();
+  expect(pkg.dependencies).toBeUndefined();
+  expect(Object.keys(pkg.devDependencies).sort()).toEqual(["@happy-dom/global-registrator", "@types/bun"]);
+});
+
+test("every `bun run` a README tells a visitor to try is a script", async () => {
+  const pkg = await Bun.file(new URL("../../package.json", import.meta.url)).json();
+  for (const page of ["README.md", "examples/README.md", "examples/lists/README.md"]) {
+    const text = await Bun.file(new URL(`../../${page}`, import.meta.url)).text();
+    const named = [...text.matchAll(/bun run ([\w:-]+)/g)].map((m) => m[1]!);
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.filter((n) => !(n in pkg.scripts))).toEqual([]);
+  }
+});
+
+test("no file of src/ or examples/ uses a Bun macro, which Bun refuses to run for an app that has catboat in node_modules", async () => {
+  const noMacros = new Bun.Transpiler({ loader: "ts", macro: false as never });
+  for (const file of new Glob("{src,examples}/**/*.{ts,js}").scanSync(ROOT)) {
+    const text = await Bun.file(`${ROOT}${file}`).text();
+    expect(() => noMacros.transformSync(text), `${file} uses a Bun macro`).not.toThrow();
   }
 });
