@@ -24,7 +24,7 @@ type Parts = {
   publisher: Pick<Publisher, "setServer">;
   subscriber: Pick<Subscriber, "open" | "close">;
   teller: Pick<Teller, "changed">;
-  write: DocWriter;
+  write: DocWriter["write"];
 };
 
 /** Hears each page's messages before catboat does. If `message` answers true, the message was for it alone. */

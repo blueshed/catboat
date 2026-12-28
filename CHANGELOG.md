@@ -13,6 +13,11 @@ What each version of catboat changes, newest first; how a line is written is [CL
   forgotten `await` on a write: the code goes on before the write is kept, and a refusal isn't thrown where it is caught, nor said
   anywhere. So run Bun's type-aware lint (`typeAware = true` under `[lint]` in `bunfig.toml`), whose `no-floating-promises` finds it,
   and the app's tests. An app that only starts and serves changes nothing.
+- Review 133 read everything since 0.5.1. What it found is mended:
+  - A server that stops makes every write it was already asked for, before it closes its store. Since the loop became async, those
+    waiting behind another were refused, on PostgreSQL and on a store kept in a bucket (651).
+  - A store straight from 0.3 that keeps files starts where a view of its own reads `link` (652).
+  - A `relay` given to `catboat()` is waited for, so it can't wait for a write of the same app: the guide says so (653).
 - The browser suite (`bun run test:browser`) uses every example and every assembly. Each example is started by its own `main.ts` on a
   new store, and a change made on one page is seen on a second. Each folder of `examples/assemblies/` is written in through
   Blank's door, seen in Preview, approved there and used, on SQLite; and on PostgreSQL, those with no SQL that is SQLite's alone

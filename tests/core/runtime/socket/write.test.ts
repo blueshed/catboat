@@ -39,7 +39,7 @@ function start(
     renewed: () => next,
     wrote: (ws) => void used.push(ws),
   });
-  return { links, told, used, write: createDocWriter(on, asked, teller) };
+  return { links, told, used, write: createDocWriter(on, asked, teller).write };
 }
 
 test.each(ANSWERS)("a write kept is told, whose it is with it, and answers what was told, kept %s", async (answers) => {

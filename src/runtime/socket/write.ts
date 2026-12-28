@@ -25,13 +25,16 @@ export function createDocWriter(
   });
   const fromAgent = (link: string): Writer => ({ who: (tx) => whoHas(link, true, tx) });
 
-  const { inTurn } = turns();
+  const { inTurn, done } = turns();
+
+  return { write: writeInTurn, done };
 
   /** Write to a doc. With no key it adds a thing, with no fields it removes one, and otherwise it changes one. Answers what was
    * told, or throws the app's reason for refusing. `page` is the page that wrote, and `link` the agent's link, if either did. */
-  return (who: Who, msg: Write, page?: Socket, link?: string): Promise<Told[]> =>
+  function writeInTurn(who: Who, msg: Write, page?: Socket, link?: string): Promise<Told[]> {
     // one at a time, so that each answers what it changed itself
-    inTurn(() => write(who, msg, page, link));
+    return inTurn(() => write(who, msg, page, link));
+  }
 
   async function write(who: Who, msg: Write, page?: Socket, link?: string): Promise<Told[]> {
     validateWrite(msg);
