@@ -24,7 +24,7 @@
     "verify": "bun fmt --check && bun lint --max-warnings=0 && bun check && bun run layers && bun run test --coverage",
     "bench": "bun tests/lists/difference.ts",
     "exports": "bun tests/core/exports.ts",
-    "uml": "bun -e 'const { pictures } = await import(\"./docs/uml/files.ts\"); for (const [file, picture] of Object.entries(pictures)) await Bun.write(`docs/uml/${file}`, picture)'",
+    "uml": "bun -e 'const { pictures } = await import(\"./docs/uml/pictures.ts\"); for (const [file, picture] of Object.entries(pictures)) await Bun.write(`docs/uml/${file}`, picture)'",
     "phases": "bun -e 'const { drawn } = await import(\"./docs/spec.ts\"); await Bun.write(\"docs/spec.svg\", await drawn())'",
     "lighthouse": "bun tests/lists/lighthouse.ts"
   },

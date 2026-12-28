@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 480" role="img" aria-label="The parts of the agent's door, and which asks which">
+<style>
+text{font:13px system-ui,sans-serif;fill:#11131a;paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}
+.n{font-weight:600} rect,path{fill:#fff;stroke:#11131a} .a{fill:none;marker-end:url(#h)} .d{fill:none;stroke-dasharray:4 4;stroke:#7b86ad}
+@media (prefers-color-scheme:dark){text{fill:#e9ecf6;stroke:#0a0d18} rect,path{fill:#0a0d18;stroke:#e9ecf6} .a,.d{fill:none}}
+</style>
+<defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto"><path class="v" style="fill:none" d="M0 0L10 5L0 10"/></marker></defs>
+<path class="a" d="M500 87L500 180"/>
+<text x="508" y="133.5">use</text>
+<path class="a" d="M620 50L760 50L760 405L620 405"/>
+<text x="690" y="44" text-anchor="middle">whoHas, unavailable</text>
+<path class="a" d="M500 264L500 365"/>
+<text x="508" y="297.5">list, hasView, read</text>
+<text x="508" y="314.5">open, write, close</text>
+<text x="508" y="331.5">whoHas, hasAssembliesFor</text>
+<path class="a" d="M380 215L220 215"/>
+<text x="300" y="209" text-anchor="middle">read</text>
+<path class="a" d="M620 215L790 215"/>
+<text x="705" y="209" text-anchor="middle">file</text>
+<path class="a" d="M120 247L120 405L380 405"/>
+<text x="250" y="399" text-anchor="middle">read, hasAssembliesFor</text>
+<rect x="380" y="20" width="240" height="67"/>
+<text x="500" y="36" text-anchor="middle">«the route»</text>
+<text x="500" y="53" text-anchor="middle" class="n">mcp</text>
+<path d="M380 61h240"/>
+<text x="390" y="78">/mcp/:token POST</text>
+<rect x="380" y="180" width="240" height="84"/>
+<text x="500" y="196" text-anchor="middle">«the resource»</text>
+<text x="500" y="213" text-anchor="middle" class="n">AgentTools</text>
+<path d="M380 221h240"/>
+<text x="390" y="238">list: Tool[]</text>
+<text x="390" y="255">use(agent, tool, args)</text>
+<rect x="380" y="365" width="240" height="101"/>
+<text x="500" y="381" text-anchor="middle">«the docs, and who asks»</text>
+<text x="500" y="398" text-anchor="middle" class="n">Catboat</text>
+<path d="M380 406h240"/>
+<text x="390" y="423">read(who, doc)</text>
+<text x="390" y="440">write(who, write)</text>
+<text x="390" y="457">whoHas(link)</text>
+<rect x="20" y="180" width="200" height="67"/>
+<text x="120" y="196" text-anchor="middle">«what an agent is told»</text>
+<text x="120" y="213" text-anchor="middle" class="n">AppInstructions</text>
+<path d="M20 221h200"/>
+<text x="30" y="238">read(app, who, name)</text>
+<rect x="790" y="180" width="190" height="67"/>
+<text x="885" y="196" text-anchor="middle">«a folder, or a bucket»</text>
+<text x="885" y="213" text-anchor="middle" class="n">Store</text>
+<path d="M790 221h190"/>
+<text x="800" y="238">file(name)</text>
+</svg>

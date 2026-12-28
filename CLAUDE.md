@@ -141,7 +141,8 @@ alone, run `bun run bench presence`, optionally with `--people 16,64,256`.
 changes. `bun run exports` writes it again, after a change that is meant, and the file's difference is said in the
 CHANGELOG.
 
-`docs/uml/` says files in UML, which part asks which and an upload in order, and `tests/core/uml.test.ts` holds the code to it:
+`docs/uml/` says files and the agent's door in UML, which part asks which and what happens in order, and `tests/core/uml/` holds the
+code to it:
 change the diagram with the code, and `bun run uml` draws it again.
 
 `bun run phases` draws the spec's picture again after a todo or a

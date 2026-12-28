@@ -1,4 +1,4 @@
-// UML drawn as SVG: a class diagram, and a sequence. `docs/uml/files.ts` says what is in one.
+// UML drawn as SVG: a class diagram, and a sequence. `files.ts` and `door.ts`, beside this, say what is in each.
 
 /** What a class diagram says: each part, with the file it is in, what it is, where it is drawn (x, y and width) and what it
  * has; and who asks whom for what, with the line's corners. */
@@ -39,7 +39,9 @@ export function drawClasses(name: string, { size, parts, asks }: Classes) {
     const said = Array.from({ length: Math.ceil(calls.length / 3) }, (_, i) =>
       calls.slice(3 * i, 3 * i + 3).join(", "),
     );
-    const [x, y] = level ? [(run.x + run.from[0]) / 2, run.y - 6] : [run.x + 8, (run.y + run.from[1]) / 2];
+    const [x, y] = level
+      ? [(run.x + run.from[0]) / 2, run.y - 6]
+      : [run.x + 8, (run.y + run.from[1] + (Math.ceil(calls.length / 3) - 1) * LINE) / 2];
     return [
       `<path class="a" d="M${corners.map((at) => at.join(" ")).join("L")}"/>`,
       ...said.map((line, i) => words(x, y - (said.length - 1 - i) * LINE, line, level ? middle : "")),

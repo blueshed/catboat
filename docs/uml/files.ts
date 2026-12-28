@@ -1,5 +1,5 @@
 // Files, in UML: what each part is and which asks which (`classes`), and what is asked, in order, as an agent keeps one
-// (`upload`). Both are drawn from what is said here (`bun run uml`), and `tests/core/uml.test.ts` fails where the code does
+// (`upload`). Both are drawn from what is said here (`bun run uml`), and `tests/core/uml/files.test.ts` fails where the code does
 // otherwise. A part's name is its name in the code. Each part's calls are its type's, every one, or `bun check` fails.
 import type { fileRoutes } from "../../src/features/files/files.ts";
 import type { Files } from "../../src/features/files/kept-files.ts";

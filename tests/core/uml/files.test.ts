@@ -2,51 +2,30 @@ import { afterAll, expect, mock, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-// The UML in `docs/uml/` is what the code does: each part is where its diagram says, files are kept, given and swept for real
-// on each database, and who asked whom for what is heard, and is the diagram's: no more, no less, and in its order. (What a
-// part has is held by its type, in `docs/uml/files.ts`.)
+// The UML of files (`docs/uml/files.ts`) is what the code does: files are kept, given and swept for real on each database, and
+// who asks whom for what is compared with the diagrams.
 import type { TransactionSQL } from "bun";
 import { type Catboat } from "catboat";
 import { folder, type Store } from "catboat/files";
 
-import type { Step } from "../../docs/uml/draw.ts";
-import { classes, pictures, upload } from "../../docs/uml/files.ts";
-import { mcp } from "../../src/features/door/mcp.ts";
-import { fileRoutes, paths } from "../../src/features/files/files.ts";
-import * as keptFiles from "../../src/features/files/kept-files.ts";
-import * as record from "../../src/features/files/record.ts";
-import { sqliteFileStore } from "../../src/features/files/sqlite/files.ts";
-import { loadPg, onPostgres, pgTest } from "../pg.ts";
-import { until } from "../until.ts";
-import { holding } from "./features/files/held.ts";
+import type { Step } from "../../../docs/uml/draw.ts";
+import { classes, pictures, upload } from "../../../docs/uml/files.ts";
+import { mcp } from "../../../src/features/door/mcp.ts";
+import { fileRoutes, paths } from "../../../src/features/files/files.ts";
+import * as keptFiles from "../../../src/features/files/kept-files.ts";
+import * as record from "../../../src/features/files/record.ts";
+import { sqliteFileStore } from "../../../src/features/files/sqlite/files.ts";
+import { loadPg, onPostgres, pgTest } from "../../pg.ts";
+import { until } from "../../until.ts";
+import { holding } from "../features/files/held.ts";
+import { ask, drawnFrom, heard, onlyAsks } from "./heard.ts";
 
-const ROOT = new URL("../../", import.meta.url).pathname;
 const dir = mkdtempSync(`${tmpdir()}/catboat-uml-`);
 const { sql, fresh } = onPostgres();
 
-let heard: Step[] = [];
-/** What each part is, by what stands in for it where one is heard to ask another. */
-const parts = new WeakMap<object, object>();
-/** A part as `from` is given it: what it is asked for is heard. */
-function ask<T extends object>(from: string, to: string, given: T): T {
-  const part = (parts.get(given) ?? given) as T;
-  const its = new Proxy(part, {
-    get(_, name) {
-      const has = Reflect.get(part, name) as unknown;
-      if (typeof has !== "function") return has;
-      return (...args: unknown[]) => {
-        heard.push([from, to, String(name)]);
-        return has.apply(part, args) as unknown;
-      };
-    },
-  });
-  parts.set(its, part);
-  return its;
-}
-
 // a file's route makes its files, and they their record, so each is heard from as it is made
 const real = { ...keptFiles, ...record };
-await mock.module("../../src/features/files/kept-files.ts", () => ({
+await mock.module("../../../src/features/files/kept-files.ts", () => ({
   ...keptFiles,
   keptFiles: ((s, store, its, options) =>
     ask(
@@ -55,14 +34,14 @@ await mock.module("../../src/features/files/kept-files.ts", () => ({
       real.keptFiles(ask("Files", "Catboat", s), store, ask("Files", "FileStore", its), options),
     )) satisfies typeof real.keptFiles,
 }));
-await mock.module("../../src/features/files/record.ts", () => ({
+await mock.module("../../../src/features/files/record.ts", () => ({
   ...record,
   recordIn: ((its) =>
     ask("Files", "FileRecord", real.recordIn(ask("FileRecord", "FileStore", its)))) satisfies typeof real.recordIn,
 }));
 afterAll(async () => {
-  await mock.module("../../src/features/files/kept-files.ts", () => ({ keptFiles: real.keptFiles }));
-  await mock.module("../../src/features/files/record.ts", () => ({ recordIn: real.recordIn }));
+  await mock.module("../../../src/features/files/kept-files.ts", () => ({ keptFiles: real.keptFiles }));
+  await mock.module("../../../src/features/files/record.ts", () => ({ recordIn: real.recordIn }));
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -147,32 +126,25 @@ async function held({ s, its, at, link, doc, kind }: App) {
   routes(1);
   await until(() => heard.some(([, , what]) => what === "swept"), "a file swept");
 
-  const said = (from: string, to: string, calls: string[]) => calls.map((what) => `${from} asks ${to}: ${what}`);
-  const drawn = classes.asks.flatMap(({ from, to, calls }) => said(from, to, calls));
-  const own = heard.filter(([from, to, what]) => from in classes.parts && to in classes.parts && !what.includes("."));
-  expect([...new Set(own.flatMap(([from, to, what]) => said(from, to, [what])))].sort()).toEqual(drawn.sort());
+  onlyAsks(classes);
 }
 const ROOT_LINK = "foo";
 
-test("each part of the diagram is in the file it says, by its name there, and the pictures are drawn from it (bun run uml)", async () => {
-  for (const [part, its] of Object.entries(classes.parts))
-    expect(await Bun.file(ROOT + its.in).text()).toMatch(new RegExp(`^export (type|function) ${part}\\b`, "m"));
-  for (const [file, picture] of Object.entries(pictures))
-    expect(await Bun.file(`${ROOT}docs/uml/${file}`).text()).toBe(picture);
-});
+test("each part of the diagram is in the file it says, by its name there, and the pictures are drawn from it (bun run uml)", () =>
+  drawnFrom(classes, pictures));
 
 test("files ask what their diagrams say, in that order, on SQLite", async () => {
-  heard = [];
+  heard.length = 0;
   const { db, s } = holding({ root: ROOT_LINK });
   db.run(`insert into catboat_link (token, member, label) values ('agents', 1, 'claude')`);
   await held({ s, its: sqliteFileStore(s), at: paths(s), link: "agents", doc: "list/1", kind: "an-item" });
 });
 
 pgTest("and on PostgreSQL", async () => {
-  heard = [];
+  heard.length = 0;
   const { postgresApp } = await loadPg();
   const { postgresFilePaths, postgresFileStore, postgresFileTables } =
-    await import("../../src/features/files/postgres/files.ts");
+    await import("../../../src/features/files/postgres/files.ts");
   const NOTES = `create table if not exists note (id serial primary key, text text, file text);
     create or replace view doc_notes (who, doc, kind, key, fields) as
       select a.who, 'notes', 'a-note', n.id, jsonb_build_object('text', n.text, 'file', n.file) from note n, asks a;

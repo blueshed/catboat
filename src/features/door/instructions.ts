@@ -1,19 +1,19 @@
-// What an agent is told of an app (`read_instructions`): how the door is used, then the app's own words, and references read
-// by their names.
+// What an agent is told about an app, by its tool `read_instructions`: first how to use the MCP endpoint (`door.md`), then what
+// the app says of itself. Longer references are only listed there, each to be read by its name.
 import type { Catboat } from "../../runtime/loop.ts";
 import type { Who } from "../../store/store.ts";
 import compute from "../compute/compute.md" with { type: "text" };
-import skill from "./door.md" with { type: "text" };
+import door from "./door.md" with { type: "text" };
 
-/** What a server tells every agent: words, said in `read_instructions`'s first answer; or words and references, each
- * read by its name (blank's `query`), listed there by its first `#` heading. */
+/** What an app tells every agent: words; or words and references (`named`), each a document in Markdown whose `#` heading is
+ * how it is listed. */
 export type Instructions = string | { instructions: string; named: Record<string, string> };
 
-/** What an app says it tells its agents: nothing of its own (`true`), words, or a function that gives them, told whether
- * the app keeps compute. */
+/** What an app is set up to tell its agents: nothing of its own (`true`), its instructions, or a function that gives them, told
+ * whether the app keeps compute. */
 export type Briefing = true | Instructions | ((compute: boolean) => Instructions);
 
-/** What an app tells its agents, with how a member's compute is used where it keeps any. */
+/** The instructions an app is set up with, and the reference for compute where the app keeps it (`keeps`). */
 export function briefing(told: Briefing, keeps: boolean): Instructions {
   const words = told === true ? "" : typeof told === "function" ? told(keeps) : told;
   if (!keeps) return words;
@@ -21,42 +21,55 @@ export function briefing(told: Briefing, keeps: boolean): Instructions {
   return { instructions, named: { ...named, compute } };
 }
 
-/** What answers `read_instructions`: all of it, or the reference of a name. */
-export function reading(words: string, named: Record<string, string>) {
-  const references = new Map(
-    Object.entries(named).map(([name, text]) => {
-      const about = /^# (.+)$/m.exec(text)?.[1];
-      if (!about) throw new Error(`a reference is listed by its # heading, and ${name} has none`);
-      return [name, { about, text }];
-    }),
-  );
+/** An app's instructions, as `appInstructions` makes them. */
+export type AppInstructions = ReturnType<typeof appInstructions>;
 
-  return async function read(on: Catboat, me: Who, name: unknown) {
-    // some agents say what they leave out, as null or ""
-    if (name != null && name !== "") {
-      if (typeof name !== "string") throw new Error("read_instructions takes a name as its list says it, in words");
-      const found = references.get(name);
-      if (found) return found.text;
-      throw new Error(
-        `no instructions called ${name}: read_instructions names ${[...references.keys()].join(", ") || "none"}; without a name it says how this app works`,
-      );
-    }
-    const index = [...references].map(([n, { about }]) => `- \`${n}\`: ${about}`);
-    const wordsOf = (await on.hasAssembliesFor(me))
-      ? (await on.read(me, "code"))
-          .filter((t) => t.kind === "a-word")
-          .map((t) => (t.fields as { code?: string } | null)?.code?.trim())
+/** An app's instructions, to be read by its agents. */
+export function appInstructions(words: string, named: Record<string, string>) {
+  const list = Object.entries(named).map(([name, text]) => {
+    const heading = /^# (.+)$/m.exec(text)?.[1];
+    if (!heading) throw new Error(`a reference is listed by its # heading, and ${name} has none`);
+    return `- \`${name}\`: ${heading}`;
+  });
+  const references = new Map(Object.entries(named));
+
+  /** The reference of this name; or, with no name, everything an agent should know first. */
+  async function read(app: Catboat, who: Who, name: unknown) {
+    // some agents send null or "" for an argument they leave out
+    return name == null || name === "" ? overview(app, who) : reference(name);
+  }
+
+  function reference(name: unknown) {
+    if (typeof name !== "string") throw new Error("read_instructions takes a name as its list says it, in words");
+    const text = references.get(name);
+    if (text) return text;
+    const names = [...references.keys()].join(", ") || "none";
+    throw new Error(
+      `no instructions called ${name}: read_instructions names ${names}; without a name it says how this app works`,
+    );
+  }
+
+  /** How the endpoint is used, and then what this app says: to this member's agents (its `instructions` doc), in its
+   * assemblies, and to every agent. */
+  async function overview(app: Catboat, who: Who) {
+    const forMember = (await app.read(who, "instructions")).map((thing) => textIn(thing, "text"));
+    const inAssemblies = (await app.hasAssembliesFor(who))
+      ? (await app.read(who, "code"))
+          .filter((thing) => thing.kind === "a-word")
+          .map((thing) => textIn(thing, "code")?.trim())
       : [];
-    const told = [
-      ...(await on.read(me, "instructions")).map((t) => (t.fields as { text?: string } | null)?.text),
-      ...wordsOf,
-      words,
-      index.length &&
-        `Each of these is read by its name (\`read_instructions\` with \`{"name": "…"}\`):\n\n${index.join("\n")}`,
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-    // what begins with a heading of its own needs none put before it
-    return told ? `${skill}\n${told.startsWith("## ") ? "" : "## This app\n\n"}${told}\n` : skill;
-  };
+    const listed =
+      list.length &&
+      `Each of these is read by its name (\`read_instructions\` with \`{"name": "…"}\`):\n\n${list.join("\n")}`;
+    const said = [...forMember, ...inAssemblies, words, listed].filter(Boolean).join("\n\n");
+    if (!said) return door;
+    const heading = said.startsWith("## ") ? "" : "## This app\n\n";
+    return `${door}\n${heading}${said}\n`;
+  }
+
+  return { read };
 }
+
+/** The text in one of a thing's fields. */
+const textIn = ({ fields }: { fields: object | null }, field: string) =>
+  (fields as Record<string, string | undefined> | null)?.[field];

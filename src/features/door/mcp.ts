@@ -1,31 +1,30 @@
-// The MCP endpoint: `/mcp/:token`, an agent's way in. Named verbs over the one message a page sends, each request
-// answered by itself: nothing is kept between them.
+// The MCP endpoint, over HTTP: the route `/mcp/:token`, by which an agent uses the app. Each message is answered on its own,
+// and nothing is remembered between them.
+//
+// The route checks the agent's link and the message, passes the call to the app's tools (`tools/tools.ts`), and turns the
+// answer into a response. MCP itself, its versions and what each asks of a message, is in `protocol.ts`. What an agent is told
+// about the app is in `instructions.ts`.
 import type { BunRequest } from "bun";
 
-import { version } from "../../../package.json";
 import { type Catboat } from "../../runtime/loop.ts";
 import { secure, whileUp } from "../../runtime/routes.ts";
 import { type Who } from "../../store/store.ts";
 import { FencedError, RevokedError } from "../../store/write.ts";
 import type { Store } from "../files/files.ts";
-import { imagesIn } from "./images.ts";
-import { type Instructions, reading } from "./instructions.ts";
-import { CACHED, COMPLETE, faultIn, LEGACY, type Message, MODERN, VERSIONS } from "./message.ts";
-import { FILE_PATH, toolsFor } from "./tools.ts";
-import { write, writeOf } from "./write.ts";
+import { appInstructions, type Instructions } from "./instructions.ts";
+import { aboutServer, faultIn, initialized, isModern, KEEP_A_WHILE, type Message, WHOLE_ANSWER } from "./protocol.ts";
+import { type Agent, agentTools, type Preview } from "./tools/tools.ts";
 
 export { type Briefing, briefing, type Instructions } from "./instructions.ts";
+export type { Preview } from "./tools/tools.ts";
 
-/** A member's Preview: its copy of the app, and what is not done there. */
-type Trial = { t: Catboat; refuses: (name: string, doc: string) => boolean };
-/** The Preview that an agent's member has open by this id (a tool's `trial`), if they have. */
-export type Preview = (agent: Who, id: string) => Trial | undefined | Promise<Trial | undefined>;
-
-/** The route of the MCP endpoint. The app's own words for an agent go after the endpoint's: first its `instructions` doc,
- * as the member the link stands for reads it (each thing's `text`, in order), so the agent is told whom it works for and
- * what they may do, not what someone might; then `instructions`. An app that keeps files says where an agent may (`file`:
- * `paths(s)`, of `catboat/files`), and by `store` the images a doc holds are shown with it. By `preview` an agent may
- * work in its member's Preview, which each tool names as `trial`. */
+/** The route `/mcp/:token`. The token is an agent's link, and the agent may do what the member it works for lets it.
+ *
+ * - `instructions`: what the app tells its agents, after what every agent is told and the app's own `instructions` doc.
+ * - `file`: where an agent keeps and reads files (`paths(s)`, of `catboat/files`), in an app that has them.
+ * - `store`: where those files are, so that `read_doc` can show an agent the images in a doc.
+ * - `preview`: finds the Preview a member has open, so that their agent can work in it.
+ * - `openWorld`: whether a write may make the app call other servers (default: where the app keeps compute). */
 export function mcp(
   s: Catboat,
   instructions: Instructions = "",
@@ -35,114 +34,52 @@ export function mcp(
   openWorld?: boolean,
 ) {
   const { instructions: words, named } = typeof instructions === "string" ? { instructions, named: {} } : instructions;
-  const external = openWorld ?? "compute" in named;
-  const docTools = toolsFor({ external, trial: !!preview });
-  const tools = file ? [...docTools, FILE_PATH] : docTools;
-  const read = reading(words, named);
-
-  /** The Preview a tool is used in (`trial`), where it may be. */
-  async function joined(
-    me: Who,
-    tool: (typeof tools)[number],
-    { trial, doc }: Record<string, unknown>,
-  ): Promise<Trial> {
-    if (!preview) throw new Error("This app doesn't expose preview trials over MCP.");
-    const found = await preview(me, trial as string);
-    if (!found) throw new Error("This trial ended or is unavailable. Ask the member to open Preview again.");
-    if (tool === FILE_PATH || (typeof doc === "string" && found.refuses(tool.name, doc)))
-      throw new Error("That operation is unavailable in a trial.");
-    return found;
-  }
-
-  /** What a tool answers: in words, and as its schema has it. */
-  async function use(me: Who, link: string, at: string, name: string | undefined, a: Record<string, unknown>) {
-    const said = (answer: unknown, structuredContent: object, images: object[] = []) => ({
-      content: [{ type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) }, ...images],
-      structuredContent,
-    });
-    const tool = tools.find((t) => t.name === name);
-    if (!tool) throw new Error(`no tool called ${name}`);
-    const { t: on, refuses } = a.trial === undefined ? { t: s, refuses: () => false } : await joined(me, tool, a);
-    const { properties, required } = tool.inputSchema;
-    const missing = required.find((f) => a[f] == null);
-    if (missing) throw new Error(`${tool.name} needs ${missing}`);
-
-    if (tool === FILE_PATH) {
-      const paths = await file!(me, at, link);
-      return said(paths, paths);
-    }
-    if (tool.name === "read_instructions") {
-      const text = await read(on, me, a.name);
-      return said(text, { text });
-    }
-    if (tool.name === "list_docs") {
-      const docs = (await on.list(me)).filter((d) => !refuses("read_doc", d));
-      return said(docs, { docs });
-    }
-    if (typeof a.doc !== "string") throw new Error("a doc is named in words");
-    // a doc is its view's rows: one whose view answers nothing is empty, but one with no view is no doc
-    if (!(await on.hasView(a.doc))) throw new Error(`no doc called ${a.doc}: see list_docs`);
-    if (tool.name === "read_doc") {
-      const things = await on.read(me, a.doc);
-      return said(things, { things }, store && on === s ? await imagesIn(things, store) : []);
-    }
-    const msg = writeOf(tool.name, properties, a);
-    const things = await write({ on, live: s }, me, link, tool.name, msg);
-    return said(things, { things });
-  }
+  const tools = agentTools(s, appInstructions(words, named), {
+    file,
+    store,
+    preview,
+    openWorld: openWorld ?? "compute" in named,
+  });
 
   async function answer(req: BunRequest<"/mcp/:token">) {
-    const rpc = (id: unknown, answer: object, status = 200) =>
-      Response.json({ jsonrpc: "2.0", id, ...answer }, { status });
-    const fail = (id: unknown, code: number, message: string, status: number) =>
-      rpc(id, { error: { code, message } }, status);
-    const shut = () => fail(null, -32001, "That link opens nothing.", 404);
+    const link = req.params.token;
+    const who = await s.whoHas(link, true);
+    if (who == null) return noLink();
+    const origin = `${secure(req) ? "https" : "http"}://${new URL(req.url).host}`;
+    // a page of another site can't use an agent's link
+    if (![null, "", origin].includes(req.headers.get("origin"))) return failed(null, -32001, "not from here", 403);
 
-    const token = req.params.token;
-    const me = await s.whoHas(token, true);
-    if (me == null) return shut();
-    // where this door is, as whoever asks sees it: a page of another site isn't let in
-    const at = `${secure(req) ? "https" : "http"}://${new URL(req.url).host}`;
-    const origin = req.headers.get("origin");
-    if (origin && origin !== at) return fail(null, -32001, "not from here", 403);
-    const m = (await req.json().catch(() => null)) as Message | null;
-    // asked again once the message has come: a link replaced while it was on its way opens nothing
-    if (String(await s.whoHas(token, true)) !== String(me)) return shut();
-    if (!m || typeof m !== "object" || Array.isArray(m))
-      return fail(null, -32700, "one JSON-RPC message at a time", 400);
-    const fault = faultIn(req.headers, m);
-    if (fault) return rpc(m.id ?? null, { error: fault }, 400);
-    if (m.id === undefined) return new Response(null, { status: 202 });
+    const message = (await req.json().catch(() => null)) as Message | null;
+    // the link may have been replaced while the message was arriving
+    if (String(await s.whoHas(link, true)) !== String(who)) return noLink();
+    if (!message || typeof message !== "object" || Array.isArray(message))
+      return failed(null, -32700, "one JSON-RPC message at a time", 400);
+    const fault = faultIn(req.headers, message);
+    if (fault) return reply(message.id ?? null, { error: fault }, 400);
+    // with no id it is a notification, which has no answer
+    if (message.id === undefined) return new Response(null, { status: 202 });
+    return answerMessage(message, { who, link, origin }, isModern(req.headers));
+  }
 
-    const modern = req.headers.get("mcp-protocol-version") === MODERN;
-    const done = (result: object) => rpc(m.id, { result });
-    const about = {
-      capabilities: { tools: {} },
-      instructions: `Docs, read and written by name. Your who here is ${me}. Before anything else, read_instructions: it says how this endpoint is used and what this app is, and lists what more it says, each read by read_instructions with its name.`,
-    };
-    const serverInfo = { name: "catboat", version };
-    if (m.method === "server/discover") {
-      const _meta = { "io.modelcontextprotocol/serverInfo": serverInfo };
-      return done({ ...CACHED, supportedVersions: VERSIONS, ...about, _meta });
-    }
-    if (m.method === "initialize" && !modern) {
-      const protocolVersion = LEGACY.find((v) => v === m.params?.protocolVersion) ?? LEGACY[0];
-      return done({ protocolVersion, ...about, serverInfo });
-    }
-    if (m.method === "ping" && !modern) return done({});
-    if (m.method === "tools/list") return done({ ...(modern && CACHED), tools });
-    if (m.method === "tools/call") {
-      const complete = modern && COMPLETE;
+  async function answerMessage({ id, method, params }: Message, agent: Agent, modern: boolean) {
+    const result = (its: object) => reply(id, { result: its });
+    if (method === "server/discover") return result(aboutServer(agent.who));
+    if (method === "tools/list") return result({ ...(modern && KEEP_A_WHILE), tools: tools.list });
+    if (method === "tools/call") {
       try {
-        return done({ ...complete, ...(await use(me, token, at, m.params?.name, m.params?.arguments ?? {})) });
+        const answered = await tools.use(agent, params?.name, params?.arguments ?? {});
+        return result({ ...(modern && WHOLE_ANSWER), ...answered });
       } catch (e) {
         if (e instanceof FencedError) throw e;
-        if (e instanceof RevokedError) return shut();
-        // a refusal changes nothing and says why, in the app's words
-        return done({ ...complete, content: [{ type: "text", text: (e as Error).message }], isError: true });
+        if (e instanceof RevokedError) return noLink();
+        // the app refused, and changed nothing. The agent is told why in the app's own words
+        const content = [{ type: "text", text: (e as Error).message }];
+        return result({ ...(modern && WHOLE_ANSWER), content, isError: true });
       }
     }
-    return fail(m.id, -32601, `no method called ${m.method}`, modern ? 404 : 200);
+    if (!modern && method === "initialize") return result(initialized(agent.who, params?.protocolVersion));
+    if (!modern && method === "ping") return result({});
+    return failed(id, -32601, `no method called ${method}`, modern ? 404 : 200);
   }
 
   return whileUp(s, async (req: BunRequest<"/mcp/:token">) =>
@@ -151,3 +88,10 @@ export function mcp(
       : new Response("this door is POST alone", { status: 405, headers: { allow: "POST" } }),
   );
 }
+
+/** A JSON-RPC answer: a `result`, or an `error`. */
+const reply = (id: unknown, answer: { result: object } | { error: object }, status = 200) =>
+  Response.json({ jsonrpc: "2.0", id, ...answer }, { status });
+const failed = (id: unknown, code: number, message: string, status: number) =>
+  reply(id, { error: { code, message } }, status);
+const noLink = () => failed(null, -32001, "That link opens nothing.", 404);
