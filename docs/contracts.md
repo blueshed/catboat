@@ -152,9 +152,9 @@ agreed before the code, with a reason for each decision and what was rejected.
 
 ## 4. What is built of it
 
-Nothing yet. In order, each a commit with every test passing on both databases:
+In order, each a commit with every test passing on both databases:
 
-1. A test that undo keeps what a formula became. No test held it.
+1. **Built.** A test that undo keeps what a formula became. No test held it.
 2. `s.onCopy`, and Previews that name no feature.
 3. A Preview's copy opened by its pass on PostgreSQL too, and the door's import of files gone.
 4. One list, in one order, on both databases.

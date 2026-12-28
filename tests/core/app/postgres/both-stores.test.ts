@@ -314,3 +314,40 @@ pgTest("a sign-in with no way in is refused before the store is one of accounts,
     expect([await has("member"), await has("later")]).toEqual([true, false]);
   }
 });
+
+/** What a formula became, as its member reads it: it is added before the cell that it reads, so it is an error. */
+async function addFormula(s: Catboat) {
+  const fields = { name: "seats", formula: "{~/guests} * 2", shared: [] };
+  await s.write(1, { doc: "cells", kind: "a-cell", fields });
+  const [cell] = await s.read(1, "cells");
+  expect(cell!.fields!.error).toMatch(/expected a number/);
+  return cell!.fields;
+}
+const KEPT = `select undo_data from catboat_undo`;
+
+test("undo keeps what a write's formulas became, on SQLite", async () => {
+  const db = database(":memory:");
+  const { s } = app(db, "", { root: ROOT, compute: true, trail: true, undo: true });
+  const became = await addFormula(s);
+  expect(JSON.parse(db.query<{ undo_data: string }, []>(KEPT).get()!.undo_data)).toEqual(became);
+  await s.drain();
+});
+
+pgTest("undo keeps what a write's formulas became, on PostgreSQL", async () => {
+  const { postgresApp } = await loadPg();
+  const { s, store, stop } = await postgresApp(sql, "", {
+    schema: fresh(),
+    root: ROOT,
+    secret: "",
+    compute: true,
+    trail: true,
+    undo: true,
+  });
+  try {
+    const became = await addFormula(s);
+    const [kept] = (await store.mutate((tx) => tx.unsafe(KEPT))) as { undo_data: string }[];
+    expect(JSON.parse(kept!.undo_data)).toEqual(became);
+  } finally {
+    await stop();
+  }
+});
