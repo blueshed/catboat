@@ -2,6 +2,7 @@
 // where it couldn't be.
 import { afterEach, expect, jest, spyOn, test } from "bun:test";
 
+import type { Told } from "../../../../src/runtime/tell/compare.ts";
 import type { createOpenDocs } from "../../../../src/runtime/tell/delta.ts";
 import type { OpenDoc } from "../../../../src/runtime/tell/open-doc.ts";
 import { createTeller } from "../../../../src/runtime/tell/tell.ts";
@@ -26,6 +27,7 @@ function start(answers: (typeof ANSWERS)[number], people: number, view = (_: num
   const marked: Invalidation[] = [];
   const told: number[][] = [];
   let fails: Error | undefined;
+  let since: Told[] = [];
   const docs = {
     byKey: new Map(lists.map((o) => [String(o.who), o])),
     async markStale(what: Invalidation) {
@@ -48,12 +50,13 @@ function start(answers: (typeof ANSWERS)[number], people: number, view = (_: num
     {
       async deliver(its) {
         await Promise.resolve();
-        if (!its.length) return [];
+        if (!its.length) return;
         if (fails) throw fails;
         for (const o of its) behind.delete(o);
         told.push(its.map((o) => o.who as number));
-        return [];
       },
+      kept: () => void (since = []),
+      takeTold: () => since,
     },
   );
   return { on, docs, teller, marked, told, behind, others, failWith: (e?: Error) => void (fails = e) };
@@ -61,14 +64,14 @@ function start(answers: (typeof ANSWERS)[number], people: number, view = (_: num
 
 test.each(ANSWERS)("whoever wrote is told first, answered %s", async (answers) => {
   const { teller, told, marked } = start(answers, 3);
-  await teller.tell(wrote("item"), { writer: "2" });
+  await teller.tell(wrote("item"), "2");
   expect(told).toEqual([[2], [1, 3]]);
   expect(marked).toEqual([wrote("item")]);
 });
 
 test("where many others are to be told, the write is answered before they are, and none is left out", async () => {
   const { teller, told, behind } = start("at once", 40, (i) => `doc_${i % 2}`);
-  await teller.tell(wrote("item"), { writer: 1 });
+  await teller.tell(wrote("item"), 1);
   expect(told).toEqual([[1]]);
   await until(() => !behind.size, "everyone told");
   expect(told.flat().sort((a, b) => a - b)).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
@@ -96,7 +99,7 @@ test.each(ANSWERS)(
   async (answers) => {
     const { teller, marked } = start(answers, 1);
     const kept = Promise.withResolvers<void>();
-    const writing = teller.tellWrite(async () => (await kept.promise, wrote("mine")), { writer: 1 });
+    const writing = teller.tellWrite(async () => (await kept.promise, wrote("mine")), 1);
     const other = teller.tell(wrote("theirs"));
     // elsewhere a write may take long, and the others are told meanwhile
     if (answers === "later") await other;
@@ -111,7 +114,7 @@ test.each(ANSWERS)(
 test("a write that isn't kept is told to nobody, and says why", async () => {
   const { teller, marked } = start("at once", 1);
   const no = new Error("only its maker names a list");
-  expect(await teller.tellWrite(() => Promise.reject(no), {}).catch((e: unknown) => e)).toBe(no);
+  expect(await teller.tellWrite(() => Promise.reject(no), 1).catch((e: unknown) => e)).toBe(no);
   expect(marked).toEqual([]);
 });
 

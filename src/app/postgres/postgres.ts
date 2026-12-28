@@ -88,19 +88,28 @@ export async function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, optio
     accounts: !!signIn,
   });
   const store: PostgresDocStore = await openPostgresDocStore(sql, { schema, secret, channel, instance, heartbeatMs });
-  if (signIn) {
-    const { maxAgeMs, idleMs } = sessionLimits(session);
-    await store.auth.markAccounts(Date.now(), maxAgeMs, idleMs);
-  }
-
-  const s: Catboat = catboat(store, secret, provider, undefined, { guestLinks, publicFiles });
-  for (const feature of features.served) Object.assign(s.routes, await feature.serve?.(s, store));
-
-  const door = agent && (await store.mutate((tx) => agentDoorPg(tx, secret, agent)));
+  let isStopping = false;
+  const unavailable = () => isStopping;
+  const s: Catboat = catboat(store, secret, provider, undefined, { guestLinks, publicFiles, unavailable });
   const stop = async () => {
+    isStopping = true;
     s.closeAll(1001, "Server shutting down: reconnect.");
     await s.drain();
   };
+
+  async function start() {
+    if (signIn) {
+      const { maxAgeMs, idleMs } = sessionLimits(session);
+      await store.auth.markAccounts(Date.now(), maxAgeMs, idleMs);
+    }
+    for (const feature of features.served) Object.assign(s.routes, await feature.serve?.(s, store));
+    return agent && (await store.mutate((tx) => agentDoorPg(tx, secret, agent)));
+  }
+  // a start that fails leaves nothing going: not what it listens on, nor what was served before, such as compute's sources
+  const door = await start().catch(async (e: unknown) => {
+    await Promise.allSettled([stop()]);
+    throw e;
+  });
   return {
     s,
     store,

@@ -8,6 +8,7 @@ import type { SQL, TransactionSQL } from "bun";
 import { copyMadePg, migratedPg } from "../../store/postgres/migrations.ts";
 import { checkIdent, quoteName } from "../../store/postgres/sql.ts";
 import { sealer } from "../../store/sqlite/who/seal.ts";
+import { isPassing } from "../../store/write.ts";
 import { CLEARED } from "../schema/catboat-tables.ts";
 
 const TRIAL_NAME_RE = /^trial_(bg|pv)_([0-9a-z]+)_[0-9a-f]{12}$/;
@@ -226,5 +227,10 @@ async function giveTo({ tx, to }: Copying, role: string, tables: Iterable<string
 export async function dropTrialSchema(sql: SQL, trialSchema: string) {
   checkIdent(trialSchema, "trialSchema");
   if (!trialSchema.startsWith("trial_")) throw new Error("refusing to drop non-trial schema");
-  await sql.unsafe(`drop schema if exists ${quoteName(trialSchema)} cascade`);
+  const drop = () => sql.unsafe(`drop schema if exists ${quoteName(trialSchema)} cascade`);
+  // somebody may be reading it still, on another server too, and PostgreSQL ends one of two that wait for each other
+  await drop().catch((e: unknown) => {
+    if (!isPassing(e)) throw e;
+    return drop();
+  });
 }

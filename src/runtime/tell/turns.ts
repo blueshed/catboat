@@ -13,7 +13,9 @@ export function turns() {
     },
     /** Whether any work is being done, or is waiting. */
     isBusy: () => waiting > 0,
-    /** Settles once everything asked for so far is done. */
-    done: () => last,
+    /** Settles once nothing is being done or waiting, what was asked for meanwhile included. */
+    done: async () => {
+      while (waiting) await last;
+    },
   };
 }

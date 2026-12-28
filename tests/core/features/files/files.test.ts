@@ -10,6 +10,8 @@ import { catboat } from "catboat";
 import { files, fileTables, folder } from "catboat/files";
 import { members } from "catboat/members";
 
+import { fileRoutes } from "../../../../src/features/files/files.ts";
+import type { FileStore } from "../../../../src/features/files/record.ts";
 import { until } from "../../../until.ts";
 import { holding } from "./held.ts";
 
@@ -860,4 +862,28 @@ test("explicit guest: false on files() overrides s.guest() inheritance", async (
     200, 200, 404,
   ]);
   g.close();
+});
+
+test("a file asked for in a Preview that ends as its copy is read is refused as one that has ended", async () => {
+  let isOpen = true;
+  const failed = new Error('relation "asks" does not exist');
+  const copy = { holds: () => Promise.reject(failed), read: () => Promise.reject(failed) };
+  const database = {
+    bearer: async () => (isOpen ? { who: 1, copy } : undefined),
+    read: () => Promise.reject(failed),
+    alone: async () => {},
+  };
+  const routes = fileRoutes(lists, folder(dir), { after: Infinity }, database as unknown as FileStore);
+  const ask = () => {
+    const url = `${at}/file/file:${"a".repeat(64)}.txt?doc=list/1&pass=one`;
+    return routes["/file/:name"](
+      Object.assign(new Request(url), { params: { name: `file:${"a".repeat(64)}.txt` } }) as never,
+    );
+  };
+  await expect(ask()).rejects.toThrow(failed);
+  copy.holds = () => {
+    isOpen = false;
+    return Promise.reject(failed);
+  };
+  expect((await ask()).status).toBe(401);
 });

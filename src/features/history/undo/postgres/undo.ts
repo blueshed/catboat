@@ -34,7 +34,7 @@ function undoStorePg(s: Catboat, store: PostgresDocStore): UndoStore {
     drop(ids) {
       const drop = store.mutate((tx) => tx`delete from catboat_undo where id = any(${ids}::int[])`);
       // if this fails, they are found outdated again the next time
-      dropped = Promise.allSettled([dropped, drop]);
+      dropped = Promise.allSettled([dropped, drop]).then(() => {});
     },
   };
 }

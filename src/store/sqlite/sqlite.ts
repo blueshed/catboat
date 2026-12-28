@@ -8,7 +8,15 @@ import { sqliteAuth } from "./who/accounts.ts";
 import { seals } from "./who/seal.ts";
 import { trackChanges } from "./write/touched.ts";
 import { createWatchers } from "./write/watchers.ts";
-import { type AppHooks, appHooksOf, checkStillAllowed, executeWork, executeWrite, markPresent } from "./write/write.ts";
+import {
+  type AppHooks,
+  appHooksOf,
+  checkStillAllowed,
+  executeWork,
+  executeWrite,
+  markPresent,
+  sayKept,
+} from "./write/write.ts";
 
 // one write, with telling the docs it changed, is more than Bun's 20 statements: with room for all, none is prepared again
 Database.MAX_QUERY_CACHE_SIZE = 200;
@@ -46,7 +54,10 @@ export function sqliteDocStore(db: Database, { secret }: SqliteDocStoreOptions =
     async write(me, write, skip, writer) {
       checkStillAllowed(writer, me);
       const outcome = executeWrite(db, tracker, me, write, appHooks);
-      if ("wrote" in outcome && outcome.wrote) notify(outcome.wrote, skip);
+      if ("wrote" in outcome && outcome.wrote) {
+        sayKept(writer);
+        notify(outcome.wrote, skip);
+      }
       return outcome;
     },
   };

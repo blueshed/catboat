@@ -1170,3 +1170,18 @@ pgTest(
     expect((await a.s.read(1, "members")).some((m) => m.key === 2)).toBe(false);
   },
 );
+
+pgTest("a copy of the cells that can't be brought up to date is closed, and hears no more", async () => {
+  const { attachComputePg } = await import("../../../../../src/features/compute/postgres/compute.ts");
+  let isWatched = false;
+  const store = {
+    schema: "public",
+    sql: { begin: () => Promise.reject(new Error("no connection")) },
+    watch() {
+      isWatched = true;
+      return () => (isWatched = false);
+    },
+  };
+  await expect(attachComputePg({} as never, store as never, "")).rejects.toThrow("no connection");
+  expect(isWatched).toBe(false);
+});

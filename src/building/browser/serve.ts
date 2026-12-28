@@ -103,8 +103,13 @@ export function moduleRoutes(s: Catboat, { isCodePass, fileAt, previewFiles }: M
       const { pass, name } = req.params;
       const read = await previewFiles(pass);
       if (!read) return closed();
-      const code = MODULE_NAME.test(name) && (await read(name));
-      return code ? script(code, "no-store", ANY_ORIGIN) : missing();
+      try {
+        const code = MODULE_NAME.test(name) && (await read(name));
+        return code ? script(code, "no-store", ANY_ORIGIN) : missing();
+      } catch (e) {
+        if (!(await previewFiles(pass))) return closed(); // the Preview ended as its copy was read
+        throw e;
+      }
     }),
   };
 }

@@ -5,7 +5,7 @@ import type { SQL, TransactionSQL } from "bun";
 
 import postgresRef from "../../../.claude/skills/catboat/reference/postgres.md" with { type: "text" };
 import type { Instructions, Preview } from "../../features/door/mcp.ts";
-import { issuePgPass, verifyPgPass } from "../../features/people/links/postgres/pass.ts";
+import { hashPass, issuePgPass, keptOf, verifyPgPass } from "../../features/people/links/postgres/pass.ts";
 import type { PostgresRemake } from "../../features/people/members/postgres/members.ts";
 import { hourly } from "../../runtime/feature.ts";
 import { type Catboat } from "../../runtime/loop.ts";
@@ -72,7 +72,9 @@ function createCodePasses({ store, background }: Serving) {
     if (!held || isStopped) return;
     background.begin(
       "taking away what a page left",
-      store.mutate(async (tx) => void (await tx`delete from catboat_pass where pass = ${held.pass}`), { lock: false }),
+      store.mutate(async (tx) => void (await tx`delete from catboat_pass where pass = ${hashPass(held.pass)}`), {
+        lock: false,
+      }),
     );
   }
 
@@ -84,7 +86,7 @@ function createCodePasses({ store, background }: Serving) {
       // a pass is good only while the link it was made for is, and the page may have been given a new one
       if (held && held.until > Date.now() && held.link === link) return held.pass;
       end(ws);
-      const made = await issuePgPass(store, me, link, "code", 24 * 60);
+      const made = await issuePgPass(store, me, keptOf(store, ws.data), "code", 24 * 60);
       passes.set(ws, { ...made, link });
       if (ws.readyState !== WebSocket.OPEN) end(ws);
       return made.pass;

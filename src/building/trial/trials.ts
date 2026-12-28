@@ -6,8 +6,8 @@ import { logged } from "../../store/write.ts";
 import { copyStore, type Remake, writeAsCatboat } from "./copy.ts";
 import { runTrial } from "./trial.ts";
 
-/** Answers a function that tries what waits to be tried, one assembly at a time. It returns at once: the trials begin when
- * whoever called it is done, and while they go on, calling it again does nothing. */
+/** Answers a function that tries what waits to be tried, one assembly at a time, until the app stops. It returns at once: the
+ * trials begin when whoever called it is done, and while they go on, calling it again does nothing. */
 export function createTrials(s: Catboat, remake: Remake, timeout: number) {
   const next = () =>
     s.db
@@ -27,11 +27,15 @@ export function createTrials(s: Catboat, remake: Remake, timeout: number) {
   }
 
   let isBusy = false;
+  let isStopped = false;
+  const isDown = () => isStopped || s.unavailable();
+  s.onStop(() => void (isStopped = true));
   async function tryAll() {
     try {
-      for (let waiting; !s.unavailable() && (waiting = next());) {
+      for (let waiting; !isDown() && (waiting = next());) {
         const { id, draft, version } = waiting;
         const { words, fails } = await tryOne(id);
+        if (isDown()) return; // it is tried again at the next start
         // written again meanwhile, or the app moved on: this says nothing of it as it now is
         await writeAsCatboat(s, (on) =>
           on.run(
@@ -49,7 +53,7 @@ export function createTrials(s: Catboat, remake: Remake, timeout: number) {
   }
 
   return () => {
-    if (isBusy || s.unavailable() || !next()) return;
+    if (isBusy || isDown() || !next()) return;
     isBusy = true;
     setTimeout(() => void tryAll());
   };

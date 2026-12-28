@@ -20,7 +20,7 @@ async function hired() {
   const who = await s.whoHas("agents", true);
   const agent = { who: who!, link: "agents", origin: "http://here" };
   const tools = agentTools(s, appInstructions("Notes, for everyone.", {}), { openWorld: false });
-  return { agent, tools };
+  return { agent, tools, s };
 }
 
 test("an agent reads and writes docs by its tools, each answer in text and as data", async () => {
@@ -49,4 +49,29 @@ test("a tool asked for wrongly says what to do instead", async () => {
     ["read_doc", { doc: "notes", trial: "one" }, "This app doesn't expose preview trials over MCP."],
   ] as [string, object, string][])
     await expect(tools.use(agent, name, { ...args })).rejects.toThrow(words);
+});
+
+test("a write that is kept is answered with what is known, where its doc can't be read after", async () => {
+  const { agent, tools, s } = await hired();
+  s.write = async () => [{ who: agent.who, doc: "notes", kind: "a-note", key: 1, fields: { text: "jam" }, some: 1 }];
+  s.read = () => Promise.reject(new Error("no connection"));
+  expect(
+    await tools.use(agent, "edit_thing", { doc: "notes", kind: "a-note", key: 1, fields: { text: "jam" } }),
+  ).toMatchObject({ structuredContent: { things: [{ kind: "a-note", key: 1, fields: { text: "jam" } }] } });
+});
+
+test("a Preview that ends as an agent uses it says so", async () => {
+  const { agent, s } = await hired();
+  const copy = household({ notes: NOTES });
+  let isOpen = true;
+  const preview = async () => (isOpen ? { t: copy.s, refuses: () => false } : undefined);
+  const tools = agentTools(s, appInstructions("", {}), { openWorld: false, preview });
+  const readIn = (doc: string) => tools.use(agent, "read_doc", { doc, trial: "one" });
+  // what the app itself refuses in one is said as it is
+  await expect(readIn("nowhere")).rejects.toThrow("no doc called nowhere");
+  copy.s.open = copy.s.read = async () => {
+    isOpen = false;
+    throw new Error('relation "asks" does not exist');
+  };
+  await expect(readIn("notes")).rejects.toThrow("This trial ended");
 });

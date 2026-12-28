@@ -8,7 +8,7 @@ import type { SQL } from "bun";
 
 import type { Preview as FindPreview } from "../../features/door/mcp.ts";
 import { catboat } from "../../features/people/catboat.ts";
-import { copiesByPass, whoHolds } from "../../features/people/links/postgres/pass.ts";
+import { copiesByPass, hashPass, keptOf, whoHolds } from "../../features/people/links/postgres/pass.ts";
 import { joinCopy } from "../../runtime/feature.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { type Told } from "../../runtime/tell/compare.ts";
@@ -157,11 +157,11 @@ export function createPostgresPreviews(serving: Serving) {
   const joined = createJoinedCopies(serving);
 
   function drop({ id, copy }: PreviewHere) {
-    background.begin(
-      TAKING_AWAY,
-      store.mutate(async (tx) => void (await tx`delete from catboat_preview where id = ${id}`), { lock: false }),
-    );
-    background.begin(TAKING_AWAY, copy.close());
+    // its row first, so that whoever is using the copy as it goes finds that the Preview has ended
+    const forgotten = store.mutate(async (tx) => void (await tx`delete from catboat_preview where id = ${id}`), {
+      lock: false,
+    });
+    background.begin(TAKING_AWAY, forgotten.finally(copy.close));
   }
 
   /** Record a Preview where every server finds it, and take away those whose time is up. */
@@ -171,7 +171,7 @@ export function createPostgresPreviews(serving: Serving) {
         await tx`delete from catboat_preview where until < ${Date.now()}`;
         await tx`
           insert into catboat_preview (id, pass, who, link, assembly, draft, version, copy, until)
-          values (${id}, ${pass}, ${String(me)}, ${link}, ${Number(assembly)}, ${draft}, ${version},
+          values (${id}, ${hashPass(pass)}, ${String(me)}, ${link}, ${Number(assembly)}, ${draft}, ${version},
             ${copy.schema}, ${expiresAt})`;
       },
       { lock: false },
@@ -189,7 +189,7 @@ export function createPostgresPreviews(serving: Serving) {
         copy,
         app: copy.app,
         pass: randomBytes(16).toString("hex"),
-        link: ws.data.link,
+        link: keptOf(store, ws.data),
         expiresAt: Date.now() + previewMinutes * 60_000,
       };
       try {
@@ -203,9 +203,9 @@ export function createPostgresPreviews(serving: Serving) {
     async hasTimeLeft(preview, ws) {
       if (preview.expiresAt <= Date.now()) return false;
       // the page's link was replaced: the Preview is good while the new one is
-      if (preview.link !== ws.data.link) {
+      const link = keptOf(store, ws.data);
+      if (preview.link !== link) {
         const { id } = preview;
-        const { link } = ws.data;
         preview.link = link;
         await store.mutate(async (tx) => void (await tx`update catboat_preview set link = ${link} where id = ${id}`), {
           lock: false,
@@ -218,7 +218,7 @@ export function createPostgresPreviews(serving: Serving) {
     isServerUp,
   });
 
-  /** The row of an open Preview, on whichever server its page is, by its id or its pass: while the page's link still lets in
+  /** The row of an open Preview, on whichever server its page is, by its id or its pass's hash: while the page's link still lets in
    * the same person, and the assembly and the app are still as the Preview shows them. */
   async function findRow(by: "id" | "pass", value: string) {
     const [row] = await readPg(
@@ -236,15 +236,26 @@ export function createPostgresPreviews(serving: Serving) {
 
   const appOf = (row: CopyRow) => [...open.values()].find(({ id }) => id === row.id)?.app ?? joined.join(row);
 
-  copiesByPass.set(s, async (pass) => {
-    const row = await findRow("pass", pass);
-    return row && { who: row.who, copy: await appOf(row) };
-  });
+  /** That row, and the Preview's copy of the app. */
+  async function findCopy(by: "id" | "pass", value: string) {
+    const row = await findRow(by, value);
+    if (!row) return undefined;
+    try {
+      return { who: row.who, copy: await appOf(row) };
+    } catch (e) {
+      if (await findRow(by, value)) throw e;
+      return undefined; // it ended as its copy was opened here
+    }
+  }
+
+  copiesByPass.set(s, (pass) => findCopy("pass", hashPass(pass)));
 
   /** The Preview an agent asks to join by its id, if it is one of their own member's. */
   const find: FindPreview = async (agent, id) => {
     const row = await findRow("id", id);
-    if (row && (await mayJoin(rows, agent, row.who))) return { t: await appOf(row), refuses: isRefusedInPreview };
+    if (!row || !(await mayJoin(rows, agent, row.who))) return undefined;
+    const found = await findCopy("id", id);
+    return found && { t: found.copy, refuses: isRefusedInPreview };
   };
 
   return {
@@ -254,7 +265,7 @@ export function createPostgresPreviews(serving: Serving) {
     handle: (...asked: Parameters<typeof handle>) => background.follow(handle(...asked)),
     /** What reads the files live in the Preview that a pass opens. */
     files: async (pass: string) => {
-      const row = await findRow("pass", pass);
+      const row = await findRow("pass", hashPass(pass));
       if (!row) return undefined;
       const copy = quoteName(row.copy);
       return async (name: string) => {

@@ -1,17 +1,33 @@
 // Passes on PostgreSQL (`src/features/people/links/pass.ts` says what one is). Each is a row of the store, so whichever server is
-// asked, of those that share the database, can say who it was given to.
-import { randomBytes } from "node:crypto";
+// asked, of those that share the database, can say who it was given to. A row has only a hash of its pass, and of the session of a
+// page that signed in with an account, so neither can be used by whoever reads the database.
+import { createHash, randomBytes } from "node:crypto";
 
 import type { Catboat } from "../../../../runtime/loop.ts";
+import type { Socket } from "../../../../runtime/who/auth.ts";
 import type { PostgresDocStore } from "../../../../store/postgres/postgres.ts";
 import { reading } from "../../../../store/postgres/transaction.ts";
 import { hooksOf, type Who } from "../../../../store/store.ts";
+import { hashedOn } from "../../sign-in/provider.ts";
 
 type PassScope = "file" | "code";
-/** Who has a pass, and the link they had when it was given, as the store keeps it. */
+/** Who has a pass, and the link they had when it was given: as the store keeps it, or as `keptOf` gives a page's. */
 type Holder = { who: string; link: string };
 
-/** Give somebody a pass, for some `minutes`. `link` is theirs, as the store keeps it. */
+/** A pass as its row has it. */
+export const hashPass = (pass: string) => createHash("sha256").update(pass).digest("hex");
+
+/** What comes before the hash of a session, where a row has one and not a link. */
+const SESSION = "session:";
+
+/** What a row has of the link or session that a page came with: a link as the store keeps it, and a session's hash. */
+export function keptOf(store: PostgresDocStore, { link, guest }: Socket["data"]) {
+  const { links } = hooksOf(store)!;
+  const hashed = guest ? undefined : hashedOn.get(links);
+  return hashed ? SESSION + hashed.hash(links.unseal(link) ?? "") : link;
+}
+
+/** Give somebody a pass, for some `minutes`. `link` is what its row is to have of theirs. */
 export async function issuePgPass(
   store: PostgresDocStore,
   who: Who,
@@ -27,7 +43,7 @@ export async function issuePgPass(
       await tx`delete from catboat_pass where until < ${now}`;
       await tx`
         insert into catboat_pass (pass, who, link, scope, until)
-        values (${pass}, ${String(who)}, ${link}, ${scope}, ${until})
+        values (${hashPass(pass)}, ${String(who)}, ${link}, ${scope}, ${until})
       `;
     },
     { lock: false },
@@ -53,7 +69,7 @@ export async function verifyPgPass(
   const [holder] = await read(
     async (tx) =>
       (await tx`
-        select who, link from catboat_pass where pass = ${pass} and scope = ${scope} and until > ${Date.now()}
+        select who, link from catboat_pass where pass = ${hashPass(pass)} and scope = ${scope} and until > ${Date.now()}
       `) as Holder[],
   );
   // a pass to the files is given to an agent, and one to the app's code to a page
@@ -70,9 +86,10 @@ export async function whoHolds(
   agent: boolean,
 ): Promise<Who | undefined> {
   const { links } = hooksOf(store)!;
+  const ifSame = (now: Who | null | undefined) => (now != null && String(now) === who ? now : undefined);
+  if (link.startsWith(SESSION)) return ifSame(await hashedOn.get(links)?.who(link.slice(SESSION.length)));
   const plain = links.unseal(link);
   if (!plain) return undefined;
   const guest = !agent && s.guest() ? await links.guestWhose(link) : null;
-  const now = guest ?? (await s.whoHas(plain, agent));
-  return now != null && String(now) === who ? now : undefined;
+  return ifSame(guest ?? (await s.whoHas(plain, agent)));
 }

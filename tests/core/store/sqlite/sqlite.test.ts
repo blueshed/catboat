@@ -108,3 +108,23 @@ test("a store says which docs someone has, and what one of them holds", async ()
   expect([await asks.holds(1, "nowhere", "milk"), await asks.called(1, "nowhere", "milk")]).toEqual([false, null]);
   expect(await asks.called(1, "lists", "Ann")).toBe("Food");
 });
+
+test("a write is kept, and said to be, though its page can't be given its new link", async () => {
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  const said: string[] = [];
+  const writer = {
+    kept: () => void said.push("kept"),
+    renew() {
+      throw new Error("no link");
+    },
+  };
+  expect(await hooksOf(store)!.write(1, { ...milk, fields: { done: 1 } }, () => {}, writer)).toMatchObject({
+    wrote: { tables: ["item"] },
+  });
+  expect([said, items(), error.mock.calls[0]![0]]).toEqual([
+    ["kept"],
+    [{ text: "milk", done: 1 }],
+    "a page couldn't be given its new link:",
+  ]);
+  error.mockRestore();
+});

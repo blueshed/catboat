@@ -82,8 +82,8 @@ export type SnapshotStore = {
   /** Whether the store is no longer this process's. */
   readonly fenced: boolean;
   /** Make a change, all of it or none. It is made on a copy, and is done once the copy is uploaded and is `db`. Commits are made one
-   * at a time, in order. */
-  commit<T>(mutate: (db: Database) => T): Promise<T>;
+   * at a time, in order. `onKept` is called as it is done, before anything can read `db`. */
+  commit<T>(mutate: (db: Database) => T, onKept?: () => void): Promise<T>;
   /** Finish the commits that are waiting, take no more, and give the lease back. */
   release(): Promise<void>;
 };
@@ -193,7 +193,7 @@ export async function openSnapshotStore(objects: ObjectStore, opts: SnapshotOpti
     throw new AbortedError();
   };
 
-  const commitNow = async <T>(mutate: (db: Database) => T): Promise<T> => {
+  const commitNow = async <T>(mutate: (db: Database) => T, onKept?: () => void): Promise<T> => {
     if (!lease.hasMargin()) throw lease.fence("insufficient lease margin to start commit");
     const before = active.serialize();
     let copy = openDatabase(before, configure);
@@ -206,6 +206,7 @@ export async function openSnapshotStore(objects: ObjectStore, opts: SnapshotOpti
       if (!before.equals(after)) {
         await upload(before, after);
         [active, copy] = [copy, active]; // the old one is closed below
+        onKept?.();
       }
       return result;
     } finally {
@@ -221,9 +222,9 @@ export async function openSnapshotStore(objects: ObjectStore, opts: SnapshotOpti
     get fenced() {
       return lease.fenced;
     },
-    commit<T>(mutate: (db: Database) => T): Promise<T> {
+    commit<T>(mutate: (db: Database) => T, onKept?: () => void): Promise<T> {
       if (closing || lease.fenced) return Promise.reject(new FencedError());
-      const next = lastCommit.then(() => commitNow(mutate));
+      const next = lastCommit.then(() => commitNow(mutate, onKept));
       lastCommit = next.catch(() => {});
       return next;
     },
