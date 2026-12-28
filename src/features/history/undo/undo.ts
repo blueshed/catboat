@@ -18,6 +18,7 @@ import { applyWithHooks } from "../../../store/sqlite/write/write.ts";
 import {
   type Around,
   isLocalDocStore,
+  madeAround,
   type MaybePromise,
   type SQL,
   type SqliteDocStore,
@@ -111,7 +112,7 @@ export function undo(db: Database, sql: SQL = "", options: UndoOptions = {}) {
     if (!has(db, "catboat_undo", "by")) db.run(`alter table catboat_undo add column by text`);
   });
   return {
-    sql: (on: Database) => `${typeof sql === "string" ? sql : sql(on)}\n;\n${rules}`,
+    sql: madeAround(sql, (on: Database) => `${typeof sql === "string" ? sql : sql(on)}\n;\n${rules}`),
     serve: (s: Catboat) => attachUndo(s, options),
   };
 }

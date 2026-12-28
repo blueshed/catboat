@@ -30,6 +30,30 @@ test("a page that goes as its Preview is made is told so, and its copy is taken 
   ]);
 });
 
+test("a Preview made as another assembly is approved isn't opened, as the app it shows is no longer", async () => {
+  const told: { no?: string }[] = [];
+  const ws = { readyState: WebSocket.OPEN, send: (said: string) => void told.push(JSON.parse(said)) };
+  let version = 0;
+  const dropped: string[] = [];
+  const { handle, open, endAll } = createPreviews({
+    // what is asked about one version of the app finds nothing at another
+    rows: ((_sql: string, _assembly: number, _draft?: number, on = version) =>
+      on === version ? [{ draft: 1, tested: "It runs on a copy of the store", fails: 0, version }] : []) as Rows,
+    async make({ id }) {
+      version++;
+      endAll();
+      return { id, app: { store: {}, read: () => [] } } as unknown as Preview;
+    },
+    hasTimeLeft: async () => true,
+    drop: ({ id }) => void dropped.push(id),
+    recordSeen: async () => {},
+    isServerUp: () => true,
+  });
+  await handle(ws as never, { try: 1, open: "lists" }, 1);
+  expect([dropped.length, open.size]).toEqual([1, 0]);
+  expect(told[0]!.no).toBe("it changed while its Preview was made: try it again");
+});
+
 test("a Preview the store fails at is refused in catboat's words, and what failed is in the server's log", async () => {
   const told: unknown[] = [];
   const ws = { readyState: WebSocket.OPEN, send: (said: string) => void told.push(JSON.parse(said)) };

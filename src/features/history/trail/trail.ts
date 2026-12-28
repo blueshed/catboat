@@ -14,7 +14,7 @@ import { type Hand, type InWrite, type Step, trackAdded, waitFor } from "../../.
 import type { PatchOp } from "../../../store/patch.ts";
 import { has, migrations, withoutViews } from "../../../store/sqlite/migrations.ts";
 import { recordedBy, runStep } from "../../../store/sqlite/write/in-write.ts";
-import { type SQL, type SqliteDocStore, type Who } from "../../../store/store.ts";
+import { madeAround, type SQL, type SqliteDocStore, type Who } from "../../../store/store.ts";
 import { type Write } from "../../../store/write.ts";
 import { OWN_DOCS } from "../catboat-docs.ts";
 import rules from "./trail.rules.sql" with { type: "text" };
@@ -152,7 +152,7 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
   ]);
 
   return {
-    sql: (on: Database) => `${typeof sql === "string" ? sql : sql(on)}\n;\n${rules}`,
+    sql: madeAround(sql, (on: Database) => `${typeof sql === "string" ? sql : sql(on)}\n;\n${rules}`),
     serve(s: Catboat) {
       s.recorded(recordedBy(trailing(options)));
       trimming(s, options, (work) => (s.store as SqliteDocStore).mutate((on) => runStep(on, work)));

@@ -19,7 +19,7 @@ import { type Socket } from "../runtime/who/auth.ts";
 import { runSync } from "../store/in-write.ts";
 import { inOne } from "../store/sqlite/migrations.ts";
 import { rowsIn } from "../store/sqlite/write/in-write.ts";
-import { type SQL, type Who } from "../store/store.ts";
+import { migrationsOn, type SQL, type Who } from "../store/store.ts";
 import { No, type Write } from "../store/write.ts";
 import { told, words } from "./agent-docs.ts";
 import { approveAssembly, isApproval } from "./approval.ts";
@@ -82,7 +82,7 @@ export function assemblies(db: Database, sql: SQL, { timeout = 5_000 }: { timeou
   const migrations = assemblyTables(db);
   const composed = Object.assign(
     (on: Database) => `${views}\n${typeof sql === "string" ? sql : sql(on)}\n;\n${rules}`,
-    { migrations },
+    { migrations: { ...migrations, ...migrationsOn(sql) } },
   );
   let findPreview: Preview | undefined;
 

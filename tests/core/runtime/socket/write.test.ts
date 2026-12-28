@@ -30,7 +30,7 @@ function start(
   const told: unknown[] = [];
   const used: unknown[] = [];
   const teller = {
-    tell: async (what: unknown, to: unknown) => (told.push([what, to]), TOLD),
+    tellWrite: async (make: () => Promise<unknown>, to: unknown) => (told.push([await make(), to]), TOLD),
     watcher: () => {},
   };
   const asked = auth({

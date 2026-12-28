@@ -15,7 +15,7 @@ import { evalAppSql, type PgAppSql } from "../../store/postgres/migrations.ts";
 import type { PostgresDocStore } from "../../store/postgres/postgres.ts";
 import { checkIdent, rowsPg } from "../../store/postgres/sql.ts";
 import { reading } from "../../store/postgres/transaction.ts";
-import { type Who } from "../../store/store.ts";
+import { madeAround, type Who } from "../../store/store.ts";
 import { No } from "../../store/write.ts";
 import { served, told, words } from "../agent-docs.ts";
 import { approveAssembly, isApproval } from "../approval.ts";
@@ -154,7 +154,7 @@ export function postgresAssemblies(
 ) {
   checkIdent(schema, "schema");
 
-  const composed = async (tx: TransactionSQL) => {
+  const composed = madeAround(appSql, async (tx: TransactionSQL) => {
     await tx.unsafe(assembliesTablesSql);
     await tx.unsafe(`alter table catboat_assembly add column if not exists trying_until bigint`);
     await tx`insert into catboat_forward (name) values ('assembly sql runs once') on conflict do nothing`;
@@ -162,7 +162,7 @@ export function postgresAssemblies(
     return [await evalAppSql(appSql, tx), assembliesViewsSql, assembliesRulesSql]
       .filter((part) => part.trim())
       .join("\n;\n");
-  };
+  });
   let findPreview: Preview | undefined;
 
   return {

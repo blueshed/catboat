@@ -91,6 +91,30 @@ test("on a store that answers later, one write is told at a time, and what comes
   expect(marked[1]).toEqual(EVERYTHING);
 });
 
+test.each(ANSWERS)(
+  "a write is told in the turn it is made in, where only this process writes, answered %s",
+  async (answers) => {
+    const { teller, marked } = start(answers, 1);
+    const kept = Promise.withResolvers<void>();
+    const writing = teller.tellWrite(async () => (await kept.promise, wrote("mine")), { writer: 1 });
+    const other = teller.tell(wrote("theirs"));
+    // elsewhere a write may take long, and the others are told meanwhile
+    if (answers === "later") await other;
+    kept.resolve();
+    await Promise.all([writing, other]);
+    expect(marked.map(({ tables }) => tables[0]!)).toEqual(
+      answers === "later" ? ["theirs", "mine"] : ["mine", "theirs"],
+    );
+  },
+);
+
+test("a write that isn't kept is told to nobody, and says why", async () => {
+  const { teller, marked } = start("at once", 1);
+  const no = new Error("only its maker names a list");
+  expect(await teller.tellWrite(() => Promise.reject(no), {}).catch((e: unknown) => e)).toBe(no);
+  expect(marked).toEqual([]);
+});
+
 test("what couldn't be told is told a second later, what another connection wrote too, and the clock's each minute", async () => {
   jest.useFakeTimers();
   const { teller, told, marked, others, docs, failWith } = start("at once", 1);

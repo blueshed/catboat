@@ -1,5 +1,6 @@
 // Writes to a doc: gives the write to the doc's view, whose triggers do the work, and tells everybody what it changed before
 // answering. (`docs/spec.md`, runtime 6 and 8.)
+import type { Invalidation } from "../../store/invalidation.ts";
 import { type Who, type Writer } from "../../store/store.ts";
 import { FencedError, refusal, RevokedError, Unchanged, validateWrite, type Write } from "../../store/write.ts";
 import type { OnStore } from "../store-kind.ts";
@@ -13,7 +14,7 @@ export type DocWriter = ReturnType<typeof createDocWriter>;
 export function createDocWriter(
   { store }: OnStore,
   { whoHas, current, renewed, wrote }: Pick<Auth, "whoHas" | "current" | "renewed" | "wrote">,
-  { tell, watcher }: Pick<Teller, "tell" | "watcher">,
+  { tellWrite, watcher }: Pick<Teller, "tellWrite" | "watcher">,
 ) {
   // a write waits its turn, and its link may stop working meanwhile, so the store asks who is writing as it makes the write
   const fromPage = (page: Socket, who: Who): Writer => ({
@@ -39,6 +40,13 @@ export function createDocWriter(
   async function write(who: Who, msg: Write, page?: Socket, link?: string): Promise<Told[]> {
     validateWrite(msg);
     const writer = page ? fromPage(page, who) : link != null ? fromAgent(link) : undefined;
+    const told = await tellWrite(() => make(who, msg, writer), { writer: who, page });
+    if (page) wrote(page);
+    return told;
+  }
+
+  /** Make a write in the store. Answers what it changed. */
+  async function make(who: Who, msg: Write, writer?: Writer): Promise<Invalidation> {
     let outcome;
     try {
       outcome = await store.write(who, msg, watcher, writer);
@@ -48,8 +56,6 @@ export function createDocWriter(
     }
     if ("no" in outcome) throw new Error(outcome.no);
     if (!outcome.wrote) throw new Unchanged();
-    const told = await tell(outcome.wrote, { writer: who, page });
-    if (page) wrote(page);
-    return told;
+    return outcome.wrote;
   }
 }

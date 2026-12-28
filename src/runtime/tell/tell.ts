@@ -2,7 +2,8 @@
 // it also looks every second for what another program wrote to the database, and every minute at docs that show the time.
 // (`docs/spec.md`, runtime 8 to 10.)
 //
-//   tell           a write through the loop: its writer is waiting for the answer
+//   tellWrite      a write through the loop: its writer is waiting for the answer
+//   tell           what else was written, by whoever waits until it is told
 //   tellSoon       a write that nobody here waits for: another server's, or one by code. Those of one moment are told together
 //   catchUp        what code or another program wrote straight to the database, looked for every second
 //   tellTheRest    the docs that a write left for later, because so many were open
@@ -41,10 +42,18 @@ export function createTeller(
   /** What was written to a store of this process's own and hasn't been told: by code, or by another connection. */
   const takeWritten = () => local?.touched.takeChanges() ?? NOTHING;
 
-  /** Tell every page what was written, in turn. It never fails: the write is already kept, so what can't be told now is told a
-   * second later. */
-  const tell = (what: Invalidation, by?: WrittenBy): Promise<Told[]> =>
-    inTurn(() => tellNow(what, by)).catch((e) => {
+  /** Tell every page what was written, in turn. */
+  const tell = (what: Invalidation, by?: WrittenBy) => inTurn(() => tellOrLater(what, by));
+
+  /** Make a write, and tell every page of it. On a store of this process's own that is one turn, or another telling could tell
+   * what the write changed before it does, and leave its answer empty. Elsewhere a write may take long, and the others are told
+   * while it is made. */
+  const tellWrite = (make: () => Promise<Invalidation>, by: WrittenBy): Promise<Told[]> =>
+    local ? inTurn(async () => tellOrLater(await make(), by)) : make().then((what) => tell(what, by));
+
+  /** It never fails: the write is already kept, so what can't be told now is told a second later. */
+  const tellOrLater = (what: Invalidation, by?: WrittenBy): Promise<Told[]> =>
+    tellNow(what, by).catch((e) => {
       tellLater(e, what);
       return [];
     });
@@ -148,13 +157,14 @@ export function createTeller(
 
   return {
     tell,
+    tellWrite,
     catchUp,
     closeShutOutPages,
     inTurn,
     isBusy,
     /** Tell what code wrote straight to the database, which no watcher hears of. Settles once it is told. */
     changed: () => safely(async () => tell(local ? takeWritten() : EVERYTHING)),
-    /** Hears from the store of every write but those made through a doc, which `tell` is given. */
+    /** Hears from the store of every write but those made through a doc, which `tellWrite` makes. */
     watcher,
     /** Look every second for what else was written, until no doc is open. */
     startTicking() {

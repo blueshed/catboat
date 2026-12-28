@@ -4,10 +4,11 @@
 import type { TransactionSQL } from "bun";
 
 import { changedByAnother, OVERRIDABLE, STARTS } from "../sqlite/migrations.ts";
+import type { Migrations } from "../store.ts";
 import { quoteName } from "./sql.ts";
 
-/** The app's SQL that is run at every start, or a function that reads it from the schema. */
-export type PgAppSql = string | ((tx: TransactionSQL) => string | Promise<string>);
+/** The app's SQL that is run at every start, or a function that reads it from the schema. It has migrations as `SQL` has. */
+export type PgAppSql = string | (((tx: TransactionSQL) => string | Promise<string>) & { migrations?: Migrations });
 
 export const evalAppSql = async (sql: PgAppSql, tx: TransactionSQL) =>
   typeof sql === "function" ? await sql(tx) : sql;

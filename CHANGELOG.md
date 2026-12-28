@@ -18,6 +18,15 @@ What each version of catboat changes, newest first; how a line is written is [CL
     waiting behind another were refused, on PostgreSQL and on a store kept in a bucket (651).
   - A store straight from 0.3 that keeps files starts where a view of its own reads `link` (652).
   - A `relay` given to `catboat()` is waited for, so it can't wait for a write of the same app: the guide says so (653).
+- What a second review of the same commit found, and what a look for more of its kind did, is mended too:
+  - A write on SQLite is answered with what it changed, though code wrote just before it (`s.store.mutate`) and that wasn't told yet.
+    Since the loop became async the answer was empty, which an agent reads as nothing changed (654).
+  - The migrations on an app's SQL, where that is a function with `migrations` on it, are run whichever features the app has. Files
+    lost them since the features were joined by one contract, and the trail, undo and compute had before. They are run on
+    PostgreSQL too, which ran none: `PgAppSql` can have them, as `SQL` can. What `trail`, `undo` and `assemblies` answer as `sql` says that
+    it has them (655).
+  - A Preview that is still being made as another assembly is approved isn't opened, as the app it shows is no longer (656).
+  - What stays as it was in 0.5.1, on PostgreSQL alone but for a server that is stopping, is 657 and 658.
 - The browser suite (`bun run test:browser`) uses every example and every assembly. Each example is started by its own `main.ts` on a
   new store, and a change made on one page is seen on a second. Each folder of `examples/assemblies/` is written in through
   Blank's door, seen in Preview, approved there and used, on SQLite; and on PostgreSQL, those with no SQL that is SQLite's alone

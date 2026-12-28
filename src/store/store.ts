@@ -241,3 +241,11 @@ export type Migrations = Record<string, string>;
 /** The app's SQL that is run at every start: its views and triggers. A function is given the store, to read it from there, as
  * assemblies' are (`catboat/assemblies`). */
 export type SQL = string | (((on: Database) => string) & { migrations?: Migrations });
+
+/** The migrations that an app's SQL has on it, on either database. */
+export const migrationsOn = (sql: string | { migrations?: Migrations }): Migrations =>
+  (typeof sql === "string" ? undefined : sql.migrations) ?? {};
+
+/** The SQL that a feature makes with its own around the app's (`sql`), and the app's migrations on it still. */
+export const madeAround = <Made extends object>(sql: string | { migrations?: Migrations }, made: Made) =>
+  Object.assign(made, { migrations: migrationsOn(sql) });

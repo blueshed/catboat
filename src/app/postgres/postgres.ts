@@ -19,7 +19,7 @@ import { sessionLimits, signedInBy } from "../../features/people/sign-in/sign-in
 import { type Catboat } from "../../runtime/loop.ts";
 import { evalAppSql, type PgAppSql } from "../../store/postgres/migrations.ts";
 import { openPostgresDocStore, type PostgresDocStore } from "../../store/postgres/postgres.ts";
-import type { Migrations } from "../../store/store.ts";
+import { madeAround, type Migrations } from "../../store/store.ts";
 import { makeFeatures } from "../features.ts";
 import type { AppOptions } from "../parts.ts";
 import { chosen, ROOT, SECRET } from "../settings.ts";
@@ -69,10 +69,10 @@ export async function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, optio
     trail: postgresTrail,
     undo: postgresUndo,
     files: (sofar, blobs, asked) => ({
-      async sql(tx: TransactionSQL) {
+      sql: madeAround(sofar, async (tx: TransactionSQL) => {
         await postgresFileTables(tx);
         return evalAppSql(sofar, tx);
-      },
+      }),
       serve: (s: Catboat, on: PostgresDocStore) => postgresFiles(s, on, blobs, asked),
     }),
     paths: () => postgresFilePaths(store),

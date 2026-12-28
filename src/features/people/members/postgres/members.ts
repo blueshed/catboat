@@ -8,7 +8,7 @@ import { lockSchema } from "../../../../store/postgres/transaction.ts";
 import { linkOpensPg } from "../../../../store/postgres/who/links.ts";
 import { installPgTriggers } from "../../../../store/postgres/write/touched.ts";
 import { NO_LINK } from "../../../../store/sqlite/who/seal.ts";
-import type { Migrations } from "../../../../store/store.ts";
+import { type Migrations, migrationsOn } from "../../../../store/store.ts";
 import { USES_ACCOUNTS } from "../../links/links.ts";
 import { seatFirstMemberPg } from "./first-member.ts";
 import { encryptAppLinks, encryptMemberLinks } from "./keys.ts";
@@ -106,7 +106,7 @@ export async function postgresMembers(
   async function runMigrations(tx: TransactionSQL) {
     await makeSharedViews(tx, schema);
     await beforeMigrate?.(tx);
-    for (const [name, text] of Object.entries(migrations)) {
+    for (const [name, text] of Object.entries({ ...migrationsOn(appSql), ...migrations })) {
       const [hasRun] = (await tx`select 1 from catboat_forward where name = ${name}`) as unknown[];
       if (hasRun) continue;
       await tx`insert into catboat_forward (name) values (${name})`;

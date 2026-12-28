@@ -150,6 +150,8 @@ export function createPreviews<P extends Preview>(store: PreviewStore<P>) {
     const preview = await store.make({ ...shown, id, ws, me, tell, isHeld });
     try {
       await setUpNeeds(store.rows, preview, me);
+      // an approval ends every Preview that is open, and this one isn't until it is made
+      if (!(await isStillSo(store.rows, shown))) throw new No("it changed while its Preview was made: try it again");
       if (!store.isServerUp() || ws.readyState > WebSocket.OPEN) throw new No("the page has gone");
     } catch (e) {
       store.drop(preview);

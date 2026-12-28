@@ -4,6 +4,7 @@ import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import type { Asked } from "../../../src/runtime/page/catboat-doc.ts";
+import type { LocalDocStore } from "../../../src/store/store.ts";
 import { enter, leave, until } from "../../dom.ts";
 import { LISTS } from "../store/lists.ts";
 import { alone, pageOn } from "./alone.ts";
@@ -82,6 +83,14 @@ test("a doc is read, written, and told of from code as from a page", async () =>
   expect(await s.read(1, "lists")).toEqual([{ kind: "a-list", key: 1, fields: { name: "Food", by: "p1" } }]);
   const told = await s.write(1, { doc: "list/1", kind: "an-item", key: 3, fields: null });
   expect(told).toMatchObject([{ who: 1, doc: "list/1", kind: "an-item", key: 3, fields: null }]);
+});
+
+test("a write is answered with what it changed, though code wrote just before it and that isn't told yet", async () => {
+  await s.open(1, "list/1");
+  void (s.store as LocalDocStore).mutate((db) => void db.run(`insert into item values (7, 1, 'jam', 0)`));
+  const told = await s.write(1, { doc: "list/1", kind: "an-item", key: 1, fields: { text: "oat milk" } });
+  expect(told).toMatchObject([{ doc: "list/1", kind: "an-item", key: 1, fields: { text: "oat milk" } }]);
+  s.close(1, ["list/1"]);
 });
 
 test("the ways in and out, where nobody is asked who they are, are the page itself", async () => {

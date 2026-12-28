@@ -17,7 +17,7 @@ import { type Agent, agentDoor, checkKeys, members, type Options } from "../feat
 import { sessionLimits, type SessionOptions, type SignIn } from "../features/people/sign-in/sign-in.ts";
 import { type Catboat } from "../runtime/loop.ts";
 import { markAccountsIn } from "../store/sqlite/who/accounts.ts";
-import { type Migrations, type SQL } from "../store/store.ts";
+import { madeAround, type Migrations, type SQL } from "../store/store.ts";
 import { makeFeatures } from "./features.ts";
 import { ROOT } from "./settings.ts";
 
@@ -61,14 +61,11 @@ export type Parts = ReturnType<typeof prepareParts>;
 /** Make each feature's tables, put its SQL around the app's, and have members run it all. */
 export function prepareParts(db: Database, appSql: SQL | Migrations, options: AppOptions) {
   const { root = ROOT, secret, owner, agent, signIn, session } = options;
-  const [everyStart, appMigrations] = typeof appSql === "object" ? ["", appSql] : [appSql, {}];
-  // with the assemblies' own, once they are made, which is before anything here reads it
-  let migrations = appMigrations;
+  const [everyStart, migrations] = typeof appSql === "object" ? ["", appSql] : [appSql, {}];
 
   const features = makeFeatures(everyStart, options, {
     assemblies(sql) {
       const made = assemblies(db, sql);
-      migrations = { ...made.migrations, ...appMigrations };
       // `remake` is made below, before anything is served
       return { ...made, serve: (s: Catboat) => made.serve(s, remake) };
     },
@@ -84,10 +81,10 @@ export function prepareParts(db: Database, appSql: SQL | Migrations, options: Ap
     trail: (sql, asked) => trail(db, sql, asked),
     undo: (sql, asked) => undo(db, sql, asked),
     files: (sql, store, asked) => ({
-      sql(on) {
+      sql: madeAround(sql, (on: Database) => {
         fileTables(on);
         return typeof sql === "string" ? sql : sql(on);
-      },
+      }),
       serve: (s) => files(s, store, asked),
     }),
     paths,
