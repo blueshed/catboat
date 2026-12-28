@@ -5,12 +5,12 @@ import type { Database } from "bun:sqlite";
 
 import { settle } from "../features/compute/cells/recalculate.ts";
 import { every, type Fields } from "../runtime/page/attrs.ts";
-import { now, of, type Rows, type Step } from "../store/in-write.ts";
+import { type Rows, runSync, type Step, waitFor } from "../store/in-write.ts";
 import { guardAssemblyMigration, has } from "../store/sqlite/migrations.ts";
 import { viewIn } from "../store/sqlite/read/view.ts";
-import { folded, statements, tokens, unquote } from "../store/sqlite/sql.ts";
+import { foldCase, statements, tokens, unquote } from "../store/sqlite/sql.ts";
 import { rowsIn } from "../store/sqlite/write/in-write.ts";
-import { type Soon, type Who } from "../store/store.ts";
+import { type MaybePromise, type Who } from "../store/store.ts";
 import { No } from "../store/write.ts";
 
 /** How a statement begins that ends the transaction an assembly is run in, or opens another inside it, or reaches past
@@ -41,7 +41,7 @@ function makesTemp(head: string[]) {
   for (let i = 2; i < head.length; i++) {
     const tok = head[i]!;
     if (tok === "as" || tok === "on" || tok === "(" || tok === "using") break;
-    if (tok === "." && folded(unquote(head[i - 1]!)) === "temp") return true;
+    if (tok === "." && foldCase(unquote(head[i - 1]!)) === "temp") return true;
   }
   return false;
 }
@@ -96,13 +96,13 @@ const inOrder = (files: File[]) => files.sort((a, b) => (a.name < b.name ? -1 : 
 /** Make an assembly the app's next version: each of its names goes in place of what is live by it, or is taken away where
  * it has no code, and where that stood is kept, for a revert to put it back. */
 function* makeLive(rows: Rows, assembly: Who): Step<void> {
-  yield* of(
+  yield* waitFor(
     rows(
       `update catboat_assembly set version = (select coalesce(max(version), 0) + 1 from catboat_assembly) where id = $1`,
       assembly,
     ),
   );
-  yield* of(
+  yield* waitFor(
     rows(
       `update catboat_assembly_code
        set since = coalesce((select since from catboat_assembly_live l where l.name = catboat_assembly_code.name), since)
@@ -110,14 +110,14 @@ function* makeLive(rows: Rows, assembly: Who): Step<void> {
       assembly,
     ),
   );
-  yield* of(
+  yield* waitFor(
     rows(
       `delete from catboat_assembly_live
        where name in (select name from catboat_assembly_code where assembly = $1 and code = '')`,
       assembly,
     ),
   );
-  yield* of(
+  yield* waitFor(
     rows(
       `insert into catboat_assembly_live (name, assembly, since)
        select name, assembly, since from catboat_assembly_place where assembly = $1
@@ -132,15 +132,15 @@ function* makeLive(rows: Rows, assembly: Who): Step<void> {
  * here it is now. */
 export function* makeCopyLive(rows: Rows, assembly: Who): Step<void> {
   const at = new Date().toISOString().replace(/\.\d+/, "");
-  yield* of(rows(`update catboat_assembly set approved = $2 where id = $1`, assembly, at));
+  yield* waitFor(rows(`update catboat_assembly set approved = $2 where id = $1`, assembly, at));
   yield* makeLive(rows, assembly);
 }
 
 /** An assembly's SQL migrations (`*.sql`): run once in the order of their names, each recorded in `catboat_forward`.
  * They are run without `docs`, which reads each doc one may drop to change its table or view, and is made again after.
  * Answers what they say. */
-export function* runSteps(rows: Rows, assembly: Who, run: (file: File) => Soon<unknown>): Step<string[]> {
-  const files = yield* of(
+export function* runSteps(rows: Rows, assembly: Who, run: (file: File) => MaybePromise<unknown>): Step<string[]> {
+  const files = yield* waitFor(
     rows<File>(
       `select name, code from catboat_assembly_code
        where assembly = $1 and name like '%.sql'`,
@@ -149,10 +149,10 @@ export function* runSteps(rows: Rows, assembly: Who, run: (file: File) => Soon<u
   );
   if (files.some(({ code }) => code === ""))
     throw new No(`SQL runs once and isn't taken away with "": write a migration to change or drop what it made`);
-  yield* of(rows(`drop view if exists docs`));
+  yield* waitFor(rows(`drop view if exists docs`));
   for (const file of inOrder(files)) {
-    yield* of(run(file));
-    yield* of(rows(`insert into catboat_forward (name) values ($1)`, `assembly ${assembly}: ${file.name}`));
+    yield* waitFor(run(file));
+    yield* waitFor(rows(`insert into catboat_forward (name) values ($1)`, `assembly ${assembly}: ${file.name}`));
   }
   return files.map(({ code }) => code);
 }
@@ -168,13 +168,13 @@ export const madeAtStarts = (name: string, kind: string, onView?: string) =>
  * sees who's in, the code, and each assembly waiting, so it can be put right. */
 export function* checkGuards(rows: Rows, first: Who): Step<void> {
   const seen = function* (doc: string): Step<number> {
-    const [n] = yield* of(
+    const [n] = yield* waitFor(
       rows<{ n: number }>(`select cast(count(*) as integer) as n from docs where who = $1 and doc = $2`, first, doc),
     );
     return n!.n;
   };
   for (const doc of ["members", "code"]) if (!(yield* seen(doc))) throw new No(`it takes ${doc} from the page`);
-  const waiting = yield* of(rows(`select id from catboat_assembly where approved is null`));
+  const waiting = yield* waitFor(rows(`select id from catboat_assembly where approved is null`));
   if ((yield* seen("assemblies")) !== waiting.length) throw new No("it takes assemblies from the page");
 }
 
@@ -182,14 +182,14 @@ export function* checkGuards(rows: Rows, first: Who): Step<void> {
  * written, as there may be none waiting to see. It is this one, written again: its approval isn't taken back to ask, as an
  * app's own rules hear that. */
 export function* checkNext(rows: Rows, first: Who, assembly: Who): Step<void> {
-  yield* of(
+  yield* waitFor(
     rows(
       `insert into catboat_assembly (says, by, via, against, places)
        select says, by, via, against, places from catboat_assembly where id = $1`,
       assembly,
     ),
   );
-  yield* of(
+  yield* waitFor(
     rows(
       `insert into catboat_assembly_code (assembly, name, code)
        select (select max(id) from catboat_assembly), name, code from catboat_assembly_code where assembly = $1`,
@@ -203,16 +203,23 @@ export function* checkNext(rows: Rows, first: Who, assembly: Who): Step<void> {
  * live; its migrations are run, and the docs and rules made again (`make`); then what still waits is to be tested again, on
  * what is live now. Each database runs it in one transaction, so that all of it is kept or none. Answers whether this
  * write approved it. */
-export function* approving(rows: Rows, assembly: Who, run: () => Soon<void>, make: () => Soon<unknown>): Step<boolean> {
+export function* approving(
+  rows: Rows,
+  assembly: Who,
+  run: () => MaybePromise<void>,
+  make: () => MaybePromise<unknown>,
+): Step<boolean> {
   const waits = function* (): Step<boolean> {
-    return (yield* of(rows(`select 1 from catboat_assembly where id = $1 and approved is null`, assembly))).length > 0;
+    return (
+      (yield* waitFor(rows(`select 1 from catboat_assembly where id = $1 and approved is null`, assembly))).length > 0
+    );
   };
   const waited = yield* waits();
-  yield* of(run());
+  yield* waitFor(run());
   if (!waited || (yield* waits())) return false;
   yield* makeLive(rows, assembly);
-  yield* of(make());
-  yield* of(rows(`update catboat_assembly set tested = null, fails = null where approved is null`));
+  yield* waitFor(make());
+  yield* waitFor(rows(`update catboat_assembly set tested = null, fails = null where approved is null`));
   return true;
 }
 
@@ -223,7 +230,7 @@ export function forward(on: Database, assembly: Who, remake: () => void) {
   guardAssemblyMigration(
     on,
     () =>
-      now(
+      runSync(
         runSteps(rowsIn(on), assembly, ({ name, code }) => {
           try {
             const text = own(code);
@@ -238,7 +245,7 @@ export function forward(on: Database, assembly: Who, remake: () => void) {
   );
   remake();
   if (on.query(`pragma foreign_key_check`).get()) throw new No("it leaves a row pointing at one that isn't there");
-  now(checkGuards(rowsIn(on), 1));
+  runSync(checkGuards(rowsIn(on), 1));
   if (has(on, "catboat_cell_dirty")) settle(on);
 }
 

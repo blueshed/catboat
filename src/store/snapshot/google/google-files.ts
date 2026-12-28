@@ -1,10 +1,10 @@
-// The files an app keeps (`catboat/files`), on Google Cloud Storage.
+// Keeps an app's files (`catboat/files`) in Google Cloud Storage.
 import type { Store } from "../../store.ts";
-import { bucketOf, type GcsOptions } from "./google.ts";
+import { createBucket, type GcsOptions } from "./google.ts";
 
-/** A bucket of Google Cloud Storage, to keep files in (`files({ store })`). */
+/** For `files({ store })`. */
 export function gcsFileStore(opts: GcsOptions): Store {
-  const { nameOf, objectUrl, uploadUrl, ask, find } = bucketOf(opts);
+  const { nameOf, objectUrl, uploadUrl, ask, find } = createBucket(opts);
   return {
     file: (name) => ({
       exists: async () => (await find("GCS file exists", objectUrl(name))) !== null,
@@ -15,7 +15,7 @@ export function gcsFileStore(opts: GcsOptions): Store {
         return data.byteLength;
       },
       stream() {
-        // no timeout: a large file is read for as long as whoever asked for it reads
+        // with no time limit, as a large file takes as long as whoever reads it does
         const stop = new AbortController();
         let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
         return new ReadableStream<Uint8Array>({

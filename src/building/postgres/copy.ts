@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import type { SQL, TransactionSQL } from "bun";
 
 import { copyMadePg, migratedPg } from "../../store/postgres/migrations.ts";
-import { checkIdent, qi } from "../../store/postgres/sql.ts";
+import { checkIdent, quoteName } from "../../store/postgres/sql.ts";
 import { sealer } from "../../store/sqlite/who/seal.ts";
 import { CLEARED } from "../trial/catboat-tables.ts";
 
@@ -67,8 +67,8 @@ export async function cloneTrialSchema(
 
   await sql.begin("isolation level repeatable read", async (tx) => {
     const copying = { tx, from: fromSchema, to: trialSchema };
-    await tx.unsafe(`drop schema if exists ${qi(trialSchema)} cascade`);
-    await tx.unsafe(`create schema ${qi(trialSchema)}`);
+    await tx.unsafe(`drop schema if exists ${quoteName(trialSchema)} cascade`);
+    await tx.unsafe(`create schema ${quoteName(trialSchema)}`);
     const tables = await tablesOf(tx, fromSchema);
     const sequences = new Set<string>();
     for (const table of tables) {
@@ -77,16 +77,18 @@ export async function cloneTrialSchema(
       if (!CLEARED.includes(table)) await copyRows(copying, table);
     }
     await moveSequencesOn(copying);
-    await tx.unsafe(`set local search_path to ${qi(fromSchema)}`);
+    await tx.unsafe(`set local search_path to ${quoteName(fromSchema)}`);
     const keys = await foreignKeysOf(tx, fromSchema);
     const migrated = await migratedPg(tx, fromSchema);
-    await tx.unsafe(`set local search_path to ${qi(trialSchema)}`);
+    await tx.unsafe(`set local search_path to ${quoteName(trialSchema)}`);
     for (const { table, name, def } of keys)
-      await tx.unsafe(`alter table ${qi(trialSchema)}.${qi(table)} add constraint ${qi(name)} ${def}`);
+      await tx.unsafe(
+        `alter table ${quoteName(trialSchema)}.${quoteName(table)} add constraint ${quoteName(name)} ${def}`,
+      );
     await replaceTokens(copying, secret);
     // nor is a member's credential, though sealed, any draft's to read
     if (tables.includes("catboat_compute_credential"))
-      await tx.unsafe(`update ${qi(trialSchema)}.catboat_compute_credential set value = ''`);
+      await tx.unsafe(`update ${quoteName(trialSchema)}.catboat_compute_credential set value = ''`);
     if (trialRole) await giveTo(copying, trialRole, tables, sequences);
     await copyMadePg(tx, migrated);
   });
@@ -106,12 +108,14 @@ async function tablesOf(tx: TransactionSQL, schema: string) {
 
 /** Make a table as it is, with no row in it. */
 const copyShape = ({ tx, from, to }: Copying, table: string) =>
-  tx.unsafe(`create table ${qi(to)}.${qi(table)} (like ${qi(from)}.${qi(table)} including all)`);
+  tx.unsafe(
+    `create table ${quoteName(to)}.${quoteName(table)} (like ${quoteName(from)}.${quoteName(table)} including all)`,
+  );
 
 /** Detach any serial `nextval()` defaults of a copied table that still reference sequences of the schema it is from, and
  * bind ownership to the column. Answers the sequences made. */
 async function copySequences({ tx, to }: Copying, table: string) {
-  const at = `${qi(to)}.${qi(table)}`;
+  const at = `${quoteName(to)}.${quoteName(table)}`;
   const defaults = (await tx`
     select a.attname as col, s.relname as seq
     from pg_attrdef d
@@ -123,10 +127,10 @@ async function copySequences({ tx, to }: Copying, table: string) {
     where n.nspname = ${to} and c.relname = ${table} and pg_get_expr(d.adbin, d.adrelid) ~* '^nextval\\('
   `) as { col: string; seq: string }[];
   for (const { col, seq } of defaults) {
-    const its = `${qi(to)}.${qi(seq)}`;
-    await tx.unsafe(`create sequence if not exists ${its} owned by ${at}.${qi(col)}`);
+    const its = `${quoteName(to)}.${quoteName(seq)}`;
+    await tx.unsafe(`create sequence if not exists ${its} owned by ${at}.${quoteName(col)}`);
     await tx.unsafe(
-      `alter table ${at} alter column ${qi(col)} set default nextval('${its.replaceAll("'", "''")}'::regclass)`,
+      `alter table ${at} alter column ${quoteName(col)} set default nextval('${its.replaceAll("'", "''")}'::regclass)`,
     );
   }
   return defaults.map(({ seq }) => seq);
@@ -144,9 +148,9 @@ async function copyRows({ tx, from, to }: Copying, table: string) {
     order by a.attnum
   `) as { col: string }[];
   if (!columns.length) return;
-  const list = columns.map(({ col }) => qi(col)).join(", ");
+  const list = columns.map(({ col }) => quoteName(col)).join(", ");
   await tx.unsafe(
-    `insert into ${qi(to)}.${qi(table)} (${list}) overriding system value select ${list} from ${qi(from)}.${qi(table)}`,
+    `insert into ${quoteName(to)}.${quoteName(table)} (${list}) overriding system value select ${list} from ${quoteName(from)}.${quoteName(table)}`,
   );
 }
 
@@ -164,11 +168,11 @@ async function moveSequencesOn({ tx, to }: Copying) {
       ))
   `) as { tbl: string; col: string }[];
   for (const { tbl, col } of columns) {
-    const at = `${qi(to)}.${qi(tbl)}`;
+    const at = `${quoteName(to)}.${quoteName(tbl)}`;
     const [its] = (await tx`select pg_get_serial_sequence(${at}, ${col}) as seq`) as { seq: string | null }[];
     if (its?.seq)
       await tx.unsafe(
-        `select setval($1::regclass, greatest(max(${qi(col)}), 1), max(${qi(col)}) is not null) from ${at}`,
+        `select setval($1::regclass, greatest(max(${quoteName(col)}), 1), max(${quoteName(col)}) is not null) from ${at}`,
         [its.seq],
       );
   }
@@ -197,7 +201,7 @@ async function replaceTokens({ tx, to }: Copying, secret: string) {
     where n.nspname = ${to} and c.relkind = 'r' and a.attname = 'token' and a.attnum > 0 and not a.attisdropped
   `) as { name: string }[];
   for (const { name } of tables) {
-    const at = `${qi(to)}.${qi(name)}`;
+    const at = `${quoteName(to)}.${quoteName(name)}`;
     const rows = (await tx.unsafe(`select ctid::text as "row" from ${at} where token is not null`)) as {
       row: string;
     }[];
@@ -212,15 +216,17 @@ async function replaceTokens({ tx, to }: Copying, secret: string) {
 /** Give the schema, and every table and sequence in it, to `role`, and go on as it: migrations and view remakes (`alter
  * table`, `drop view`, `create index`) work there, while the role holds nothing of the live schema. */
 async function giveTo({ tx, to }: Copying, role: string, tables: Iterable<string>, sequences: Iterable<string>) {
-  await tx.unsafe(`alter schema ${qi(to)} owner to ${qi(role)}`);
-  for (const name of tables) await tx.unsafe(`alter table ${qi(to)}.${qi(name)} owner to ${qi(role)}`);
-  for (const name of sequences) await tx.unsafe(`alter sequence ${qi(to)}.${qi(name)} owner to ${qi(role)}`);
-  await tx.unsafe(`set local role ${qi(role)}`);
+  await tx.unsafe(`alter schema ${quoteName(to)} owner to ${quoteName(role)}`);
+  for (const name of tables)
+    await tx.unsafe(`alter table ${quoteName(to)}.${quoteName(name)} owner to ${quoteName(role)}`);
+  for (const name of sequences)
+    await tx.unsafe(`alter sequence ${quoteName(to)}.${quoteName(name)} owner to ${quoteName(role)}`);
+  await tx.unsafe(`set local role ${quoteName(role)}`);
 }
 
 /** Drop an isolated `trial_*` schema and every object inside it. */
 export async function dropTrialSchema(sql: SQL, trialSchema: string) {
   checkIdent(trialSchema, "trialSchema");
   if (!trialSchema.startsWith("trial_")) throw new Error("refusing to drop non-trial schema");
-  await sql.unsafe(`drop schema if exists ${qi(trialSchema)} cascade`);
+  await sql.unsafe(`drop schema if exists ${quoteName(trialSchema)} cascade`);
 }

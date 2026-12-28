@@ -3,7 +3,7 @@
 import type { Database } from "bun:sqlite";
 
 import { dropViews, has, record } from "../../store/sqlite/migrations.ts";
-import { statements, tokens, unmade, unquote } from "../../store/sqlite/sql.ts";
+import { notRemade, statements, tokens, unquote } from "../../store/sqlite/sql.ts";
 import { jsValidator } from "../trial/trial.ts";
 
 /** A file an assembly of 0.3.x holds: `live`, in an assembly still `waiting`, or `historical`, replaced since. */
@@ -180,7 +180,7 @@ function carrySql(db: Database, { name, code, state }: Kept, beside: Set<string>
   const missing: string[] = [];
   for (const { head, text } of statements(code)) {
     const made = madeOnce(head);
-    const what = unmade(head);
+    const what = notRemade(head);
     if (made) {
       tables.push(text);
       if (!db.query(`select 1 from sqlite_master where type = ? and lower(name) = lower(?)`).get(made.type, made.name))

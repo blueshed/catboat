@@ -4,7 +4,7 @@ import type { BunRequest } from "bun";
 
 import type { Auth, AuthOn, Socket, Visitor } from "../../../runtime/who/auth.ts";
 import { LEASE_LOST } from "../../../runtime/who/close-codes.ts";
-import { ANYONE, type Soon, type Who } from "../../../store/store.ts";
+import { ANYONE, type MaybePromise, type Who } from "../../../store/store.ts";
 import { FencedError } from "../../../store/write.ts";
 import { guestLink, linksIn, wayOut } from "../links/links.ts";
 
@@ -49,7 +49,7 @@ export const byProvider =
       return null;
     };
     /** Whose a session is: at once, but where the provider answers later. */
-    function whose(session: string, tx?: unknown): Soon<Who | null> {
+    function whose(session: string, tx?: unknown): MaybePromise<Who | null> {
       if (!session) return null;
       if (!sqlite && provider.whoAsync)
         return Promise.try(() => provider.whoAsync!(session, tx))
@@ -76,7 +76,7 @@ export const byProvider =
     }
 
     /** A session keeps only the page of who it was opened for. */
-    function current({ data: { link, who, guest } }: Socket, tx?: unknown): Soon<Who | null> {
+    function current({ data: { link, who, guest } }: Socket, tx?: unknown): MaybePromise<Who | null> {
       if (guest && !guests) return null;
       const still = (me: Who | null) => (String(me) === String(who) ? me : null);
       const found = guest ? store.guestWhose(link, tx) : whoseKept(link, tx);
@@ -107,7 +107,7 @@ export const byProvider =
       visitor,
       current,
       whoHas: (link, agent, tx) => (agent ? links.whoHas(link, true, tx) : whose(link ?? "", tx)),
-      mayChange: store.authTouched,
+      mayChange: store.mayChangeLinks,
       renewed: () => null,
       loaded: (session) => provider.touch?.(session),
       wrote,

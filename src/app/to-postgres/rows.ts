@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 
 import type { TransactionSQL } from "bun";
 
-import { qi } from "../../store/postgres/sql.ts";
+import { quoteName } from "../../store/postgres/sql.ts";
 
 export type Row = Record<string, unknown>;
 
@@ -39,7 +39,7 @@ export async function put(
   warnings: string[],
 ) {
   const cleaned = new Set<string>();
-  const names = cols.map(([name]) => qi(name)).join(", ");
+  const names = cols.map(([name]) => quoteName(name)).join(", ");
   // a statement takes at most 65,535 values
   const most = Math.max(1, Math.min(200, Math.floor(30_000 / Math.max(1, cols.length))));
   for (let at = 0; at < rows.length; at += most) {
@@ -61,7 +61,7 @@ export async function put(
       return `(${holders.join(", ")})`;
     });
     await tx
-      .unsafe(`insert into ${qi(table)} (${names}) overriding system value values ${tuples.join(", ")}`, values)
+      .unsafe(`insert into ${quoteName(table)} (${names}) overriding system value values ${tuples.join(", ")}`, values)
       .catch((e: Error) => {
         throw new Error(`${table} can't be moved: ${e.message}`, { cause: e });
       });
@@ -75,14 +75,14 @@ export async function put(
 export async function syncIdentity(tx: TransactionSQL, table: string, col: string, given = 0) {
   await tx.unsafe(
     `select setval(pg_get_serial_sequence($1, $2), n)
-     from (select greatest(max(${qi(col)}), $3::bigint) as n from ${qi(table)}) as at where n > 0`,
-    [qi(table), col, given],
+     from (select greatest(max(${quoteName(col)}), $3::bigint) as n from ${quoteName(table)}) as at where n > 0`,
+    [quoteName(table), col, given],
   );
 }
 
 /** A table's rows, its whole numbers as they are: SQLite's may be more than a `number` holds. */
 export const rowsOf = (db: Database, table: string) =>
   db
-    .query<Row, []>(`select * from ${qi(table)}`)
+    .query<Row, []>(`select * from ${quoteName(table)}`)
     .safeIntegers(true)
     .all();

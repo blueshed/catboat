@@ -598,10 +598,10 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
         for (const one of views)
           try {
             const parts = await its.partsOf(one.view);
-            const rest = one.heard(parts, await baseHooks.ask(one.view, one.parts(parts), one.docs));
-            if (rest.length) one.heardWhole(parts, await baseHooks.ask(one.view, [...parts.keys()], rest), rest);
+            const rest = one.onParts(parts, await baseHooks.ask(one.view, one.chooseParts(parts), one.docs));
+            if (rest.length) one.onWhole(parts, await baseHooks.ask(one.view, [...parts.keys()], rest), rest);
           } catch (e) {
-            one.failed(e as Error);
+            one.onFailed(e as Error);
           }
       },
       read: async (work) => {
@@ -613,7 +613,7 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
         hasValidLink: true,
         seal,
         unseal,
-        authTouched: async (inv) =>
+        mayChangeLinks: async (inv) =>
           inv.whole || inv.tables.some((t) => ["catboat_link", "catboat_session", "member"].includes(t)),
         who: async (kept, agent) => {
           if (failCheck) throw new Error("check boom");

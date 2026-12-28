@@ -1,37 +1,79 @@
-// What a store is: what catboat asks of whichever database an app runs on. SQLite's stores are in
-// `sqlite.ts`, PostgreSQL's in `postgres.ts`.
+// What a store is: the database an app runs on, as the rest of catboat uses it. `DocStore` is what an app is given, and
+// `StoreHooks` is what catboat itself asks of it. SQLite's are made in `sqlite/`, and PostgreSQL's in `postgres/`.
 import type { Database } from "bun:sqlite";
 
 import type { Invalidation } from "./invalidation.ts";
-import type { Touched } from "./sqlite/write/touched.ts";
+import type { ChangeTracker } from "./sqlite/write/touched.ts";
 import type { Outcome, Write } from "./write.ts";
 
-/** An answer now, or a promise of it: what is asked inside a write, which SQLite answers at once (`in-write.ts`). */
-export type Soon<T> = T | Promise<T>;
+/** What SQLite answers at once and PostgreSQL later. */
+export type MaybePromise<T> = T | Promise<T>;
+
+/** Somebody who reads and writes docs: a member's number, or text for an agent or a guest. */
 export type Who = string | number;
-/** The who a doc says a file to for whoever asks (`catboat/files`): it reads files and nothing else, so no link is
- * its own, whatever an app's `link` says. */
+/** The who that a doc names a file for, to let anyone read it (`catboat/files`). It is nobody's own, so no link can be it. */
 export const ANYONE = "anyone";
-/** What is done around a write, where SQL can't do it alone (a change of the store's shape): `run` is the write, and
- * `db` is the handle this write executes on (on a snapshot store, the staging copy — never close over an outer `db`). */
+
+// ─── What an app is given ───
+
+/** Told of each write once it is kept, with the tables it changed; `["*"]` is any of them. */
+export type Watcher = (touched: string[], what?: Invalidation) => void;
+
+/** Runs around each write of a doc, for what the view's triggers can't do alone. `run` makes the write. `db` is the database it is
+ * made on, which for a snapshot store is a copy, so use no other. */
 export type Around = (me: Who, write: Write, run: () => void, db: Database) => void;
 
-/** What is done inside a write's transaction: called before the view is written, and if it answers a function, that
- * runs right after once rows were written (never on a refusal or a no-op). Runs inside any `around` transaction, or
- * in one of its own, so a refusal rolls both back. Always write to the `db` given (on a snapshot store, the staging
- * copy — never close over an outer `db`). */
+/** Runs before each write of a doc, in its transaction. If it answers a function, that runs once the write has changed something. If
+ * the write is refused, so is all this wrote. `db` is as in `Around`. */
 export type Recorded = (me: Who, write: Write, db: Database) => void | (() => void);
 
-/** The accounts and sessions of `catboat/sign-in`. SQLite answers at once, PostgreSQL later. */
+/** A store catboat runs on. */
+export interface DocStore {
+  readonly auth: AuthStore;
+  /** Hear of every write. Answers a function that stops it. `onResubscribe` is for PostgreSQL alone: the connection was lost and
+   * is back, and what was written meanwhile isn't known. */
+  watch(onChanged: Watcher, onResubscribe?: () => void): () => void;
+}
+
+/** A store on SQLite. */
+export interface SqliteDocStore extends DocStore {
+  /** The database. A snapshot store has another after each write, so ask for it each time. */
+  readonly db: Database;
+  /** Whether a snapshot store is no longer this process's, as another server may have it. */
+  readonly fenced?: boolean;
+  /** Write something that isn't in a doc, all of it or none, and tell whoever has a doc open that it changes. `work` can't wait
+   * for anything. */
+  mutate<T>(work: (db: Database) => T): Promise<T>;
+  around(f: Around): void;
+  recorded(f: Recorded): void;
+}
+
+/** A store on SQLite in this process, on disk or in memory. */
+export interface LocalDocStore extends SqliteDocStore {
+  /** What has been written to it. One database can have only one of these, as each write is told once. */
+  readonly touched: ChangeTracker;
+}
+
+export const isSqliteDocStore = (store: DocStore): store is SqliteDocStore => "db" in store;
+export const isLocalDocStore = (store: DocStore): store is LocalDocStore => "touched" in store;
+
+/** How long somebody stays signed in with an account: in all, and without using the app. */
+export const DEFAULT_MAX_AGE_MS = 8 * 3_600_000;
+export const DEFAULT_IDLE_MS = 30 * 60_000;
+
+/** The accounts and sessions of `catboat/sign-in`. A session's token is kept only as a hash. Times are in ms. */
 export interface AuthStore {
+  /** Have people sign in with accounts, with sessions of this length. */
   markAccounts(now: number, maxAgeMs?: number, idleMs?: number): Promise<void>;
   findSession(
     tokenHash: string,
     madeAfter: number,
     usedAfter: number,
     tx?: unknown,
-  ): { member: number; sid: string } | null | Promise<{ member: number; sid: string } | null>;
+  ): MaybePromise<{ member: number; sid: string } | null>;
+  /** Note that a session is in use, unless that was noted since `staleBefore`. */
   touchSession(tokenHash: string, now: number, staleBefore?: number): Promise<void>;
+  /** Make a session, and delete those that are over and the one it replaces. */
   createSession(
     tokenHash: string,
     sid: string,
@@ -42,109 +84,99 @@ export interface AuthStore {
     replaceTokenHash?: string,
   ): Promise<void>;
   deleteSession(tokenHash: string): Promise<void>;
-  findAccount(issuer: string, subject: string): number | null | Promise<number | null>;
-  checkInvite(rawToken: string): boolean | Promise<boolean>;
+  /** The member who signs in with this account, by who issued it and its name there. */
+  findAccount(issuer: string, subject: string): MaybePromise<number | null>;
+  /** Whether a link invites a member who has no account yet. */
+  checkInvite(rawToken: string): MaybePromise<boolean>;
+  /** Give an account to the member that a link invites. Answers the member who then has it, if anyone. */
   bindInvite(rawToken: string, issuer: string, subject: string): Promise<number | null>;
 }
 
-/** Told the tables a write changed (`["*"]`: it may be any), once it is kept. */
-export type Watcher = (touched: string[], what?: Invalidation) => void;
+// ─── What catboat asks of a store ───
 
-/** A store catboat runs on. */
-export interface DocStore {
-  /** The accounts and sessions of `catboat/sign-in`. */
-  readonly auth: AuthStore;
-  /** Hear of every write, until the function answered is called. `onResubscribe` is for PostgreSQL alone: its connection
-   * was lost and is back, and what was written meanwhile isn't known. */
-  watch(onChanged: Watcher, onResubscribe?: () => void): () => void;
-}
+/** One part of a doc's view: one select of its `union all`. */
+export type DocViewPart = {
+  /** The tables it reads, or null if that isn't known. */
+  reads: Set<string> | null;
+  /** Whether it reads the clock. */
+  clock: boolean;
+  /** Whether the view gives each thing a `sort`. */
+  sort: boolean;
+};
 
-/** A store on SQLite. */
-export interface SqliteDocStore extends DocStore {
-  /** The database. A snapshot store has another after each write, so ask for it each time. */
-  readonly db: Database;
-  /** Whether a snapshot store has lost its lease, or given it up: another server may have it. */
-  readonly fenced?: boolean;
-  /** Write to the store outside a doc: kept whole or not at all, and whoever has a doc open that reads it is told. `work`
-   * can't wait for anything. */
-  mutate<T>(work: (db: Database) => T): Promise<T>;
-  /** Do something around each write of a doc. */
-  around(f: Around): void;
-  /** Do something with each write of a doc, kept with it. */
-  recorded(f: Recorded): void;
-}
+type AskedDoc = { who: Who; doc: string };
+/** What a view says for several docs: the JSON text of each part, by whose doc it is (`docKey`) and then by the part's place. */
+export type Texts = Map<string, Map<number, string>>;
 
-/** A store on SQLite in this process, on disk or in memory. */
-export interface LocalDocStore extends SqliteDocStore {
-  /** What has been written to it. A database has one of these: a second would take what the first is to answer. */
-  readonly touched: Touched;
-}
+/** A view to be asked again for some open docs, and what to do with its answers. The store asks, in one transaction, and calls
+ * these as it goes. None of them can wait for anything. */
+export type AskAgain = {
+  view: string;
+  docs: AskedDoc[];
+  /** Which of its parts to ask. */
+  chooseParts: (parts: DocViewPart[]) => number[];
+  /** Takes what those say. Answers the docs that must be asked for whole. */
+  onParts: (parts: DocViewPart[], texts: Texts) => AskedDoc[];
+  onWhole: (parts: DocViewPart[], texts: Texts, docs: AskedDoc[]) => void;
+  onFailed: (e: Error) => void;
+};
 
-/** One part of a doc's view, a piece of its `union all`: the tables it reads (null: not known), whether it reads the
- * clock, and whether the view gives a `sort`. */
-export type DocViewPart = { reads: Set<string> | null; clock: boolean; sort: boolean };
+/** Who is making a write, by the link or session they came with. */
+export type Writer = {
+  /** Who that is now. It is asked again as the write is made. */
+  who: (tx?: unknown) => MaybePromise<Who | null>;
+  /** Give them their new link, if the write changed links. */
+  renew?: (tx: unknown) => Promise<void>;
+};
 
-/** What sign-in links and sessions ask of a store (`src/features/people/`). The runtime loop asks none of it. */
+/** What sign-in links and sessions ask of a store (`src/features/people/`). A link that is `kept` is as the store keeps it, which
+ * may be encrypted. */
 export type LinkStore = {
-  /** Whether people sign in with accounts; and whether `link` can be asked who a token is. */
+  /** Whether people sign in with accounts. */
   readonly hasAccountMode: boolean;
+  /** Whether the store can say who a link is. */
   readonly hasValidLink: boolean;
   seal: (link: string | null) => string | null;
   unseal: (kept: string | null) => string | null;
-  /** Whose a link is, as it is kept; and whose a guest's is, where people sign in with accounts. */
-  who: (kept: string, agent: boolean, allowGuests: boolean, tx?: unknown) => Soon<Who | null>;
-  guestWhose: (kept: string, tx?: unknown) => Soon<Who | null>;
-  /** A link of theirs, as it is kept. */
-  ownToken: (who: Who, tx?: unknown) => Soon<string | null>;
-  /** Whether a write may have changed whose a link is. */
-  authTouched: (inv: Invalidation) => Soon<boolean>;
+  /** Who a link is. */
+  who: (kept: string, agent: boolean, allowGuests: boolean, tx?: unknown) => MaybePromise<Who | null>;
+  /** Who a guest's link is, in an app where people sign in with accounts. */
+  guestWhose: (kept: string, tx?: unknown) => MaybePromise<Who | null>;
+  /** One of somebody's own links. */
+  ownToken: (who: Who, tx?: unknown) => MaybePromise<string | null>;
+  /** Whether a write may have changed who a link is. */
+  mayChangeLinks: (what: Invalidation) => MaybePromise<boolean>;
 };
 
-type Asked = { who: Who; doc: string };
-/** What was asked of a view for some docs: each part's text, by whose doc it is (`docKey`) and the part's place. */
-export type Texts = Map<string, Map<number, string>>;
-/** One view to ask again for some open docs. The store asks, inside its transaction, and gives what it hears to these, none
- * of which waits for anything: which parts to ask; what they say, answering the docs to be asked whole; what those say; and
- * what went wrong. */
-export type Again = {
-  view: string;
-  docs: Asked[];
-  parts: (parts: DocViewPart[]) => number[];
-  heard: (parts: DocViewPart[], texts: Texts) => Asked[];
-  heardWhole: (parts: DocViewPart[], texts: Texts, docs: Asked[]) => void;
-  failed: (e: Error) => void;
-};
-
-/** Whoever is writing: who they are as the write is made, by the link or session they came with; and, where the write
- * changed links, a way to give them their new one. */
-export type Writer = { who: (tx?: unknown) => Soon<Who | null>; renew?: (tx: unknown) => Promise<void> };
-
-/** What catboat asks of a store, whichever database it is. Each answers with a promise, and a
- * transaction is begun and ended inside one. `tx` is a transaction already open, to ask in. */
+/** What catboat asks of any store. Where a `tx` can be given, it is a transaction that is open already, to ask in. */
 export type StoreHooks = {
-  /** Whether it says who is `present`. */
+  /** Whether the store keeps who has a page open. */
   readonly presence: boolean;
   links: LinkStore;
-  /** The parts of a doc's view: none, if there is no such view. */
+  /** The parts of a view; none, if there is no such view. */
   partsOf: (view: string, tx?: unknown) => Promise<DocViewPart[]>;
-  /** Some parts of a view for some open docs, each as JSON text, by whose doc it is (`docKey`) and the part's place. */
-  ask: (view: string, which: number[], docs: Asked[], tx?: unknown) => Promise<Texts>;
-  /** Ask several views again, all of the store as it is at one moment. One that fails spoils no other. */
-  askAgain: (views: Iterable<Again>) => Promise<void>;
+  /** Ask some parts of a view for some docs. */
+  ask: (view: string, which: number[], docs: AskedDoc[], tx?: unknown) => Promise<Texts>;
+  /** Ask several views again, all as the store is at one moment. If one fails, the others are still asked. */
+  askAgain: (views: Iterable<AskAgain>) => Promise<void>;
   /** Ask several things in one transaction. */
   read: <T>(work: (tx: unknown) => Promise<T>) => Promise<T>;
+  /** The docs that somebody has. */
   list: (who: Who) => Promise<string[]>;
+  /** Whether a doc, as somebody sees it, has this value in any field. A file may be read by whoever sees its name in a doc. */
   holds: (who: Who, doc: string, value: string) => Promise<boolean>;
+  /** The `name` that is beside a value in the same fields, such as what a file is called. Of several, the first in order. */
   called: (who: Who, doc: string, value: string) => Promise<string | null>;
   hasView: (doc: string) => Promise<boolean>;
+  /** Whether somebody can see the app's assemblies. */
   hasAssembliesFor: (who: Who) => Promise<boolean>;
-  /** Someone has a page open, or has closed their last. */
+  /** Note that somebody has opened their first page, or closed their last. */
   present: (who: Who, here: boolean) => Promise<void>;
-  /** Write to a doc. Everyone watching is told but `skip`. As its turn comes, `writer` is asked who they are still. */
+  /** Write to a doc, and tell everyone watching but `skip`. */
   write: (me: Who, msg: Write, skip: Watcher, writer?: Writer) => Promise<Outcome>;
-  /** Whether what went wrong is of the moment, and may go well next time (PostgreSQL's connection). */
+  /** Whether an error is of the moment, and the same thing may work if it is asked again. */
   passing?: (e: unknown) => boolean;
-  /** Forget what is known of its views: they may have changed (PostgreSQL). */
+  /** Forget what is known of the views, as they may have changed. */
   invalidateParts?: () => void;
   close?: () => Promise<void>;
 };
@@ -152,48 +184,44 @@ const hooks = new WeakMap<DocStore, StoreHooks>();
 export const registerHooks = (store: DocStore, its: StoreHooks) => void hooks.set(store, its);
 export const hooksOf = (store: DocStore) => hooks.get(store);
 
-export const isSqliteDocStore = (store: DocStore): store is SqliteDocStore => "db" in store;
-export const isLocalDocStore = (store: DocStore): store is LocalDocStore => "touched" in store;
+// ─── Docs, and who they are for ───
 
-/** A who or a key as SQLite is asked for it: as the number its words say, where they say one plainly ("5", not
- * "007"), and as words. A page sends a key as words, and a who may come as either; a view says each as it is, a
- * number or words, and SQLite finds neither by the other. Asked `in (?, ?)`, an index still serves. */
+/** The view that a doc is read and written through: `doc_`, and the first word of its name. `order/10248` is `doc_order`'s. */
+export const viewOf = (doc: string) => `doc_${doc.split("/")[0]}`;
+
+/** One person's one doc, as the key of a map. */
+export const docKey = (who: unknown, doc: string) => JSON.stringify([String(who), doc]);
+
+/** A who, or a thing's key, both as a number and as text, for SQL's `in (?, ?)`. A page sends either as text, a view may say either
+ * as a number, and SQLite doesn't take 5 and "5" to be equal. Text that isn't plainly a number ("007") is given as it is. */
 export const both = (v: string | number): [string | number, string] => [
   typeof v === "string" && /^(0|-?[1-9][0-9]*)$/.test(v) && Number.isSafeInteger(Number(v)) ? Number(v) : v,
   String(v),
 ];
-/** One person's one doc, as a key. */
-export const docKey = (who: unknown, doc: string) => JSON.stringify([String(who), doc]);
-/** The view a doc is said by, and a write goes through: `doc_` and its name's first word (`order/10248` is
- * `doc_order`). Each has its own triggers, so a write is heard by its own doc's alone. */
-export const viewOf = (doc: string) => `doc_${doc.split("/")[0]}`;
 
-/** Which of two places comes first, as SQLite orders them: none, then numbers, then words. */
-const rank = (v: unknown) => (v == null ? 0 : typeof v === "number" ? 1 : 2);
-export const first = (left: unknown, right: unknown) =>
-  rank(left) - rank(right) ||
-  (typeof left === "string" && typeof right === "string"
-    ? Buffer.compare(Buffer.from(left), Buffer.from(right))
-    : left! < right!
-      ? -1
-      : left! > right!
-        ? 1
-        : 0);
+/** Compares two values of a view's `sort` as SQLite does: nulls first, then numbers, then text by its bytes. */
+export function compareSort(a: unknown, b: unknown) {
+  const kind = (v: unknown) => (v == null ? 0 : typeof v === "number" ? 1 : 2);
+  if (kind(a) !== kind(b)) return kind(a) - kind(b);
+  if (typeof a === "string" && typeof b === "string") return Buffer.compare(Buffer.from(a), Buffer.from(b));
+  return a! < b! ? -1 : a! > b! ? 1 : 0;
+}
 
-/** A file as it is kept: what a store gives for a name, and what Bun's own files and S3's are. */
+// ─── Files, and an app's own SQL ───
+
+/** One file, whether or not it is there yet. Bun's own files and S3's are this. */
 export type Kept = {
   exists(): Promise<boolean>;
   write(data: Uint8Array, options?: object): Promise<number>;
   stream(): ReadableStream;
   delete(): Promise<void>;
 };
-
-/** Where files are kept (`catboat/files`), beside a `DocStore`: anything that gives a file by its name, as `Bun.s3` does. */
+/** Where an app keeps its files (`catboat/files`), beside its database. `Bun.s3` is one. */
 export type Store = { file(name: string): Kept };
 
-/** An app's SQL, each part by its name, in the order it was written: its tables, views and triggers. Each is run once on
- * a store (`catboat/migrations`) and never changed: a change is another, after it. */
+/** An app's migrations: SQL that makes or changes its tables, by name, in the order written. Each is run once on a store, and never
+ * changed after that (`catboat/migrations`). */
 export type Migrations = Record<string, string>;
-
-/** The app's SQL: as it is, or as a store says it (`catboat/assemblies`: what is everyone's of its migrations). */
+/** The app's SQL that is run at every start: its views and triggers. A function is given the store, to read it from there, as
+ * assemblies' are (`catboat/assemblies`). */
 export type SQL = string | (((on: Database) => string) & { migrations?: Migrations });

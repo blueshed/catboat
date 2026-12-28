@@ -1,22 +1,22 @@
 // The steps kept in `catboat_undo`, asked for and changed inside one write.
-import { type InWrite, of, type Step, type Thing } from "../../../../store/in-write.ts";
+import { type InWrite, type Step, type Thing, waitFor } from "../../../../store/in-write.ts";
 import { both, type Who } from "../../../../store/store.ts";
 import { type Named, setBeside, type UndoStep } from "./step-rules.ts";
 
 /** The steps on one thing, of some: as SQL is given them by `these`. */
 export const onThing = (t: InWrite) =>
-  `who in ${t.names(1)} and doc = $2 and kind = $3 and key in (${t.key(4)}, ${t.key(5)})`;
+  `who in ${t.listParam(1)} and doc = $2 and kind = $3 and key in (${t.keyParam(4)}, ${t.keyParam(5)})`;
 export const these = (t: InWrite, whos: string[], { doc, kind, key }: Thing) => [
   JSON.stringify(whos),
   doc,
   kind,
-  ...both(key).map(t.kept),
+  ...both(key).map(t.keyValue),
 ];
 
 /** A writer's member, as `catboat_undo` names them, and with them every agent whose link that member made. */
 export function* kin(t: InWrite, who: string): Step<{ member: string; all: string[] }> {
   const agents = `from catboat_link where label is not null and`;
-  const links = yield* of(
+  const links = yield* waitFor(
     t.rows<{ member: string; who: string }>(
       `select cast(member as text) as member, 'agent/' || id as who ${agents} cast(member as text) =
         coalesce((select cast(member as text) ${agents} 'agent/' || id = $1), $1)`,
@@ -38,7 +38,7 @@ export const next = (t: InWrite, me: Who, back: boolean) =>
 /** Whether a step's thing, no longer there, comes back by its writer's own steps: by the add before it, undone, or the
  * remove after it, not undone. */
 export function* comesBack(t: InWrite, step: UndoStep): Step<boolean> {
-  const by = yield* of(
+  const by = yield* waitFor(
     t.rows(
       `select 1 as yes from catboat_undo where ${onThing(t)}
        and ((op = 'add' and undone = 1 and id <= $6) or (op = 'remove' and undone = 0 and id > $6)) limit 1`,
@@ -52,11 +52,11 @@ export function* comesBack(t: InWrite, step: UndoStep): Step<boolean> {
 /** A key the store gives again may be one that another thing, gone, had: its steps wait under a key no thing has until it
  * comes back, or they would be taken for this one's. */
 export const setAside = (t: InWrite, whos: string[], thing: Thing) =>
-  of(
+  waitFor(
     t.rows(
-      `update catboat_undo set key = ${t.key(6)} where ${onThing(t)}`,
+      `update catboat_undo set key = ${t.keyParam(6)} where ${onThing(t)}`,
       ...these(t, whos, thing),
-      t.kept(crypto.randomUUID()),
+      t.keyValue(crypto.randomUUID()),
     ),
   );
 
@@ -71,30 +71,30 @@ export function* settle(
 ): Step<void> {
   const asNow = setBeside(thing.doc, before, after, named);
   if (!asNow) return;
-  const held = yield* of(
+  const held = yield* waitFor(
     t.rows<UndoStep>(
       `select id, undo_data from catboat_undo where ${onThing(t)} and op <> 'edit'`,
       ...these(t, (yield* kin(t, who)).all, thing),
     ),
   );
   for (const { id, undo_data } of held)
-    yield* of(t.rows(`update catboat_undo set undo_data = $1 where id = $2`, asNow(undo_data), id));
+    yield* waitFor(t.rows(`update catboat_undo set undo_data = $1 where id = $2`, asNow(undo_data), id));
 }
 
 /** A thing made again by another key is followed by the steps on it: those up to its remove, back to the thing before of
  * that key, if there was one (a remove undone since took nothing away); or those from its add on, to the next of that key. */
 export function* follow(t: InWrite, whos: string[], step: UndoStep, key: string | number): Step<void> {
   yield* setAside(t, whos, { ...step, key });
-  yield* of(
+  yield* waitFor(
     t.rows(
-      `update catboat_undo set key = ${t.key(7)} where ${onThing(t)} and ${
+      `update catboat_undo set key = ${t.keyParam(7)} where ${onThing(t)} and ${
         step.op === "remove"
           ? `id <= $6 and id > coalesce((select max(id) from catboat_undo where ${onThing(t)} and op = 'remove' and undone = 0 and id < $6), 0)`
           : `id >= $6 and id < coalesce((select min(id) from catboat_undo where ${onThing(t)} and op = 'add' and id > $6), id + 1)`
       }`,
       ...these(t, whos, step),
       step.id,
-      t.kept(both(key)[0]),
+      t.keyValue(both(key)[0]),
     ),
   );
 }

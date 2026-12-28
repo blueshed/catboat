@@ -1,135 +1,148 @@
-// Which docs a write could have changed: the tables it wrote, noted by a trigger on each (temp: this connection's own, never
-// kept in the store), beside those each part of a doc's view reads (`view-parts.ts`). A part that reads none of the tables
-// written is not asked again. When the store's shape changes, any doc may read otherwise, and every part is asked; so too when
-// another connection has written to it, which no trigger here notes (`data_version`).
+// Which tables have been written, and so which docs may be different. A trigger on each table notes that it was written. The
+// triggers are temporary: they belong to this connection, and are never kept in the store.
+//
+// No trigger notes a change to the store's shape, or a write by another connection. SQLite counts those (`schema_version`,
+// `data_version`), and after either one, any doc may be different.
 import type { Database } from "bun:sqlite";
 
-import { anything, type Invalidation, merged, NOTHING } from "../../invalidation.ts";
-import { type Part, partQueries, readsOf } from "../read/view-parts.ts";
+import { type Invalidation, isAny, merge, NOTHING } from "../../invalidation.ts";
+import { type Part, partQueries, tablesRead } from "../read/view-parts.ts";
 import { quote } from "../sql.ts";
 
-const said = (words: string) => `'${words.replaceAll("'", "''")}'`;
+const text = (words: string) => `'${words.replaceAll("'", "''")}'`;
 
-export type Touched = ReturnType<typeof touched>;
+export type ChangeTracker = ReturnType<typeof trackChanges>;
 
-export function touched(db: Database, watch = true) {
-  if (watch) db.run(`create temp table if not exists catboat_touched (name, op)`);
+/** Track the changes to a store. With `watch` false it makes no triggers, and only `parts` is of use. */
+export function trackChanges(db: Database, watch = true) {
+  /** Changes whenever the store's shape does. */
+  const shapeNow = () => db.query<{ schema_version: number }, []>(`pragma main.schema_version`).get()!.schema_version;
+  /** Changes whenever another connection commits, and never for this one. */
+  const othersNow = () => db.query<{ data_version: number }, []>(`pragma data_version`).get()!.data_version;
+
   let shape = -1;
-  /** The tables noted. */
-  let noted = new Set<string>();
-  /** Whether the store holds a virtual table: one read by its own code, not as a table. */
-  let virtual = false;
-  /** Watched-table rows changed during the current write (counted only when `virtual`, so excess `total_changes()`
-   * proves an unwatched virtual table changed). */
-  let watched = 0;
-  if (watch) db.function("catboat_tick", () => (++watched, 1));
-  /** Each view's parts, and what each reads, worked out once a shape (`at`): null, it may read what no trigger notes. */
-  const views = new Map<string, Part[]>();
-  let at = -1;
-  const version = () => db.query<{ schema_version: number }, []>(`pragma main.schema_version`).get()!.schema_version;
-  /** What another connection has committed: it changes when one does, never for this one's own. */
-  const theirs = () => db.query<{ data_version: number }, []>(`pragma data_version`).get()!.data_version;
-  let seen = theirs();
+  let others = othersNow();
+  let watchedTables = new Set<string>();
+  /** A virtual table is read by its own code and takes no trigger. If the store has one, the rows written to other tables are
+   * counted: when SQLite counts more, the virtual table was written. */
+  let hasVirtual = false;
+  let rowsCounted = 0;
 
-  /** Note each table's writes again, as the store is shaped now. */
-  function note() {
-    if (watch) {
-      const old = db.query<{ name: string }, []>(
-        `select name from temp.sqlite_master where name glob 'catboat_touched *'`,
-      );
-      for (const { name } of old.all()) db.run(`drop trigger temp.${quote(name)}`);
-    }
-    // the store's own tables: not a virtual table's (shadow), which take no trigger, nor SQLite's own
+  const partsByView = new Map<string, Part[]>();
+  let partsShape = -1;
+
+  if (watch) {
+    db.run(`create temp table if not exists catboat_touched (name, op)`);
+    db.function("catboat_tick", () => (++rowsCounted, 1));
+  }
+
+  /** Look at the store's tables as they are now, and put a trigger on each. */
+  function watchTables() {
     const all = db
       .query<{ name: string; type: string }, []>(`select name, type from pragma_table_list where schema = 'main'`)
       .all();
     const tables = all.filter((t) => t.type === "table" && !t.name.startsWith("sqlite_")).map((t) => t.name);
-    virtual = all.some((t) => t.type === "virtual");
+    hasVirtual = all.some((t) => t.type === "virtual");
+    watchedTables = new Set(tables);
+    partsShape = -1;
     if (watch) {
-      const count = virtual ? "catboat_tick() and " : "";
-      for (const t of tables)
-        for (const op of ["insert", "update", "delete"])
-          // noted once per op: asked first in `when`, the trigger runs no more for its table's other rows (ten times
-          // quicker than asked in its body; `or ignore` would be overruled by an upsert's own conflict clause)
-          db.run(`create temp trigger ${quote(`catboat_touched ${t} ${op}`)} after ${op} on main.${quote(t)}
-            when ${count}not exists (select 1 from catboat_touched where name = ${said(t)} and op = ${said(op)})
-            begin insert into catboat_touched values (${said(t)}, ${said(op)}); end`);
+      dropTriggers();
+      for (const table of tables) createTriggers(table);
+      db.run(`delete from catboat_touched`);
     }
-    noted = new Set(tables);
-    // and each view's parts are worked out again, by what is noted now
-    at = -1;
-    if (watch) db.run(`delete from catboat_touched`);
-    shape = version();
+    shape = shapeNow();
   }
 
-  /** A view's parts, each a query of its own and the tables it reads; [] if there's no such view. */
-  function partsOf(view: string): Part[] {
-    // one that doesn't watch is drained by no write: its tables are noted again here, as the shape changes, so a table
-    // made since, or made again on another's page, is read as itself
-    if (!watch && version() !== shape) note();
-    // a view made since the shape was last noted is worked out now, and again once it is noted
-    if (version() !== at) {
-      views.clear();
-      at = version();
-    }
-    if (!views.has(view)) {
-      const found = partQueries(db, view);
-      const parts: Part[] = found
-        ? found.queries.map((sql) => ({ sql, ...readsOf(db, sql, noted), sort: found.sort }))
-        : [];
-      views.set(view, parts);
-    }
-    return views.get(view)!;
+  function dropTriggers() {
+    const all = db.query<{ name: string }, []>(
+      `select name from temp.sqlite_master where name glob 'catboat_touched *'`,
+    );
+    for (const { name } of all.all()) db.run(`drop trigger temp.${quote(name)}`);
   }
 
-  note();
-  /** What was written before `drain` was last asked, and not taken yet: a write asks only of itself. */
-  let before = NOTHING;
-  /** Put aside what was written until now, so that what `written` answers is the next write's alone. */
-  const drain = () => {
-    before = take();
-    watched = 0;
-  };
-  /** The tables a write of `delta` rows changed: `["*"]` where one of them is watched by no trigger; none, where rows
-   * were only put in a table that was empty and taken out again. */
-  const written = (delta: number): string[] => {
-    const rows = db.query<{ name: string; op: string }, []>(`select name, op from catboat_touched`).all();
-    const ops = new Map<string, Set<string>>();
-    for (const { name, op } of rows) (ops.get(name) ?? ops.set(name, new Set()).get(name)!).add(op);
-    if (!ops.size || (virtual && delta > watched + rows.length)) {
-      before = merged(before, { ...NOTHING, blind: true, tables: [...ops.keys()] });
-      return ["*"];
+  function createTriggers(table: string) {
+    const count = hasVirtual ? "catboat_tick() and " : "";
+    for (const op of ["insert", "update", "delete"])
+      // A table is noted once for each kind of write, not once a row. Asking that in `when`, not in the trigger's body, makes a
+      // write of many rows ten times quicker. (`insert or ignore` wouldn't do: an upsert's own conflict clause overrules it.)
+      db.run(`create temp trigger ${quote(`catboat_touched ${table} ${op}`)} after ${op} on main.${quote(table)}
+        when ${count}not exists (select 1 from catboat_touched where name = ${text(table)} and op = ${text(op)})
+        begin insert into catboat_touched values (${text(table)}, ${text(op)}); end`);
+  }
+
+  /** The parts of a view, and the tables that each reads. None, if there is no such view. */
+  function parts(view: string): Part[] {
+    // with no triggers, nothing else notices that the shape has changed
+    if (!watch && shapeNow() !== shape) watchTables();
+    if (shapeNow() !== partsShape) {
+      partsByView.clear();
+      partsShape = shapeNow();
     }
-    if (
-      [...ops].some(
-        ([name, done]) =>
-          !done.has("insert") || !done.has("delete") || db.query(`select 1 from main.${quote(name)} limit 1`).get(),
-      )
-    )
-      return [...ops.keys()];
-    db.run(`delete from catboat_touched`);
-    return [];
-  };
-  /** What was written since this was last asked. */
-  const take = (): Invalidation => {
-    const others = theirs();
-    const reshaped = version() !== shape;
-    if (reshaped) note();
-    const whole = reshaped || others !== seen;
-    seen = others;
+    let its = partsByView.get(view);
+    if (!its) {
+      const { queries = [], sort = false } = partQueries(db, view) ?? {};
+      its = queries.map((sql) => ({ sql, ...tablesRead(db, sql, watchedTables), sort }));
+      partsByView.set(view, its);
+    }
+    return its;
+  }
+
+  watchTables();
+  /** What was written before the write that is being made now, and not taken yet. */
+  let earlier = NOTHING;
+
+  /** Everything written since this was last called. */
+  function takeChanges(): Invalidation {
+    const isReshaped = shapeNow() !== shape;
+    if (isReshaped) watchTables();
+    const othersBefore = others;
+    others = othersNow();
     const rows = db.query<{ name: string }, []>(`select distinct name from catboat_touched`).all();
     if (rows.length) db.run(`delete from catboat_touched`);
-    const all = merged(before, { whole, blind: false, tables: rows.map((r) => r.name) });
-    before = NOTHING;
+    const latest = { whole: isReshaped || others !== othersBefore, blind: false, tables: rows.map((r) => r.name) };
+    const all = merge(earlier, latest);
+    earlier = NOTHING;
     return all;
+  }
+
+  /** Begin a write, so that `tablesWritten` answers for that write alone. */
+  function startWrite() {
+    earlier = takeChanges();
+    rowsCounted = 0;
+  }
+
+  /** The tables that this write changed, given how many rows SQLite says it did. `["*"]` is any of them: one was written that has
+   * no trigger. */
+  function tablesWritten(rowsChanged: number): string[] {
+    const noted = db.query<{ name: string; op: string }, []>(`select name, op from catboat_touched`).all();
+    const opsByTable = new Map<string, Set<string>>();
+    for (const { name, op } of noted) opsByTable.set(name, (opsByTable.get(name) ?? new Set()).add(op));
+
+    const hasUnwatched = !noted.length || (hasVirtual && rowsChanged > rowsCounted + noted.length);
+    if (hasUnwatched) {
+      earlier = merge(earlier, { ...NOTHING, blind: true, tables: [...opsByTable.keys()] });
+      return ["*"];
+    }
+    // rows may only have passed through a table that was empty before and is empty again, as a trigger's work table is
+    const isPassedThrough = ([name, ops]: [string, Set<string>]) =>
+      ops.has("insert") && ops.has("delete") && !db.query(`select 1 from main.${quote(name)} limit 1`).get();
+    if (![...opsByTable].every(isPassedThrough)) return [...opsByTable.keys()];
+    db.run(`delete from catboat_touched`);
+    return [];
+  }
+
+  return {
+    parts,
+    startWrite,
+    tablesWritten,
+    takeChanges,
+    /** Whether nothing has been written since `takeChanges`. */
+    isUnchanged: () =>
+      !isAny(earlier) &&
+      !db.query(`select 1 from catboat_touched limit 1`).get() &&
+      othersNow() === others &&
+      shapeNow() === shape,
+    /** Whether another connection has written since `takeChanges`. */
+    othersWrote: () => earlier.whole || othersNow() !== others,
   };
-  /** Whether nothing has been written since it was last asked. */
-  const still = () =>
-    !anything(before) &&
-    !db.query(`select 1 from catboat_touched limit 1`).get() &&
-    theirs() === seen &&
-    version() === shape;
-  /** Whether another connection has written since it was last asked. */
-  const others = () => before.whole || theirs() !== seen;
-  return { parts: partsOf, still, others, drain, written, take };
 }

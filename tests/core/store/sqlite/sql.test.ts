@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 
 test("SQL statements() parses views, triggers, unclosed comments/quotes, and viewsLeft tracks drops/renames", async () => {
-  const { statements, unmade } = await import("../../../../src/store/sqlite/sql.ts");
+  const { statements, notRemade: unmade } = await import("../../../../src/store/sqlite/sql.ts");
 
   const valid = `
     -- comment only statement;
@@ -82,7 +82,7 @@ test("SQL statements() parses views, triggers, unclosed comments/quotes, and vie
   expect(() => statements("create view [unclosed as select 1")).toThrow("an identifier `[` is never closed by `]`");
 
   // viewsLeft follows multi-view drops, renames, dollar-quoted strings, and dialect identifier casing
-  const { past, tokens, viewsLeft } = await import("../../../../src/store/sqlite/sql.ts");
+  const { skipQuoted: past, tokens, viewsLeft } = await import("../../../../src/store/sqlite/sql.ts");
   const dollarSkip = (sql: string, i: number) => {
     if (sql[i] === "$") {
       const m = /^\$(?:[A-Za-z_]\w*)?\$/.exec(sql.slice(i));

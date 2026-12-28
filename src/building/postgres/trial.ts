@@ -2,9 +2,9 @@
 // approving it would, and what that did is said in the same words as on SQLite (`src/building/trial/trial.ts`).
 import type { SQL, TransactionSQL } from "bun";
 
-import { soon } from "../../store/in-write.ts";
+import { runAsync } from "../../store/in-write.ts";
 import { openPostgresDocStore } from "../../store/postgres/postgres.ts";
-import { qi, rowsPg } from "../../store/postgres/sql.ts";
+import { quoteName, rowsPg } from "../../store/postgres/sql.ts";
 import { reading, settings } from "../../store/postgres/transaction.ts";
 import { type Who } from "../../store/store.ts";
 import { No } from "../../store/write.ts";
@@ -22,7 +22,9 @@ async function holdsPg(tx: TransactionSQL, schema: string): Promise<Holds> {
   `) as { name: string }[];
   const rows = new Map<string, number>();
   for (const { name } of tables) {
-    const [count] = (await tx.unsafe(`select count(*)::int as n from ${qi(schema)}.${qi(name)}`)) as { n: number }[];
+    const [count] = (await tx.unsafe(`select count(*)::int as n from ${quoteName(schema)}.${quoteName(name)}`)) as {
+      n: number;
+    }[];
     rows.set(name, count!.n);
   }
   const defs = (await tx`
@@ -85,7 +87,7 @@ async function verifyTrialSql(sql: SQL, trialSql: SQL, fromSchema: string): Prom
 /** Make an assembly live in a trial's schema, as approving it would. */
 export async function tryLive(tx: TransactionSQL, schema: string, app: App, assembly: Who) {
   const id = Number(assembly);
-  await soon(makeCopyLive(rowsPg(tx), id));
+  await runAsync(makeCopyLive(rowsPg(tx), id));
   await forwardPg(tx, id, app, schema);
 }
 
@@ -127,7 +129,7 @@ export async function copyForTrial(
   }
   const holdsNoSql = async (schema: string) => {
     const [written] = (await sql.unsafe(
-      `select exists (select 1 from ${qi(schema)}.catboat_assembly_code
+      `select exists (select 1 from ${quoteName(schema)}.catboat_assembly_code
          where assembly = $1 and name like '%.sql' and code ~ '\\S') as in_sql`,
       [Number(assembly)],
     )) as { in_sql: boolean }[];
@@ -198,7 +200,7 @@ export async function testAssemblyPg(
         await store.close();
       }
     }
-    await inTrial((tx) => soon(checkNext(rowsPg(tx), "1", Number(assembly))));
+    await inTrial((tx) => runAsync(checkNext(rowsPg(tx), "1", Number(assembly))));
     return ran(before, after, read.words, asked);
   } catch (e) {
     return failed(await fitPg(trialSql ?? sql, trialSchema, e));

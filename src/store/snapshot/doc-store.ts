@@ -1,85 +1,95 @@
-// A store on SQLite kept as a snapshot in object storage (`snapshotDocStore`): its docs are read and written as any SQLite
-// store's are, each write on a copy that is kept before it is read from.
+// A store on SQLite whose database is kept as a snapshot in a bucket. It reads and writes docs as any SQLite store does, but each
+// write is made on a copy of the database, and the copy is uploaded before anyone reads from it.
 import type { Database } from "bun:sqlite";
 
-import { asksOf } from "../sqlite/hooks.ts";
+import { createHooks } from "../sqlite/hooks.ts";
 import type { SqliteDocStoreOptions } from "../sqlite/sqlite.ts";
 import { sqliteAuth } from "../sqlite/who/accounts.ts";
 import { enforceEncrypted } from "../sqlite/who/links.ts";
-import { seals } from "../sqlite/who/seal.ts";
-import { type Touched, touched } from "../sqlite/write/touched.ts";
-import { watchers } from "../sqlite/write/watchers.ts";
-import { executeWork, executeWrite, type Hooks, markPresent, stillTheirs, storeHooks } from "../sqlite/write/write.ts";
+import { linkOpens, seals } from "../sqlite/who/seal.ts";
+import { type ChangeTracker, trackChanges } from "../sqlite/write/touched.ts";
+import { createWatchers } from "../sqlite/write/watchers.ts";
+import {
+  type AppHooks,
+  appHooksOf,
+  checkStillAllowed,
+  executeWork,
+  executeWrite,
+  markPresent,
+} from "../sqlite/write/write.ts";
 import { registerHooks, type SqliteDocStore, type StoreHooks } from "../store.ts";
-import { type Outcome } from "../write.ts";
+import type { Outcome } from "../write.ts";
 import type { SnapshotStore } from "./snapshot.ts";
 
-/** Stops a snapshot's commit where there is nothing to keep, and carries why. */
-class Skip extends Error {
+/** Thrown inside a commit to give it up, as there is nothing to keep. */
+class NothingToKeep extends Error {
   constructor(readonly outcome: Outcome) {
     super();
   }
 }
 
-/** A store on SQLite kept as a snapshot in object storage (`catboat/snapshot`). A write is made on a copy, the copy is
- * kept, and then it is the store: so `db` is another after each. One refused, or that changes nothing, uploads nothing. */
+/** `db` is another database after each write. A write that is refused, or changes nothing, uploads nothing. */
 export function snapshotDocStore(snapshot: SnapshotStore, { secret }: SqliteDocStoreOptions = {}): SqliteDocStore {
-  const { watch, notify } = watchers();
-  const added: Hooks = { arounds: [], recorders: [] };
-  const current = () => {
+  const { watch, notify } = createWatchers();
+  const appHooks: AppHooks = { arounds: [], recorders: [] };
+  const database = () => {
     seals(snapshot.db, secret);
     return snapshot.db;
   };
-  /** Do something to the copy a commit is made from. */
-  const commit = <T>(work: (db: Database, since: Touched) => T) =>
+
+  /** Do some work on a copy, which is then the store. */
+  const commit = <T>(work: (copy: Database, tracker: ChangeTracker) => T) =>
     snapshot.commit((copy) => {
-      const { sealed } = seals(copy, secret);
-      if (sealed && copy.query(`select 1 from sqlite_master where type = 'view' and name = 'link'`).get())
-        enforceEncrypted(copy);
-      return work(copy, touched(copy));
+      if (seals(copy, secret).sealed && linkOpens(copy)) enforceEncrypted(copy);
+      return work(copy, trackChanges(copy));
     });
   const mutate = async <T>(work: (db: Database) => T): Promise<T> => {
-    const { value, wrote } = await commit((copy, since) => executeWork(copy, since, work));
+    const { value, wrote } = await commit((copy, tracker) => executeWork(copy, tracker, work));
     notify(wrote);
     return value;
   };
+
   const store: SqliteDocStore = {
     get db() {
-      return current();
+      return database();
     },
     get fenced() {
       return snapshot.fenced;
     },
-    auth: sqliteAuth(current, mutate, secret),
+    auth: sqliteAuth(database, mutate, secret),
     watch,
-    around: (f) => void added.arounds.push(f),
-    recorded: (f) => void added.recorders.push(f),
+    around: (f) => void appHooks.arounds.push(f),
+    recorded: (f) => void appHooks.recorders.push(f),
     mutate,
   };
-  storeHooks.set(store, added);
-  const trackers = new WeakMap<Database, Touched>();
-  const tracked = () => {
-    const db = current();
-    return trackers.get(db) ?? trackers.set(db, touched(db, false)).get(db)!;
+
+  /** Each database's own tracker. It makes no triggers, as nothing is written to a database that is read from. */
+  const trackers = new WeakMap<Database, ChangeTracker>();
+  const tracker = () => {
+    const db = database();
+    const its = trackers.get(db) ?? trackChanges(db, false);
+    trackers.set(db, its);
+    return its;
   };
-  const its: Pick<StoreHooks, "write" | "present"> = {
-    present: (who, here) => store.mutate((db) => markPresent(db, who, here)),
-    async write(me, msg, skip, writer) {
+  const writing: Pick<StoreHooks, "write" | "present"> = {
+    present: (who, isHere) => store.mutate((db) => markPresent(db, who, isHere)),
+    async write(me, write, skip, writer) {
       try {
-        const out = await commit((copy, since) => {
-          stillTheirs(writer, me);
-          const out = executeWrite(copy, since, me, msg, added);
-          if ("no" in out || !out.wrote) throw new Skip(out);
-          return { wrote: out.wrote };
+        const wrote = await commit((copy, tracker) => {
+          checkStillAllowed(writer, me);
+          const outcome = executeWrite(copy, tracker, me, write, appHooks);
+          if ("no" in outcome || !outcome.wrote) throw new NothingToKeep(outcome);
+          return outcome.wrote;
         });
-        notify(out.wrote, skip);
-        return out;
+        notify(wrote, skip);
+        return { wrote };
       } catch (e) {
-        if (e instanceof Skip) return e.outcome;
+        if (e instanceof NothingToKeep) return e.outcome;
         throw e;
       }
     },
   };
-  registerHooks(store, asksOf(current, tracked, secret, its));
+  appHooksOf.set(store, appHooks);
+  registerHooks(store, createHooks(database, tracker, secret, writing));
   return store;
 }

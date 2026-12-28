@@ -3,11 +3,11 @@
 import type { TransactionSQL } from "bun";
 
 import type { Catboat } from "../../../../runtime/loop.ts";
-import { soon } from "../../../../store/in-write.ts";
+import { runAsync } from "../../../../store/in-write.ts";
 import { evalAppSql, type PgAppSql } from "../../../../store/postgres/migrations.ts";
 import type { PostgresDocStore } from "../../../../store/postgres/postgres.ts";
-import { qi } from "../../../../store/postgres/sql.ts";
-import { inPostgres, keptOnPostgres } from "../../../../store/postgres/write/in-write.ts";
+import { quoteName } from "../../../../store/postgres/sql.ts";
+import { postgresInWrite, recordedByPg } from "../../../../store/postgres/write/in-write.ts";
 import type { PgAround } from "../../../../store/postgres/write/write.ts";
 import { viewOf } from "../../../../store/store.ts";
 import { undoBy, undoing, type UndoOptions } from "../undo.ts";
@@ -23,7 +23,7 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
       gone: async (t, doc, steps) => {
         const gone = await t.rows<{ id: number }>(
           `select u.id from catboat_undo u where u.id in (select jsonb_array_elements_text($1::text::jsonb)::int)
-           and not exists (select 1 from ${qi(viewOf(doc))} v
+           and not exists (select 1 from ${quoteName(viewOf(doc))} v
              where v.who::text = u.who and v.doc = $2 and v.kind = u.kind and to_jsonb(v.key) #>> '{}' = u.key #>> '{}')`,
           ...[JSON.stringify(steps.map((step) => step.id)), doc],
         );
@@ -40,12 +40,12 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
   );
   s.onStop(async () => void (await dropped));
   const taking: PgAround = (me, w, run, tx) =>
-    soon(
-      around(inPostgres(tx, store), me, w, run, (who, again) =>
+    runAsync(
+      around(postgresInWrite(tx, store), me, w, run, (who, again) =>
         store.applyInTx(tx, who, again, { withHooks: true, skipAround: taking, skipRecorder: kept }),
       ),
     );
-  const kept = keptOnPostgres(store, keeping);
+  const kept = recordedByPg(store, keeping);
   store.around(taking);
   store.recorded(kept);
 }

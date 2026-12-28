@@ -6,6 +6,10 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- The stores are written for somebody reading them for the first time (`src/store/`): what makes a part is named for it
+  (`trackChanges`, `createWatchers`, `createListener`), SQLite's and PostgreSQL's halves of a thing share its name and its shape,
+  the checks of an assembly's SQL are said as a list of what is barred and why, and a comment says why in plain sentences. What
+  they do is as it was, and no store changes. PostgreSQL's tests also try a link that says a guest is a member or an agent.
 - The runtime loop is written for somebody reading it for the first time (`src/runtime/`): what makes a part is named for it
   (`createTeller`, `createSubscriber`, `createPublisher`), names are whole words, long functions are parted by what they do,
   and a comment says why in plain sentences. What it does is as it was, and an app imports and calls what it did.

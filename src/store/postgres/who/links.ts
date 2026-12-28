@@ -1,86 +1,74 @@
-// Who a link opens a page as, on PostgreSQL (`src/store/sqlite/who/links.ts` has SQLite's).
+// Who a sign-in link belongs to, on PostgreSQL. SQLite's is `src/store/sqlite/who/links.ts`.
 import type { TransactionSQL } from "bun";
 
-import { ANYONE, both, type Who } from "../../store.ts";
-import type { InSchema } from "../transaction.ts";
+import { ANYONE, both, type LinkStore, type Who } from "../../store.ts";
+import type { Schema } from "../transaction.ts";
 
-/** Whether `link` can be asked who a token opens a page as (`checkLink` is SQLite's). */
+/** Whether the schema's view `link` has the columns to say who a link is. An app may have made that view itself. */
 export async function linkOpensPg(tx: TransactionSQL, schema: string) {
-  const cols = (await tx`
+  const columns = (await tx`
     select a.attname::text as name
     from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = ${schema} and c.relname = 'link' and a.attnum > 0 and not a.attisdropped
   `) as { name: string }[];
-  return ["token", "who", "agent"].every((c) => cols.some(({ name }) => name === c));
+  const names = columns.map(({ name }) => name);
+  return ["token", "who", "agent"].every((name) => names.includes(name));
 }
 
-/** Which of catboat's own tables and views a schema has, whether people sign in, and whether links open it. */
-export type Has = {
+/** What a schema has, as it was when the store was opened. */
+export type Features = {
   hasAccountMode: boolean;
   hasValidLink: boolean;
+  hasPresence: boolean;
   hasMemberLinks: boolean;
   hasAsks: boolean;
   hasCatboatLink: boolean;
 };
 
-export function linksIn({ runRead }: InSchema, has: Has) {
-  const whoLookup = async (
-    kept: string,
-    agent: boolean,
-    allowGuests: boolean,
-    existingTx?: unknown,
-  ): Promise<Who | null> => {
-    return runRead(async (tx) => {
-      const rows = (await tx`
-        select who from link where token = ${kept} and (agent <> 0) = ${agent} and who::text <> ${ANYONE}
-      `) as { who: Who }[];
-      const me = rows[0]?.who ?? null;
-      if (me == null) return null;
-      if (!agent && !allowGuests && has.hasMemberLinks) {
-        const ok = (await tx`
-          select 1 from member_links where token = ${kept} and who::text = ${String(me)} and agent = 0
-        `) as unknown[];
-        if (!ok.length) return null;
-      }
-      return both(me)[0];
-    }, existingTx);
-  };
-
-  const guestLookup = async (kept: string, existingTx?: unknown): Promise<Who | null> => {
-    if (!kept) return null;
-    return runRead(async (tx) => {
-      const rows = (await tx`
-        select who from link where token = ${kept} and agent = 0 and who::text <> ${ANYONE}
-      `) as { who: Who }[];
-      const me = rows[0]?.who;
-      if (typeof me !== "string") return null;
-      const trimmed = me.trim();
-      if (!trimmed || Number.isFinite(Number(trimmed)) || /^agent\//i.test(trimmed)) return null;
-      if (has.hasCatboatLink) {
-        const cl = (await tx`select 1 from catboat_link where token = ${kept} limit 1`) as unknown[];
-        if (cl.length) return null;
-      }
-      if (has.hasAsks) {
-        const ak = (await tx`select 1 from asks where who::text = ${me} limit 1`) as unknown[];
-        if (ak.length) return null;
-      }
-      return me;
-    }, existingTx);
-  };
-
-  const ownToken = async (me: Who, existingTx?: unknown): Promise<string | null> =>
-    runRead(async (tx) => {
-      const rows = (await tx`
-        select token from link where who::text = ${String(me)} and agent = 0 limit 1
-      `) as { token: string }[];
-      return rows[0]?.token ?? null;
-    }, existingTx);
+export function createLinksPg(
+  { runRead }: Schema,
+  has: Features,
+): Omit<LinkStore, "seal" | "unseal" | "mayChangeLinks"> {
+  /** Who a link is, given as the store keeps it. */
+  async function whoHas(tx: TransactionSQL, kept: string, agent: boolean) {
+    const [found] = (await tx`
+      select who from link where token = ${kept} and (agent <> 0) = ${agent} and who::text <> ${ANYONE}
+    `) as { who: Who }[];
+    return found?.who ?? null;
+  }
+  const isAny = async (rows: Promise<unknown>) => ((await rows) as unknown[]).length > 0;
 
   return {
     hasAccountMode: has.hasAccountMode,
     hasValidLink: has.hasValidLink,
-    who: whoLookup,
-    guestWhose: guestLookup,
-    ownToken,
+    who: (kept, agent, allowGuests, tx) =>
+      runRead(async (tx) => {
+        const who = await whoHas(tx, kept, agent);
+        if (who == null) return null;
+        const mustBeMember = !agent && !allowGuests && has.hasMemberLinks;
+        const isMember = () =>
+          isAny(tx`select 1 from member_links where token = ${kept} and who::text = ${String(who)} and agent = 0`);
+        return mustBeMember && !(await isMember()) ? null : both(who)[0];
+      }, tx),
+    guestWhose: async (kept, tx) => {
+      if (!kept) return null;
+      return runRead(async (tx) => {
+        const who = await whoHas(tx, kept, false);
+        // a guest's who is text. A number is a member, and `agent/…` is an agent
+        if (typeof who !== "string" || !who.trim()) return null;
+        if (Number.isFinite(Number(who)) || /^\s*agent\//i.test(who)) return null;
+        if (has.hasCatboatLink && (await isAny(tx`select 1 from catboat_link where token = ${kept} limit 1`)))
+          return null;
+        if (has.hasAsks && (await isAny(tx`select 1 from asks where who::text = ${who} limit 1`))) return null;
+        return who;
+      }, tx);
+    },
+    ownToken: (who, tx) =>
+      runRead(async (tx) => {
+        const [found] = (await tx`
+          select token from link where who::text = ${String(who)} and agent = 0 limit 1
+        `) as { token: string }[];
+        return found?.token ?? null;
+      }, tx),
   };
 }

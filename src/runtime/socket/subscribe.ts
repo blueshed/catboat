@@ -35,7 +35,7 @@ export function createSubscriber(
   const takeFilled = (key: string) => {
     const fill = filled.get(key);
     filled.delete(key);
-    const isCurrent = fill !== undefined && fill.writes === writeCount() && (!local || local.touched.still());
+    const isCurrent = fill !== undefined && fill.writes === writeCount() && (!local || local.touched.isUnchanged());
     return isCurrent ? fill.doc : undefined;
   };
 

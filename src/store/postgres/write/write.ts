@@ -1,5 +1,5 @@
-// The write on PostgreSQL (docs/spec.md, runtime 8): one transaction, given to the doc's view, whose triggers answer it; and
-// anything else that is written, told in the same way.
+// A write on PostgreSQL. (`docs/spec.md`, runtime 8.) Each is one transaction: the write is given to the doc's view, whose triggers
+// do it, with the app's own hooks run around it, and as it commits the other servers are told which tables it changed.
 import { randomBytes } from "node:crypto";
 
 import type { TransactionSQL } from "bun";
@@ -9,27 +9,89 @@ import { applyPatch, deepEqual } from "../../patch.ts";
 import type { sealer } from "../../sqlite/who/seal.ts";
 import { both, viewOf, type Watcher, type Who, type Writer } from "../../store.ts";
 import { isAppRefusal, type Outcome, RevokedError, type Write } from "../../write.ts";
-import { bindWho, type ColKind, parseIntWho, type ViewMeta, type viewsIn } from "../read/views.ts";
-import { qi } from "../sql.ts";
-import { type InSchema, lockSchema } from "../transaction.ts";
-import type { Hearing } from "./listen.ts";
+import { bindWho, type ColKind, type createViews, parseIntWho, type ViewMeta } from "../read/views.ts";
+import { quoteName } from "../sql.ts";
+import { lockSchema, type Schema } from "../transaction.ts";
+import type { Listener } from "./listen.ts";
 import { installPgTriggers, readTouched } from "./touched.ts";
 
+/** As `Around` and `Recorded` are for SQLite (`src/store/store.ts`), but in the write's transaction, `tx`. */
 export type PgAround = (me: Who, write: Write, run: () => Promise<void>, tx: TransactionSQL) => Promise<void>;
 export type PgRecorded = (me: Who, write: Write, tx: TransactionSQL) => Promise<void | (() => Promise<void>)>;
 
-type PgErr = { errno?: string; message: string; constraint?: string };
-const CHECKED = "23514";
+type WriteTo = { schema: string; meta: ViewMeta; me: Who; write: Write };
 
-/** Human-readable refusal words for a Postgres app refusal. */
-export function pgRefusal(e: unknown): string {
-  const { errno, message, constraint } = e as PgErr;
-  if (errno !== CHECKED) return message;
-  // a check nobody named has a name Postgres made, as `item_price_check`, which says its tables
-  return constraint && !/^\w+_check\d*$/.test(constraint) ? constraint : "that couldn't be written";
+/** Give a write to its view. If the view has no trigger for it, nothing is written. */
+async function applyPgWrite(tx: TransactionSQL, to: WriteTo) {
+  const { meta, write } = to;
+  if (write.key == null) return meta.triggers.insert ? addThing(tx, to) : undefined;
+  if (write.patch != null) return meta.triggers.update ? patchThing(tx, to, write.patch) : undefined;
+  if (write.fields != null) return meta.triggers.update ? changeThing(tx, to, write.fields) : undefined;
+  return meta.triggers.delete ? removeThing(tx, to) : undefined;
 }
 
-/** The words that find a thing by its key, `$4`; null, if no thing of the view can have that key. */
+const nameOf = ({ schema, meta }: WriteTo) => `${quoteName(schema)}.${quoteName(meta.view)}`;
+
+async function addThing(tx: TransactionSQL, to: WriteTo) {
+  const { meta, me, write } = to;
+  const who = bindWho(meta.whoKind, me, "who");
+  if (!who) return;
+  const whoType = { int: "bigint", jsonb: "text::jsonb", text: "text" }[meta.whoKind];
+  await tx.unsafe(
+    `insert into ${nameOf(to)} (who, doc, kind, fields) values ($1::${whoType}, $2, $3, ${fieldsValue(meta, "$4")})`,
+    [who.val, write.doc, write.kind, JSON.stringify(write.fields ?? {})],
+  );
+}
+
+async function removeThing(tx: TransactionSQL, to: WriteTo) {
+  const thing = findThing(to);
+  if (thing) await tx.unsafe(`delete from ${nameOf(to)} where ${thing.where}`, thing.values);
+}
+
+async function changeThing(tx: TransactionSQL, to: WriteTo, fields: object) {
+  const thing = findThing(to);
+  if (!thing) return;
+  const changed = `${quoteName(to.schema)}.catboat_json_patch(fields::jsonb, $5::text::jsonb)`;
+  const value = to.meta.fieldsKind === "text" ? `${changed}::text` : changed;
+  await tx.unsafe(`update ${nameOf(to)} set fields = ${value} where ${thing.where}`, [
+    ...thing.values,
+    JSON.stringify(fields),
+  ]);
+}
+
+async function patchThing(tx: TransactionSQL, to: WriteTo, patch: NonNullable<Write["patch"]>) {
+  const thing = findThing(to);
+  if (!thing) return;
+  const asText = to.meta.fieldsKind === "jsonb" ? "fields::text" : "fields::jsonb::text";
+  const [row] = (await tx.unsafe(
+    `select ${asText} as fields from ${nameOf(to)} where ${thing.where} limit 1`,
+    thing.values,
+  )) as { fields: string | null }[];
+  if (!row) return;
+  const before = (row.fields ? (JSON.parse(row.fields) ?? {}) : {}) as Record<string, unknown>;
+  const after = applyPatch(before, patch);
+  if (deepEqual(after, before)) return;
+  await tx.unsafe(`update ${nameOf(to)} set fields = ${fieldsValue(to.meta, "$5")} where ${thing.where}`, [
+    ...thing.values,
+    JSON.stringify(after),
+  ]);
+}
+
+const fieldsValue = ({ fieldsKind }: ViewMeta, param: string) =>
+  fieldsKind === "text" ? `${param}::text` : `${param}::text::jsonb`;
+
+/** The condition that finds the thing a write is to, and its values, `$1` to `$4`. Null, if the view can have no such who or key. */
+function findThing({ meta, me, write }: WriteTo) {
+  const who = bindWho(meta.whoKind, me, "who");
+  const key = bindKey(meta.keyKind, write.key!);
+  if (!who || !key) return null;
+  return {
+    where: `${who.pred} and doc = $2 and kind = $3 and ${key.pred}`,
+    values: [who.val, write.doc, write.kind, key.val],
+  };
+}
+
+/** The condition that finds a thing by its key, `$4`, and that value. Null, if the view can have no such key. */
 function bindKey(kind: ColKind, key: string | number): { val: unknown; pred: string } | null {
   if (kind === "int") {
     const n = parseIntWho(key);
@@ -43,178 +105,121 @@ function bindKey(kind: ColKind, key: string | number): { val: unknown; pred: str
   return { val: String(key), pred: "key = $4::text" };
 }
 
-/** Give a write to its view, whose triggers answer it. One that the view has no trigger for writes nothing. */
-async function applyPgWrite(
-  tx: TransactionSQL,
-  schema: string,
-  meta: ViewMeta,
-  me: Who,
-  { doc, kind, key, fields, patch }: Write,
-) {
-  const view = `${qi(schema)}.${qi(meta.view)}`;
-  const who = bindWho(meta.whoKind, me, "who");
-  if (!who) return;
+const CHECK_FAILED = "23514";
 
-  if (key == null) {
-    if (!meta.triggers.insert) return;
-    const whoArg = meta.whoKind === "int" ? "$1::bigint" : meta.whoKind === "jsonb" ? "$1::text::jsonb" : "$1::text";
-    const fieldsArg = meta.fieldsKind === "text" ? "$4::text" : "$4::text::jsonb";
-    await tx.unsafe(`insert into ${view} (who, doc, kind, fields) values (${whoArg}, $2, $3, ${fieldsArg})`, [
-      who.val,
-      doc,
-      kind,
-      JSON.stringify(fields ?? {}),
-    ]);
-    return;
-  }
-
-  const op = fields == null && patch == null ? "delete" : "update";
-  if (!meta.triggers[op]) return;
-  const thing = bindKey(meta.keyKind, key);
-  if (!thing) return;
-  const where = `${who.pred} and doc = $2 and kind = $3 and ${thing.pred}`;
-  const found = [who.val, doc, kind, thing.val];
-
-  if (op === "delete") {
-    await tx.unsafe(`delete from ${view} where ${where}`, found);
-    return;
-  }
-
-  if (patch != null) {
-    const fieldsSel = meta.fieldsKind === "jsonb" ? "fields::text" : "fields::jsonb::text";
-    const [row] = (await tx.unsafe(`select ${fieldsSel} as fields from ${view} where ${where} limit 1`, found)) as {
-      fields: string | null;
-    }[];
-    if (!row) return;
-    const current = (row.fields ? (JSON.parse(row.fields) ?? {}) : {}) as Record<string, unknown>;
-    const next = applyPatch(current, patch);
-    if (deepEqual(next, current)) return;
-    const nextArg = meta.fieldsKind === "text" ? "$5::text" : "$5::text::jsonb";
-    await tx.unsafe(`update ${view} set fields = ${nextArg} where ${where}`, [...found, JSON.stringify(next)]);
-    return;
-  }
-
-  const patched = `${qi(schema)}.catboat_json_patch(fields::jsonb, $5::text::jsonb)`;
-  await tx.unsafe(
-    `update ${view} set fields = ${meta.fieldsKind === "text" ? `${patched}::text` : patched} where ${where}`,
-    [...found, JSON.stringify(fields)],
-  );
+/** What to tell the person whose write was refused. */
+export function pgRefusal(e: unknown): string {
+  const { errno, message, constraint } = e as { errno?: string; message: string; constraint?: string };
+  if (errno !== CHECK_FAILED) return message;
+  // a check that the app didn't name is named by PostgreSQL, for its table: `item_price_check`
+  const isNamed = constraint && !/^\w+_check\d*$/.test(constraint);
+  return isNamed ? constraint : "that couldn't be written";
 }
 
-export function writingIn(
-  { sql, schema, begins }: InSchema,
-  { inspectView }: Pick<ReturnType<typeof viewsIn>, "inspectView">,
-  { changed, tell }: Pick<Hearing, "changed" | "tell">,
+export function createWriter(
+  { sql, schema, setup }: Schema,
+  { inspectView }: Pick<ReturnType<typeof createViews>, "inspectView">,
+  { tellWatchers, tellServers }: Pick<Listener, "tellWatchers" | "tellServers">,
   { seal, sealed }: Pick<ReturnType<typeof sealer>, "seal" | "sealed">,
   channel: string,
 ) {
   const arounds: PgAround[] = [];
   const recorders: PgRecorded[] = [];
+  type Hooks = { arounds: PgAround[]; recorders: PgRecorded[] };
 
-  async function runHooked(
+  /** Do a write inside the app's hooks. Answers the tables that were changed. */
+  async function runWithHooks(
     tx: TransactionSQL,
     meta: ViewMeta | null,
     me: Who,
-    msg: Write,
-    activeArounds: PgAround[],
-    activeRecs: PgRecorded[],
+    write: Write,
+    hooks: Hooks,
   ): Promise<string[]> {
-    let writtenTables: string[] = [];
-    const apply = async () => {
-      if (!meta) return false;
-      await applyPgWrite(tx, schema, meta, me, msg);
-      writtenTables = await readTouched(tx);
-      return writtenTables.length > 0;
-    };
-    const run = async () => {
+    let tables: string[] = [];
+    const innermost = async () => {
       if (!meta) return;
-      if (!activeRecs.length) {
-        await apply();
-        return;
-      }
-      const done: (void | (() => Promise<void>))[] = [];
-      for (const rec of activeRecs) done.push(await rec(me, msg, tx));
-      if (await apply()) {
-        for (const f of done) if (f) await f();
-        writtenTables = await readTouched(tx);
-      }
+      const afters: (void | (() => Promise<void>))[] = [];
+      for (const recorder of hooks.recorders) afters.push(await recorder(me, write, tx));
+      await applyPgWrite(tx, { schema, meta, me, write });
+      tables = await readTouched(tx);
+      if (!tables.length || !afters.length) return;
+      for (const after of afters) await after?.();
+      tables = await readTouched(tx);
     };
-    await activeArounds.reduce<() => Promise<void>>((inner, f) => () => f(me, msg, inner, tx), run)();
-    return writtenTables;
+    await hooks.arounds.reduce<() => Promise<void>>((inner, around) => () => around(me, write, inner, tx), innermost)();
+    return tables;
   }
 
+  /** Do a write inside a transaction that is open already. Answers whether anything was changed. */
   async function applyInTx(
     tx: TransactionSQL,
     me: Who,
-    msg: Write,
+    write: Write,
     {
       withHooks = false,
       skipAround,
       skipRecorder,
     }: { withHooks?: boolean; skipAround?: PgAround; skipRecorder?: PgRecorded } = {},
   ): Promise<boolean> {
-    const meta = await inspectView(viewOf(msg.doc), tx);
+    const meta = await inspectView(viewOf(write.doc), tx);
     if (!meta) return false;
-    const prevTouched = await readTouched(tx);
+    // the tables noted so far are put aside, to see which this write changes
+    const before = await readTouched(tx);
     await tx`select set_config('catboat.touched', '', true)`;
-    const added = await runHooked(
-      tx,
-      meta,
-      me,
-      msg,
-      withHooks ? arounds.filter((a) => a !== skipAround) : [],
-      withHooks ? recorders.filter((r) => r !== skipRecorder) : [],
-    );
-    const merged = [...new Set([...prevTouched, ...added])].join(",");
-    await tx`select set_config('catboat.touched', ${merged}, true)`;
-    return added.length > 0;
+    const changed = await runWithHooks(tx, meta, me, write, {
+      arounds: withHooks ? arounds.filter((f) => f !== skipAround) : [],
+      recorders: withHooks ? recorders.filter((f) => f !== skipRecorder) : [],
+    });
+    const all = [...new Set([...before, ...changed])].join(",");
+    await tx`select set_config('catboat.touched', ${all}, true)`;
+    return changed.length > 0;
   }
 
-  /** A transaction that writes, alone in its schema unless told not to be: `work` answers with the tables it changed, and as
-   * it commits the other servers are told of them, and this one's watchers but `skip`. */
-  async function writing<T extends { tables: string[] }>(
+  /** Do some work in a transaction that writes. `work` answers the tables that it changed. The other servers are told of them as it
+   * commits, and then everyone watching on this one but `skip`. */
+  async function inWrite<T extends { tables: string[] }>(
     work: (tx: TransactionSQL) => Promise<T>,
     { lock = true, skip }: { lock?: boolean; skip?: Watcher } = {},
   ): Promise<T> {
-    // links made here, as the secret isn't PostgreSQL's to seal one with: a trigger takes the next
-    const fresh = JSON.stringify(Array.from({ length: 16 }, () => seal(randomBytes(16).toString("hex"))));
-    const out = await sql.begin(async (tx) => {
+    // a trigger may need to make a sign-in link, and PostgreSQL hasn't the secret to encrypt one, so it is given some to take
+    const freshLinks = JSON.stringify(Array.from({ length: 16 }, () => seal(randomBytes(16).toString("hex"))));
+    const result = await sql.begin(async (tx) => {
       await tx.unsafe(`set local lock_timeout = '10s'`);
       if (lock) await lockSchema(tx, schema);
-      await tx.unsafe(begins);
-      await tx`select set_config('catboat.in_write', '1', true), set_config('catboat.fresh_tokens', ${fresh}, true), set_config('catboat.sealed', ${sealed ? "1" : "0"}, true)`;
+      await tx.unsafe(setup);
+      await tx`select set_config('catboat.in_write', '1', true), set_config('catboat.fresh_tokens', ${freshLinks}, true), set_config('catboat.sealed', ${sealed ? "1" : "0"}, true)`;
       const done = await work(tx);
-      if (done.tables.length) await tell(tx, done.tables);
+      if (done.tables.length) await tellServers(tx, done.tables);
       return done;
     });
-    changed(out.tables, skip);
-    return out;
+    tellWatchers(result.tables, skip);
+    return result;
   }
 
-  async function commitWrite(me: Who, msg: Write, skip: Watcher, writer?: Writer): Promise<Outcome> {
-    let tables: string[];
+  /** Do one write to a doc. A refusal in the app's own words is an answer. Anything else that goes wrong is thrown. */
+  async function commitWrite(me: Who, write: Write, skip: Watcher, writer?: Writer): Promise<Outcome> {
+    const work = async (tx: TransactionSQL) => {
+      if (writer && String(await writer.who(tx)) !== String(me)) throw new RevokedError();
+      const meta = await inspectView(viewOf(write.doc), tx);
+      const tables = await runWithHooks(tx, meta, me, write, { arounds, recorders });
+      if (tables.includes("catboat_link")) await writer?.renew?.(tx);
+      // an assembly that was approved may have changed any view
+      const [row] = (await tx`select coalesce(current_setting('catboat.ddl', true), '') as ddl`) as { ddl: string }[];
+      return { tables: row!.ddl === "1" ? ["*"] : tables };
+    };
     try {
-      ({ tables } = await writing(
-        async (tx) => {
-          if (writer && String(await writer.who(tx)) !== String(me)) throw new RevokedError();
-          const meta = await inspectView(viewOf(msg.doc), tx);
-          const written = await runHooked(tx, meta, me, msg, arounds, recorders);
-          if (written.includes("catboat_link")) await writer?.renew?.(tx);
-          const [ddl] = (await tx`select coalesce(current_setting('catboat.ddl', true), '') as d`) as { d: string }[];
-          return { tables: ddl!.d === "1" ? ["*"] : written };
-        },
-        { skip },
-      ));
+      const { tables } = await inWrite(work, { skip });
+      if (!tables.length) return { wrote: null };
+      return { wrote: tables.includes("*") ? EVERYTHING : { ...NOTHING, tables } };
     } catch (e) {
       if (isAppRefusal(e)) return { no: pgRefusal(e) };
       throw e;
     }
-    if (!tables.length) return { wrote: null };
-    return { wrote: tables.includes("*") ? EVERYTHING : { ...NOTHING, tables } };
   }
 
+  /** Write something that isn't in a doc. `ddl` says that it changes tables or views. */
   async function mutate<T>(work: (tx: TransactionSQL) => Promise<T>, { ddl = false, lock = true } = {}): Promise<T> {
-    const { value } = await writing(
+    const { value } = await inWrite(
       async (tx) => {
         const value = await work(tx);
         if (ddl) await installPgTriggers(tx, schema, channel);

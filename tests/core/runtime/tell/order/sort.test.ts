@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import type { CatboatDoc } from "catboat/doc";
 
-import { first } from "../../../../../src/store/store.ts";
+import { compareSort } from "../../../../../src/store/store.ts";
 import { enter, leave } from "../../../../dom.ts";
 import { alone } from "../../alone.ts";
 
@@ -185,6 +185,6 @@ test("places are put in the order SQLite puts them: none, then numbers, then wor
   const sorted = db
     .query<{ value: unknown }, [string]>(`select value from json_each(?) order by value`)
     .all(JSON.stringify(places));
-  expect(places.toSorted(first)).toEqual(sorted.map((r) => r.value) as never);
+  expect(places.toSorted(compareSort)).toEqual(sorted.map((r) => r.value) as never);
   db.close();
 });

@@ -2,14 +2,14 @@
 // answers later.
 import { expect, test } from "bun:test";
 
-import { now, of, soon, type Step } from "../../../src/store/in-write.ts";
-import type { Soon } from "../../../src/store/store.ts";
+import { runAsync, runSync, type Step, waitFor } from "../../../src/store/in-write.ts";
+import type { MaybePromise } from "../../../src/store/store.ts";
 
 /** Asks for one number and then another, and goes on where the second can't be had. */
-function* sum(ask: (n: number) => Soon<number>): Step<string> {
-  const one = yield* of(ask(1));
+function* sum(ask: (n: number) => MaybePromise<number>): Step<string> {
+  const one = yield* waitFor(ask(1));
   try {
-    return `${one + (yield* of(ask(2)))}`;
+    return `${one + (yield* waitFor(ask(2)))}`;
   } catch (e) {
     return `${one}, and ${(e as Error).message}`;
   }
@@ -20,11 +20,11 @@ const refuse = (n: number) => {
 };
 
 test("a step is run straight through where each answer is there already", () => {
-  expect(now(sum((n) => n))).toBe("3");
-  expect(now(sum(refuse))).toBe("1, and no two");
+  expect(runSync(sum((n) => n))).toBe("3");
+  expect(runSync(sum(refuse))).toBe("1, and no two");
 });
 
 test("the same step waits where they come later, and what fails is thrown where it was asked", async () => {
-  expect(await soon(sum(async (n) => n))).toBe("3");
-  expect(await soon(sum(async (n) => refuse(n)))).toBe("1, and no two");
+  expect(await runAsync(sum(async (n) => n))).toBe("3");
+  expect(await runAsync(sum(async (n) => refuse(n)))).toBe("1, and no two");
 });

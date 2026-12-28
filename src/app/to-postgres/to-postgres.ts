@@ -13,7 +13,7 @@ import type { Store } from "../../features/files/files.ts";
 import filesTablesSql from "../../features/files/postgres/files.pg.sql" with { type: "text" };
 import trailTablesSql from "../../features/history/trail/postgres/trail.pg.sql" with { type: "text" };
 import membersTablesSql from "../../features/people/members/postgres/members.pg.tables.sql" with { type: "text" };
-import { checkIdent, qi } from "../../store/postgres/sql.ts";
+import { checkIdent, quoteName } from "../../store/postgres/sql.ts";
 import { has } from "../../store/sqlite/migrations.ts";
 import { copyFiles, exportCode, liveCode } from "./app-code.ts";
 import { appTables, holdTable, indexesOf, makeTable } from "./app-tables.ts";
@@ -101,9 +101,11 @@ type Read = ReturnType<typeof readStore>;
 
 /** Stops where a schema has members: a store is moved into one that is new. */
 async function refuseUsed(sql: SQL, schema: string) {
-  const [at] = (await sql`select to_regclass(${`${qi(schema)}.member`}) is not null as made`) as { made: boolean }[];
+  const [at] = (await sql`select to_regclass(${`${quoteName(schema)}.member`}) is not null as made`) as {
+    made: boolean;
+  }[];
   if (!at!.made) return;
-  const [has] = (await sql.unsafe(`select count(*)::int as n from ${qi(schema)}.member`)) as { n: number }[];
+  const [has] = (await sql.unsafe(`select count(*)::int as n from ${quoteName(schema)}.member`)) as { n: number }[];
   if (has!.n > 0)
     throw new Error(`target schema "${schema}" already has ${has!.n} member(s); migrate into an empty schema`);
 }
@@ -112,7 +114,7 @@ async function refuseUsed(sql: SQL, schema: string) {
 const writeStore = (db: Database, sql: SQL, schema: string, read: Read, warnings: string[]) =>
   sql.begin(async (tx) => {
     const { members, own, tables, pointed, indexes, version, given } = read;
-    await tx.unsafe(`create schema if not exists ${qi(schema)}; set local search_path to ${qi(schema)}`);
+    await tx.unsafe(`create schema if not exists ${quoteName(schema)}; set local search_path to ${quoteName(schema)}`);
     for (const made of [membersTablesSql, assembliesTablesSql, filesTablesSql, trailTablesSql]) await tx.unsafe(made);
     if (own.has("catboat_cell")) await computeTablesPg(tx);
     await refuseUsed(tx, schema);

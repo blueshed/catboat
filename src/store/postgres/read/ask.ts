@@ -1,186 +1,159 @@
-// The query on PostgreSQL (docs/spec.md, runtime 2): the parts of a doc's view asked for many open docs at once; which docs
-// someone has; and what a doc holds.
+// Asks a doc's view for what it says (`docs/spec.md`, runtime 2), for one open doc or for many at once. Also which docs somebody
+// has, and what a doc holds.
 import type { sealer } from "../../sqlite/who/seal.ts";
-import { docKey, viewOf, type Who } from "../../store.ts";
-import { qi } from "../sql.ts";
-import type { InSchema } from "../transaction.ts";
-import { bindWho, type viewsIn } from "./views.ts";
+import { docKey, type Texts, viewOf, type Who } from "../../store.ts";
+import { quoteName } from "../sql.ts";
+import type { Schema } from "../transaction.ts";
+import { bindWho, type createViews, type ViewMeta } from "./views.ts";
 
-const SEALED_PATH = /(\/(?:in|mcp)\/|[?&]link=)(sealed\.[A-Za-z0-9_-]+)/g;
+type AskedDoc = { who: Who; doc: string };
 
-/** Every value in the `fields` of some docs, however deep, as `tree (v)`. */
-export const valuesIn = (docs: string) => `with recursive tree(v) as (
-  select d.fields::jsonb from ${docs}
-  union all
-  select e.value from tree t
-  cross join lateral (
+export function createQueries(
+  { schema, runRead }: Schema,
+  { inspectView }: Pick<ReturnType<typeof createViews>, "inspectView">,
+  { unseal, sealed }: Pick<ReturnType<typeof sealer>, "unseal" | "sealed">,
+) {
+  /** Ask some parts of a view (`which`) for some docs. */
+  async function askParts(view: string, which: number[], docs: AskedDoc[], tx?: unknown): Promise<Texts> {
+    const texts: Texts = new Map();
+    const meta = await inspectView(view, tx);
+    const parts = which.filter((i) => meta?.parts[i]);
+    if (!meta || !parts.length || !docs.length) return texts;
+    const asked = docs.length === 1 ? askOne(meta, parts, docs[0]!) : askMany(meta, parts, docs);
+    if (!asked) return texts;
+    type Row = { part: number; who: unknown; doc: string; things: string };
+    const rows = await runRead<Row[]>(async (tx) => tx.unsafe(asked.query, asked.values), tx);
+    for (const { part, who, doc, things } of rows) {
+      const key = docKey(who, doc);
+      texts.set(
+        key,
+        (texts.get(key) ?? new Map<number, string>()).set(part, sealed ? unsealLinks(things, unseal) : things),
+      );
+    }
+    return texts;
+  }
+
+  const list = (who: Who): Promise<string[]> =>
+    runRead(async (tx) => {
+      const rows = (await tx`select distinct doc from docs where who::text = ${String(who)} order by doc`) as {
+        doc: string;
+      }[];
+      return rows.map((row) => row.doc);
+    });
+
+  /** Ask something of all the values in a doc's fields, as somebody sees it. `query` has the doc's rows, and the value as `$3`. */
+  async function askValues<T>(who: Who, doc: string, value: string, query: (rows: string) => string) {
+    const view = viewOf(doc);
+    const meta = await inspectView(view);
+    const bound = meta && bindWho(meta.whoKind, who, "d.who");
+    if (!bound) return [];
+    const rows = `${quoteName(schema)}.${quoteName(view)} d where ${bound.pred} and d.doc = $2`;
+    return runRead(async (tx) => (await tx.unsafe(query(rows), [bound.val, doc, value])) as T[]);
+  }
+
+  const holds = async (who: Who, doc: string, value: string): Promise<boolean> => {
+    const found = await askValues(
+      who,
+      doc,
+      value,
+      (rows) => `${valuesIn(rows)}
+        select 1 from tree where jsonb_typeof(v) = 'string' and v #>> '{}' = $3 limit 1`,
+    );
+    return found.length > 0;
+  };
+
+  const called = async (who: Who, doc: string, value: string): Promise<string | null> => {
+    const [found] = await askValues<{ name: string | null }>(who, doc, value, nameBeside);
+    return found?.name ?? null;
+  };
+
+  return { askParts, list, holds, called };
+}
+
+// ─── The SQL for what docs say ───
+
+/** Ask for one doc. Null, if the view can have no such who. */
+function askOne(meta: ViewMeta, parts: number[], { who, doc }: AskedDoc) {
+  const bound = bindWho(meta.whoKind, who, "d.who");
+  if (!bound) return null;
+  return { query: questionFor(meta, parts, `where ${bound.pred} and d.doc = $2`), values: [bound.val, doc] };
+}
+
+/** Ask for many docs at once, by joining the view to a list of them. The list is given as two arrays, and not put in a temporary
+ * table as it is on SQLite, since a pool of connections may give each transaction another. */
+function askMany(meta: ViewMeta, parts: number[], docs: AskedDoc[]) {
+  const bound = docs.flatMap(({ who, doc }) => {
+    const its = bindWho(meta.whoKind, who, "d.who");
+    return its ? [{ who: its.val, doc }] : [];
+  });
+  if (!bound.length) return null;
+  const isJson = meta.whoKind === "jsonb";
+  const type = meta.whoKind === "int" ? "bigint[]" : "text[]";
+  const wanted = `join unnest($1::${type}, $2::text[]) as a(who, doc)
+    on ${isJson ? "a.who::jsonb" : "a.who"} = d.who and a.doc = d.doc`;
+  return {
+    query: questionFor(meta, parts, wanted),
+    values: [bound.map(({ who }) => who), bound.map(({ doc }) => doc)],
+  };
+}
+
+/** The SQL that asks these parts, each doc's things as one JSON text. */
+function questionFor({ parts, fieldsKind, sort }: ViewMeta, which: number[], rows: string) {
+  const fields = fieldsKind === "jsonb" ? "d.fields::text" : "d.fields::jsonb::text";
+  const thing = `jsonb_build_array(d.kind, to_jsonb(d.key), ${fields}${sort ? ", to_jsonb(d.sort)" : ""})`;
+  return which
+    .map(
+      (i) => `select ${i}::int as part, d.who::text as who, d.doc, jsonb_agg(${thing})::text as things
+        from (${parts[i]!.sql}) d ${rows} group by d.who, d.doc`,
+    )
+    .join(" union all ");
+}
+
+/** What is right inside a value `t.v`: an object's values, or a list's items. */
+const INSIDE = `cross join lateral (
     select value from jsonb_each(t.v) where jsonb_typeof(t.v) = 'object'
     union all
     select value from jsonb_array_elements(t.v) where jsonb_typeof(t.v) = 'array'
   ) e
-  where jsonb_typeof(t.v) in ('object', 'array')
+  where jsonb_typeof(t.v) in ('object', 'array')`;
+
+/** Every value in the fields of some rows, however deep, as `tree (v)`. */
+export const valuesIn = (rows: string) => `with recursive tree(v) as (
+  select d.fields::jsonb from ${rows}
+  union all
+  select e.value from tree t ${INSIDE}
 )`;
 
-/** Unseal `/in/sealed.*`, `/mcp/sealed.*`, and `?link=sealed.*` values at any depth in doc rows without exposing `LINK_KEY` to Postgres. */
-function unsealMembersThings(thingsJson: string, unseal: (kept: string | null) => string | null): string {
-  const rows = JSON.parse(thingsJson) as [string, string | number, string | null, unknown?][];
-  let changed = false;
+/** The `name` in the same object as the value `$3`. */
+const nameBeside = (rows: string) => `with recursive tree(parent, v) as (
+    select null::jsonb, d.fields::jsonb from ${rows}
+    union all
+    select case when jsonb_typeof(t.v) = 'object' then t.v end, e.value from tree t ${INSIDE}
+  )
+  select min(case when jsonb_typeof(parent -> 'name') = 'string' then nullif(btrim(parent ->> 'name'), '') end) as name
+  from tree where jsonb_typeof(v) = 'string' and v #>> '{}' = $3`;
+
+// ─── Encrypted links ───
+
+/** An encrypted link, in the address of a page or of the agent's door. */
+const SEALED_LINK = /(\/(?:in|mcp)\/|[?&]link=)(sealed\.[A-Za-z0-9_-]+)/g;
+
+/** Decrypt the links in some things' fields. On SQLite the app's view does it (`decrypt`), but PostgreSQL is never given the
+ * secret. */
+function unsealLinks(things: string, unseal: (kept: string | null) => string | null): string {
+  if (!things.includes("sealed.")) return things;
+  const rows = JSON.parse(things) as [string, string | number, string | null, unknown?][];
   for (const row of rows) {
     if (!row[2]?.includes("sealed.")) continue;
-    let rowChanged = false;
-    const obj: unknown = JSON.parse(row[2], (_k, v: unknown) => {
-      if (typeof v !== "string" || !v.includes("sealed.")) return v;
-      const next = v.replace(SEALED_PATH, (all, pre: string, tok: string) => {
-        const plain = unseal(tok);
-        return plain == null ? all : `${pre}${plain}`;
-      });
-      if (next !== v) rowChanged = true;
-      return next;
-    });
-    if (rowChanged) {
-      row[2] = JSON.stringify(obj);
-      changed = true;
-    }
+    const fields: unknown = JSON.parse(row[2], (_name, value: unknown) =>
+      typeof value === "string"
+        ? value.replace(SEALED_LINK, (all, before: string, kept: string) => {
+            const link = unseal(kept);
+            return link == null ? all : before + link;
+          })
+        : value,
+    );
+    row[2] = JSON.stringify(fields);
   }
-  return changed ? JSON.stringify(rows) : thingsJson;
-}
-
-export function askingIn(
-  { schema, runRead }: InSchema,
-  { inspectView }: Pick<ReturnType<typeof viewsIn>, "inspectView">,
-  { unseal, sealed }: Pick<ReturnType<typeof sealer>, "unseal" | "sealed">,
-) {
-  const qSchema = qi(schema);
-
-  /** Some parts of a view for some docs, each as JSON text, by whose doc it is (`docKey`) and the part's place. */
-  async function askParts(
-    view: string,
-    which: number[],
-    docs: { who: Who; doc: string }[],
-    existingTx?: unknown,
-  ): Promise<Map<string, Map<number, string>>> {
-    const by = new Map<string, Map<number, string>>();
-    const meta = await inspectView(view, existingTx);
-    if (!meta || !which.length || !docs.length) return by;
-    const valid = which.filter((i) => i >= 0 && i < meta.parts.length);
-    if (!valid.length) return by;
-
-    const fieldsExpr = meta.fieldsKind === "jsonb" ? "d.fields::text" : "d.fields::jsonb::text";
-    const aggExpr = meta.sort
-      ? `jsonb_agg(jsonb_build_array(d.kind, to_jsonb(d.key), ${fieldsExpr}, to_jsonb(d.sort)))::text`
-      : `jsonb_agg(jsonb_build_array(d.kind, to_jsonb(d.key), ${fieldsExpr}))::text`;
-
-    type AskedRow = { part: number; who: unknown; doc: string; things: string };
-    const rows: AskedRow[] = await runRead(async (tx) => {
-      if (docs.length === 1) {
-        const { who: w, doc } = docs[0]!;
-        const bound = bindWho(meta.whoKind, w, "d.who");
-        if (!bound) return [];
-        const query = valid
-          .map(
-            (i) =>
-              `select ${i}::int as part, d.who::text as who, d.doc, ${aggExpr} as things from (${meta.parts[i]!.sql}) d where ${bound.pred} and d.doc = $2 group by d.who, d.doc`,
-          )
-          .join(" union all ");
-        return await tx.unsafe(query, [bound.val, doc]);
-      }
-      // Batched multi-doc query using stateless UNNEST (no temp table needed on pooled Postgres).
-      const whos: unknown[] = [];
-      const docNames: string[] = [];
-      for (const { who: w, doc } of docs) {
-        const bound = bindWho(meta.whoKind, w, "d.who");
-        if (!bound) continue;
-        whos.push(bound.val);
-        docNames.push(doc);
-      }
-      if (!whos.length) return [];
-      const arrType = meta.whoKind === "int" ? "bigint[]" : meta.whoKind === "jsonb" ? "jsonb[]" : "text[]";
-      const query = valid
-        .map((i) =>
-          meta.whoKind === "jsonb"
-            ? `select ${i}::int as part, d.who::text as who, d.doc, ${aggExpr} as things
-               from (${meta.parts[i]!.sql}) d
-               join unnest($1::text[], $2::text[]) as a(who, doc) on a.who::jsonb = d.who and a.doc = d.doc
-               group by d.who, d.doc`
-            : `select ${i}::int as part, d.who::text as who, d.doc, ${aggExpr} as things
-               from (${meta.parts[i]!.sql}) d
-               join unnest($1::${arrType}, $2::text[]) as a(who, doc) on a.who = d.who and a.doc = d.doc
-               group by d.who, d.doc`,
-        )
-        .join(" union all ");
-      return await tx.unsafe(query, [whos, docNames]);
-    }, existingTx);
-
-    for (const r of rows) {
-      const key = docKey(r.who, r.doc);
-      const things = sealed && r.things.includes("sealed.") ? unsealMembersThings(r.things, unseal) : r.things;
-      (by.get(key) ?? by.set(key, new Map()).get(key)!).set(r.part, things);
-    }
-    return by;
-  }
-
-  const list = async (me: Who): Promise<string[]> =>
-    runRead(async (tx) => {
-      const rows = (await tx`select distinct doc from docs where who::text = ${String(me)} order by doc`) as {
-        doc: string;
-      }[];
-      return rows.map((r) => r.doc);
-    });
-
-  /** Whether a doc, as someone sees it, has a thing with this value in its fields. */
-  const holds = async (me: Who, doc: string, value: string): Promise<boolean> => {
-    const view = viewOf(doc);
-    const meta = await inspectView(view);
-    if (!meta) return false;
-    const bound = bindWho(meta.whoKind, me, "d.who");
-    if (!bound) return false;
-    return runRead(async (tx) => {
-      const rows = (await tx.unsafe(
-        `${valuesIn(`${qSchema}.${qi(view)} d where ${bound.pred} and d.doc = $2`)}
-         select 1 from tree where jsonb_typeof(v) = 'string' and v #>> '{}' = $3 limit 1`,
-        [bound.val, doc, value],
-      )) as unknown[];
-      return rows.length > 0;
-    });
-  };
-
-  /** The `name` said beside a value in the same fields; of several, the first by the alphabet. */
-  const called = async (me: Who, doc: string, value: string): Promise<string | null> => {
-    const view = viewOf(doc);
-    const meta = await inspectView(view);
-    if (!meta) return null;
-    const bound = bindWho(meta.whoKind, me, "d.who");
-    if (!bound) return null;
-    return runRead(async (tx) => {
-      const [row] = (await tx.unsafe(
-        `with recursive tree(parent_obj, v) as (
-           select null::jsonb, d.fields::jsonb from ${qSchema}.${qi(view)} d where ${bound.pred} and d.doc = $2
-           union all
-           select
-             case when jsonb_typeof(t.v) = 'object' then t.v else null::jsonb end,
-             e.value
-           from tree t
-           cross join lateral (
-             select value from jsonb_each(t.v) where jsonb_typeof(t.v) = 'object'
-             union all
-             select value from jsonb_array_elements(t.v) where jsonb_typeof(t.v) = 'array'
-           ) e
-           where jsonb_typeof(t.v) in ('object', 'array')
-         )
-         select min(
-           case
-             when parent_obj is not null and jsonb_typeof(parent_obj -> 'name') = 'string'
-             then nullif(btrim(parent_obj ->> 'name'), '')
-             else null
-           end
-         ) as name
-         from tree
-         where jsonb_typeof(v) = 'string' and v #>> '{}' = $3`,
-        [bound.val, doc, value],
-      )) as { name: string | null }[];
-      return row?.name ?? null;
-    });
-  };
-
-  return { askParts, list, holds, called };
+  return JSON.stringify(rows);
 }

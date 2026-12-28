@@ -14,7 +14,7 @@ export const links: LinkStore = {
   who: (kept, agent) => (kept.endsWith("agent") === agent ? (LINKS[kept.replace("sealed ", "")] ?? null) : null),
   guestWhose: (kept) => (kept === "sealed guest" ? "g" : null),
   ownToken: (who) => (who === 1 ? "sealed ann" : null),
-  authTouched: () => true,
+  mayChangeLinks: () => true,
 };
 /** A store of those links. */
 export const says: Partial<StoreHooks> = { links };

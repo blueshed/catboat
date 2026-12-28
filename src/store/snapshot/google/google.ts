@@ -1,5 +1,5 @@
-// Google Cloud Storage, asked by its JSON API: a token for whoever this runs as, and a request, with what its answer means.
-// What is kept there is `google-objects.ts`'s (a snapshot store) and `google-files.ts`'s (an app's files).
+// Sends requests to Google Cloud Storage's JSON API, with a token for whoever the app runs as. What is kept there is a snapshot
+// store's (`google-objects.ts`) or an app's files (`google-files.ts`).
 import { sign } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -15,10 +15,10 @@ export type GcsOptions = {
   bucket: string;
   /** What each object's name begins with (`"catboat/"`). */
   prefix?: string;
-  /** Gives a bearer token, in place of what `credentials` finds. */
+  /** Gives the token to send, in place of one that `credentials` would get. */
   getToken?: () => Promise<string>;
-  /** Google's credentials, or the path of their file. Unsaid, they are looked for: `GOOGLE_APPLICATION_CREDENTIALS`, then
-   * `gcloud`'s own. With none, or `null`, a token comes from the machine it runs on (Cloud Run's). */
+  /** Google's credentials, or the path of a file of them. By default that is `GOOGLE_APPLICATION_CREDENTIALS`, or else `gcloud`'s
+   * own file. If there is none, or this is `null`, the machine the app runs on gives the token, as Cloud Run does. */
   credentials?: string | GcsCredentials | null;
   /** Where the API is (default: `STORAGE_EMULATOR_HOST`, asked with no token, or Google's). */
   endpoint?: string;
@@ -42,7 +42,7 @@ function credentialsOf(given: GcsOptions["credentials"]): GcsCredentials | null 
   return JSON.parse(readFileSync(path, "utf8")) as GcsCredentials;
 }
 
-/** What a service account signs to ask for a token. */
+/** What a service account sends to ask for a token: who it is and what for, signed with its key. */
 function assertionOf(account: Extract<GcsCredentials, { type: "service_account" }>, aud: string): string {
   const iat = Math.floor(Date.now() / 1000);
   const scope = "https://www.googleapis.com/auth/devstorage.read_write";
@@ -55,7 +55,7 @@ function assertionOf(account: Extract<GcsCredentials, { type: "service_account" 
   return `${said}.${sign("sha256", Buffer.from(said), account.private_key).toString("base64url")}`;
 }
 
-/** How a token is asked for: what it is called where that fails, and the request. */
+/** The request for a token, and what to call it if it fails. */
 function tokenRequest(creds: GcsCredentials | null): [what: string, url: string, init: RequestInit] {
   if (!creds) return ["metadata token request", METADATA_TOKEN_URL, { headers: { "Metadata-Flavor": "Google" } }];
   const post = (form: Record<string, string>) => ({ method: "POST", body: new URLSearchParams(form) });
@@ -73,7 +73,13 @@ function tokenRequest(creds: GcsCredentials | null): [what: string, url: string,
 }
 
 /** The bucket, asked by Google's JSON API. */
-export function bucketOf({ bucket, prefix = "", timeoutMs = 10_000, fetch = globalThis.fetch, ...opts }: GcsOptions) {
+export function createBucket({
+  bucket,
+  prefix = "",
+  timeoutMs = 10_000,
+  fetch = globalThis.fetch,
+  ...opts
+}: GcsOptions) {
   const emulator = opts.endpoint ? undefined : process.env.STORAGE_EMULATOR_HOST;
   const said = (opts.endpoint ?? (emulator || "https://storage.googleapis.com")).replace(/\/$/, "");
   const endpoint = /^https?:\/\//i.test(said) ? said : `http://${said}`;
@@ -104,12 +110,12 @@ export function bucketOf({ bucket, prefix = "", timeoutMs = 10_000, fetch = glob
     send(url, { ...init, headers: { ...headers, ...(getToken && { Authorization: `Bearer ${await getToken()}` }) } });
   const within = `storage/v1/b/${encodeURIComponent(bucket)}/o`;
   return {
-    /** What the bucket calls `key`. */
+    /** An object's whole name in the bucket. */
     nameOf: (key: string) => prefix + key,
     objectUrl: (key: string) => `${endpoint}/${within}/${encodeURIComponent(prefix + key)}`,
     uploadUrl: `${endpoint}/upload/${within}`,
     ask: async (what: string, url: string, init?: Asked) => checked(what, await request(url, init)),
-    /** As `ask`, for what may not be there: `null` then. */
+    /** As `ask`, but null if there is no such object. */
     find: async (what: string, url: string, init?: Asked) => {
       const res = await request(url, init);
       return res.status === 404 ? null : checked(what, res);

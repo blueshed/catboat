@@ -513,19 +513,9 @@ plain: function plain(sql: string): string;
 
 sealedWithAnother: const sealedWithAnother: (lost: number) => string;
 
-sealer: function sealer(secret?: string): {
-    secret: string;
-    seal: (link: string | null) => string | null;
-    unseal: (link: string | null) => string | null;
-    sealed: boolean;
-};
+sealer: function sealer(secret?: string): Sealer;
 
-seals: function seals(db: Database, secret?: string): {
-    secret: string;
-    seal: Seal;
-    unseal: Seal;
-    sealed: boolean;
-};
+seals: function seals(db: Database, secret?: string): Sealer;
 
 untold: function untold(db: Database): void;
 
@@ -858,7 +848,7 @@ DocStore: interface DocStore {
 }
 
 LocalDocStore: interface LocalDocStore extends SqliteDocStore {
-    readonly touched: Touched;
+    readonly touched: ChangeTracker;
 }
 
 SqliteDocStore: interface SqliteDocStore extends DocStore {
@@ -875,7 +865,7 @@ SqliteDocStoreOptions: type SqliteDocStoreOptions = {
 
 applyWithHooks: function applyWithHooks(store: SqliteDocStore, db: Database, me: Who, msg: Write, skipAround?: Around, skipRecorder?: Recorded): number;
 
-applyWrite: function applyWrite(db: Database, view: string, me: Who, { doc, kind, key, fields, patch }: Write): number;
+applyWrite: function applyWrite(db: Database, view: string, me: Who, write: Write): number;
 
 markAccountsIn: function markAccountsIn(db: Database, now: number, maxAgeMs?: number, idleMs?: number): void;
 
@@ -883,7 +873,7 @@ snapshotDocStore: function snapshotDocStore(snapshot: SnapshotStore, { secret }?
 
 sqliteDocStore: function sqliteDocStore(db: Database, { secret }?: SqliteDocStoreOptions): LocalDocStore;
 
-usesAccounts: const usesAccounts: (db: Database) => boolean;
+usesAccounts: function usesAccounts(db: Database): boolean;
 
 viewIn: function viewIn(db: Database, doc: string): string | null;
 
@@ -908,7 +898,7 @@ hasRun: const hasRun: (db: Database, name: string) => boolean;
 
 inOne: function inOne(on: Database, work: () => void): void;
 
-left: function left(db: Database, once: Migrations): string[];
+left: function left(db: Database, migrations: Migrations): string[];
 
 making: function making(on: Database, work: () => void): void;
 
@@ -1332,7 +1322,7 @@ UndoOptions: type UndoOptions = {
 };
 
 UndoStore: type UndoStore = {
-    gone: (t: InWrite, doc: string, steps: UndoStep[]) => Soon<UndoStep[]>;
+    gone: (t: InWrite, doc: string, steps: UndoStep[]) => MaybePromise<UndoStep[]>;
     drop: (ids: number[]) => void;
 };
 
@@ -1354,7 +1344,7 @@ undoOptionsOf: const undoOptionsOf: (s: Catboat) => {
 } | undefined;
 
 undoing: function undoing(store: UndoStore, { max, skip }: ReturnType<typeof undoBy>): {
-    around: (t: InWrite, me: Who, w: Write, run: () => Soon<void>, again: Again) => Step<void>;
+    around: (t: InWrite, me: Who, w: Write, run: () => MaybePromise<void>, again: Again) => Step<void>;
     keeping: (t: InWrite, me: Who, w: Write) => Step<void | (() => Step<void>)>;
 };
 

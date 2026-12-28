@@ -1,52 +1,53 @@
-// A store on PostgreSQL inside one write (`src/store/in-write.ts`): it answers later.
+// What can be asked of a store inside a write (`InWrite`), answered by PostgreSQL, later.
 import type { TransactionSQL } from "bun";
 
-import { type Hand, handOf, type InWrite, type Keeping, soon, type Step } from "../../in-write.ts";
+import { type Hand, handSql, type InWrite, runAsync, type Step, type WriteHook } from "../../in-write.ts";
 import { both, viewOf } from "../../store.ts";
 import type { PostgresDocStore } from "../postgres.ts";
-import { qi, rowsPg } from "../sql.ts";
+import { quoteName, rowsPg } from "../sql.ts";
 import type { PgRecorded } from "./write.ts";
 
-/** Inside a write on PostgreSQL (`in-write.ts`). */
-export const inPostgres = (tx: TransactionSQL, store: PostgresDocStore): InWrite => {
+export const postgresInWrite = (tx: TransactionSQL, store: PostgresDocStore): InWrite => {
   const rows = rowsPg(tx);
   return {
     rows,
-    key: (n) => `$${n}::text::jsonb`,
-    names: (n) => `(select jsonb_array_elements_text($${n}::text::jsonb))`,
-    kept: (key) => (key == null ? null : JSON.stringify(key)),
-    asWho: (me) => [String(me), String(me)],
-    has: async (doc) =>
-      (await rows<{ is: boolean }>(`select to_regclass($1) is not null as is`, qi(viewOf(doc))))[0]!.is,
-    keys: async (me, { doc, kind }) =>
-      (
-        await rows<{ key: string | number }>(
-          `select distinct to_jsonb(key) as key from ${qi(viewOf(doc))} where who::text = $1 and doc = $2 and kind = $3`,
-          ...[String(me), doc, kind],
-        )
-      ).map((r) => r.key),
-    thing: async (me, { doc, kind, key }) =>
-      (
-        await rows<{ fields: string | null }>(
-          `select fields::jsonb::text as fields from ${qi(viewOf(doc))}
-           where who::text = $1 and doc = $2 and kind = $3 and to_jsonb(key) in ($4::text::jsonb, $5::text::jsonb) limit 1`,
-          ...[String(me), doc, kind, ...both(key).map((k) => JSON.stringify(k))],
-        )
-      )[0],
-    hand: async (me) => (await rows<Hand>(handOf("= $1"), String(me)))[0],
-    write: (me, w) => store.applyInTx(tx, me, w),
-    within: (work) => tx.savepoint((sp) => stepIn(sp, store, work)),
+    keyParam: (n) => `$${n}::text::jsonb`,
+    listParam: (n) => `(select jsonb_array_elements_text($${n}::text::jsonb))`,
+    keyValue: (key) => (key == null ? null : JSON.stringify(key)),
+    asWho: (who) => [String(who), String(who)],
+    async hasView(doc) {
+      const [row] = await rows<{ is: boolean }>(`select to_regclass($1) is not null as is`, quoteName(viewOf(doc)));
+      return row!.is;
+    },
+    async keysOf(who, { doc, kind }) {
+      const found = await rows<{ key: string | number }>(
+        `select distinct to_jsonb(key) as key from ${quoteName(viewOf(doc))} where who::text = $1 and doc = $2 and kind = $3`,
+        ...[String(who), doc, kind],
+      );
+      return found.map((row) => row.key);
+    },
+    async thing(who, { doc, kind, key }) {
+      const [found] = await rows<{ fields: string | null }>(
+        `select fields::jsonb::text as fields from ${quoteName(viewOf(doc))}
+         where who::text = $1 and doc = $2 and kind = $3 and to_jsonb(key) in ($4::text::jsonb, $5::text::jsonb) limit 1`,
+        ...[String(who), doc, kind, ...both(key).map((k) => JSON.stringify(k))],
+      );
+      return found;
+    },
+    handOf: async (who) => (await rows<Hand>(handSql("= $1"), String(who)))[0],
+    write: (who, write) => store.applyInTx(tx, who, write),
+    savepoint: (work) => tx.savepoint((sp) => runStepPg(sp, store, work)),
   };
 };
 
-/** Take a step inside a write on PostgreSQL, waiting for each answer. */
-export const stepIn = <T>(tx: TransactionSQL, store: PostgresDocStore, work: (t: InWrite) => Step<T>): Promise<T> =>
-  soon(work(inPostgres(tx, store)));
+/** Run a step inside a write. */
+export const runStepPg = <T>(tx: TransactionSQL, store: PostgresDocStore, work: (t: InWrite) => Step<T>): Promise<T> =>
+  runAsync(work(postgresInWrite(tx, store)));
 
-/** What a store on PostgreSQL is told to record, to keep it. */
-export const keptOnPostgres =
-  (store: PostgresDocStore, keep: Keeping): PgRecorded =>
-  async (me, w, tx) => {
-    const after = await soon(keep(inPostgres(tx, store), me, w));
-    return after && (() => soon(after()));
+/** A hook as `store.recorded` takes one. */
+export const recordedByPg =
+  (store: PostgresDocStore, hook: WriteHook): PgRecorded =>
+  async (who, write, tx) => {
+    const after = await runAsync(hook(postgresInWrite(tx, store), who, write));
+    return after && (() => runAsync(after()));
   };

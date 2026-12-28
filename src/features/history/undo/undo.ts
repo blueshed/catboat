@@ -7,14 +7,14 @@
 import type { Database } from "bun:sqlite";
 
 import type { Catboat } from "../../../runtime/loop.ts";
-import { type InWrite, now, of } from "../../../store/in-write.ts";
+import { type InWrite, runSync, waitFor } from "../../../store/in-write.ts";
 import { has, migrations } from "../../../store/sqlite/migrations.ts";
-import { inSqlite, keptOnSqlite } from "../../../store/sqlite/write/in-write.ts";
+import { recordedBy, sqliteInWrite } from "../../../store/sqlite/write/in-write.ts";
 import { applyWithHooks } from "../../../store/sqlite/write/write.ts";
 import {
   type Around,
   isLocalDocStore,
-  type Soon,
+  type MaybePromise,
   type SQL,
   type SqliteDocStore,
   type Who,
@@ -52,7 +52,8 @@ export function undoBy(s: Catboat, { max = 50, skip = [] }: UndoOptions) {
 /** Keep an app's steps, and take them, on whichever database: what is done around a write, and what is kept with it. */
 export function undoing(store: UndoStore, { max, skip }: ReturnType<typeof undoBy>) {
   return {
-    around: (t: InWrite, me: Who, w: Write, run: () => Soon<void>, again: Again) => around(store, t, me, w, run, again),
+    around: (t: InWrite, me: Who, w: Write, run: () => MaybePromise<void>, again: Again) =>
+      around(store, t, me, w, run, again),
     keeping: (t: InWrite, me: Who, w: Write) => keeping(store, { max, skip }, t, me, w),
   };
 }
@@ -62,7 +63,7 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
   const store = s.store as SqliteDocStore;
   const { around, keeping } = undoing(
     {
-      gone: (t, _doc, steps) => steps.filter((step) => !now(of(t.thing(step.who, step)))),
+      gone: (t, _doc, steps) => steps.filter((step) => !runSync(waitFor(t.thing(step.who, step)))),
       drop(ids) {
         const gone = (db: Database) =>
           void db.run(`delete from catboat_undo where id in (select value from json_each(?))`, [JSON.stringify(ids)]);
@@ -77,8 +78,8 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
     undoBy(s, options),
   );
   const taking: Around = (me, w, run, on) =>
-    now(
-      around(inSqlite(on), me, w, run, (who, again) => {
+    runSync(
+      around(sqliteInWrite(on), me, w, run, (who, again) => {
         try {
           return applyWithHooks(store, on, who, again, taking, kept) > 0;
         } catch (e) {
@@ -87,7 +88,7 @@ export function attachUndo(s: Catboat, options: UndoOptions = {}) {
         }
       }),
     );
-  const kept = keptOnSqlite(keeping);
+  const kept = recordedBy(keeping);
   s.around(taking);
   s.recorded(kept);
 }

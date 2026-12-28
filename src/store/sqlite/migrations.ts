@@ -1,157 +1,154 @@
-// Migrations: a change to a store, each by its name, run once, with its record in `catboat_forward`: a store says how far it
-// has come. A table, a view, a trigger or a row is made by one, and changed by another after it. What one made is left alone:
-// a start drops what the last start made, by its record of that, and makes it again.
+// How a store that exists is brought up to date. A migration is a change to it, SQL or a function, run once on each store and
+// recorded there by name (`catboat_forward`). It is never changed after that: another migration, after it, changes what it made.
+//
+// Views and triggers are made in two ways. catboat makes its own, and each assembly's, again at every start, so a start first
+// drops what the last one made, by a record of it (`STARTS`). What a migration made isn't in that record, and is left alone.
 import type { Database } from "bun:sqlite";
 
 import type { Migrations } from "../store.ts";
-import { folded, quote } from "./sql.ts";
+import { foldCase, quote } from "./sql.ts";
 import { untold } from "./who/seal.ts";
 
-/** Whether the store has a table (or a view), or that column of it. */
+/** Whether the store has a table or a view of this name, with this column if one is named. */
 export const has = (db: Database, table: string, column?: string) =>
   db
     .query<{ name: string }, [string]>(`select name from pragma_table_info(?)`)
     .all(table)
     .some((c) => column == null || c.name === column);
 
-/** Whether a step has run. */
+/** Whether a migration has been run. */
 export const hasRun = (db: Database, name: string) =>
   !!db.query<unknown, [string]>(`select 1 from catboat_forward where name = ?`).get(name);
 
-/** The record that a step has run, in the transaction that ran it: the library's, an app's, and an assembly's. */
+/** Record that a migration has been run. It must be in the same transaction. */
 export const record = (db: Database, name: string) =>
   void db.run(`insert into catboat_forward (name) values (?)`, [name]);
 
-/** The record of what the last start made: each view and trigger, by its kind and name. */
+/** The name of the record of what the last start made. */
 export const STARTS = "what a start makes";
 
-/** What is said where a start would change or drop what a migration made. */
+/** What is said if a start would change or drop what a migration made. */
 export const changedByAnother = (name: string) =>
   `${name} was made by a migration, so it is changed by another (*.sql)`;
 
-/** Default CatBoat views an assembly migration may take over by dropping and recreating; once taken over, a start
- * leaves them as migrated views. */
+/** catboat's own views that an app may have its own of. An assembly's migration drops one and makes another, which is a
+ * migration's from then on, and no start makes it again. */
 export const OVERRIDABLE = new Set(["view link", "view doc_members", "view approvers", "view auditors"]);
 
-/** A view or a trigger, by its kind and name. */
-const keyOf = ({ type, name }: { type: string; name: string }) => `${type} ${name}`;
+/** A view or a trigger. `rowid` tells one from another made later in its place, and `tbl_name` is the table or view it is on. */
+type Made = { rowid: number; type: string; name: string; tbl_name: string; sql: string };
+const keyOf = ({ type, name }: Pick<Made, "type" | "name">) => `${type} ${name}`;
 
-/** The views and triggers in `main`, with each row's schema identity (`rowid`) and its target table/view (`tbl_name`). */
-const standing = (on: Database) =>
+const viewsAndTriggers = (on: Database) =>
   on
-    .query<{ rowid: number; type: string; name: string; tbl_name: string; sql: string }, []>(
+    .query<Made, []>(
       `select rowid, type, name, tbl_name, sql from main.sqlite_master where type in ('view', 'trigger')`,
     )
     .all();
 
-/** What a migration made that stands in `main`, views before triggers. */
-const migrated = (on: Database) =>
-  (told(on).migrated ?? []).sort((a, b) => (a.type === b.type ? a.rowid - b.rowid : a.type === "view" ? -1 : 1));
-
-/** Run `work` with every view and trigger dropped (so strict table renames don't trip on stale start-made views),
- * then restore every migrated view and trigger that stood before. */
-export function withoutViews(on: Database, work: () => void) {
-  const kept = migrated(on);
-  dropViews(on);
-  work();
-  for (const { sql } of kept) on.run(sql);
+/** The store's views and triggers, parted into those that the last start made (`byStart`) and those that a migration did. */
+function byMaker(on: Database): { byStart: Made[]; byMigration: Made[] } {
+  const last = has(on, "catboat_forward", "made")
+    ? on.query<{ made: string }, [string]>(`select made from catboat_forward where name = ?`).get(STARTS)
+    : null;
+  // before 0.5.0 a start made every one of them, and kept no record of it
+  const isOlder = !last && has(on, "asks");
+  const recorded = new Set(last ? (JSON.parse(last.made) as string[]) : []);
+  const [byStart, byMigration]: [Made[], Made[]] = [[], []];
+  for (const it of viewsAndTriggers(on)) (isOlder || recorded.has(keyOf(it)) ? byStart : byMigration).push(it);
+  return { byStart, byMigration };
 }
 
-/** Run an assembly's migration `work`, and refuse where it dropped or replaced a non-overridable start-made view or
- * trigger, or put a new trigger on one. Replacing an overridable default view (`link`, `doc_members`, `approvers`,
- * `auditors`) promotes it out of `STARTS` so future starts leave it alone. A trailing view held during `work` ensures
- * no dropped `rowid` is reused. */
+const recordStart = (on: Database, keys: string[]) =>
+  void on.run(
+    `insert into catboat_forward (name, made) values (?, ?) on conflict (name) do update set made = excluded.made`,
+    [STARTS, JSON.stringify(keys)],
+  );
+
+/** Drop these views and triggers, or every one there is. */
+export function dropViews(on: Database, some: { type: string; name: string }[] = viewsAndTriggers(on)) {
+  for (const { type, name } of some) on.run(`drop ${type} if exists main.${quote(name)}`);
+}
+
+/** Do some work with no view or trigger in the store, and then make a migration's again. SQLite reads every one of them when a
+ * table is renamed, and refuses if any names what is no longer there. */
+export function withoutViews(on: Database, work: () => void) {
+  const { byMigration } = byMaker(on);
+  const views = byMigration.filter(({ type }) => type === "view");
+  const triggers = byMigration.filter(({ type }) => type === "trigger");
+  dropViews(on);
+  work();
+  for (const its of [views, triggers]) for (const { sql } of its.sort((a, b) => a.rowid - b.rowid)) on.run(sql);
+}
+
+/** Do the work of a start, which makes catboat's views and triggers and the assemblies', after dropping what the last start made.
+ * What it makes is recorded for the next. It may not change what a migration made. */
+export function making(on: Database, work: () => void) {
+  const { byStart, byMigration } = byMaker(on);
+  dropViews(on, byStart);
+  work();
+  const now = new Map(viewsAndTriggers(on).map((it) => [keyOf(it), it.sql]));
+  for (const it of byMigration) {
+    if (now.get(keyOf(it)) !== it.sql) throw new Error(changedByAnother(it.name));
+    now.delete(keyOf(it));
+  }
+  recordStart(on, [...now.keys()]);
+}
+
+/** Run an assembly's migration, and refuse it if it drops, replaces or puts a trigger on a view that a start makes, as the next
+ * start would undo that. The four in `OVERRIDABLE` it may replace. `refuse` makes the error. */
 export function guardAssemblyMigration(
   on: Database,
   work: () => void,
   refuse: (name: string, kind: string, onView?: string) => Error,
 ) {
-  const { remade = [] } = told(on);
-  const was = new Map(remade.map((it) => [folded(keyOf(it)), it]));
+  const { byStart } = byMaker(on);
+  const key = (it: Pick<Made, "type" | "name">) => foldCase(keyOf(it));
+  const before = new Map(byStart.map((it) => [key(it), it]));
+  // SQLite gives the last rowid again once its row is gone, so what is made in place of the last view could look like the same
+  // one. With this view last, none is given twice
   on.run(`create view catboat_last as select 1`);
   try {
     work();
   } finally {
     on.run(`drop view if exists catboat_last`);
   }
-  const now = standing(on);
-  const present = new Set<string>();
-  const promoted = new Set<string>();
-  for (const it of now) {
-    const key = folded(keyOf(it));
-    present.add(key);
-    const had = was.get(key);
-    if (had) {
-      if (it.rowid !== had.rowid) {
-        if (OVERRIDABLE.has(key)) promoted.add(key);
-        else throw refuse(it.name, it.type);
-      }
-    }
+  const now = new Map(viewsAndTriggers(on).map((it) => [key(it), it]));
+
+  const replaced = new Set<string>();
+  for (const [name, it] of now) {
+    const was = before.get(name);
+    if (!was || was.rowid === it.rowid) continue;
+    if (!OVERRIDABLE.has(name)) throw refuse(it.name, it.type);
+    replaced.add(name);
   }
-  // Check dropped start-made objects (a trigger dropped as collateral of dropping a promoted view is fine — remake restores it)
-  for (const [key, had] of was) {
-    if (present.has(key)) continue;
-    if (had.type === "trigger" && promoted.has(folded(`view ${had.tbl_name}`))) continue;
-    if (key === "view docs") continue;
-    throw refuse(had.name, had.type);
+  const isReplaced = (view: string) => replaced.has(foldCase(`view ${view}`));
+  for (const [name, was] of before) {
+    if (now.has(name) || name === "view docs") continue;
+    // a view's triggers go with it, and the start makes them again
+    if (was.type === "trigger" && isReplaced(was.tbl_name)) continue;
+    throw refuse(was.name, was.type);
   }
-  for (const it of now) {
-    const key = folded(keyOf(it));
-    if (!was.has(key) && it.type === "trigger") {
-      const target = folded(`view ${it.tbl_name}`);
-      if (was.has(target) && !promoted.has(target)) throw refuse(it.name, it.type, it.tbl_name);
-    }
+  for (const [name, it] of now) {
+    if (it.type !== "trigger" || before.has(name)) continue;
+    if (before.has(foldCase(`view ${it.tbl_name}`)) && !isReplaced(it.tbl_name))
+      throw refuse(it.name, it.type, it.tbl_name);
   }
-  if (promoted.size) {
-    const kept = remade.map(keyOf).filter((k) => !promoted.has(folded(k)));
-    on.run(
-      `insert into catboat_forward (name, made) values (?, ?) on conflict (name) do update set made = excluded.made`,
-      [STARTS, JSON.stringify(kept)],
+  if (replaced.size)
+    recordStart(
+      on,
+      byStart.map(keyOf).filter((name) => !replaced.has(foldCase(name))),
     );
-  }
 }
 
-/** Drop views and triggers: all there are, before strict table renames, or some. */
-export function dropViews(on: Database, some: { type: string; name: string }[] = standing(on)) {
-  for (const { type, name } of some) on.run(`drop ${type} if exists main.${quote(name)}`);
+/** The SQL of everything that a store's migrations will have made: what stands now, and each that is still to be run. */
+export function left(db: Database, migrations: Migrations) {
+  const isWaiting = (name: string) => !has(db, "catboat_forward") || !hasRun(db, name);
+  const waiting = Object.entries(migrations).filter(([name]) => isWaiting(name));
+  return [...byMaker(db).byMigration.map(({ sql }) => sql), ...waiting.map(([, sql]) => sql)];
 }
 
-/** What stands in the store, as what the last start made (`remade`) and what migrations did (`migrated`). A start before 0.5.0
- * made every one, `asks` among them, and kept no record of it. */
-function told(on: Database) {
-  const last = has(on, "catboat_forward", "made")
-    ? on.query<{ made: string }, [string]>(`select made from catboat_forward where name = ?`).get(STARTS)
-    : null;
-  const its = new Set(last ? (JSON.parse(last.made) as string[]) : []);
-  const every = !last && has(on, "asks");
-  return Object.groupBy(standing(on), (it) => (every || its.has(keyOf(it)) ? "remade" : "migrated"));
-}
-
-/** Do a start's `work`, which makes catboat's views and triggers and the assemblies', in the place of the last start's; and
- * keep what it made, for the next to drop. What a migration made it leaves as it is. */
-export function making(on: Database, work: () => void) {
-  const { remade = [], migrated = [] } = told(on);
-  dropViews(on, remade);
-  work();
-  const all = new Map(standing(on).map((it) => [keyOf(it), it.sql]));
-  for (const it of migrated) {
-    if (all.get(keyOf(it)) !== it.sql) throw new Error(changedByAnother(it.name));
-    all.delete(keyOf(it));
-  }
-  on.run(
-    `insert into catboat_forward (name, made) values (?, ?) on conflict (name) do update set made = excluded.made`,
-    [STARTS, JSON.stringify([...all.keys()])],
-  );
-}
-
-/** What a store's migrations leave made, as SQL that says it: what they have made, then each that is still to run. */
-export function left(db: Database, once: Migrations) {
-  const { migrated = [] } = told(db);
-  const waits = Object.entries(once).filter(([name]) => !has(db, "catboat_forward") || !hasRun(db, name));
-  return [...migrated.map(({ sql }) => sql), ...waits.map(([, text]) => text)];
-}
-
-/** Do some `work` in one transaction, or none of it, with no row asked, till it is done, to point at one that is there. */
+/** Do some work in one transaction, in which a row may point at one that isn't there yet. */
 export function inOne(on: Database, work: () => void) {
   const { foreign_keys } = on.query<{ foreign_keys: number }, []>(`pragma foreign_keys`).get()!;
   on.run(`pragma foreign_keys = off`);
@@ -163,13 +160,11 @@ export function inOne(on: Database, work: () => void) {
   }
 }
 
-/** The store's one record of its steps, made before any is asked. A store from before 0.4.0 kept it as
- * `brought_forward (step, at)`: its rows are copied, names and times as they were, and it goes, in one
- * transaction. It is copied, not renamed, so no view or trigger from the last start is read. A store that has
- * both can't say which steps it has had, and isn't started. */
-function history(db: Database) {
-  const was = has(db, "brought_forward");
-  if (was && has(db, "catboat_forward"))
+/** Make the table that migrations are recorded in, if the store has none. Before 0.4.0 it was `brought_forward`, whose rows are
+ * copied to it. It isn't renamed, as a rename would read every view, and some may no longer be readable. */
+function prepareRecord(db: Database) {
+  const hasOlder = has(db, "brought_forward");
+  if (hasOlder && has(db, "catboat_forward"))
     throw new Error(
       "This store keeps its steps twice, in brought_forward and catboat_forward, so which it has had isn't known: " +
         "on a copy of it, keep the one that is right and drop the other",
@@ -177,31 +172,28 @@ function history(db: Database) {
   db.transaction(() => {
     db.run(`create table if not exists catboat_forward (name text primary key,
       at text not null default current_timestamp, made text)`);
-    // one from before 0.5.0 says no more than a name and a time, and the catboat it ran on passes over what is added
+    // new in 0.5.0, and the versions before it take no notice of it
     if (!has(db, "catboat_forward", "made")) db.run(`alter table catboat_forward add column made text`);
-    if (!was) return;
+    if (!hasOlder) return;
     db.run(`insert into catboat_forward (name, at) select step, at from brought_forward order by rowid`);
     db.run(`drop table brought_forward`);
   })();
 }
 
-/** `const migrate = migrations(db)`; then `migrate(name, how)` for each, in the order they were written: a change to
- * a table before `app()`, whose views read it, and first rows after it, when there is a first member. A migration is SQL,
- * or a function. It is run once, on every store, a new one too: in one transaction with the record that it was, so one
- * that fails leaves the store and its record as they stood, and the next start tries it again.
+/** Answers a function that runs a migration, if it hasn't been run: `migrate(name, how)`, with SQL or a function. Call it for
+ * each, in the order they were written: those that change a table, before `app()`, whose views read it; those that add the first
+ * rows, after it, once there is a first member.
  *
- * While one runs, rows may point at ones that aren't there yet (a table is made again by making another,
- * and naming it as the first was): what is asked is that none does once it is done.
- *
- * One that changes what some stores never had asks first (`has`), and does nothing where it doesn't apply. */
+ * Each runs in one transaction with the record of it, so one that fails changes nothing and is tried again at the next start.
+ * While it runs, rows may point at others that aren't there, as they must while a table is made again, but not once it is done.
+ * One that changes what only some stores have asks first (`has`). */
 export function migrations(db: Database) {
-  // a rename checks every view and trigger, as SQLite does by default; a Mac's own SQLite doesn't, and a step
-  // that runs there could fail where it is deployed. It stays off: off is SQLite's own default
+  // SQLite reads every view and trigger when a table is renamed. A Mac's own SQLite is built not to, so a migration that worked
+  // there could fail where it is deployed. This makes every SQLite the same
   db.run(`pragma legacy_alter_table = off`);
-  // and what it checks, in a store whose links are sealed, names `encrypt` and `decrypt` (`seal` and `unseal`, from
-  // before 0.4.0): SQL has the names from here, whoever opened the store, and their answers once its secret is said
+  // the views and triggers it reads may call `encrypt` and `decrypt`, so those must exist by now
   untold(db);
-  history(db);
+  prepareRecord(db);
   return (name: string, how: string | (() => void)) => {
     if (hasRun(db, name)) return;
     inOne(db, () => {

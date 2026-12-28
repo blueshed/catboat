@@ -1,67 +1,108 @@
-// A link may be kept encrypted: say a secret, and what's in the store is not what opens. A copy of the file, without
-// the secret, gives no link. The same link is always encrypted the same way, so one is found by its ciphertext; and
-// with the secret a ciphertext is opened again, to say a link to whoever may be told it. With no secret said, a link
-// is kept as it is: among people who trust each other, that is enough.
+// Encrypts sign-in links in the store, if the app is given a secret (`LINK_KEY`), so that whoever has a copy of the store can't
+// sign in with what is in it. With no secret, links are kept as they are.
+//
+// A link has to be found by what is kept, so the same link is always encrypted the same way: what the encryption starts from (its
+// `iv`) isn't random, but a hash of the link made with the secret. That hash is kept with the link, and so also shows whether it is
+// opened with the secret it was encrypted with.
 import type { Database } from "bun:sqlite";
 import { createCipheriv, createDecipheriv, createHmac, scryptSync, timingSafeEqual } from "node:crypto";
 
-/** How an encrypted link begins, in the store. */
+/** What an encrypted link begins with. */
 const SEALED = "sealed.";
+const IV_LENGTH = 16;
 
-/** What each store was told, the first time: a secret is said once, and whoever asks after has the same. */
-const told = new WeakMap<Database, { secret: string; seal: Seal; unseal: Seal; sealed: boolean }>();
 type Seal = (link: string | null) => string | null;
+type Sealer = { secret: string; seal: Seal; unseal: Seal; sealed: boolean };
 
-/** SQL written with `encrypt(…)` / `decrypt(…)` (or legacy `seal(…)` / `unseal(…)`), as it reads where no secret
- * is said: without them. So what a start makes again each time is plain SQLite there, which anything that reads SQLite
- * reads. A migration's is kept as it is written, as a secret may be said later. */
-export function plain(sql: string) {
-  // the name goes and its brackets stay; a string, a quoted name or a comment is left as it is
-  return sql.replace(
-    /'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\/|\b(?:(?:en|de)crypt|(?:un)?seal)\s*\(/gi,
-    (m) => (/^(?:(?:en|de)crypt|(?:un)?seal)\s*\($/i.test(m) ? "(" : m),
-  );
-}
+/** The SQL functions, with the names they had before 0.4.0, as an older store's tables still call those. */
+const SQL_ENCRYPT = ["encrypt", "seal"];
+const SQL_DECRYPT = ["decrypt", "unseal"];
 
-/** A secret's two halves (one encrypts, one marks), worked out once: it is slow by design, so a short one is slow to guess. */
-const halves = new Map<string, [Buffer, Buffer]>();
-
-/** `encrypt(link)` and `decrypt(kept)` (with `seal`/`unseal` kept as SQL aliases for persisted 0.3.x column defaults),
- * for the page's side of the server and in SQL: an app's triggers encrypt the links they make, and its view decrypts
- * one for whoever it's said to. */
-export function seals(db: Database, secret?: string) {
-  // a secret is said once for a store. Asked again with none said, the answer is what was said; with another,
-  // it stops: half an app encrypting and half not would open nothing, and say nothing
-  const had = told.get(db);
-  if (had && (secret === undefined || secret === had.secret)) return had;
-  if (had) throw new Error("A store's links are sealed with one secret, or none: this one was told two things.");
-  const all = make(db, secret ?? "");
-  told.set(db, all);
-  return all;
-}
-
-/** Until a store is told its secret, SQL has the four names and they answer nothing. A store whose links are sealed
- * says them in its views and triggers, and a rename reads every one of those: a step asked before `app()` (a store
- * from before brought forward) would stop on a name SQL didn't have. Reading one needs the name, not the secret; a
- * step that asks one for an answer is refused, and no link is kept or said by a secret nobody gave. `seals` puts the
- * real ones in their place. */
-export function untold(db: Database) {
-  if (told.has(db)) return;
-  const refuse = (_: unknown): never => {
-    throw new Error("A link is sealed or opened only once the store is told its secret: after app(), or seals()");
-  };
-  for (const fn of ["encrypt", "decrypt", "seal", "unseal"]) db.function(fn, { deterministic: true }, refuse);
-}
-
-/** What a start says, and stops on, where a store's links were sealed and no secret is said, or not the one they were. */
 export const SEALED_BUT_NO_KEY = "This store's links are sealed: say LINK_KEY, the secret they were sealed with.";
 export const sealedWithAnother = (lost: number) =>
   `LINK_KEY isn't the secret ${lost} of this store's links were sealed with. Say the one they were, or take those links away: each member is given a new one at the start.`;
-
-/** What is said of a `link` that hasn't what opens a page: an app may say that view itself, and nobody would get in. */
 export const NO_LINK = `"link" does not have the columns catboat expects (token, who, agent)`;
 
-/** Whether `link` can be asked who a token opens a page as. */
+/** The two keys made from each secret. Making them is slow on purpose, so that a short secret takes long to guess, and is done
+ * once. */
+const keysOf = new Map<string, { encrypting: Buffer; hashing: Buffer }>();
+
+function keysFrom(secret: string) {
+  let keys = keysOf.get(secret);
+  if (!keys) {
+    // the salt can't be changed: links that are encrypted already would no longer open
+    const both = scryptSync(secret, "lightsail", 64);
+    keys = { encrypting: both.subarray(0, 32), hashing: both.subarray(32) };
+    keysOf.set(secret, keys);
+  }
+  return keys;
+}
+
+/** Encrypts and decrypts links with a secret; or, with none, leaves them as they are. The secret never leaves this process. */
+export function sealer(secret = ""): Sealer {
+  if (!secret) {
+    const same: Seal = (link) => link ?? null;
+    return { secret, seal: same, unseal: same, sealed: false };
+  }
+  const { encrypting, hashing } = keysFrom(secret);
+  const ivOf = (link: string) => createHmac("sha256", hashing).update(link).digest().subarray(0, IV_LENGTH);
+
+  function seal(link: string | null) {
+    if (link == null) return null;
+    const iv = ivOf(link);
+    const cipher = createCipheriv("aes-256-ctr", encrypting, iv);
+    return SEALED + Buffer.concat([iv, cipher.update(link, "utf8"), cipher.final()]).toString("base64url");
+  }
+
+  function unseal(kept: string | null) {
+    if (typeof kept !== "string" || !kept.startsWith(SEALED)) return null;
+    const bytes = Buffer.from(kept.slice(SEALED.length), "base64url");
+    const iv = bytes.subarray(0, IV_LENGTH);
+    if (iv.length < IV_LENGTH) return null;
+    const cipher = createDecipheriv("aes-256-ctr", encrypting, iv);
+    const link = Buffer.concat([cipher.update(bytes.subarray(IV_LENGTH)), cipher.final()]).toString("utf8");
+    // with another secret, what comes out is no link, and doesn't hash to this
+    return timingSafeEqual(ivOf(link), iv) ? link : null;
+  }
+
+  return { secret, seal, unseal, sealed: true };
+}
+
+const sealerOf = new WeakMap<Database, Sealer>();
+
+/** The store's own `sealer`, which its SQL has too: `encrypt(link)` and `decrypt(kept)`, for an app's triggers and views. The
+ * secret is said once, and whoever asks later need not say it. A second one is refused, as links encrypted with one don't open
+ * with the other. */
+export function seals(db: Database, secret?: string) {
+  const known = sealerOf.get(db);
+  if (known && (secret === undefined || secret === known.secret)) return known;
+  if (known) throw new Error("A store's links are sealed with one secret, or none: this one was told two things.");
+  const its = sealer(secret);
+  for (const name of SQL_ENCRYPT) db.function(name, { deterministic: true }, its.seal);
+  for (const name of SQL_DECRYPT) db.function(name, { deterministic: true }, its.unseal);
+  sealerOf.set(db, its);
+  return its;
+}
+
+/** Give a store's SQL those functions before its secret is said. SQLite reads every view and trigger when a table is renamed, and
+ * refuses if one calls a function that isn't there. Until `seals` puts the real ones in their place, calling one is an error. */
+export function untold(db: Database) {
+  if (sealerOf.has(db)) return;
+  const refuse = (_: unknown): never => {
+    throw new Error("A link is sealed or opened only once the store is told its secret: after app(), or seals()");
+  };
+  for (const name of [...SQL_ENCRYPT, ...SQL_DECRYPT]) db.function(name, { deterministic: true }, refuse);
+}
+
+/** SQL with its calls of those functions taken out, for a store with no secret: `encrypt(token)` is then `(token)`. So anything
+ * that reads SQLite can read the views made from it. */
+export function plain(sql: string) {
+  const call = String.raw`\b(?:(?:en|de)crypt|(?:un)?seal)\s*\(`;
+  const quotedOrComment = String.raw`'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\/`;
+  return sql.replace(new RegExp(`(${quotedOrComment})|${call}`, "gi"), (_, kept?: string) => kept ?? "(");
+}
+
+/** Whether the store's view `link` has the columns to say who a link is. An app may have made that view itself. */
 export function linkOpens(db: Database) {
   try {
     db.prepare(`select token, who, agent from link`).finalize();
@@ -71,51 +112,7 @@ export function linkOpens(db: Database) {
   }
 }
 
-/** Stop where it can't. */
+/** Throw if it hasn't, as nobody could sign in. */
 export function checkLink(db: Database) {
   if (!linkOpens(db)) throw new Error(NO_LINK);
-}
-
-/** Pure in-process link sealer/unsealer (`LINK_KEY` never leaves the server process; shared by SQLite and Postgres). */
-export function sealer(secret = "") {
-  if (!secret) {
-    // no secret said: a link is kept as it is.
-    const same = (link: string | null) => link ?? null;
-    return { secret, seal: same, unseal: same, sealed: false };
-  }
-  if (!halves.has(secret)) {
-    // the word it was first named by: another encrypts differently, and no store encrypted before would open its links
-    const both = scryptSync(secret, "lightsail", 64);
-    halves.set(secret, [both.subarray(0, 32), both.subarray(32)]);
-  }
-  const [sealing, marking] = halves.get(secret)!;
-  // a link's mark is where its encryption starts from, so the same link is encrypted the same way; and a ciphertext
-  // opened with another secret doesn't give its own mark again
-  const mark = (link: string) => createHmac("sha256", marking).update(link).digest().subarray(0, 16);
-
-  function seal(link: string | null) {
-    if (link == null) return null;
-    const from = mark(link);
-    const cipher = createCipheriv("aes-256-ctr", sealing, from);
-    return SEALED + Buffer.concat([from, cipher.update(link, "utf8"), cipher.final()]).toString("base64url");
-  }
-
-  function unseal(kept: string | null) {
-    if (typeof kept !== "string" || !kept.startsWith(SEALED)) return null;
-    const raw = Buffer.from(kept.slice(SEALED.length), "base64url");
-    const from = raw.subarray(0, 16);
-    if (from.length < 16) return null;
-    const cipher = createDecipheriv("aes-256-ctr", sealing, from);
-    const link = Buffer.concat([cipher.update(raw.subarray(16)), cipher.final()]).toString("utf8");
-    return timingSafeEqual(mark(link), from) ? link : null;
-  }
-
-  return { secret, seal, unseal, sealed: true };
-}
-
-function make(db: Database, secret: string) {
-  const all = sealer(secret);
-  for (const fn of ["encrypt", "seal"]) db.function(fn, { deterministic: true }, all.seal);
-  for (const fn of ["decrypt", "unseal"]) db.function(fn, { deterministic: true }, all.unseal);
-  return all;
 }

@@ -5,7 +5,7 @@ import type { TransactionSQL } from "bun";
 import type { Catboat } from "../../../../runtime/loop.ts";
 import { evalAppSql, type PgAppSql } from "../../../../store/postgres/migrations.ts";
 import type { PostgresDocStore } from "../../../../store/postgres/postgres.ts";
-import { keptOnPostgres, stepIn } from "../../../../store/postgres/write/in-write.ts";
+import { recordedByPg, runStepPg } from "../../../../store/postgres/write/in-write.ts";
 import { limitOf, trailing, type TrailOptions, trimming } from "../trail.ts";
 import trailRulesSql from "./trail.pg.rules.sql" with { type: "text" };
 import trailTablesSql from "./trail.pg.sql" with { type: "text" };
@@ -22,8 +22,8 @@ export function postgresTrail(appSql: PgAppSql = "", options: TrailOptions = {})
       return `${await evalAppSql(appSql, tx)}\n;\n${trailRulesSql}`;
     },
     serve(s: Catboat, store: PostgresDocStore) {
-      store.recorded(keptOnPostgres(store, trailing(options)));
-      trimming(s, options, (work) => store.mutate((tx) => stepIn(tx, store, work)));
+      store.recorded(recordedByPg(store, trailing(options)));
+      trimming(s, options, (work) => store.mutate((tx) => runStepPg(tx, store, work)));
     },
   };
 }

@@ -1,9 +1,10 @@
-// A write to a doc, and why one isn't made: refused in the app's own words, made of nothing, by someone who no longer may, or
-// on a store that is no longer there.
+// A write to a doc, and the ways it can fail: refused in the app's own words, or changing nothing, or made by someone who no longer
+// may, or on a store that can't be reached.
 import type { Invalidation } from "./invalidation.ts";
 import { checkDepth, PatchError, type PatchOp, validatePatch } from "./patch.ts";
 
-/** A write to a doc: no key adds a thing, no fields delete it, and else its fields change, or it is patched. */
+/** A write to a doc. With no `key` it adds a thing; with `fields` null it removes one; otherwise it changes the fields given, or
+ * applies a `patch`. */
 export type Write = {
   doc: string;
   kind: string;
@@ -12,25 +13,24 @@ export type Write = {
   patch?: PatchOp[];
 };
 
-/** A refusal in words fit to be read, from what is done around a write (`around`): said as it is. */
+/** Throw this from a hook (`around`) to refuse a write. Its message is what the person is told. */
 export class No extends Error {}
 
-/** A write that wrote no row: refused by its being nothing. Known by what it is, not by its words, so an
- * app's own refusal in the same words is the app's. */
+/** A write that changed nothing. */
 export class Unchanged extends Error {
   constructor() {
     super("nothing changed");
   }
 }
 
-/** A write whose session or link was taken away before its turn came. */
+/** The sender's link or session was taken away before the write was made. */
 export class RevokedError extends Error {
   constructor() {
     super("session or link revoked before write");
   }
 }
 
-/** The store is another process's now, or may be: this one serves and writes no more. */
+/** The store is now another process's, or may be, so this one must no longer read or write it. */
 export class FencedError extends Error {
   constructor(message = "snapshot store is fenced") {
     super(message);
@@ -38,18 +38,18 @@ export class FencedError extends Error {
   }
 }
 
-/** What was asked is kept somewhere that didn't answer (a bucket of files): it may, asked again. */
+/** Something the server needs, such as the bucket of files, didn't answer. The same request may work if it is sent again. */
 export class OutOfReach extends Error {}
 
-/** Whether an error says the store is no longer there for what asked: another process has it, or it was closed. A
- * timer's error is nobody's to catch and would end the process, so one that meets this asks no more. */
+/** Whether an error means that the store is closed, or no longer this process's. A timer that meets one should stop, as nobody
+ * catches a timer's error, and it would end the process. */
 export const isStoreGone = (e: unknown) =>
   e instanceof FencedError || /closed database|database has closed/i.test(String(e));
 
-/** What became of a write: refused, in the app's own words (`no`); or what it wrote, null if nothing changed. */
+/** What came of a write: a refusal in the app's own words (`no`), or what it changed, null if that was nothing. */
 export type Outcome = { no: string } | { wrote: Invalidation | null };
 
-/** Programmer-error validation shared by `catboat.write()` and `DocStore.write()`. */
+/** Throw if a write isn't in the form of one: that is a mistake in the code that sent it, not something to tell a person. */
 export function validateWrite({ doc, kind, key, fields, patch }: Write) {
   if (typeof doc !== "string" || typeof kind !== "string") throw new Error("a write names its doc and its kind");
   if (fields !== undefined && patch !== undefined) throw new Error("a write sends fields or patch, not both");
@@ -63,29 +63,27 @@ export function validateWrite({ doc, kind, key, fields, patch }: Write) {
   if (fields != null) checkDepth(fields);
 }
 
-/** What a database calls a trigger's `raise`, and a `check` that failed: SQLite, then PostgreSQL. What else goes wrong in a
- * PostgreSQL function has a code beside `raise exception`'s, as `P0002` where no row was found. */
+/** The codes for a trigger's `raise` and for a `check` that failed, on SQLite and then on PostgreSQL. */
 const REFUSED = ["SQLITE_CONSTRAINT_TRIGGER", "SQLITE_CONSTRAINT_CHECK", "P0001", "23514"];
 
-/** True only for deliberate app refusals (`No`, `PatchError`, a trigger's `raise`, a `check`), never store failures. */
+/** Whether an error is the app refusing a write on purpose: by `No`, a patch that doesn't apply, a trigger's `raise`, or a `check`. */
 export const isAppRefusal = (e: unknown) => {
   const { code, errno } = e as { code?: string; errno?: string | number };
   return e instanceof No || e instanceof PatchError || REFUSED.includes(code!) || REFUSED.includes(String(errno));
 };
 
-/** Whether what went wrong on PostgreSQL is of the moment (a deadlock, a lock not had in time, a server stopping, a
- * connection lost), so it may go well the next time; anything else is wrong with what was asked. */
+/** Whether an error from PostgreSQL is of the moment, so that the same thing may work if it is tried again: a deadlock, a lock that
+ * took too long, a server stopping, a lost connection. */
 export const isPassing = (e: unknown) => {
   const { errno, code } = e as { errno?: string | number; code?: string };
   return typeof errno === "string" ? /^(?:08|40|53|55|57|58)/.test(errno) : !!code?.startsWith("ERR_POSTGRES");
 };
 
-/** Say in the server's log what failed, why and where: never the error whole, as PostgreSQL's holds the row it refused, and
- * a row may hold a link or a pass. */
+/** Log what failed, and where. Not the whole error: PostgreSQL's has the row it refused, which may have somebody's link in it. */
 export const logged = (what: string, e: unknown) => console.error(what, (e as Error).stack);
 
-/** Why the store refused a write, in words fit to be read: the app's own (a trigger's `raise`, a named check), never
- * the store's, which name its tables. */
+/** What to tell the person whose write SQLite refused. Only the app's own words, from a trigger or a named check, as SQLite's name
+ * its tables. */
 export function refusal(e: unknown) {
   const { code, message } = e as { code?: string; message: string };
   if (e instanceof No || e instanceof PatchError) return message;

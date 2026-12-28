@@ -1,7 +1,7 @@
 // Decides when pages are told of what was written. After each write, whoever wrote it is told first. While any doc is open,
 // it also looks every second for what another program wrote to the database, and every minute at docs that show the time.
 // (`docs/spec.md`, runtime 8 to 10.)
-import { EVERYTHING, type Invalidation, merged, NOTHING } from "../../store/invalidation.ts";
+import { EVERYTHING, type Invalidation, merge, NOTHING } from "../../store/invalidation.ts";
 import { type Watcher, type Who } from "../../store/store.ts";
 import { isStoreGone } from "../../store/write.ts";
 import type { OnStore } from "../store-kind.ts";
@@ -33,7 +33,7 @@ export function createTeller(
   const { inTurn, isBusy, done } = turns();
 
   /** What was written to a store of this process's own and hasn't been told: by code, or by another connection. */
-  const takeWritten = () => local?.touched.take() ?? NOTHING;
+  const takeWritten = () => local?.touched.takeChanges() ?? NOTHING;
 
   /** Tell every page what was written, in turn. It never fails: the write is already kept, so what can't be told now is told a
    * second later. */
@@ -46,7 +46,7 @@ export function createTeller(
   async function tellNow(what: Invalidation, { writer, page }: WrittenBy = {}): Promise<Told[]> {
     if (unavailable()) return [];
     const anyLeft = await closeShutOut(what, page);
-    await openDocs.markStale(anyLeft ? merged(what, takeWritten()) : what);
+    await openDocs.markStale(anyLeft ? merge(what, takeWritten()) : what);
     const isWriters = (o: OpenDoc) => writer != null && String(o.who) === String(writer);
     const behind = openDocs.behind();
     const others = behind.filter((o) => !isWriters(o));
@@ -60,7 +60,7 @@ export function createTeller(
   function tellLater(e: unknown, what: Invalidation) {
     if (isStoreGone(e)) return stopTicking();
     console.error("what changed couldn't be told:", (e as Error).message);
-    untold = merged(untold ?? NOTHING, what);
+    untold = merge(untold ?? NOTHING, what);
   }
   /** Do some work whose failure nobody would catch, such as a timer's, which would end the process. */
   const safely = async (work: () => Promise<unknown>) => {
@@ -79,12 +79,12 @@ export function createTeller(
         void tell(gathered!);
         gathered = undefined;
       });
-    gathered = merged(gathered ?? NOTHING, what);
+    gathered = merge(gathered ?? NOTHING, what);
   }
 
   /** Tell the docs open now what code wrote straight to the database, if it wrote anything. */
   const catchUp = async () => {
-    if (openDocs.byKey.size && local && !local.touched.still()) await tell(takeWritten());
+    if (openDocs.byKey.size && local && !local.touched.isUnchanged()) await tell(takeWritten());
   };
 
   /** Close the pages that may hear no more. An app can show who is here, so the docs that do are told. */
@@ -131,8 +131,8 @@ export function createTeller(
     const clock = Date.now() - lastMinute >= MINUTE;
     if (clock) lastMinute = Date.now();
     void safely(async () => {
-      if (!clock && !untold && !local?.touched.others()) return;
-      const what = merged(untold ?? NOTHING, takeWritten());
+      if (!clock && !untold && !local?.touched.othersWrote()) return;
+      const what = merge(untold ?? NOTHING, takeWritten());
       untold = undefined;
       tellSoon({ ...what, clock });
     });

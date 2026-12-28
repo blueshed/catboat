@@ -357,8 +357,8 @@ pgTest("what a view read before it was changed isn't kept once it is", async () 
     const inv = { whole: false, blind: false, tables: ["other"] };
     change = remade(`create or replace view link (token, who, agent) as select token, who, agent from member_links
       where not exists (select 1 from other)`);
-    await hooks.links.authTouched(inv);
-    expect(await hooks.links.authTouched(inv)).toBe(true);
+    await hooks.links.mayChangeLinks(inv);
+    expect(await hooks.links.mayChangeLinks(inv)).toBe(true);
     // a view taken away as it is asked about is one that isn't there
     change = remade(`drop view doc_loud cascade`);
     await hooks.partsOf("doc_loud");
@@ -366,7 +366,7 @@ pgTest("what a view read before it was changed isn't kept once it is", async () 
     // a link found through a function is checked after any write
     await remade(`create or replace view link (token, who, agent) as select token, who, agent from member_links
       where notes_said() >= 0`)();
-    expect(await hooks.links.authTouched({ ...inv, tables: ["note"] })).toBe(true);
+    expect(await hooks.links.mayChangeLinks({ ...inv, tables: ["note"] })).toBe(true);
   } finally {
     await store.close();
   }

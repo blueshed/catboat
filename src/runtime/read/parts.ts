@@ -3,7 +3,7 @@
 //
 // The server doesn't keep what a doc says. It keeps hashes, of each thing and each field, which is enough to tell later what
 // changed. A text is parsed once, however many people have the same one.
-import { first } from "../../store/store.ts";
+import { compareSort } from "../../store/store.ts";
 import { type Fields, split } from "../page/attrs.ts";
 import { holdsThings, name, nest, pair, type Thing, type Top } from "./json.ts";
 
@@ -70,7 +70,7 @@ export function readPart(text: string, textsRead: TextsRead, textHash = BigInt(B
 export function readWhole(doc: string, count: number, sorted: boolean, texts: Texts, textsRead: TextsRead): Whole {
   const parts = Array.from({ length: count }, (_, i) => readPart(texts?.get(i) ?? "[]", textsRead));
   const rows = parts.flatMap((part) => part.rows);
-  if (sorted) rows.sort((a, b) => first(a.sort, b.sort));
+  if (sorted) rows.sort((a, b) => compareSort(a.sort, b.sort));
   const things = rows.map(
     ({ kind, key, fields }) =>
       `{"kind":${JSON.stringify(kind)},"key":${JSON.stringify(key)},"fields":${fields ?? "null"}}`,

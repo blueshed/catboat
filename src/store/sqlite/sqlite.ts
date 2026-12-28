@@ -1,61 +1,64 @@
-// The store on SQLite in this process, on disk or in memory (`sqliteDocStore`), put together from its steps: docs read by
-// their views (`read/`) and written by their triggers (`write/`). What it is asked is `StoreHooks` (`src/store/store.ts`).
+// A store on SQLite in this process, on disk or in memory. A doc is read through its view (`read/`) and written through the view's
+// triggers (`write/`).
 import { Database } from "bun:sqlite";
 
 import { type LocalDocStore, registerHooks, type StoreHooks } from "../store.ts";
-import { asksOf } from "./hooks.ts";
+import { createHooks } from "./hooks.ts";
 import { sqliteAuth } from "./who/accounts.ts";
 import { seals } from "./who/seal.ts";
-import { touched } from "./write/touched.ts";
-import { watchers } from "./write/watchers.ts";
-import { executeWork, executeWrite, type Hooks, markPresent, stillTheirs, storeHooks } from "./write/write.ts";
+import { trackChanges } from "./write/touched.ts";
+import { createWatchers } from "./write/watchers.ts";
+import { type AppHooks, appHooksOf, checkStillAllowed, executeWork, executeWrite, markPresent } from "./write/write.ts";
 
-// a write and what it tells ask more than twenty statements: kept, none is worked out again at the next
+// one write, with telling the docs it changed, is more than Bun's 20 statements: with room for all, none is prepared again
 Database.MAX_QUERY_CACHE_SIZE = 200;
 
 export type SqliteDocStoreOptions = {
-  /** Secret used to seal links on every opened/deserialized `Database` handle (`catboat/seal`). */
+  /** The secret that links are encrypted with in the store (`catboat/seal`). */
   secret?: string;
 };
 
-/** A store on SQLite in this process. */
 export function sqliteDocStore(db: Database, { secret }: SqliteDocStoreOptions = {}): LocalDocStore {
   seals(db, secret);
-  const since = touched(db);
-  const { watch, notify } = watchers();
-  const added: Hooks = { arounds: [], recorders: [] };
+  const tracker = trackChanges(db);
+  const { watch, notify } = createWatchers();
+  const appHooks: AppHooks = { arounds: [], recorders: [] };
+
   const mutate = <T>(work: (db: Database) => T): Promise<T> =>
     Promise.try(() => {
-      const { value, wrote } = db.transaction(() => executeWork(db, since, work))();
+      const { value, wrote } = db.transaction(() => executeWork(db, tracker, work))();
       notify(wrote);
       return value;
     });
+
   const store: LocalDocStore = {
     db,
-    touched: since,
+    touched: tracker,
     auth: sqliteAuth(() => db, mutate, secret),
     watch,
-    around: (f) => void added.arounds.push(f),
-    recorded: (f) => void added.recorders.push(f),
+    around: (f) => void appHooks.arounds.push(f),
+    recorded: (f) => void appHooks.recorders.push(f),
     mutate,
   };
-  storeHooks.set(store, added);
-  const its: Pick<StoreHooks, "write" | "present"> = {
-    present: async (who, here) => markPresent(db, who, here),
-    // no `await` in it: who is writing, what they write and what is kept with it are one moment
-    async write(me, msg, skip, writer) {
-      stillTheirs(writer, me);
-      const out = executeWrite(db, since, me, msg, added);
-      if ("wrote" in out && out.wrote) notify(out.wrote, skip);
-      return out;
+  const writing: Pick<StoreHooks, "write" | "present"> = {
+    present: async (who, isHere) => markPresent(db, who, isHere),
+    // there is no `await` in this, so nobody's link can change between asking who is writing and writing
+    async write(me, write, skip, writer) {
+      checkStillAllowed(writer, me);
+      const outcome = executeWrite(db, tracker, me, write, appHooks);
+      if ("wrote" in outcome && outcome.wrote) notify(outcome.wrote, skip);
+      return outcome;
     },
   };
-  const ask = asksOf(
-    () => db,
-    () => since,
-    secret,
-    its,
+  appHooksOf.set(store, appHooks);
+  registerHooks(
+    store,
+    createHooks(
+      () => db,
+      () => tracker,
+      secret,
+      writing,
+    ),
   );
-  registerHooks(store, ask);
   return store;
 }

@@ -1,5 +1,5 @@
-// Which tables changed, told to whoever has the store open (docs/spec.md, runtime 10): the watchers on this server, and the
-// other servers, by `NOTIFY`; and what the others tell, by `LISTEN`.
+// Tells everyone who has the store open which tables were changed: those watching on this server directly, and the other servers by
+// PostgreSQL's `NOTIFY`, which they hear with `LISTEN`. (`docs/spec.md`, runtime 10.)
 import { randomUUID } from "node:crypto";
 
 import type { SQL, TransactionSQL } from "bun";
@@ -7,14 +7,14 @@ import type { SQL, TransactionSQL } from "bun";
 import { type Watcher } from "../../store.ts";
 import { logged } from "../../write.ts";
 
-/** What a write tells the other servers: which write it is, and the tables it changed. Postgres takes a notice of under
- * 8,000 bytes, so a list longer than that is said as `*`, any of them. */
+/** What a server tells the others: which write it was, and the tables it changed. PostgreSQL takes a notice of under 8,000 bytes, so
+ * a longer list is `*`, any table. */
 const noticeOf = (op: string, tables: string[]) => {
   const notice = JSON.stringify({ op, tables });
   return Buffer.byteLength(notice) < 8000 ? notice : JSON.stringify({ op, tables: ["*"] });
 };
 
-/** What a notice says: `{ op, tables }`, or a trigger's, the names of tables with commas between. */
+/** Reads a notice from another server; or from a trigger, which is only the names of tables, with commas between. */
 function readNotice(notice: string): { op?: string; tables: string[] } {
   if (!notice.startsWith("{")) return { tables: notice ? notice.split(",").filter(Boolean) : ["*"] };
   try {
@@ -26,76 +26,76 @@ function readNotice(notice: string): { op?: string; tables: string[] } {
   }
 }
 
-/** Hear of what is written in `channel`, from here and from the other servers. `forget` is called when what is known of the
- * views may no longer be so. */
-export async function hearing(
+/** How many of this server's own writes to remember until PostgreSQL tells it of them. */
+const MAX_OWN = 64;
+
+export type Listener = Awaited<ReturnType<typeof createListener>>;
+
+/** `forgetViews` is called whenever what is known of the views may no longer be so. */
+export async function createListener(
   sql: SQL,
   { channel, instance, listen }: { channel: string; instance: string; listen: boolean },
-  forget: () => void,
+  forgetViews: () => void,
 ) {
   const watchers = new Set<{ onChanged: Watcher; onResubscribe?: () => void }>();
-  /** The writes made here that haven't been heard back yet: PostgreSQL tells a server its own. */
-  const own = new Set<string>();
-  let closed = false;
+  /** This server's own writes, which PostgreSQL tells it of too. */
+  const ownWrites = new Set<string>();
+  let isClosed = false;
 
-  /** Tell the watchers here, but `skip`, that these tables changed; `*` is any of them. */
-  function changed(tables: string[], skip?: Watcher) {
-    if (tables.includes("*")) forget();
+  function tellWatchers(tables: string[], skip?: Watcher) {
+    if (tables.includes("*")) forgetViews();
     if (!tables.length) return;
-    for (const w of [...watchers]) {
-      if (!watchers.has(w) || w.onChanged === skip) continue;
+    for (const watcher of [...watchers]) {
+      // one told before it may have stopped this one
+      if (!watchers.has(watcher) || watcher.onChanged === skip) continue;
       try {
-        w.onChanged(tables);
+        watcher.onChanged(tables);
       } catch (e) {
         console.error("store watcher failed:", (e as Error).message);
       }
     }
   }
 
-  /** Tell the other servers, as `tx` commits, that these tables changed. */
-  async function tell(tx: TransactionSQL, tables: string[]) {
+  /** The other servers hear of it once `tx` commits. */
+  async function tellServers(tx: TransactionSQL, tables: string[]) {
     const op = `${instance}:${randomUUID()}`;
-    own.add(op);
-    if (own.size > 64) own.delete(own.values().next().value!);
+    ownWrites.add(op);
+    if (ownWrites.size > MAX_OWN) ownWrites.delete(ownWrites.values().next().value!);
     await tx.notify(channel, noticeOf(op, tables));
   }
 
-  let listenedOnce = false;
-  const subscription = listen
-    ? await sql.listen(
-        channel,
-        (notice) => {
-          if (closed) return;
-          const { op, tables } = readNotice(notice);
-          if (op && own.delete(op)) return;
-          changed(tables);
-        },
-        // listening, and again after the connection was lost: what was told between isn't known
-        () => {
-          if (closed) return;
-          if (!listenedOnce) {
-            listenedOnce = true;
-            return;
-          }
-          forget();
-          for (const w of [...watchers]) w.onResubscribe?.();
-        },
-      )
-    : undefined;
+  function onNotice(notice: string) {
+    if (isClosed) return;
+    const { op, tables } = readNotice(notice);
+    const isOwn = op && ownWrites.delete(op);
+    if (!isOwn) tellWatchers(tables);
+  }
+
+  let hasListened = false;
+  /** Called as it begins to listen, and again each time the connection was lost and is back. */
+  function onListening() {
+    if (isClosed) return;
+    if (hasListened) {
+      // what was told meanwhile was missed
+      forgetViews();
+      for (const watcher of [...watchers]) watcher.onResubscribe?.();
+    }
+    hasListened = true;
+  }
+  const subscription = listen ? await sql.listen(channel, onNotice, onListening) : undefined;
 
   return {
-    changed,
-    tell,
+    tellWatchers,
+    tellServers,
+    /** Answers a function that stops watching. */
     watch: (onChanged: Watcher, onResubscribe?: () => void) => {
-      const entry = { onChanged, onResubscribe };
-      watchers.add(entry);
-      return () => void watchers.delete(entry);
+      const watcher = { onChanged, onResubscribe };
+      watchers.add(watcher);
+      return () => void watchers.delete(watcher);
     },
     close: async () => {
-      closed = true;
+      isClosed = true;
       if (subscription) await Promise.allSettled([subscription.unlisten()]);
     },
   };
 }
-
-export type Hearing = Awaited<ReturnType<typeof hearing>>;

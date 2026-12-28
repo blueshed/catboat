@@ -2,7 +2,7 @@
 import { Database } from "bun:sqlite";
 
 import { type Catboat } from "../../runtime/loop.ts";
-import { now } from "../../store/in-write.ts";
+import { runSync } from "../../store/in-write.ts";
 import { has, inOne } from "../../store/sqlite/migrations.ts";
 import { quote } from "../../store/sqlite/sql.ts";
 import { enforceEncrypted } from "../../store/sqlite/who/links.ts";
@@ -60,7 +60,7 @@ export function again(remake: Remake, on: Database) {
 /** An assembly made live on a copy of the store, as approving it would. */
 export const apply = (remake: Remake, on: Database, assembly: Who) =>
   inOne(on, () => {
-    now(makeCopyLive(rowsIn(on), assembly));
+    runSync(makeCopyLive(rowsIn(on), assembly));
     forward(on, assembly, () => again(remake, on));
   });
 

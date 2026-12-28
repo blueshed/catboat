@@ -6,7 +6,7 @@ import type { Catboat } from "../../../runtime/loop.ts";
 import type { PostgresDocStore } from "../../../store/postgres/postgres.ts";
 import { valuesIn } from "../../../store/postgres/read/ask.ts";
 import { reading } from "../../../store/postgres/transaction.ts";
-import { stepIn } from "../../../store/postgres/write/in-write.ts";
+import { runStepPg } from "../../../store/postgres/write/in-write.ts";
 import { hooksOf, type Who } from "../../../store/store.ts";
 import { issuePgPass, verifyPgPass } from "../../people/links/postgres/pass.ts";
 import { addresses, fileRoutes, type FilesOptions, type Store } from "../files.ts";
@@ -32,8 +32,8 @@ export const previewCopies = new WeakMap<Catboat, (pass: string) => Promise<{ wh
 export function postgresFileStore(s: Catboat, store: PostgresDocStore): FileStore {
   const read = reading(store.sql, store.schema);
   return {
-    write: (work) => store.mutate((tx) => stepIn(tx, store, work)),
-    read: (work) => read((tx) => stepIn(tx, store, work)),
+    write: (work) => store.mutate((tx) => runStepPg(tx, store, work)),
+    read: (work) => read((tx) => runStepPg(tx, store, work)),
     held: `${valuesIn("docs d where d.fields is not null")}
       select distinct v #>> '{}' as name from tree where jsonb_typeof(v) = 'string' and v #>> '{}' like 'file:%'`,
     // one server sweeps at a time. One that finds another sweeping leaves it to that one. If the server stops, its connection

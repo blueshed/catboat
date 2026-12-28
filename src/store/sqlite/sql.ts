@@ -1,29 +1,63 @@
-// SQL read as SQLite reads it, as far as catboat needs: past its quoted words and its comments, how each statement
-// begins, and top-level statement boundaries (skipping trigger bodies).
+// Reads SQL as text, as far as catboat needs to: its words, its statements, which views it makes, and what it does that a start
+// wouldn't do again. PostgreSQL's SQL is read by the same code, with a `Dialect` of its own (`src/store/postgres/sql.ts`).
 
-/** Decode a quoted SQLite identifier (`"x"`, `` `x` ``, `[x]`) to its unquoted text, or return an unquoted word as is. */
-export function unquote(token: string) {
-  const c = token[0];
-  if (c === "[") return token.slice(1, -1);
-  if (c === '"' || c === "`") return token.slice(1, -1).replaceAll(c + c, c);
-  return token;
-}
-
-/** A name in quotes, as SQL says one of any letters. */
+/** A name as SQL says it, in quotes. */
 export const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
-/** A name as SQLite tells it from another: its letters A to Z in lower case, and any other (`Ä`) as it is. */
-export const folded = (name: string) => name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+/** A name without its quotes: `"x"`, `` `x` `` or `[x]`. One with none is as it is. */
+export function unquote(name: string) {
+  const mark = name[0];
+  if (mark === "[") return name.slice(1, -1);
+  if (mark === '"' || mark === "`") return name.slice(1, -1).replaceAll(mark + mark, mark);
+  return name;
+}
 
-/** SQL with its comments taken out, and its quoted words kept as they are: so a `'--'` in a string hides nothing after
- * it. One whose quote or comment is never closed is given as it is. */
+/** A name as SQLite compares it: A to Z are the same as a to z, but `Ä` is not `ä`. */
+export const foldCase = (name: string) => name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+
+/** Where the quoted words, or the comment, that begin at `i` end; or `i`, if neither begins there. One that is never closed is
+ * refused, as SQLite would read on through whatever is run after it. */
+export function skipQuoted(sql: string, i: number) {
+  const c = sql[i]!;
+  if (c === "[") {
+    const end = sql.indexOf("]", i + 1);
+    if (end < 0) throw new Error("an identifier `[` is never closed by `]`");
+    return end + 1;
+  }
+  if (c === "'" || c === '"' || c === "`") {
+    let from = i + 1;
+    for (;;) {
+      const end = sql.indexOf(c, from);
+      if (end < 0) throw new Error(`a quoted token \`${c}\` is never closed`);
+      // two together are one inside the quotes
+      if (sql[end + 1] !== c) return end + 1;
+      from = end + 2;
+    }
+  }
+  if (sql.startsWith("--", i)) {
+    const end = sql.indexOf("\n", i + 2);
+    return end < 0 ? sql.length : end + 1;
+  }
+  if (sql.startsWith("/*", i)) {
+    const end = sql.indexOf("*/", i + 2);
+    if (end < 0) throw new Error("a comment `/*` is never closed by `*/`");
+    return end + 2;
+  }
+  return i;
+}
+
+/** SQL with its comments taken out. If one, or a quote, is never closed, the SQL is given back as it was. */
 export function uncommented(sql: string) {
   let out = "";
   try {
     for (let i = 0; i < sql.length;) {
-      const to = past(sql, i);
-      if (to === i) out += sql[i++];
-      else [out, i] = [out + (sql.startsWith("--", i) || sql.startsWith("/*", i) ? " " : sql.slice(i, to)), to];
+      const end = skipQuoted(sql, i);
+      const isComment = sql.startsWith("--", i) || sql.startsWith("/*", i);
+      if (end === i) out += sql[i++];
+      else {
+        out += isComment ? " " : sql.slice(i, end);
+        i = end;
+      }
     }
   } catch {
     return sql;
@@ -31,214 +65,198 @@ export function uncommented(sql: string) {
   return out;
 }
 
-/** Where a quoted word or a comment that begins at `i` ends; `i` itself, where neither does. One never closed
- * is refused, as it would take in whatever is run after it. */
-export function past(sql: string, i: number) {
-  const c = sql[i]!;
-  if (c === "[") {
-    const at = sql.indexOf("]", i + 1);
-    if (at < 0) throw new Error("an identifier `[` is never closed by `]`");
-    return at + 1;
-  }
-  if (c === "'" || c === '"' || c === "`") {
-    let pos = i + 1;
-    for (;;) {
-      const at = sql.indexOf(c, pos);
-      if (at < 0) throw new Error(`a quoted token \`${c}\` is never closed`);
-      // a quote said twice is one quote inside, and the words go on
-      if (sql[at + 1] === c) pos = at + 2;
-      else return at + 1;
-    }
-  }
-  if (sql.startsWith("--", i)) {
-    const at = sql.indexOf("\n", i + 2);
-    return at < 0 ? sql.length : at + 1;
-  }
-  // the star that opens a comment doesn't close it
-  if (sql.startsWith("/*", i)) {
-    const at = sql.indexOf("*/", i + 2);
-    if (at < 0) throw new Error("a comment `/*` is never closed by `*/`");
-    return at + 2;
-  }
-  return i;
-}
+// ─── Words ───
 
-/** A piece of SQL: a word (lowercased), a name in quotes (without them), what a string says, a number, or any other
- * mark; and where it stands. */
+/** One piece of SQL, and where it is: a word (in lower case), a name that was in quotes, the text of a string, a number, or any
+ * other mark. */
 export type Token = { kind: "word" | "name" | "string" | "number" | "mark"; value: string; from: number; to: number };
 
-/** A word as SQLite reads one (it may hold a dollar sign, not begin with it), or a number. */
-const WORD = /([A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*)|\d+(?:\.\d+)?/y;
-
-/** A space, to SQLite: any other that Unicode has (`U+00A0`) is a letter of a name. */
+const WORD_OR_NUMBER = /([A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*)|\d+(?:\.\d+)?/y;
+/** To SQLite these alone are spaces. Any other that Unicode has, such as `U+00A0`, is a letter in a name. */
 const SPACE = /[ \t\n\v\f\r\ufeff]/;
 
-/** What SQL is made of, its spaces and comments apart. */
-export function* tokens(sql: string, skip = past): Generator<Token> {
+/** The pieces that SQL is made of, without its spaces and comments. */
+export function* tokens(sql: string, skip = skipQuoted): Generator<Token> {
   for (let i = 0, to: number; i < sql.length; i = to) {
     const c = sql[i]!;
     to = skip(sql, i);
     if (to > i) {
+      const isComment = c === "-" || c === "/";
       if (c === "'") yield { kind: "string", value: sql.slice(i + 1, to - 1).replaceAll("''", "'"), from: i, to };
       else if (c === "$") {
+        // PostgreSQL's `$tag$ … $tag$`
         const tag = sql.indexOf("$", i + 1) + 1 - i;
         yield { kind: "string", value: sql.slice(i + tag, to - tag), from: i, to };
-      } else if (c !== "-" && c !== "/") yield { kind: "name", value: unquote(sql.slice(i, to)), from: i, to };
+      } else if (!isComment) yield { kind: "name", value: unquote(sql.slice(i, to)), from: i, to };
       continue;
     }
     to = i + 1;
     if (SPACE.test(c)) continue;
-    WORD.lastIndex = i;
-    const [text, word] = WORD.exec(sql) ?? [c];
-    to = i + text.length;
-    yield word
-      ? { kind: "word", value: folded(word), from: i, to }
-      : { kind: /\d/.test(c) ? "number" : "mark", value: text, from: i, to };
+    WORD_OR_NUMBER.lastIndex = i;
+    const [found, word] = WORD_OR_NUMBER.exec(sql) ?? [c];
+    to = i + found.length;
+    if (word) yield { kind: "word", value: foldCase(word), from: i, to };
+    else yield { kind: /\d/.test(c) ? "number" : "mark", value: found, from: i, to };
   }
 }
 
-const SELECT_END = new Set(["from", "where", "group", "having", "union", "except", "intersect", "order", "limit"]);
+const isWord = (token: Token | undefined, word: string) => token?.kind === "word" && token.value === word;
+const isMark = (token: Token | undefined, mark: string) => token?.kind === "mark" && token.value === mark;
 
-/** What each outermost `select` of a view says in its column `at` (the first is 0), as the tokens it is written in. */
+const AFTER_COLUMNS = new Set("from where group having union except intersect order limit".split(" "));
+
+/** What each select of a view says in one of its columns, by its place (`at`, from 0). Those inside brackets are left out. */
 export function* columns(sql: string, at: number): Generator<Token[]> {
   let depth = 0;
-  // which column is being read; none, outside a select's columns
+  /** The place of the column being read, or undefined where none is. */
   let column: number | undefined;
-  let said: Token[] = [];
-  for (const t of tokens(sql)) {
-    const mark = t.kind === "mark" ? t.value : "";
-    if (mark === "(") depth++;
-    else if (mark === ")") depth--;
-    const word = depth === 0 && t.kind === "word" ? t.value : "";
-    if (word === "select") [column, said] = [0, []];
-    else if (column === undefined) continue;
-    else if (depth === 0 && (mark === ";" || SELECT_END.has(word))) {
-      yield said;
+  let found: Token[] = [];
+  for (const token of tokens(sql)) {
+    if (isMark(token, "(")) depth++;
+    if (isMark(token, ")")) depth--;
+    const isTop = depth === 0;
+    if (isTop && isWord(token, "select")) {
+      column = 0;
+      found = [];
+    } else if (column === undefined) continue;
+    else if (isTop && (isMark(token, ";") || (token.kind === "word" && AFTER_COLUMNS.has(token.value)))) {
+      yield found;
       column = undefined;
-    } else if (depth === 0 && mark === ",") column++;
-    else if (column === at) said.push(t);
+    } else if (isTop && isMark(token, ",")) column++;
+    else if (column === at) found.push(token);
   }
-  if (column !== undefined) yield said;
+  if (column !== undefined) yield found;
 }
 
-/** A top-level statement: its first up to ten tokens (words lowercased, quoted names as they are, a string as `""`);
- * the word it begins with, and each statement in a trigger's body; and its text. */
-type Statement = { head: string[]; begins: string[]; text: string };
+// ─── Statements ───
 
-/** Which database's SQL is read: where a quoted word or a comment in it ends (`skip`); whether a trigger has a body of
- * statements (`bodies`); what a start makes again of it (`remade`); the schema those are in, where it has a name
- * (`home`); and whether quoted identifiers fold case (`foldQuoted`: SQLite does, PostgreSQL doesn't). */
-export type Dialect = { skip: typeof past; bodies: boolean; remade: string[]; home?: string; foldQuoted?: boolean };
-const SQLITE: Dialect = { skip: past, bodies: true, remade: ["view", "trigger"], home: "main", foldQuoted: true };
+type Statement = {
+  text: string;
+  /** Its first ten words or marks. A quoted name keeps its quotes, and a string is "". */
+  head: string[];
+  /** The word it begins with, and those that begin each statement in it, if it is a trigger. */
+  begins: string[];
+};
 
-/** Split SQL into its statements, a trigger with its body as one (the `end` that closes it begins none). A quote,
- * bracket or `/*` comment left open is refused: SQLite reads it to the end, with whatever is put after it. */
+/** How one database's SQL is read. */
+export type Dialect = {
+  /** Finds where a quoted word or a comment ends. */
+  skip: typeof skipQuoted;
+  /** Whether a trigger has a body of statements, as SQLite's does. PostgreSQL's calls a function. */
+  bodies: boolean;
+  /** The kinds of thing that a start makes again. */
+  remade: string[];
+  /** The name of the schema those are in, if it has one. */
+  home?: string;
+  /** Whether a name in quotes ignores case too. */
+  foldQuoted?: boolean;
+};
+const SQLITE: Dialect = { skip: skipQuoted, bodies: true, remade: ["view", "trigger"], home: "main", foldQuoted: true };
+
+const HEAD_LENGTH = 10;
+
+/** Split SQL into its statements. A trigger is one, with all that is in it. */
 export function statements(sql: string, { skip, bodies } = SQLITE): Statement[] {
-  const out: Statement[] = [];
+  const all: Statement[] = [];
   let head: string[] = [];
   let begins: string[] = [];
   let start = 0;
-  let fresh = true;
+  let isFirstWord = true;
   let trigger: "none" | "head" | "body" = "none";
-  const flush = (end: number) => {
-    if (head.length) out.push({ head, begins, text: sql.slice(start, end).trim() });
+
+  const finish = (end: number) => {
+    if (head.length) all.push({ head, begins, text: sql.slice(start, end).trim() });
     head = [];
     begins = [];
     start = end;
   };
-  for (const { kind, value, from, to } of tokens(sql, skip)) {
-    if (kind === "mark" && value === ";") {
+  for (const token of tokens(sql, skip)) {
+    if (isMark(token, ";")) {
       if (trigger !== "body") {
         trigger = "none";
-        flush(to);
+        finish(token.to);
       }
-      fresh = true;
+      isFirstWord = true;
       continue;
     }
-    const word = kind === "word" ? value : "";
-    if (trigger === "body" && fresh && word === "end") trigger = "none";
+    // the `end` of a trigger begins no statement
+    if (trigger === "body" && isFirstWord && isWord(token, "end")) trigger = "none";
     else {
-      if (fresh && word) begins.push(word);
-      if (trigger !== "body" && head.length < 10)
-        head.push(kind === "name" ? sql.slice(from, to) : kind === "string" ? "" : value);
-      if (trigger === "head" && word === "begin") trigger = "body";
+      if (isFirstWord && token.kind === "word" && token.value) begins.push(token.value);
+      if (trigger !== "body" && head.length < HEAD_LENGTH) head.push(inHead(sql, token));
+      if (trigger === "head" && isWord(token, "begin")) trigger = "body";
       else if (bodies && trigger === "none" && /^create( temp| temporary)? trigger$/.test(head.join(" ")))
         trigger = "head";
     }
-    fresh = false;
+    isFirstWord = false;
   }
-  flush(sql.length);
-  return out;
+  finish(sql.length);
+  return all;
 }
 
-/** Normalize an identifier token as its dialect does: unquoted words are folded, quoted names only where `foldQuoted`. */
-const ident = (word: string, foldQuoted = true) => {
-  const quoted = word[0] === '"' || word[0] === "`" || word[0] === "[";
-  const raw = unquote(word);
-  return !quoted || foldQuoted ? folded(raw) : raw;
-};
+const inHead = (sql: string, { kind, value, from, to }: Token) =>
+  kind === "name" ? sql.slice(from, to) : kind === "string" ? "" : value;
 
-/** What a `create`, a `drop` or an `alter` that begins so (`head`) names, past `or replace` and `if exists`: its kind, and
- * its name, in the schema it is said to be in. PostgreSQL's constraint trigger and recursive view are a trigger and a view. */
-function named(head: string[], foldQuoted = true): { kind: string; name: string; schema?: string } {
-  const at = head[1] === "or" ? 3 : 1;
-  const [kind = "", ...rest] = head.slice(["constraint", "recursive"].includes(head[at]!) ? at + 1 : at);
-  const said = rest[0] === "if" ? rest.slice(rest.indexOf("exists") + 1) : rest;
-  const [first = "", dot, second = ""] = said.map((word) => ident(word, foldQuoted));
+/** A name from a statement's head, as its database compares it. */
+function nameIn(word: string, foldQuoted = true) {
+  const isQuoted = word[0] === '"' || word[0] === "`" || word[0] === "[";
+  return !isQuoted || foldQuoted ? foldCase(unquote(word)) : unquote(word);
+}
+
+/** What a `create`, `drop` or `alter` is about: its kind, its name, and its schema if it says one. */
+function subjectOf(head: string[], foldQuoted = true): { kind: string; name: string; schema?: string } {
+  let rest = head.slice(head[1] === "or" ? 3 : 1); // `create or replace …`
+  if (["constraint", "recursive"].includes(rest[0]!)) rest = rest.slice(1); // PostgreSQL's, of a trigger and of a view
+  const [kind = "", ...after] = rest;
+  const names = after[0] === "if" ? after.slice(after.indexOf("exists") + 1) : after; // `if not exists …`
+  const [first = "", dot, second = ""] = names.map((word) => nameIn(word, foldQuoted));
   return dot === "." ? { kind, schema: first, name: second } : { kind, name: first };
 }
 
-/** The views that some SQL leaves made, as its dialect names them: each it makes or renames to, but one it drops or renames
- * away. Handles multi-view `drop view a, b` and `alter view a rename to b`. */
+/** The views that this SQL makes and hasn't dropped or renamed by its end. */
 export function viewsLeft(sql: string[], dialect = SQLITE) {
-  const foldQuoted = dialect.foldQuoted ?? true;
-  const left = new Set<string>();
+  const views = new Set<string>();
   for (const { head, text } of sql.flatMap((part) => statements(part, dialect))) {
-    const { kind, name } = named(head, foldQuoted);
+    const { kind, name } = subjectOf(head, dialect.foldQuoted);
     if (kind !== "view") continue;
-    if (head[0] === "create") left.add(name);
-    else if (head[0] === "drop") {
-      // walk the full statement past `drop view [if exists]` so comma-separated views are all dropped
-      const all = [...tokens(text, dialect.skip)];
-      let i = all.findIndex((t) => t.kind === "word" && t.value === "view") + 1;
-      if (all[i]?.kind === "word" && all[i]!.value === "if") i += 2;
-      while (i < all.length) {
-        const cur = all[i]!;
-        if (cur.kind === "word" && (cur.value === "cascade" || cur.value === "restrict")) break;
-        if (cur.kind === "mark" && (cur.value === "," || cur.value === ";")) {
-          i++;
-          continue;
-        }
-        const raw = (t: Token) => (t.kind === "name" && !foldQuoted ? t.value : folded(t.value));
-        if (all[i + 1]?.kind === "mark" && all[i + 1]!.value === "." && all[i + 2]) {
-          left.delete(raw(all[i + 2]!));
-          i += 3;
-        } else {
-          left.delete(raw(cur));
-          i++;
-        }
-      }
-    } else if (head[0] === "alter") {
-      const to = head.indexOf("rename");
-      if (to > 0 && head[to + 1] === "to" && head[to + 2]) {
-        left.delete(name);
-        left.add(ident(head[to + 2]!, foldQuoted));
-      }
+    if (head[0] === "create") views.add(name);
+    if (head[0] === "drop") for (const dropped of viewsDropped(text, dialect)) views.delete(dropped);
+    const rename = head.indexOf("rename");
+    if (head[0] === "alter" && rename > 0 && head[rename + 1] === "to" && head[rename + 2]) {
+      views.delete(name);
+      views.add(nameIn(head[rename + 2]!, dialect.foldQuoted));
     }
   }
-  return left;
+  return views;
 }
 
-/** What a statement that begins so (`head`) does that a start doesn't do again, in a few words; or nothing, where it makes
- * or drops what a start does. One in another schema isn't that: a temporary view isn't dropped before it is made again. */
-export function unmade(head: string[], { remade, home }: Dialect = SQLITE) {
+/** The views that a `drop view` names, which on PostgreSQL may be several: `drop view if exists a, main.b cascade`. */
+function viewsDropped(statement: string, { skip, foldQuoted = true }: Dialect) {
+  const all = [...tokens(statement, skip)];
+  let i = all.findIndex((token) => isWord(token, "view")) + 1;
+  if (isWord(all[i], "if")) i += 2;
+  const names: string[] = [];
+  for (; i < all.length && !isWord(all[i], "cascade") && !isWord(all[i], "restrict"); i++) {
+    if (isMark(all[i], ",") || isMark(all[i], ";")) continue;
+    if (isMark(all[i + 1], ".") && all[i + 2]) i += 2; // past its schema
+    const { kind, value } = all[i]!;
+    names.push(kind === "name" && !foldQuoted ? value : foldCase(value));
+  }
+  return names;
+}
+
+/** If a statement does something that a start wouldn't do again, what that is, in a few words (`create table`). A start makes
+ * views and triggers again, but only the store's own: a temporary one, say, is in another schema. */
+export function notRemade(head: string[], { remade, home }: Dialect = SQLITE) {
   const [verb, next = ""] = head;
   if (verb !== "create" && verb !== "drop" && verb !== "alter") return verb || "that statement";
-  const { kind, schema } = named(head);
-  if (verb === "alter" || !remade.includes(kind))
+  const { kind, schema } = subjectOf(head);
+  if (verb === "alter" || !remade.includes(kind)) {
+    const isLonger = ["temp", "temporary", "unique", "virtual", "or"].includes(next);
     return head
-      .slice(0, ["temp", "temporary", "unique", "virtual", "or"].includes(next) ? 3 : 2)
+      .slice(0, isLonger ? 3 : 2)
       .filter(Boolean)
       .join(" ");
+  }
   return !schema || schema === home ? undefined : `${verb} ${kind} ${schema}.…`;
 }

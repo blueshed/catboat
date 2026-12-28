@@ -18,10 +18,10 @@ const askAgain = ({ partsOf, ask }: StoreHooks): StoreHooks["askAgain"] =>
     for (const its of views)
       try {
         const parts = await partsOf(its.view);
-        const rest = its.heard(parts, await ask(its.view, its.parts(parts), its.docs));
-        if (rest.length) its.heardWhole(parts, await ask(its.view, [...parts.keys()], rest), rest);
+        const rest = its.onParts(parts, await ask(its.view, its.chooseParts(parts), its.docs));
+        if (rest.length) its.onWhole(parts, await ask(its.view, [...parts.keys()], rest), rest);
       } catch (e) {
-        its.failed(e as Error);
+        its.onFailed(e as Error);
       }
   };
 

@@ -1,7 +1,7 @@
 // The docs open now. After a write this works out which of them it may have changed, and asks the database for those parts
 // again to find what is new in each. (`docs/spec.md`, runtime 9.)
 import { couldChange, type Invalidation } from "../../store/invalidation.ts";
-import { type Again, docKey } from "../../store/store.ts";
+import { type AskAgain, docKey } from "../../store/store.ts";
 import { readWhole, type TextsRead } from "../read/parts.ts";
 import type { Reader } from "../read/query.ts";
 import type { OnStore } from "../store-kind.ts";
@@ -57,19 +57,19 @@ export function createOpenDocs({ store }: OnStore, { partsOf, rememberCount, kno
 
   /** The question to ask of one view, for all its docs: first the parts marked in any of them, and then the whole of those docs
    * that need it. What is new is added to `told`. */
-  function askView(view: string, docs: OpenDoc[], told: Told[]): Again {
+  function askView(view: string, docs: OpenDoc[], told: Told[]): AskAgain {
     const putBack = restorer(docs);
     const toldBefore = told.length;
     let dirty: number[] = [];
     return {
       view,
       docs,
-      parts(parts) {
+      chooseParts(parts) {
         rememberCount(view, parts);
         dirty = [...parts.keys()].filter((i) => docs.some((o) => o.stale.has(i)));
         return dirty;
       },
-      heard(parts, texts) {
+      onParts(parts, texts) {
         const asked = { count: parts.length, sorted: !!parts[0]?.sort, dirty };
         return docs.filter((o) => {
           o.stale = new Set();
@@ -78,14 +78,14 @@ export function createOpenDocs({ store }: OnStore, { partsOf, rememberCount, kno
           return !changes;
         });
       },
-      heardWhole(parts, texts, rest) {
+      onWhole(parts, texts, rest) {
         const sorted = !!parts[0]?.sort;
         for (const o of rest as OpenDoc[]) {
           const now = readWhole(o.doc, parts.length, sorted, texts.get(docKey(o.who, o.doc)), textsRead);
           told.push(...accept(o, changesInWhole(o, now, sorted)));
         }
       },
-      failed(e) {
+      onFailed(e) {
         putBack();
         told.length = toldBefore;
         failedViews.add(view);

@@ -4,7 +4,7 @@ import { expect, spyOn, test } from "bun:test";
 
 import type { SQL, TransactionSQL } from "bun";
 
-import { hearing } from "../../../../src/store/postgres/write/listen.ts";
+import { createListener } from "../../../../src/store/postgres/write/listen.ts";
 
 /** A database that only listens and notifies: a notice reaches every server, the one that sent it too, as PostgreSQL's does. */
 function wire() {
@@ -30,7 +30,7 @@ function wire() {
 async function server(sql: SQL, instance: string) {
   const told: string[][] = [];
   const seen = { told, forgot: 0, back: 0 };
-  const heard = await hearing(sql, { channel: "catboat", instance, listen: true }, () => void seen.forgot++);
+  const heard = await createListener(sql, { channel: "catboat", instance, listen: true }, () => void seen.forgot++);
   const watcher = (tables: string[]) => void told.push(tables);
   const stop = heard.watch(watcher, () => void seen.back++);
   return { ...heard, seen, watcher, stop };
@@ -39,15 +39,15 @@ async function server(sql: SQL, instance: string) {
 test("a write is told to the other servers, and not heard again by its own", async () => {
   const { sql, tx } = wire();
   const [a, b] = [await server(sql, "a"), await server(sql, "b")];
-  await a.tell(tx, ["item"]);
+  await a.tellServers(tx, ["item"]);
   expect(a.seen.told).toEqual([]);
   expect(b.seen.told).toEqual([["item"]]);
-  a.changed(["item"], a.watcher);
+  a.tellWatchers(["item"], a.watcher);
   expect(a.seen.told).toEqual([]);
-  a.changed(["item"]);
+  a.tellWatchers(["item"]);
   expect(a.seen.told).toEqual([["item"]]);
   a.stop();
-  a.changed(["item"]);
+  a.tellWatchers(["item"]);
   expect(a.seen.told).toHaveLength(1);
 });
 
@@ -60,7 +60,7 @@ test("a trigger's notice names its table; one with no tables, that can't be read
   servers[1]!.heard("{not json");
   expect(log).toHaveBeenCalledTimes(1);
   log.mockRestore();
-  await a.tell(
+  await a.tellServers(
     tx,
     Array.from({ length: 1000 }, (_, i) => `a_table_${i}`),
   );
@@ -91,7 +91,7 @@ test("a watcher that fails doesn't keep the others from being told", async () =>
   });
   a.watch((tables) => void told.push(tables));
   const log = spyOn(console, "error").mockImplementation(() => {});
-  a.changed(["item"]);
+  a.tellWatchers(["item"]);
   expect(log).toHaveBeenCalledWith("store watcher failed:", "no");
   log.mockRestore();
   expect(told).toEqual([["item"]]);
@@ -99,11 +99,11 @@ test("a watcher that fails doesn't keep the others from being told", async () =>
 
 test("one that doesn't listen, as a trial's copy doesn't, still tells its own watchers", async () => {
   const { sql, servers } = wire();
-  const heard = await hearing(sql, { channel: "catboat", instance: "a", listen: false }, () => {});
+  const heard = await createListener(sql, { channel: "catboat", instance: "a", listen: false }, () => {});
   expect(servers).toEqual([]);
   const told: string[][] = [];
   heard.watch((tables) => void told.push(tables));
-  heard.changed(["item"]);
+  heard.tellWatchers(["item"]);
   expect(told).toEqual([["item"]]);
   await heard.close();
 });

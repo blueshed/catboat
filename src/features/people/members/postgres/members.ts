@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import type { SQL, TransactionSQL } from "bun";
 
 import { dropMadePg, evalAppSql, makingPg, type PgAppSql } from "../../../../store/postgres/migrations.ts";
-import { checkIdent, qi } from "../../../../store/postgres/sql.ts";
+import { checkIdent, quoteName } from "../../../../store/postgres/sql.ts";
 import { lockSchema } from "../../../../store/postgres/transaction.ts";
 import { linkOpensPg } from "../../../../store/postgres/who/links.ts";
 import { installPgTriggers } from "../../../../store/postgres/write/touched.ts";
@@ -20,7 +20,7 @@ import membersTablesSql from "./members.pg.tables.sql" with { type: "text" };
 /** Rebuild the union `docs` view across every `doc_*` view in `schema`. */
 export async function rebuildPgDocsView(tx: SQL, schema: string) {
   checkIdent(schema, "schema");
-  const qSchema = qi(schema);
+  const qSchema = quoteName(schema);
   const views = (await tx`
     select c.relname as name
     from pg_class c
@@ -38,7 +38,8 @@ export async function rebuildPgDocsView(tx: SQL, schema: string) {
   }
   const union = views
     .map(
-      ({ name }) => `select who::text, doc::text, kind::text, to_jsonb(key), fields::jsonb from ${qSchema}.${qi(name)}`,
+      ({ name }) =>
+        `select who::text, doc::text, kind::text, to_jsonb(key), fields::jsonb from ${qSchema}.${quoteName(name)}`,
     )
     .join(" union all ");
   await tx.unsafe(`create view ${qSchema}.docs (who, doc, kind, key, fields) as ${union}`);
@@ -113,12 +114,12 @@ export async function postgresMembers(
   checkIdent(channel, "channel");
   if (!root || !root.trim()) throw new Error("ROOT_TOKEN is required to seed the first member");
   const { seal, unseal, sealed } = sealer(secret);
-  const qSchema = qi(schema);
+  const qSchema = quoteName(schema);
 
   // As a start on SQLite does: each link `table` holds is kept encrypted where a secret is said, one from before there
   // was a secret too, and a start stops where it holds one this secret can't open.
   const keepSealed = async (tx: TransactionSQL, table: string, where: string) => {
-    const qTable = `${qSchema}.${qi(table)}`;
+    const qTable = `${qSchema}.${quoteName(table)}`;
     const kept = (await tx.unsafe(`
       select distinct token, coalesce(to_jsonb(t) ->> 'until', '9') > to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as live
       from ${qTable} t where token is not null and ${where}
@@ -146,7 +147,7 @@ export async function postgresMembers(
 
   /** Drop what the last start made, and replace catboat's views where they stand, as the app's read them. */
   const beginAgain = async (tx: TransactionSQL, on: string) => {
-    await tx.unsafe(`set local search_path to ${qi(on)}`);
+    await tx.unsafe(`set local search_path to ${quoteName(on)}`);
     await dropMadePg(tx, on);
     await tx.unsafe(membersViewsSql);
   };

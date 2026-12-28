@@ -10,7 +10,7 @@ import type { Catboat } from "../../../../src/runtime/loop.ts";
 import { name } from "../../../../src/runtime/read/json.ts";
 import { hashThing, revFrom } from "../../../../src/runtime/read/parts.ts";
 import { health } from "../../../../src/store/sqlite/read/view-health.ts";
-import { touched } from "../../../../src/store/sqlite/write/touched.ts";
+import { trackChanges } from "../../../../src/store/sqlite/write/touched.ts";
 import { Unchanged } from "../../../../src/store/write.ts";
 import { alone } from "../../runtime/alone.ts";
 import { LISTS } from "../lists.ts";
@@ -90,7 +90,7 @@ test("a part reads each table its SQL names, however it is named and through eac
   const read = (select: string) => {
     db.run(`drop view if exists doc_x`);
     db.run(`create view doc_x (who, doc, kind, key, fields) as select 1, 'x', 'a-thing', 1, '{}' ${select}`);
-    return touched(db, false)
+    return trackChanges(db, false)
       .parts("doc_x")
       .flatMap(({ reads, clock }) => [reads && [...reads].sort(), clock]);
   };
@@ -132,7 +132,7 @@ test("a part is said to read the clock where SQLite says it does", () => {
   const said = (time: string) => {
     db.run(`drop view if exists doc_x; create view doc_x (who, doc, kind, key, fields) as
       select 1, 'x', 'a-thing', 1, json_object('time', ${time}) from item`);
-    return touched(db, false).parts("doc_x")[0]!.clock;
+    return trackChanges(db, false).parts("doc_x")[0]!.clock;
   };
   const times = {
     at: false,
@@ -165,7 +165,7 @@ test("two tables whose names SQLite tells apart are told apart: by case, but fro
   const reads = (named: string) => {
     db.run(`drop view if exists doc_x;
       create view doc_x (who, doc, kind, key, fields) as select 1, 'x', 'an-elk', id, '{}' from ${named}`);
-    return [...touched(db, false).parts("doc_x")[0]!.reads!];
+    return [...trackChanges(db, false).parts("doc_x")[0]!.reads!];
   };
   db.run(`create table "Älg" (id); create table "älg" (id)`);
   expect([reads(`"ÄLG"`), reads("älG")]).toEqual([["Älg"], ["älg"]]);

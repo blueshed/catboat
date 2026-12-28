@@ -1,40 +1,39 @@
-// The store on PostgreSQL (`src/store/sqlite/sqlite.ts` is SQLite's), put together from its steps, in `src/store/postgres/`: docs read by their
-// views (`views.ts`, `ask.ts`) and written by their triggers (`write.ts`), each write one transaction that tells the other
-// servers what it changed (`listen.ts`). Links are sealed here, and the secret never goes to PostgreSQL.
+// A store on PostgreSQL, which several servers can share. A doc is read through its view (`read/`) and written through the view's
+// triggers (`write/`), and each write tells the other servers what it changed. SQLite's is `src/store/sqlite/sqlite.ts`.
 import { randomUUID } from "node:crypto";
 
 import type { SQL, TransactionSQL } from "bun";
 
 import { sealer } from "../sqlite/who/seal.ts";
-import { type DocStore, registerHooks, viewOf, type Who } from "../store.ts";
+import { type AskAgain, type DocStore, type LinkStore, registerHooks, viewOf, type Who } from "../store.ts";
 import { isPassing, type Write } from "../write.ts";
-import { askingIn } from "./read/ask.ts";
-import { viewsIn } from "./read/views.ts";
+import { createQueries } from "./read/ask.ts";
+import { createViews } from "./read/views.ts";
 import { checkIdent } from "./sql.ts";
-import { inSchema } from "./transaction.ts";
-import { authIn } from "./who/accounts.ts";
-import { linkOpensPg, linksIn } from "./who/links.ts";
-import { presentIn } from "./who/presence.ts";
-import { hearing } from "./write/listen.ts";
+import { createSchema } from "./transaction.ts";
+import { postgresAuth } from "./who/accounts.ts";
+import { createLinksPg, type Features, linkOpensPg } from "./who/links.ts";
+import { createPresence } from "./who/presence.ts";
+import { createListener } from "./write/listen.ts";
 import { installPgTriggers } from "./write/touched.ts";
-import { type PgAround, type PgRecorded, writingIn } from "./write/write.ts";
+import { createWriter, type PgAround, type PgRecorded } from "./write/write.ts";
 
 export type PostgresDocStoreOptions = {
-  /** Target Postgres schema (default: `"public"`). */
+  /** The app's schema (default: `"public"`). */
   schema?: string;
-  /** Secret used to seal links in-process (`LINK_KEY`); never sent to Postgres. */
+  /** The secret that links are encrypted with (`LINK_KEY`). It is never sent to PostgreSQL. */
   secret?: string;
-  /** `LISTEN`/`NOTIFY` channel name (default: `catboat_<schema>`). */
+  /** The channel that servers tell each other of writes on (default: `catboat_<schema>`). */
   channel?: string;
-  /** Unique process identifier for presence ownership and skipping own `NOTIFY` echo. */
+  /** A name for this server that no other has (default: a random one). */
   instance?: string;
-  /** Presence heartbeat interval in ms while sockets are open (default: 20_000). */
+  /** How often this server says again who has a page open on it, in ms (default: 20_000). */
   heartbeatMs?: number;
-  /** Start session-mode `LISTEN` (default: `true`; set `false` for ephemeral trial schemas). */
+  /** Whether to hear of what other servers write (default: `true`). The copy that an assembly is tried on doesn't. */
   listen?: boolean;
-  /** How long one statement may take, in ms, on a trial's copy (default: as long as it takes). */
+  /** How long one statement may take, in ms (default: as long as it needs). */
   timeoutMs?: number;
-  /** Another server has this schema open and made its triggers: it is joined as it is (default: `false`). */
+  /** Whether another server has made this schema's triggers already, so that they are left as they are (default: `false`). */
   joins?: boolean;
 };
 
@@ -43,55 +42,48 @@ export interface PostgresDocStore extends DocStore {
   readonly schema: string;
   readonly channel: string;
   readonly instance: string;
-  /** Run arbitrary Postgres work inside one transaction with `search_path` set and `NOTIFY` on commit. */
+  /** Write something that isn't in a doc, in one transaction, and tell whoever has a doc open that it changes. Say `ddl` if it
+   * changes tables or views. With `lock: false` it doesn't wait for other writes. */
   mutate<T>(work: (tx: TransactionSQL) => Promise<T>, options?: { ddl?: boolean; lock?: boolean }): Promise<T>;
-  /** Install/refresh `catboat_json_patch`, `catboat_touch`, and per-table triggers in `schema`. */
+  /** Put the triggers that note writes on every table there is now. */
   ensureTriggers(tx?: SQL): Promise<void>;
-  /** Wrap each doc write inside the same Postgres transaction. */
+  /** Run something around each write of a doc, in its transaction. */
   around(f: PgAround): void;
-  /** Run inside each doc write's Postgres transaction so side effects commit atomically. */
+  /** Run something before each write of a doc, in its transaction, and what that answers after it. */
   recorded(f: PgRecorded): void;
-  /** Apply a doc write inside an active Postgres transaction, optionally running other around/recorded hooks. */
+  /** Write to a doc in a transaction that is open already, with the app's hooks only if asked. Answers whether anything changed. */
   applyInTx(
     tx: TransactionSQL,
     me: Who,
     msg: Write,
     options?: { withHooks?: boolean; skipAround?: PgAround; skipRecorder?: PgRecorded },
   ): Promise<boolean>;
-  /** Query-plan health report for `doc_*` views using `EXPLAIN (FORMAT JSON)`. */
+  /** How each doc view is asked, in words. */
   health(only?: ReadonlySet<string>): Promise<string>;
-  /** Release presence rows, stop heartbeats, and unlisten. */
+  /** Stop hearing of writes, and say that nobody has a page open here. */
   close(): Promise<void>;
 }
 
-/** What the schema has as the store is opened: which of catboat's own tables, whether people sign in, and whether links open
- * it. */
-async function hasNow(tx: TransactionSQL, schema: string) {
-  const objs = new Set(
-    (
-      (await tx`
-        select c.relname as name
-        from pg_class c
-        join pg_namespace n on n.oid = c.relnamespace
-        where n.nspname = ${schema} and c.relkind in ('r', 'p', 'v', 'm')
-      `) as { name: string }[]
-    ).map((r) => r.name),
-  );
-  const hasAccountMode =
-    objs.has("catboat_auth") &&
-    ((await tx`select 1 from catboat_auth where mode = 'accounts' limit 1`) as unknown[]).length > 0;
-  const hasValidLink = await linkOpensPg(tx, schema);
+async function findFeatures(tx: TransactionSQL, schema: string): Promise<Features> {
+  const relations = (await tx`
+    select c.relname as name from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = ${schema} and c.relkind in ('r', 'p', 'v', 'm')
+  `) as { name: string }[];
+  const names = new Set(relations.map(({ name }) => name));
+  const accounts = names.has("catboat_auth")
+    ? ((await tx`select 1 from catboat_auth where mode = 'accounts' limit 1`) as unknown[])
+    : [];
   return {
-    hasAccountMode,
-    hasValidLink,
-    presence: objs.has("catboat_present") && objs.has("catboat_present_instance"),
-    hasMemberLinks: objs.has("member_links"),
-    hasAsks: objs.has("asks"),
-    hasCatboatLink: objs.has("catboat_link"),
+    hasAccountMode: accounts.length > 0,
+    hasValidLink: await linkOpensPg(tx, schema),
+    hasPresence: names.has("catboat_present") && names.has("catboat_present_instance"),
+    hasMemberLinks: names.has("member_links"),
+    hasAsks: names.has("asks"),
+    hasCatboatLink: names.has("catboat_link"),
   };
 }
 
-/** Open a Postgres-backed `DocStore` running over PgBouncer (`max: 5`) or direct Postgres connections. */
+/** Open a store on PostgreSQL, directly or through a pool (PgBouncer). */
 export async function openPostgresDocStore(
   sql: SQL,
   {
@@ -107,30 +99,27 @@ export async function openPostgresDocStore(
 ): Promise<PostgresDocStore> {
   checkIdent(schema, "schema");
   checkIdent(channel, "channel");
-  const at = inSchema(sql, schema, timeoutMs);
-  const { begins, runRead } = at;
-  const links = sealer(secret);
-
+  const on = createSchema(sql, schema, timeoutMs);
   const has = await sql.begin(async (tx) => {
-    await tx.unsafe(begins);
+    await tx.unsafe(on.setup);
     if (!joins) await installPgTriggers(tx, schema, channel);
-    const has = await hasNow(tx, schema);
-    if (has.presence) await tx`delete from catboat_present_instance where instance = ${instance}`;
+    const has = await findFeatures(tx, schema);
+    if (has.hasPresence) await tx`delete from catboat_present_instance where instance = ${instance}`;
     return has;
   });
 
-  const views = viewsIn(at);
-  const { inspectView } = views;
-  const { askParts, ...asking } = askingIn(at, views, links);
-  const heard = await hearing(sql, { channel, instance, listen }, views.invalidate);
-  const { commitWrite, mutate, applyInTx, around, recorded } = writingIn(at, views, heard, links, channel);
-  const here = presentIn(at, { mutate }, { instance, heartbeatMs });
+  const seal = sealer(secret);
+  const views = createViews(on);
+  const queries = createQueries(on, views, seal);
+  const listener = await createListener(sql, { channel, instance, listen }, views.invalidate);
+  const writer = createWriter(on, views, listener, seal, channel);
+  const presence = createPresence(on, writer, { instance, heartbeatMs });
 
-  let closed = false;
+  let isClosed = false;
   const close = async () => {
-    if (closed) return;
-    closed = true;
-    await Promise.all([here.close(), heard.close()]);
+    if (isClosed) return;
+    isClosed = true;
+    await Promise.all([presence.close(), listener.close()]);
   };
 
   const store: PostgresDocStore = {
@@ -138,73 +127,80 @@ export async function openPostgresDocStore(
     schema,
     channel,
     instance,
-    auth: authIn(at, { mutate }, links),
-    watch: heard.watch,
-    mutate,
+    auth: postgresAuth(on, writer, seal),
+    watch: listener.watch,
+    mutate: writer.mutate,
     ensureTriggers: async (tx) => {
       if (tx) await installPgTriggers(tx, schema, channel);
-      else await sql.begin((t) => installPgTriggers(t, schema, channel));
+      else await sql.begin((tx) => installPgTriggers(tx, schema, channel));
     },
-    around,
-    recorded,
-    applyInTx,
+    around: writer.around,
+    recorded: writer.recorded,
+    applyInTx: writer.applyInTx,
     health: views.health,
     close,
   };
 
-  const partsOf = async (view: string, tx?: unknown) => {
-    const meta = await inspectView(view, tx);
-    return meta ? meta.parts.map(({ reads, clock, sort }) => ({ reads, clock, sort })) : [];
-  };
-  registerHooks(store, {
-    ...asking,
-    passing: isPassing,
-    presence: has.presence,
-    links: {
-      ...linksIn(at, has),
-      seal: links.seal,
-      unseal: links.unseal,
-      authTouched: async (inv) => {
-        if (inv.whole) return true;
-        const auth = await views.getAuthTables();
-        return inv.tables.some((t) => auth === "any" || auth.has(t));
-      },
+  const partsOf = async (view: string, tx?: unknown) => (await views.inspectView(view, tx))?.parts ?? [];
+
+  async function askViewAgain(tx: TransactionSQL, asked: AskAgain) {
+    const { view, docs, chooseParts, onParts, onWhole } = asked;
+    const parts = await partsOf(view, tx);
+    const askWhole = onParts(parts, await queries.askParts(view, chooseParts(parts), docs, tx));
+    if (askWhole.length) onWhole(parts, await queries.askParts(view, [...parts.keys()], askWhole, tx), askWhole);
+  }
+
+  const links: LinkStore = {
+    ...createLinksPg(on, has),
+    seal: seal.seal,
+    unseal: seal.unseal,
+    async mayChangeLinks(what) {
+      if (what.whole) return true;
+      const tables = await views.getLinkTables();
+      return what.tables.some((table) => tables === "any" || tables.has(table));
     },
-    hasView: async (doc) => (await inspectView(viewOf(doc))) != null,
-    hasAssembliesFor: async (me) =>
-      runRead(async (tx) => {
-        const v = (await tx`
+  };
+
+  registerHooks(store, {
+    passing: isPassing,
+    presence: has.hasPresence,
+    links,
+    partsOf,
+    ask: queries.askParts,
+    askAgain: (all) =>
+      sql.begin("read only isolation level repeatable read", async (tx) => {
+        await tx.unsafe(on.setup);
+        const seesNow = views.snapshot();
+        // each in a savepoint, as PostgreSQL answers nothing more in a transaction once something in it has failed
+        for (const asked of all)
+          await tx
+            .savepoint(async (sp) => {
+              seesNow(sp);
+              await askViewAgain(sp, asked);
+            })
+            .catch(asked.onFailed);
+      }),
+    read: (work) => on.runRead(async (tx) => work(tx)),
+    list: queries.list,
+    holds: queries.holds,
+    called: queries.called,
+    hasView: async (doc) => (await views.inspectView(viewOf(doc))) != null,
+    hasAssembliesFor: async (who) =>
+      on.runRead(async (tx) => {
+        const [view] = (await tx`
           select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
           where n.nspname = ${schema} and c.relname = 'doc_assemblies' and c.relkind = 'v'
         `) as unknown[];
-        if (!v.length || !has.hasAsks) return false;
-        const a = (await tx`select 1 from asks where who::text = ${String(me)} limit 1`) as unknown[];
-        return a.length > 0;
+        if (!view || !has.hasAsks) return false;
+        const [asks] = (await tx`select 1 from asks where who::text = ${String(who)} limit 1`) as unknown[];
+        return !!asks;
       }),
-    partsOf,
-    invalidateParts: views.invalidate,
-    ask: askParts,
-    askAgain: (its) =>
-      sql.begin("read only isolation level repeatable read", async (tx) => {
-        await tx.unsafe(begins);
-        const asOfNow = views.snapshot();
-        for (const it of its)
-          await tx
-            .savepoint(async (sp) => {
-              asOfNow(sp);
-              const parts = await partsOf(it.view, sp);
-              const rest = it.heard(parts, await askParts(it.view, it.parts(parts), it.docs, sp));
-              if (rest.length) it.heardWhole(parts, await askParts(it.view, [...parts.keys()], rest, sp), rest);
-            })
-            .catch(it.failed);
-      }),
-    read: (work) => runRead(async (tx) => work(tx)),
-    present: async (me, online) => {
-      if (has.presence) await here.present(me, online);
+    present: async (who, isHere) => {
+      if (has.hasPresence) await presence.present(who, isHere);
     },
+    write: writer.commitWrite,
+    invalidateParts: views.invalidate,
     close,
-    write: commitWrite,
   });
-
   return store;
 }

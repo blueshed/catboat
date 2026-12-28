@@ -1,77 +1,80 @@
-// Who is present, on PostgreSQL: each server says who has a page open on it, again while they do, so that those of one that
-// stopped without a word are forgotten.
+// Who has a page open, in a store that several servers share. Each server says who is on its own pages, and says so again every
+// few seconds, so that if one stops without a word, its people are soon taken to have gone.
 import { type Who } from "../../store.ts";
 import { logged } from "../../write.ts";
-import { qi } from "../sql.ts";
-import type { InSchema } from "../transaction.ts";
-import type { writingIn } from "../write/write.ts";
+import { quoteName } from "../sql.ts";
+import type { Schema } from "../transaction.ts";
+import type { createWriter } from "../write/write.ts";
 
-export function presentIn(
-  { sql, schema, begins }: InSchema,
-  { mutate }: Pick<ReturnType<typeof writingIn>, "mutate">,
+export function createPresence(
+  { sql, schema, setup }: Schema,
+  { mutate }: Pick<ReturnType<typeof createWriter>, "mutate">,
   { instance, heartbeatMs }: { instance: string; heartbeatMs: number },
 ) {
-  const qSchema = qi(schema);
-  let closed = false;
-  // Presence tracking scoped to this Bun instance with DB-clock upsert heartbeat so crashed instances expire cleanly.
-  const presentWhos = new Set<string>();
+  /** Those who have a page open on this server. */
+  const here = new Set<string>();
   let heartbeat: Timer | undefined;
-  // said one after another: whoever comes and is gone at once isn't kept here by the first being the last done
-  let presenceTail: Promise<unknown> = Promise.resolve();
-  const inTurn = (work: () => Promise<unknown>) =>
-    (presenceTail = presenceTail.then(work).catch((e: unknown) => {
-      if (!closed) logged("presence update failed:", e);
-    }));
-  const syncHeartbeat = () => {
-    if (presentWhos.size && !heartbeat) {
-      heartbeat = setInterval(() => {
-        void inTurn(async () => {
-          if (closed || !presentWhos.size) return;
-          await sql.begin(async (tx) => {
-            await tx.unsafe(begins);
-            await tx`select set_config('catboat.in_write', '1', true)`;
-            await tx.unsafe(
-              `insert into ${qSchema}.catboat_present_instance (instance, who, seen)
-               select $1, w, (extract(epoch from now()) * 1000)::bigint from unnest($2::text[]) as w
-               on conflict (instance, who) do update set seen = excluded.seen`,
-              [instance, [...presentWhos]],
-            );
-          });
-        });
-      }, heartbeatMs);
+  let isClosed = false;
+
+  // one at a time, in order, so that somebody who comes and goes at once is gone at the end
+  let last: Promise<unknown> = Promise.resolve();
+  function inTurn(work: () => Promise<unknown>) {
+    last = last.then(work).catch((e: unknown) => {
+      if (!isClosed) logged("presence update failed:", e);
+    });
+    return last;
+  }
+
+  /** Say again who is here. Nobody is told, as nothing has changed (`catboat.in_write` keeps the triggers from it). */
+  const sayAgain = async () => {
+    if (isClosed || !here.size) return;
+    await sql.begin(async (tx) => {
+      await tx.unsafe(setup);
+      await tx`select set_config('catboat.in_write', '1', true)`;
+      await tx.unsafe(
+        `insert into ${quoteName(schema)}.catboat_present_instance (instance, who, seen)
+         select $1, w, (extract(epoch from now()) * 1000)::bigint from unnest($2::text[]) as w
+         on conflict (instance, who) do update set seen = excluded.seen`,
+        [instance, [...here]],
+      );
+    });
+  };
+  /** The heartbeat runs only while somebody is here. */
+  function setHeartbeat() {
+    if (here.size && !heartbeat) {
+      heartbeat = setInterval(() => void inTurn(sayAgain), heartbeatMs);
       heartbeat.unref();
-    } else if (!presentWhos.size && heartbeat) {
+    } else if (!here.size) {
       clearInterval(heartbeat);
       heartbeat = undefined;
     }
-  };
+  }
 
   return {
-    /** Say that someone has a page open here now, or no longer has. */
-    present: async (me: Who, online: boolean) => {
-      if (closed) return;
-      const key = String(me);
-      if (online) presentWhos.add(key);
-      else presentWhos.delete(key);
-      syncHeartbeat();
+    present: async (who: Who, isHere: boolean) => {
+      if (isClosed) return;
+      const name = String(who);
+      if (isHere) here.add(name);
+      else here.delete(name);
+      setHeartbeat();
       await inTurn(() =>
         mutate(async (tx) => {
-          if (online)
+          if (isHere)
             await tx`
               insert into catboat_present_instance (instance, who, seen)
-              values (${instance}, ${key}, (extract(epoch from now()) * 1000)::bigint)
+              values (${instance}, ${name}, (extract(epoch from now()) * 1000)::bigint)
               on conflict (instance, who) do update set seen = excluded.seen
             `;
-          else await tx`delete from catboat_present_instance where instance = ${instance} and who = ${key}`;
+          else await tx`delete from catboat_present_instance where instance = ${instance} and who = ${name}`;
         }),
       );
     },
     close: async () => {
-      closed = true;
+      isClosed = true;
       clearInterval(heartbeat);
-      await presenceTail;
-      if (!presentWhos.size) return;
-      presentWhos.clear();
+      await last;
+      if (!here.size) return;
+      here.clear();
       await Promise.allSettled([
         mutate(async (tx) => {
           await tx`delete from catboat_present_instance where instance = ${instance}`;

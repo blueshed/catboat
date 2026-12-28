@@ -34,7 +34,7 @@ test("one process has the lease until it lets go, or its time is over", async ()
   expect(a.hasMargin()).toBe(false);
   time += 5_000;
   const b = await takeLease(store, options("b", { now }), idle);
-  await b.letGo();
+  await b.release();
   expect(b.fenced).toBe(true);
   expect(map.has("lease")).toBe(false);
 });
@@ -48,7 +48,7 @@ test("asked for by another version, it is let go once the commit under way is ov
     options("a", { revision: "1", renewEveryMs: 5, onFence: (e) => void lost.push(e.message) }),
     () => commit.promise,
   );
-  a.keep();
+  a.startRenewing();
   let taken = false;
   const next = takeLease(store, options("b", { revision: "2" }), idle).then((b) => ((taken = true), b));
   await until(() => a.fenced, "the first is fenced");
@@ -58,7 +58,7 @@ test("asked for by another version, it is let go once the commit under way is ov
   commit.resolve();
   const b = await next;
   expect(b.fenced).toBe(false);
-  await b.letGo();
+  await b.release();
 });
 
 test("one that is fenced says so once, and leaves the lease to whoever has it", async () => {
@@ -68,6 +68,6 @@ test("one that is fenced says so once, and leaves the lease to whoever has it", 
   expect(a.fence("the first reason")).toBeInstanceOf(FencedError);
   a.fence("another");
   expect(told).toBe(1);
-  await a.letGo();
+  await a.release();
   expect(map.has("lease")).toBe(true);
 });

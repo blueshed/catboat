@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 
 import type { Catboat } from "../../../runtime/loop.ts";
 import { has, migrations } from "../../../store/sqlite/migrations.ts";
-import { stepIn } from "../../../store/sqlite/write/in-write.ts";
+import { runStep } from "../../../store/sqlite/write/in-write.ts";
 import type { SqliteDocStore } from "../../../store/store.ts";
 import { whosePass } from "../../people/links/pass.ts";
 import type { FileStore } from "../record.ts";
@@ -37,8 +37,8 @@ export function fileTables(db: Database) {
 /** What files need of a database, on SQLite. One server has it open, so a pass is kept in memory and a sweep has no other to
  * wait for. */
 export const sqliteFileStore = (s: Catboat): FileStore => ({
-  write: (work) => (s.store as SqliteDocStore).mutate((db) => stepIn(db, work)),
-  read: async (work) => stepIn(s.db, work),
+  write: (work) => (s.store as SqliteDocStore).mutate((db) => runStep(db, work)),
+  read: async (work) => runStep(s.db, work),
   held: `select distinct f.atom name from docs d, json_tree(d.fields) f where f.atom glob 'file:*'`,
   alone: (sweep) => sweep(),
   bearer: (pass) => whosePass(s, pass, "file", "try"),

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 
 import { heldNeeds, workedOut } from "../../features/compute/needs/needs.ts";
 import { makeAgain } from "../../features/people/members/members.ts";
-import { now } from "../../store/in-write.ts";
+import { runSync } from "../../store/in-write.ts";
 import { health } from "../../store/sqlite/read/view-health.ts";
 import { columns, quote } from "../../store/sqlite/sql.ts";
 import { enforceEncrypted } from "../../store/sqlite/who/links.ts";
@@ -294,7 +294,7 @@ export async function runTrialInMemory(task: Task): Promise<Outcome> {
     );
   try {
     const was = live();
-    now(makeCopyLive(rowsIn(on), assembly));
+    runSync(makeCopyLive(rowsIn(on), assembly));
     const { fault, untried } = await brings({ live: was, next: live(), compute: computes(on) });
     if (fault) return failed(fault);
     seals(on, seal);
@@ -310,7 +310,7 @@ export async function runTrialInMemory(task: Task): Promise<Outcome> {
     const after = holds(on);
     const changed = changedViews(before, after);
     const asked = changed.size ? health(on, changed) : "";
-    now(checkNext(rowsIn(on), 1, assembly));
+    runSync(checkNext(rowsIn(on), 1, assembly));
     return ran(before, after, untried, asked);
   } catch (e) {
     return failed(e instanceof No ? e.message : fit(on, e));

@@ -1,66 +1,150 @@
-// The doc views of a schema on PostgreSQL, as catboat asks and writes them: the type of each column, which writes they have a
-// trigger for, and the parts of each (its `union all`) with what it reads. Kept until the views change.
+// What is known of each doc view in a schema: the types of its columns, which writes it takes, and its parts with the tables each
+// reads. Working that out takes several queries, so it is kept until a view changes.
 import type { TransactionSQL } from "bun";
 
-import { cut } from "../../sqlite/read/view-parts.ts";
+import { splitUnion } from "../../sqlite/read/view-parts.ts";
 import { both, type DocViewPart, type Who } from "../../store.ts";
-import { pastPg, qi } from "../sql.ts";
-import type { InSchema } from "../transaction.ts";
+import { quoteName, skipQuotedPg } from "../sql.ts";
+import type { Schema } from "../transaction.ts";
 import { analyzePgPlan, readingFunctions } from "./plan.ts";
 
 const VIEW_NAME = /^doc_[a-z][a-z0-9_]*$/;
+const COLUMNS = "who, doc, kind, key, fields";
 
+/** How a column's values are compared and given. PostgreSQL won't compare a number with text, as SQLite will. */
 export type ColKind = "int" | "jsonb" | "text";
 type ViewTriggers = { insert: boolean; update: boolean; delete: boolean };
+/** A part of a view: the query that asks for it alone, and the tables it reads row by row. */
+type Part = DocViewPart & { sql: string; scans: string[] };
 export type ViewMeta = {
   view: string;
   whoKind: ColKind;
   keyKind: ColKind;
   fieldsKind: ColKind;
+  /** Whether it says each thing's place. */
   sort: boolean;
+  /** The writes it has a trigger for. */
   triggers: ViewTriggers;
-  parts: (DocViewPart & { sql: string; scans: string[] })[];
+  parts: Part[];
 };
 
 const colKind = (pgType: string): ColKind => {
-  const t = pgType.toLowerCase();
-  if (t === "smallint" || t === "integer" || t === "bigint") return "int";
-  if (t === "jsonb") return "jsonb";
-  return "text";
+  const type = pgType.toLowerCase();
+  if (type === "smallint" || type === "integer" || type === "bigint") return "int";
+  return type === "jsonb" ? "jsonb" : "text";
 };
 
-export const parseIntWho = (v: string | number): number | null => {
-  if (typeof v === "number") return Number.isSafeInteger(v) ? v : null;
-  if (/^(0|-?[1-9][0-9]*)$/.test(v) && Number.isSafeInteger(Number(v))) return Number(v);
-  return null;
-};
+/** A who or a key as a whole number, or null if it isn't one. */
+export function parseIntWho(v: string | number): number | null {
+  const isWhole = typeof v === "number" || /^(0|-?[1-9][0-9]*)$/.test(v);
+  return isWhole && Number.isSafeInteger(Number(v)) ? Number(v) : null;
+}
 
-export const bindWho = (kind: ColKind, who: Who, col: string): { val: unknown; pred: string } | null => {
+/** The condition that finds somebody's rows, with who they are as `$1`, and that value. Null, if the view can have no such who. */
+export function bindWho(kind: ColKind, who: Who, column: string): { val: unknown; pred: string } | null {
   if (kind === "int") {
     const n = parseIntWho(who);
-    return n == null ? null : { val: n, pred: `${col} = $1::bigint` };
+    return n == null ? null : { val: n, pred: `${column} = $1::bigint` };
   }
-  if (kind === "jsonb") return { val: JSON.stringify(both(who)[0]), pred: `${col} = $1::text::jsonb` };
-  return { val: String(who), pred: `${col} = $1::text` };
-};
+  if (kind === "jsonb") return { val: JSON.stringify(both(who)[0]), pred: `${column} = $1::text::jsonb` };
+  return { val: String(who), pred: `${column} = $1::text` };
+}
 
-type Part = ViewMeta["parts"][number];
+export function createViews({ schema, runRead }: Schema) {
+  /** Counts the times the views may have changed. What was read before one of those isn't kept after it. */
+  let version = 0;
+  const known = new Map<string, ViewMeta | null>();
+  let linkTables: Set<string> | "any" | undefined;
+  /** For a transaction that sees the store as it was when it began: the version then. */
+  const versionSeen = new WeakMap<object, number>();
 
-/** A view's columns, each with its type; none, if there is no such view. */
-async function columnsOf(tx: TransactionSQL, schema: string, view: string) {
-  const cols = (await tx`
-    select a.attname as name, format_type(a.atttypid, a.atttypmod) as typ
+  /** What is known of a view, or null if there is no such view. */
+  async function inspectView(view: string, tx?: unknown): Promise<ViewMeta | null> {
+    if (!VIEW_NAME.test(view)) return null;
+    if (known.has(view)) return known.get(view)!;
+    const before = (tx ? versionSeen.get(tx) : undefined) ?? version;
+    const meta = await runRead((tx) => readView(tx, schema, view), tx);
+    if (before === version) known.set(view, meta);
+    return meta;
+  }
+
+  /** The tables that say who a sign-in link is, or `"any"` if a function finds it, as what that reads isn't known. */
+  async function getLinkTables(): Promise<Set<string> | "any"> {
+    if (linkTables) return linkTables;
+    const before = version;
+    const found = await runRead((tx) => tablesOfLinks(tx, schema));
+    if (before === version) linkTables = found;
+    return found;
+  }
+
+  /** How each doc view is asked, in words. (`src/store/sqlite/read/view-health.ts` says what for.) */
+  const health = (only?: ReadonlySet<string>): Promise<string> =>
+    runRead(async (tx) => {
+      const views = (await tx`
+        select c.relname as name, pg_get_viewdef(c.oid, true) as query
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = ${schema} and c.relkind = 'v' and c.relname ~ '^doc_[a-z][a-z0-9_]*$'
+        order by c.relname
+      `) as { name: string; query: string }[];
+      const said: string[] = [];
+      for (const { name, query } of views) {
+        const meta = !only || only.has(name) ? await inspectView(name, tx) : null;
+        if (meta) said.push(describe(meta, query));
+      }
+      return `Its doc views, as asked for one doc: ${said.join(" ") || "none."}`;
+    });
+
+  return {
+    inspectView,
+    getLinkTables,
+    health,
+    /** Forget what is known, as the views may have changed. */
+    invalidate: () => {
+      version++;
+      known.clear();
+      linkTables = undefined;
+    },
+    /** Note that the transactions given to the function it answers see the views as they are now, whatever changes meanwhile. */
+    snapshot: () => {
+      const now = version;
+      return (tx: object) => void versionSeen.set(tx, now);
+    },
+  };
+}
+
+async function readView(tx: TransactionSQL, schema: string, view: string): Promise<ViewMeta | null> {
+  const types = await columnTypes(tx, schema, view);
+  if (!types.size) return null;
+  const triggers = await triggersOf(tx, schema, view);
+  const query = await queryOf(tx, schema, view);
+  if (!query) return null;
+  const about = {
+    view,
+    whoKind: colKind(types.get("who") ?? "text"),
+    keyKind: colKind(types.get("key") ?? "text"),
+    fieldsKind: colKind(types.get("fields") ?? "jsonb"),
+    sort: types.has("sort"),
+    triggers,
+  };
+  return { ...about, parts: await planParts(tx, schema, about, query) };
+}
+
+/** The type of each of a view's columns, by name. */
+async function columnTypes(tx: TransactionSQL, schema: string, view: string) {
+  const columns = (await tx`
+    select a.attname as name, format_type(a.atttypid, a.atttypmod) as type
     from pg_attribute a
     join pg_class c on c.oid = a.attrelid
     join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = ${schema} and c.relname = ${view} and c.relkind = 'v' and a.attnum > 0 and not a.attisdropped
     order by a.attnum
-  `) as { name: string; typ: string }[];
-  return new Map(cols.map((c) => [c.name, c.typ]));
+  `) as { name: string; type: string }[];
+  return new Map(columns.map(({ name, type }) => [name, type]));
 }
 
-/** Which writes a view has a trigger for. */
 async function triggersOf(tx: TransactionSQL, schema: string, view: string): Promise<ViewTriggers> {
+  // the bits of `tgtype`: 64 is `instead of`, 4 insert, 16 update, 8 delete
   const [has] = (await tx`
     select
       coalesce(bool_or((t.tgtype & 64) <> 0 and (t.tgtype & 4) <> 0), false) as insert,
@@ -74,150 +158,76 @@ async function triggersOf(tx: TransactionSQL, schema: string, view: string): Pro
   return { insert: has!.insert, update: has!.update, delete: has!.delete };
 }
 
-/** A view's `select`, or undefined if it was taken away since. */
-async function selectOf(tx: TransactionSQL, schema: string, view: string) {
+const withoutEnd = (query: string) => query.replace(/;\s*$/, "");
+
+/** A view's query, or undefined if the view was dropped meanwhile. */
+async function queryOf(tx: TransactionSQL, schema: string, view: string) {
   const [row] = (await tx`
-    select pg_get_viewdef(c.oid, true) as def
+    select pg_get_viewdef(c.oid, true) as query
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = ${schema} and c.relname = ${view} and c.relkind = 'v'
-  `) as { def: string | null }[];
-  return row?.def?.replace(/;\s*$/, "");
+  `) as { query: string | null }[];
+  return row?.query == null ? undefined : withoutEnd(row.query);
 }
 
-/** The parts of a view, each with what its plan says it reads. */
-async function planned(
+const splitView = (view: string, query: string) => splitUnion(`create view ${view} as ${query}`, skipQuotedPg);
+
+/** The parts of a view, each with what PostgreSQL's plan for it says it reads. */
+async function planParts(
   tx: TransactionSQL,
   schema: string,
-  { view, select, whoKind, sort }: Pick<ViewMeta, "view" | "whoKind" | "sort"> & { select: string },
+  { view, whoKind, sort }: Pick<ViewMeta, "view" | "whoKind" | "sort">,
+  query: string,
 ): Promise<Part[]> {
-  const columns = sort ? "who, doc, kind, key, fields, sort" : "who, doc, kind, key, fields";
-  const split = cut(`create view ${view} as ${select}`, pastPg).parts;
-  const texts =
-    split.length > 1
-      ? split.map(
-          (p) => `select * from (with catboat_part (${columns}) as (${p}) select * from catboat_part) catboat_p`,
-        )
-      : [`select ${columns} from ${qi(schema)}.${qi(view)}`];
-  const who = whoKind === "int" ? "$1::bigint" : whoKind === "jsonb" ? "$1::jsonb" : "$1::text";
+  const columns = sort ? `${COLUMNS}, sort` : COLUMNS;
+  const { parts } = splitView(view, query);
+  const named = (part: string) =>
+    `select * from (with catboat_part (${columns}) as (${part}) select * from catboat_part) catboat_p`;
+  const queries =
+    parts.length > 1 ? parts.map(named) : [`select ${columns} from ${quoteName(schema)}.${quoteName(view)}`];
+  const who = { int: "$1::bigint", jsonb: "$1::jsonb", text: "$1::text" }[whoKind];
   const functions = await readingFunctions(tx, schema);
-  // planned as if no table were small, so one of five rows hides no missing index
+
+  // PostgreSQL would plan to read every row of a small table, and hide that an index is missing
   await tx.unsafe("set local enable_seqscan = off");
-  const parts: Part[] = [];
-  for (const sql of texts) {
-    const [ex] = (await tx.unsafe(
-      `explain (generic_plan, format json, verbose) select * from (${sql}) d where d.who = ${who} and d.doc = $2::text`,
-    )) as { "QUERY PLAN": unknown }[];
-    parts.push({ sql, sort, ...analyzePgPlan(ex!["QUERY PLAN"], sql, functions) });
+  const planned: Part[] = [];
+  for (const sql of queries) {
+    const plan = await explain(tx, `select * from (${sql}) d where d.who = ${who} and d.doc = $2::text`);
+    planned.push({ sql, sort, ...analyzePgPlan(plan, sql, functions) });
   }
   await tx.unsafe("set local enable_seqscan = on");
-  return parts;
+  return planned;
 }
 
-export function viewsIn({ schema, runRead }: InSchema) {
-  const viewCache = new Map<string, ViewMeta | null>();
-  /** The tables that say whose a link is, or `"any"` where a function finds it. */
-  let authTableCache: Set<string> | "any" | null = null;
-  // counted up as the views change, so that what was read before isn't kept after
-  let viewsAt = 0;
-  /** What `viewsAt` was as a snapshot began: what it reads of a view is from then. */
-  const snapshots = new WeakMap<object, number>();
+async function explain(tx: TransactionSQL, query: string) {
+  const [row] = (await tx.unsafe(`explain (generic_plan, format json, verbose) ${query}`)) as {
+    "QUERY PLAN": unknown;
+  }[];
+  return row!["QUERY PLAN"];
+}
 
-  /** What is known of a view: null, if there is none. */
-  async function inspectView(view: string, existingTx?: unknown): Promise<ViewMeta | null> {
-    if (!VIEW_NAME.test(view)) return null;
-    if (viewCache.has(view)) return viewCache.get(view)!;
-    const at = (existingTx ? snapshots.get(existingTx) : undefined) ?? viewsAt;
-    const meta = await runRead(async (tx): Promise<ViewMeta | null> => {
-      const types = await columnsOf(tx, schema, view);
-      if (!types.size) return null;
-      const sort = types.has("sort");
-      const whoKind = colKind(types.get("who") ?? "text");
-      const triggers = await triggersOf(tx, schema, view);
-      const select = await selectOf(tx, schema, view);
-      if (!select) return null;
-      return {
-        view,
-        whoKind,
-        keyKind: colKind(types.get("key") ?? "text"),
-        fieldsKind: colKind(types.get("fields") ?? "jsonb"),
-        sort,
-        triggers,
-        parts: await planned(tx, schema, { view, select, whoKind, sort }),
-      };
-    }, existingTx);
-    if (at === viewsAt) viewCache.set(view, meta);
-    return meta;
-  }
+async function tablesOfLinks(tx: TransactionSQL, schema: string): Promise<Set<string> | "any"> {
+  const tables = new Set(["catboat_session", "catboat_account", "catboat_link", "catboat_auth", "member"]);
+  const [link] = (await tx`
+    select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = ${schema} and c.relname = 'link' and c.relkind = 'v'
+  `) as { oid: number }[];
+  if (!link) return tables;
+  const plan = await explain(tx, `select who from ${quoteName(schema)}.link where token = $1::text`);
+  const { reads } = analyzePgPlan(plan, "", await readingFunctions(tx, schema));
+  return reads ? tables.union(reads) : "any";
+}
 
-  async function getAuthTables(): Promise<Set<string> | "any"> {
-    if (authTableCache) return authTableCache;
-    const at = viewsAt;
-    const base = new Set(["catboat_session", "catboat_account", "catboat_link", "catboat_auth", "member"]);
-    const found = await runRead(async (tx) => {
-      const linkExists = (await tx`
-        select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
-        where n.nspname = ${schema} and c.relname = 'link' and c.relkind = 'v'
-      `) as { oid: number }[];
-      if (linkExists.length) {
-        const [ex] = (await tx.unsafe(
-          `explain (generic_plan, format json, verbose) select who from ${qi(schema)}.link where token = $1::text`,
-        )) as { "QUERY PLAN": unknown }[];
-        const { reads } = analyzePgPlan(ex!["QUERY PLAN"], "", await readingFunctions(tx, schema));
-        if (!reads) return "any";
-        for (const t of reads) base.add(t);
-      }
-      return base;
-    });
-    if (at === viewsAt) authTableCache = found;
-    return found;
-  }
-
-  const health = async (only?: ReadonlySet<string>): Promise<string> =>
-    runRead(async (tx) => {
-      const views = (await tx`
-        select c.relname as name, pg_get_viewdef(c.oid, true) as def
-        from pg_class c
-        join pg_namespace n on n.oid = c.relnamespace
-        where n.nspname = ${schema} and c.relkind = 'v' and c.relname ~ '^doc_[a-z][a-z0-9_]*$'
-        order by c.relname
-      `) as { name: string; def: string }[];
-      const chosen = views.filter(({ name }) => !only || only.has(name));
-      const said: string[] = [];
-      for (const { name, def } of chosen) {
-        const meta = await inspectView(name, tx);
-        if (!meta) continue;
-        const { why } = cut(`create view ${name} as ${def.replace(/;\s*$/, "")}`, pastPg);
-        const of = [
-          meta.parts.length > 1 ? `${meta.parts.length} parts` : why ? `one part (${why})` : "one part",
-          meta.sort ? "" : "no sort",
-          meta.parts.some((p) => p.clock) ? "may read the clock" : "",
-          meta.parts.some((p) => !p.reads) ? "asked after any write (it calls a function that isn't `immutable`)" : "",
-          ...meta.parts.map(({ scans }, i) =>
-            scans.length
-              ? `${meta.parts.length > 1 ? `part ${i + 1} ` : ""}reads every row of ${scans.join(", ")}`
-              : "",
-          ),
-        ];
-        said.push(`${name}: ${of.filter(Boolean).join(", ")}.`);
-      }
-      return `Its doc views, as asked for one doc: ${said.join(" ") || "none."}`;
-    });
-
-  return {
-    inspectView,
-    getAuthTables,
-    health,
-    /** Forget what is known: they may have changed. */
-    invalidate: () => {
-      viewsAt++;
-      viewCache.clear();
-      authTableCache = null;
-    },
-    /** Remember that a transaction reads the store as it is now, whatever changes meanwhile. */
-    snapshot: () => {
-      const at = viewsAt;
-      return (tx: object) => void snapshots.set(tx, at);
-    },
-  };
+function describe({ view, sort, parts }: ViewMeta, query: string) {
+  const isSplit = parts.length > 1;
+  const { why } = splitView(view, withoutEnd(query));
+  const said = [isSplit ? `${parts.length} parts` : why ? `one part (${why})` : "one part"];
+  if (!sort) said.push("no sort");
+  if (parts.some((part) => part.clock)) said.push("may read the clock");
+  if (parts.some((part) => !part.reads))
+    said.push("asked after any write (it calls a function that isn't `immutable`)");
+  for (const [i, { scans }] of parts.entries())
+    if (scans.length) said.push(`${isSplit ? `part ${i + 1} ` : ""}reads every row of ${scans.join(", ")}`);
+  return `${view}: ${said.join(", ")}.`;
 }

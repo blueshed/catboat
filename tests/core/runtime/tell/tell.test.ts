@@ -5,7 +5,7 @@ import { afterEach, expect, jest, spyOn, test } from "bun:test";
 import type { createOpenDocs } from "../../../../src/runtime/tell/delta.ts";
 import type { OpenDoc } from "../../../../src/runtime/tell/open-doc.ts";
 import { createTeller } from "../../../../src/runtime/tell/tell.ts";
-import { EVERYTHING, type Invalidation, merged, NOTHING } from "../../../../src/store/invalidation.ts";
+import { EVERYTHING, type Invalidation, merge, NOTHING } from "../../../../src/store/invalidation.ts";
 import { until } from "../../../until.ts";
 import { ANSWERS, fake, pass } from "../fake.ts";
 
@@ -19,7 +19,7 @@ const wrote = (...tables: string[]): Invalidation => ({ ...NOTHING, tables });
 /** `people` with a list open each, every one behind at each write; and who was told, in the order they were. */
 function start(answers: (typeof ANSWERS)[number], people: number, view = (_: number) => "doc_list") {
   const others = { wrote: NOTHING, are: false };
-  const touched = { take: () => others.wrote, others: () => others.are };
+  const touched = { takeChanges: () => others.wrote, othersWrote: () => others.are };
   const on = fake(answers, {}, { touched } as never);
   const lists = Array.from({ length: people }, (_, i) => ({ who: i + 1, doc: "list", view: view(i) }) as OpenDoc);
   const behind = new Set<OpenDoc>();
@@ -85,7 +85,7 @@ test("on a store that answers later, one write is told at a time, and what comes
   expect(teller.isBusy()).toBe(true);
   await first;
   await until(() => !teller.isBusy(), "told");
-  expect(marked).toEqual([merged(wrote("a"), wrote("b"))]);
+  expect(marked).toEqual([merge(wrote("a"), wrote("b"))]);
   teller.watcher(["*"]);
   await until(() => marked.length === 2, "told of everything");
   expect(marked[1]).toEqual(EVERYTHING);

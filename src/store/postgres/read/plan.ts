@@ -1,14 +1,16 @@
-// What a view reads on PostgreSQL, from its plan (`explain`): its tables, whether it reads the clock, and what it scans.
+// Finds what a view reads, from the plan that PostgreSQL makes for it (`explain`): its tables, those it reads row by row, and
+// whether it reads the clock.
 import type { SQL } from "bun";
 
-const CLOCK_RE =
+const CLOCK =
   /\b(?:now|current_timestamp|current_date|current_time|localtime|localtimestamp|clock_timestamp|statement_timestamp|transaction_timestamp|timeofday)\b/i;
-const OUTSIDE_CALL_RE = /(?:"[^"]+"|[\w$]+)\.(?:"[^"]+"|[\w$]+)\(/;
+/** A call of a function in another schema, which is named with it: `other.found(`. */
+const CALL_ELSEWHERE = /(?:"[^"]+"|[\w$]+)\.(?:"[^"]+"|[\w$]+)\(/;
 
-/** A function of the app's a plan can name, whether it reads the clock, and what a call of it looks like. */
+/** One of the app's own functions: what a call of it looks like, and whether it reads the clock. */
 type PgFunction = { called: RegExp; clock: boolean };
 
-/** The functions in `schema` that may read more than what they are given: all but those that say they are `immutable`. */
+/** The app's functions that may read tables. One that says it is `immutable` doesn't. */
 export async function readingFunctions(tx: SQL, schema: string): Promise<PgFunction[]> {
   const rows = (await tx`
     select p.proname as name, coalesce(nullif(p.prosrc, ''), pg_get_function_sqlbody(p.oid), '') as body
@@ -20,56 +22,46 @@ export async function readingFunctions(tx: SQL, schema: string): Promise<PgFunct
   `) as { name: string; body: string }[];
   const all = rows.map(({ name, body }) => ({
     called: new RegExp(`(?:^|[^\\w$])"?${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"?\\s*\\(`, "i"),
-    clock: CLOCK_RE.test(body),
+    clock: CLOCK.test(body),
     body,
   }));
-  // and one that calls another that reads the clock
-  for (let more = true; more;) {
-    const late = all.filter((f) => !f.clock && all.some((g) => g.clock && g.called.test(f.body)));
-    for (const f of late) f.clock = true;
-    more = late.length > 0;
+  // one that calls another that reads the clock reads it too, so look again until no more are found
+  for (let isMore = true; isMore;) {
+    const callers = all.filter((f) => !f.clock && all.some((g) => g.clock && g.called.test(f.body)));
+    for (const f of callers) f.clock = true;
+    isMore = callers.length > 0;
   }
   return all;
 }
 
-/** What Postgres's plan (`EXPLAIN (FORMAT JSON, VERBOSE)`) says a view reads: its tables, those it scans, and whether it
- * reads the clock. `reads` is null where it calls a function that may read more, since the plan doesn't say what. */
+/** What a view reads, by its plan. A plan doesn't say what a function in it reads, so if there is one that may read tables, `reads`
+ * is null: not known. */
 export function analyzePgPlan(
-  planJson: unknown,
+  plan: unknown,
   viewSql: string,
   functions: PgFunction[] = [],
 ): { reads: Set<string> | null; scans: string[]; clock: boolean } {
   const reads = new Set<string>();
   const scans = new Set<string>();
-  let clock = CLOCK_RE.test(viewSql);
-  let hidden = false;
+  let clock = CLOCK.test(viewSql);
+  let isHidden = false;
 
-  const said = (text: string) => {
+  function readText(text: string) {
     const code = text.replace(/'(?:[^']|'')*'/g, "''");
-    if (CLOCK_RE.test(code)) clock = true;
-    // a function named with its schema is one from outside the app's
-    if (OUTSIDE_CALL_RE.test(code)) hidden = true;
-    for (const f of functions) {
-      if (!f.called.test(code)) continue;
-      hidden = true;
-      if (f.clock) clock = true;
-    }
-  };
-
-  const walk = (node: unknown) => {
-    if (typeof node === "string") return said(node);
+    const called = functions.filter((f) => f.called.test(code));
+    if (called.length || CALL_ELSEWHERE.test(code)) isHidden = true;
+    if (CLOCK.test(code) || called.some((f) => f.clock)) clock = true;
+  }
+  function read(node: unknown) {
+    if (typeof node === "string") return readText(node);
     if (!node || typeof node !== "object") return;
-    if (Array.isArray(node)) {
-      for (const item of node) walk(item);
-      return;
+    const { "Relation Name": table, "Node Type": step } = node as Record<string, unknown>;
+    if (typeof table === "string") {
+      reads.add(table);
+      if (step === "Seq Scan") scans.add(table);
     }
-    const obj = node as Record<string, unknown>;
-    if (typeof obj["Relation Name"] === "string") {
-      reads.add(obj["Relation Name"]);
-      if (obj["Node Type"] === "Seq Scan") scans.add(obj["Relation Name"]);
-    }
-    for (const value of Object.values(obj)) walk(value);
-  };
-  walk(planJson);
-  return { reads: hidden ? null : reads, scans: [...scans].sort(), clock };
+    for (const value of Object.values(node)) read(value);
+  }
+  read(plan);
+  return { reads: isHidden ? null : reads, scans: [...scans].sort(), clock };
 }

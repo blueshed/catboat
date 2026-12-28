@@ -16,7 +16,7 @@ import { type Told } from "../../runtime/tell/compare.ts";
 import { type Socket } from "../../runtime/who/auth.ts";
 import type { Rows } from "../../store/in-write.ts";
 import { openPostgresDocStore, type PostgresDocStore } from "../../store/postgres/postgres.ts";
-import { qi, rowsPg } from "../../store/postgres/sql.ts";
+import { quoteName, rowsPg } from "../../store/postgres/sql.ts";
 import { reading } from "../../store/postgres/transaction.ts";
 import { type Who } from "../../store/store.ts";
 import { logged, No } from "../../store/write.ts";
@@ -293,7 +293,7 @@ export function previewingPg({ s, sql, trialSql, store, app, timeout, previewMin
     tried: async (pass: string) => {
       const kept = await previewBy("pass", pass);
       if (!kept) return undefined;
-      const at = qi(kept.copy);
+      const at = quoteName(kept.copy);
       return async (name: string) => {
         const [file] = (await (trialSql ?? sql).unsafe(
           `select c.code from ${at}.catboat_assembly_live l

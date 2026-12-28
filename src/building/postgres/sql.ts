@@ -4,9 +4,9 @@ import type { SQL, TransactionSQL } from "bun";
 
 import { settlePg } from "../../features/compute/postgres/copy.ts";
 import type { PostgresRemake } from "../../features/people/members/postgres/members.ts";
-import { soon } from "../../store/in-write.ts";
+import { runAsync } from "../../store/in-write.ts";
 import { guardAssemblyMigrationPg } from "../../store/postgres/migrations.ts";
-import { ownPg, qi, rowsPg } from "../../store/postgres/sql.ts";
+import { ownPg, quoteName, rowsPg } from "../../store/postgres/sql.ts";
 import { viewOf } from "../../store/store.ts";
 import { No } from "../../store/write.ts";
 import { checkGuards, madeAtStarts, runSteps, twice } from "../sql.ts";
@@ -18,7 +18,7 @@ async function writtenPg(on: SQL, schema: string, words: string, ident = false):
   const bare = ident && /^[a-z_][a-z0-9_]*$/.test(words) ? `\\m${words}\\M` : null;
   const rows = (await on.unsafe(
     `select 1 from (
-       select code from ${qi(schema)}.catboat_assembly_code
+       select code from ${quoteName(schema)}.catboat_assembly_code
        union all
        select pg_get_viewdef(c.oid, true) from pg_class c join pg_namespace n on n.oid = c.relnamespace
        where n.nspname = $1 and c.relkind = 'v'
@@ -84,11 +84,11 @@ export async function forwardPg(tx: TransactionSQL, assembly: number, { remake, 
   await guardAssemblyMigrationPg(
     tx,
     copy ?? remake.schema,
-    () => soon(runSteps(rowsPg(tx), assembly, run)),
+    () => runAsync(runSteps(rowsPg(tx), assembly, run)),
     (name, kind, onView) => new No(madeAtStarts(name, kind, onView)),
   );
   await remake(tx, copy);
-  await soon(checkGuards(rowsPg(tx), "1"));
+  await runAsync(checkGuards(rowsPg(tx), "1"));
   if (compute) await settlePg(tx, secret);
 }
 

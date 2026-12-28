@@ -56,7 +56,7 @@ export const byLinks =
       },
       current: (ws, tx) => whose(ws.data.link, false, tx),
       whoHas,
-      mayChange: store.authTouched,
+      mayChange: store.mayChangeLinks,
       renewed: store.ownToken,
       loaded() {},
       wrote() {},

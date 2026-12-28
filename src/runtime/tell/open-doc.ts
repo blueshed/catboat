@@ -3,7 +3,7 @@
 //
 // Most docs are flat: no thing holds another, and only the parts that changed are compared. Where one does, the doc is compared
 // whole (`compare.ts`).
-import { both, first, viewOf, type Who } from "../../store/store.ts";
+import { both, compareSort, viewOf, type Who } from "../../store/store.ts";
 import { element, type Fields } from "../page/attrs.ts";
 import { holdsThings, type Thing } from "../read/json.ts";
 import {
@@ -190,7 +190,7 @@ function namesIn(parts: PartState[], sorted: boolean) {
   const names = parts.flatMap((part) => [...part.things.keys()]);
   if (!sorted) return names;
   const places = placesIn(parts);
-  return names.sort((a, b) => first(places.get(a), places.get(b)));
+  return names.sort((a, b) => compareSort(places.get(a), places.get(b)));
 }
 
 /** A flat doc as `nestedChanges` compares one: every thing is at its top. */

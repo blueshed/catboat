@@ -7,12 +7,12 @@ import type { Database } from "bun:sqlite";
 
 import type { Who, Write } from "catboat";
 
-import { cut } from "../../src/store/sqlite/read/view-parts.ts";
+import { splitUnion } from "../../src/store/sqlite/read/view-parts.ts";
 
 /** A view's SQL after its `as`, cut at each top-level `union all`, as catboat cuts it (`touched.ts`); one piece, and
  * why, where that isn't safe. */
 export function split(sql: string): { branches: string[]; whole?: string } {
-  const { parts, why } = cut(sql);
+  const { parts, why } = splitUnion(sql);
   return why ? { branches: parts, whole: why } : { branches: parts };
 }
 

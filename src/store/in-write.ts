@@ -1,34 +1,35 @@
-// What catboat keeps with a write, in the write's own transaction: the trail (`trail.ts`), undo (`undo.ts`), the record of files
-// (`files.ts`), and an assembly as it is approved (`src/building/sql.ts`). SQL given to `rows` is read by both databases.
+// What catboat keeps with each write, in the same transaction as the write: the trail, undo, the record of files, and an
+// assembly's changes as it is approved. Each is written once, for both databases, in SQL that both can read (`InWrite`).
 //
-// This is the one place that isn't plain async. A transaction on SQLite is the whole connection's: were its work to wait, even for
-// what is there already, whatever else the server did meanwhile would be written in it, and taken back with it. So what is kept is
-// said once, as a step (`function*`), which asks by `yield* of(...)`; SQLite runs it straight through (`now`), and PostgreSQL
-// waits for each answer (`soon`). Each database does so in its own `in-write.ts`.
+// The two databases differ in one way that matters here. PostgreSQL answers later, so its answers must be waited for. SQLite
+// answers at once, and must not be waited for: its transaction belongs to the whole connection, so anything else the server wrote
+// during a wait would become part of it, and be undone with it. So this work is written as a generator, a `Step`, in which
+// `yield* waitFor(…)` stands where `await` would. SQLite runs a step straight through (`runSync`), and PostgreSQL waits at each
+// answer (`runAsync`):
 //
-//   function* first(t: InWrite, who: Who): Step<string | undefined> {
-//     const [row] = yield* of(t.rows<{ doc: string }>(`select doc from docs where who = $1`, who));
+//   function* firstDoc(t: InWrite, who: Who): Step<string | undefined> {
+//     const [row] = yield* waitFor(t.rows<{ doc: string }>(`select doc from docs where who = $1`, who));
 //     return row?.doc;
 //   }
-import type { Soon, Who } from "./store.ts";
+import type { MaybePromise, Who } from "./store.ts";
 import type { Write } from "./write.ts";
 
 export type Step<T> = Generator<unknown, T, unknown>;
 
-/** Ask something inside a step: `yield* of(...)`. */
-export function* of<T>(answer: Soon<T>): Step<T> {
+/** What `await` is elsewhere, inside a step. */
+export function* waitFor<T>(answer: MaybePromise<T>): Step<T> {
   return (yield answer) as T;
 }
 
-/** Run a step whose every answer is there already. */
-export function now<T>(step: Step<T>): T {
+/** Run a step on a store that answers at once. */
+export function runSync<T>(step: Step<T>): T {
   let at = step.next();
   while (!at.done) at = step.next(at.value);
   return at.value;
 }
 
-/** Run a step, waiting for each answer; one that fails is thrown inside the step, where it asked. */
-export async function soon<T>(step: Step<T>): Promise<T> {
+/** Run a step on a store that answers later. If an answer fails, the step is thrown the error where it asked. */
+export async function runAsync<T>(step: Step<T>): Promise<T> {
   let at = step.next();
   while (!at.done) {
     let answer: unknown;
@@ -43,47 +44,50 @@ export async function soon<T>(step: Step<T>): Promise<T> {
   return at.value;
 }
 
-/** Things of a kind, in a doc; and one of them. */
-export type Of = Pick<Write, "doc" | "kind">;
-export type Thing = Of & { key: string | number };
+/** All the things of one kind in a doc. */
+export type ThingsOfKind = Pick<Write, "doc" | "kind">;
+export type Thing = ThingsOfKind & { key: string | number };
 
-/** Whose hand made a write: the member's, by name, and the agent's that acted for them. */
+/** Who made a write: the member, and the agent, if one did it for them. */
 export type Hand = { by: number | null; by_name: string | null; via: string | null };
 
-/** Runs some SQL, with what it is given as `$1`, `$2`…, and answers its rows. */
-export type Rows = <T>(sql: string, ...given: unknown[]) => Soon<T[]>;
+/** Runs some SQL, with its values as `$1`, `$2`…, and answers its rows. */
+export type Rows = <T>(sql: string, ...values: unknown[]) => MaybePromise<T[]>;
 
+/** What can be asked of a store inside a write. */
 export type InWrite = {
   rows: Rows;
-  /** How SQL has the thing's key it is given (as `kept` gives it), and the list of names (as JSON). */
-  key: (n: number) => string;
-  names: (n: number) => string;
-  kept: (key: string | number | null) => unknown;
-  /** Someone, both ways a row may have them, for `who in ($1, $2)`. */
-  asWho: (me: Who) => [Who, Who];
-  /** Whether a doc has a view; the keys of the things it says to someone; and one of them, its fields as JSON. */
-  has: (doc: string) => Soon<boolean>;
-  keys: (me: Who, of: Of) => Soon<(string | number)[]>;
-  thing: (me: Who, thing: Thing) => Soon<{ fields: string | null } | undefined>;
-  /** Whose hand someone's is; nobody's, if they are no member and no member's agent. */
-  hand: (me: Who) => Soon<Hand | undefined>;
-  /** Write to a doc, with nothing done around it or recorded: whether it changed anything. */
-  write: (me: Who, w: Write) => Soon<boolean>;
-  /** Do some of the write's work so that, if it fails, it alone is taken back. */
-  within: <T>(work: (t: InWrite) => Step<T>) => Soon<T>;
+  /** The SQL for the value `$n`, where it is a thing's key, or a list of names as JSON. */
+  keyParam: (n: number) => string;
+  listParam: (n: number) => string;
+  /** A key as it is given to SQL that has it as `keyParam`. */
+  keyValue: (key: string | number | null) => unknown;
+  /** Somebody, both ways a row may name them, for `who in ($1, $2)`. */
+  asWho: (who: Who) => [Who, Who];
+  hasView: (doc: string) => MaybePromise<boolean>;
+  /** The keys of the things of a kind that somebody sees in a doc. */
+  keysOf: (who: Who, things: ThingsOfKind) => MaybePromise<(string | number)[]>;
+  /** One of those things, its fields as JSON. */
+  thing: (who: Who, thing: Thing) => MaybePromise<{ fields: string | null } | undefined>;
+  /** The member, or the member's agent, that somebody is. */
+  handOf: (who: Who) => MaybePromise<Hand | undefined>;
+  /** Write to a doc, with none of the app's hooks run and nothing recorded. Answers whether anything changed. */
+  write: (who: Who, write: Write) => MaybePromise<boolean>;
+  /** Do some work that is undone by itself if it fails, and not the rest of the write. */
+  savepoint: <T>(work: (t: InWrite) => Step<T>) => MaybePromise<T>;
 };
 
-/** What is kept with a write: asked before it is made, and what it answers, if anything, is done once it is. */
-export type Keeping = (t: InWrite, me: Who, w: Write) => Step<void | (() => Step<void>)>;
+/** Runs before a write is made. If it answers another step, that runs once the write has changed something. */
+export type WriteHook = (t: InWrite, who: Who, write: Write) => Step<void | (() => Step<void>)>;
 
-/** The things a doc says to someone, by key: what is answered says which have been added since. */
-export function* added(t: InWrite, me: Who, things: Of): Step<() => Step<(string | number)[]>> {
-  const before = new Set((yield* of(t.keys(me, things))).map(String));
+/** Note the things of a kind that a doc has now. The step it answers says which keys have been added since. */
+export function* trackAdded(t: InWrite, who: Who, things: ThingsOfKind): Step<() => Step<(string | number)[]>> {
+  const before = new Set((yield* waitFor(t.keysOf(who, things))).map(String));
   return function* () {
-    return (yield* of(t.keys(me, things))).filter((key) => !before.has(String(key)));
+    return (yield* waitFor(t.keysOf(who, things))).filter((key) => !before.has(String(key)));
   };
 }
 
-/** Whose hand someone's is, of those `asks` says `whose`. */
-export const handOf = (whose: string) => `select a.member as by, m.name as by_name, n.name as via from asks a
+/** The SQL that finds a `Hand`. `whose` is the end of its condition on `who`, such as `= $1`. */
+export const handSql = (whose: string) => `select a.member as by, m.name as by_name, n.name as via from asks a
   join member m on m.id = a.member left join catboat_agent_name n on n.who = a.who where a.who ${whose} limit 1`;

@@ -1,6 +1,6 @@
 // Taking a step: the next back, or forward, done through the app's own docs as its member, and marked.
-import { added, type InWrite, of, type Step } from "../../../../store/in-write.ts";
-import { type Soon, type Who } from "../../../../store/store.ts";
+import { type InWrite, type Step, trackAdded, waitFor } from "../../../../store/in-write.ts";
+import { type MaybePromise, type Who } from "../../../../store/store.ts";
 import { isAppRefusal, isPassing, No, type Write } from "../../../../store/write.ts";
 import { spendRemoved, type UndoStore } from "./spent-steps.ts";
 import { follow, kin, next, settle } from "./step-rows.ts";
@@ -23,20 +23,23 @@ import {
 } from "./step-rules.ts";
 
 /** Write to a doc with all that is done around a write, and recorded, but undo: whether it changed anything. */
-export type Again = (me: Who, w: Write) => Soon<boolean>;
+export type Again = (me: Who, w: Write) => MaybePromise<boolean>;
 
 /** The next step, if the thing it is of is there where it needs one: those that come first and don't have theirs are
  * `over`. */
 function* nextStep(t: InWrite, me: Who, asked: Asked, over: number[]): Step<UndoStep> {
   for (;;) {
-    const [step] = yield* of(next(t, me, asked.back));
+    const [step] = yield* waitFor(next(t, me, asked.back));
     if (!step) throw noStep(asked.back, over);
-    if (!needsThing(step, asked.back) || ((yield* of(t.has(step.doc))) && (yield* of(t.thing(me, step))))) {
+    if (
+      !needsThing(step, asked.back) ||
+      ((yield* waitFor(t.hasView(step.doc))) && (yield* waitFor(t.thing(me, step))))
+    ) {
       mustBeAsked(asked, step);
       return step;
     }
     over.push(step.id);
-    yield* of(t.rows(`delete from catboat_undo where id = $1`, step.id));
+    yield* waitFor(t.rows(`delete from catboat_undo where id = $1`, step.id));
   }
 }
 
@@ -45,21 +48,21 @@ function* take(store: UndoStore, t: InWrite, me: Who, step: UndoStep, back: bool
   const { doc, kind, key } = step;
   const who = String(me);
   function* write(w: Write): Step<void> {
-    if (!(yield* of(again(me, w)))) throw new Over("its doc doesn't take it");
+    if (!(yield* waitFor(again(me, w)))) throw new Over("its doc doesn't take it");
   }
   if (step.op === "edit") {
-    const { fields: was } = (yield* of(t.thing(me, step)))!;
+    const { fields: was } = (yield* waitFor(t.thing(me, step)))!;
     const edit = { doc, kind, key, patch: patchOf(step, back, was) };
     yield* write(edit);
-    const is = yield* of(t.thing(me, step));
+    const is = yield* waitFor(t.thing(me, step));
     if (is) yield* settle(t, who, step, was, is.fields, namedBy(edit));
   } else if (needsThing(step, back)) {
-    mustBeAsLeft(step, (yield* of(t.thing(me, step)))!.fields);
+    mustBeAsLeft(step, (yield* waitFor(t.thing(me, step)))!.fields);
     yield* write({ doc, kind, key, fields: null });
     yield* spendRemoved(store, t, who, step);
   } else {
-    if (!(yield* of(t.has(doc)))) throw new Over("its doc is gone");
-    const since = yield* added(t, me, step);
+    if (!(yield* waitFor(t.hasView(doc)))) throw new Over("its doc is gone");
+    const since = yield* trackAdded(t, me, step);
     yield* write({ doc, kind, fields: askedWith(step) });
     const [made, ...others] = yield* since();
     if (made == null) throw new Over("it wasn't added");
@@ -71,14 +74,14 @@ function* take(store: UndoStore, t: InWrite, me: Who, step: UndoStep, back: bool
 function* addedAgain(t: InWrite, me: Who, step: UndoStep, key: string | number): Step<void> {
   const who = String(me);
   const thing = { doc: step.doc, kind: step.kind, key };
-  let { fields } = (yield* of(t.thing(me, thing)))!;
+  let { fields } = (yield* waitFor(t.thing(me, thing)))!;
   const patch = leftOut(step, fields);
   try {
     if (patch.length)
-      yield* of(
-        t.within(function* (sp) {
-          yield* of(sp.write(me, { ...thing, patch }));
-          const whole = yield* of(sp.thing(me, thing));
+      yield* waitFor(
+        t.savepoint(function* (sp) {
+          yield* waitFor(sp.write(me, { ...thing, patch }));
+          const whole = yield* waitFor(sp.thing(me, thing));
           if (!whole) throw new No("it is hidden so");
           fields = whole.fields;
         }),
@@ -87,7 +90,7 @@ function* addedAgain(t: InWrite, me: Who, step: UndoStep, key: string | number):
     if (!isAppRefusal(e)) throw e;
   }
   yield* settle(t, who, step, step.undo_data, fields, NONE_NAMED);
-  yield* of(t.rows(`update catboat_undo set undo_data = $1 where id = $2`, fields, step.id));
+  yield* waitFor(t.rows(`update catboat_undo set undo_data = $1 where id = $2`, fields, step.id));
   if (String(key) !== String(step.key)) yield* follow(t, (yield* kin(t, who)).all, step, key);
 }
 
@@ -97,20 +100,20 @@ export function* around(
   t: InWrite,
   me: Who,
   w: Write,
-  run: () => Soon<void>,
+  run: () => MaybePromise<void>,
   again: Again,
 ): Step<void> {
-  if (w.doc !== "undo") return yield* of(run());
+  if (w.doc !== "undo") return yield* waitFor(run());
   const asked = askedOf(me, w);
   if (!asked) return;
   const over: number[] = [];
   let step: UndoStep | undefined;
   try {
-    yield* of(
-      t.within(function* (sp) {
+    yield* waitFor(
+      t.savepoint(function* (sp) {
         step = yield* nextStep(sp, me, asked, over);
         yield* take(store, sp, me, step, asked.back, again);
-        yield* of(run());
+        yield* waitFor(run());
       }),
     );
   } catch (e) {

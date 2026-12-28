@@ -25,7 +25,7 @@ function start(answers: (typeof ANSWERS)[number]) {
         return new Map(its.map(({ who, doc }) => [docKey(who, doc), new Map([[0, text]])]));
       },
     },
-    { touched: { take: () => NOTHING, still: () => says.still, others: () => false } } as never,
+    { touched: { takeChanges: () => NOTHING, isUnchanged: () => says.still, othersWrote: () => false } } as never,
   );
   const query = createReader(on);
   const docs = createOpenDocs(on, query);

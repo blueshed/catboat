@@ -1,6 +1,6 @@
-// A snapshot store's bucket, on Google Cloud Storage.
+// Keeps a snapshot store in Google Cloud Storage.
 import type { ObjectMeta, ObjectStore } from "../objects.ts";
-import { bucketOf, type GcsOptions } from "./google.ts";
+import { createBucket, type GcsOptions } from "./google.ts";
 
 type GcsObject = { generation: string; metadata?: { opId?: string } };
 const metaOf = async (res: Response): Promise<ObjectMeta> => {
@@ -8,9 +8,9 @@ const metaOf = async (res: Response): Promise<ObjectMeta> => {
   return { generation, opId: metadata?.opId };
 };
 
-/** A bucket of Google Cloud Storage, for `openSnapshotStore` or `snapshotApp`. */
+/** For `openSnapshotStore` and `snapshotApp`. */
 export function gcsObjectStore(opts: GcsOptions): ObjectStore {
-  const { nameOf, objectUrl, uploadUrl, ask, find } = bucketOf(opts);
+  const { nameOf, objectUrl, uploadUrl, ask, find } = createBucket(opts);
   const head = async (key: string) => {
     const res = await find("GCS head", objectUrl(key));
     return res && metaOf(res);
@@ -20,7 +20,7 @@ export function gcsObjectStore(opts: GcsOptions): ObjectStore {
     async get(key) {
       const meta = await head(key);
       if (!meta) return null;
-      // asked for by its generation: where that has gone, another took its place, and the store isn't empty
+      // by its generation, so that if another takes its place meanwhile this fails, and doesn't look like an empty store
       const res = await ask("GCS get", `${objectUrl(key)}?alt=media&generation=${encodeURIComponent(meta.generation)}`);
       return { ...meta, bytes: await res.bytes() };
     },

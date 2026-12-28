@@ -5,7 +5,7 @@
 // `$1`, `$2`… are what is asked with, in order. `yield*` waits for an answer on PostgreSQL, and has it at once on SQLite, whose
 // transactions can't wait (`src/store/in-write.ts`).
 import type { Catboat } from "../../runtime/loop.ts";
-import { type InWrite, of, type Step } from "../../store/in-write.ts";
+import { type InWrite, type Step, waitFor } from "../../store/in-write.ts";
 import type { Who } from "../../store/store.ts";
 
 /** Whose a pass is, and which copy of the app it reads, where it was made in a Preview. */
@@ -33,12 +33,12 @@ export type FileRecord = ReturnType<typeof recordIn>;
 export function recordIn({ write, read, held }: FileStore) {
   /** The names of the files that docs refer to. This reads every doc, so it is asked only when nothing cheaper will do. */
   function* heldFiles(t: InWrite): Step<string[]> {
-    return (yield* of(t.rows<{ name: string }>(held))).map((file) => file.name);
+    return (yield* waitFor(t.rows<{ name: string }>(held))).map((file) => file.name);
   }
 
   /** Whether a file must stay: a doc refers to it, or has since `before`. */
   function* isNeeded(t: InWrite, name: string, before: number): Step<boolean> {
-    const [file] = yield* of(
+    const [file] = yield* waitFor(
       t.rows<{ recent: number | boolean }>(
         `select unheld is null or unheld > $2 as recent from catboat_file where name = $1`,
         name,
@@ -52,21 +52,21 @@ export function recordIn({ write, read, held }: FileStore) {
    * count towards that. */
   function* addFile(t: InWrite, name: string, who: Who, size: number, limit: number, notCounted: string[]) {
     const at = Date.now();
-    if ((yield* of(t.rows(`select 1 from catboat_file where name = $1`, name))).length) {
+    if ((yield* waitFor(t.rows(`select 1 from catboat_file where name = $1`, name))).length) {
       // kept again, so the time until it is swept starts again
-      yield* of(t.rows(`update catboat_file set unheld = $2 where name = $1 and unheld is not null`, name, at));
+      yield* waitFor(t.rows(`update catboat_file set unheld = $2 where name = $1 and unheld is not null`, name, at));
       return { at, fresh: false };
     }
     const person = t.asWho(who);
-    const [total] = yield* of(
+    const [total] = yield* waitFor(
       t.rows<{ size: number | string }>(
-        `select coalesce(sum(size), 0) as size from catboat_file where who in ($1, $2) and name not in ${t.names(3)}`,
+        `select coalesce(sum(size), 0) as size from catboat_file where who in ($1, $2) and name not in ${t.listParam(3)}`,
         ...person,
         JSON.stringify(notCounted),
       ),
     );
     if (Number(total!.size) + size > limit) return undefined;
-    yield* of(
+    yield* waitFor(
       t.rows(
         `insert into catboat_file (name, who, size, at, unheld) values ($1, $2, $3, $4, $4)`,
         name,
@@ -89,27 +89,27 @@ export function recordIn({ write, read, held }: FileStore) {
 
     /** Take back a claim, as the file's bytes couldn't be stored. */
     unclaim: (name: string, at: number) =>
-      write((t) => of(t.rows(`delete from catboat_file where name = $1 and unheld = $2`, name, at))),
+      write((t) => waitFor(t.rows(`delete from catboat_file where name = $1 and unheld = $2`, name, at))),
 
     /** The files to sweep: those that no doc has referred to since `before`, and those that a sweep left unfinished. It also
      * brings every file's `unheld` up to date. */
     due: (before: number) =>
       write(function* (t) {
         // an app that has kept no file has no need to read its docs
-        const any = (yield* of(t.rows(`select 1 from catboat_file limit 1`))).length > 0;
+        const any = (yield* waitFor(t.rows(`select 1 from catboat_file limit 1`))).length > 0;
         const heldNames = JSON.stringify(any ? yield* heldFiles(t) : []);
-        const due = yield* of(
+        const due = yield* waitFor(
           t.rows<{ name: string }>(
-            `select name from catboat_file where unheld <= $2 and name not in ${t.names(1)}
+            `select name from catboat_file where unheld <= $2 and name not in ${t.listParam(1)}
              union select name from catboat_sweeping`,
             heldNames,
             before,
           ),
         );
-        const nowHeld = `update catboat_file set unheld = null where unheld is not null and name in ${t.names(1)}`;
-        yield* of(t.rows(nowHeld, heldNames));
-        const nowUnheld = `update catboat_file set unheld = $2 where unheld is null and name not in ${t.names(1)}`;
-        yield* of(t.rows(nowUnheld, heldNames, Date.now()));
+        const nowHeld = `update catboat_file set unheld = null where unheld is not null and name in ${t.listParam(1)}`;
+        yield* waitFor(t.rows(nowHeld, heldNames));
+        const nowUnheld = `update catboat_file set unheld = $2 where unheld is null and name not in ${t.listParam(1)}`;
+        yield* waitFor(t.rows(nowUnheld, heldNames, Date.now()));
         return due.map((file) => file.name);
       }),
 
@@ -119,7 +119,7 @@ export function recordIn({ write, read, held }: FileStore) {
     forget: (name: string, before: number) =>
       write(function* (t) {
         if (yield* isNeeded(t, name, before)) return false;
-        yield* of(t.rows(`delete from catboat_file where name = $1`, name));
+        yield* waitFor(t.rows(`delete from catboat_file where name = $1`, name));
         return true;
       }),
 
@@ -127,9 +127,9 @@ export function recordIn({ write, read, held }: FileStore) {
      * done. */
     isCopied: (name: string) =>
       read(function* (t) {
-        return (yield* of(t.rows(`select 1 from catboat_sweeping where name = $1`, name))).length > 0;
+        return (yield* waitFor(t.rows(`select 1 from catboat_sweeping where name = $1`, name))).length > 0;
       }),
-    copied: (name: string) => write((t) => of(t.rows(`insert into catboat_sweeping (name) values ($1)`, name))),
-    swept: (name: string) => write((t) => of(t.rows(`delete from catboat_sweeping where name = $1`, name))),
+    copied: (name: string) => write((t) => waitFor(t.rows(`insert into catboat_sweeping (name) values ($1)`, name))),
+    swept: (name: string) => write((t) => waitFor(t.rows(`delete from catboat_sweeping where name = $1`, name))),
   };
 }

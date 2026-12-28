@@ -22,7 +22,7 @@ import { catboat } from "../features/people/catboat.ts";
 import { pass, whosePass } from "../features/people/links/pass.ts";
 import { type Catboat } from "../runtime/loop.ts";
 import { type Socket } from "../runtime/who/auth.ts";
-import { now, type Rows } from "../store/in-write.ts";
+import { type Rows, runSync } from "../store/in-write.ts";
 import { has, inOne } from "../store/sqlite/migrations.ts";
 import { rowsIn } from "../store/sqlite/write/in-write.ts";
 import { type SQL, type Who } from "../store/store.ts";
@@ -139,7 +139,10 @@ export function assemblies(db: Database, sql: SQL, { timeout = 5_000 }: { timeou
         if (w.doc !== "assemblies" || w.kind !== "an-assembly" || !approves(w)) return run();
         const its = w.key!;
         const write = () => sayingWho(on, run);
-        inOne(on, () => void now(approving(rowsIn(on), its, write, () => forward(on, its, () => again(remake, on)))));
+        inOne(
+          on,
+          () => void runSync(approving(rowsIn(on), its, write, () => forward(on, its, () => again(remake, on)))),
+        );
       });
       let version = latest(s.db);
       s.store.watch((tables) => {

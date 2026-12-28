@@ -10,7 +10,7 @@ import type { PostgresRemake } from "../../features/people/members/postgres/memb
 import { hourly } from "../../runtime/hourly.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { type Socket } from "../../runtime/who/auth.ts";
-import { soon } from "../../store/in-write.ts";
+import { runAsync } from "../../store/in-write.ts";
 import { evalAppSql, type PgAppSql } from "../../store/postgres/migrations.ts";
 import type { PostgresDocStore } from "../../store/postgres/postgres.ts";
 import { checkIdent, rowsPg } from "../../store/postgres/sql.ts";
@@ -217,7 +217,7 @@ export function postgresAssemblies(
             });
         };
         await tx.unsafe(`set local lock_timeout = '10s'`);
-        if (!(await soon(approving(rowsPg(tx), key, run, make)))) return;
+        if (!(await runAsync(approving(rowsPg(tx), key, run, make)))) return;
         // a server trying one tries it on what was live: it is free for whichever server is first
         await tx`update catboat_assembly set trying_until = null where approved is null`;
         await tx`select set_config('catboat.ddl', '1', true)`;

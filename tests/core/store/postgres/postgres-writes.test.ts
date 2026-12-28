@@ -5,7 +5,7 @@ import { expect, spyOn } from "bun:test";
 import { SQL } from "bun";
 import type { Store } from "catboat/files";
 
-import { type Again, type DocViewPart, hooksOf } from "../../../../src/store/store.ts";
+import { type AskAgain, type DocViewPart, hooksOf } from "../../../../src/store/store.ts";
 import { loadPg, NOTES, onPostgres, pgTest, POSTGRES_URL, slowed } from "../../../pg.ts";
 import { until } from "../../../until.ts";
 
@@ -62,13 +62,13 @@ function served(app: App) {
 }
 
 /** A view to ask again for nobody's doc: `heard` is given its parts, as they are in the snapshot. */
-const asking = (view: string, heard: (parts: DocViewPart[]) => void = () => {}): Again => ({
+const asking = (view: string, heard: (parts: DocViewPart[]) => void = () => {}): AskAgain => ({
   view,
   docs: [],
-  parts: () => [],
-  heard: (parts) => (heard(parts), []),
-  heardWhole() {},
-  failed(e) {
+  chooseParts: () => [],
+  onParts: (parts) => (heard(parts), []),
+  onWhole() {},
+  onFailed(e) {
     throw e;
   },
 });
@@ -365,7 +365,7 @@ pgTest("what a snapshot read of a view that has changed since isn't kept", async
           { ddl: true },
         );
       }),
-      { ...asking("doc_slow"), docs: [{ who: 1, doc: "slow" }], parts: () => [0] },
+      { ...asking("doc_slow"), docs: [{ who: 1, doc: "slow" }], chooseParts: () => [0] },
       asking("doc_notes", (parts) => (sorted = parts[0]!.sort)),
     ]);
     await changed;
@@ -408,7 +408,7 @@ pgTest("what changed is told at the next tick, not a minute later, wherever the 
     logged.mockClear();
     where = "read only";
     hooksOf(store)!.invalidateParts!();
-    await hooksOf(store)!.links.authTouched({ whole: false, blind: false, tables: ["note"] });
+    await hooksOf(store)!.links.mayChangeLinks({ whole: false, blind: false, tables: ["note"] });
     failing = 1;
     await store.mutate((tx) => tx.unsafe("insert into note (text) values ('lost before it was marked')"));
     await until(() => heard.some((m) => m.includes("lost before it was marked")), "it is told too");
@@ -418,5 +418,39 @@ pgTest("what changed is told at the next tick, not a minute later, wherever the 
     ws.close();
     await server.stop(true);
     await stop();
+  }
+});
+
+pgTest("a guest is let in by a link of a guest's own, and not by one that says a member or an agent", async () => {
+  const { postgresApp } = await loadPg();
+  const LINKS = `create or replace view link (token, who, agent) as
+    select token, who, agent from member_links
+    union all select * from (values ('guest', 'guest/1', 0), ('number', ' 7', 0), ('agent', ' Agent/3', 0), ('blank', ' ', 0),
+      ('ours', 'guest/2', 0))
+      as given (token, who, agent);`;
+  const app = await postgresApp(sql, NOTES + LINKS, { schema: fresh(), root: ROOT, guestLinks: true });
+  try {
+    const { guestWhose } = hooksOf(app.store)!.links;
+    expect(await guestWhose("guest")).toBe("guest/1");
+    // and one catboat made is an agent's or a member's, whatever the app says of it
+    await app.store.mutate((tx) => tx`insert into catboat_link (token, member, label) values ('ours', 1, 'claude')`);
+    for (const link of ["number", "agent", "blank", "ours", "unknown", ""]) expect(await guestWhose(link)).toBeNull();
+  } finally {
+    await app.stop();
+  }
+});
+
+pgTest("a doc that calls a function PostgreSQL can't answer for is said to be asked after any write", async () => {
+  const { postgresApp } = await loadPg();
+  const LUCKY = `create or replace function lucky(n integer) returns boolean language plpgsql volatile as $$ begin return n > 0; end $$;
+    create or replace view doc_lucky (who, doc, kind, key, fields) as
+      select a.who, 'lucky', 'a-note', n.id, '{}'::jsonb from note n, asks a where lucky(n.id) order by n.id;`;
+  const app = await postgresApp(sql, NOTES + LUCKY, { schema: fresh(), root: ROOT });
+  try {
+    expect(await app.store.health(new Set(["doc_lucky"]))).toContain(
+      "asked after any write (it calls a function that isn't `immutable`)",
+    );
+  } finally {
+    await app.stop();
   }
 });

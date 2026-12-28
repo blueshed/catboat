@@ -2,10 +2,10 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 
-import { cut, partQueries, readsOf } from "../../../../src/store/sqlite/read/view-parts.ts";
+import { partQueries, splitUnion, tablesRead } from "../../../../src/store/sqlite/read/view-parts.ts";
 
 test("a view is cut at each `union all` at its top, where each piece can stand alone", () => {
-  const of = (select: string) => cut(`create view doc_a as ${select}`);
+  const of = (select: string) => splitUnion(`create view doc_a as ${select}`);
   expect(of("select 1 union all select 2").parts.map((p) => p.trim())).toEqual(["select 1", "select 2"]);
   // one in a bracket, a quote or a comment isn't at the top
   for (const whole of [
@@ -28,13 +28,13 @@ test("a query reads the tables it names, those a view it names reads, and the cl
   db.run(`create table item (id, note); create table list (id); create table hidden (id);
     create view late as select * from item where note < date('now')`);
   const noted = new Set(["item", "list"]);
-  expect(readsOf(db, `select note from ITEM where id in (select id from "list")`, noted)).toEqual({
+  expect(tablesRead(db, `select note from ITEM where id in (select id from "list")`, noted)).toEqual({
     reads: new Set(["item", "list"]),
     clock: false,
   });
-  expect(readsOf(db, `select * from late`, noted)).toEqual({ reads: new Set(["item"]), clock: true });
+  expect(tablesRead(db, `select * from late`, noted)).toEqual({ reads: new Set(["item"]), clock: true });
   // a table no trigger notes: what it reads isn't known
-  expect(readsOf(db, `select * from item, hidden`, noted).reads).toBeNull();
+  expect(tablesRead(db, `select * from item, hidden`, noted).reads).toBeNull();
 });
 
 test("a view that isn't there has no parts, and one with a `sort` says so", () => {

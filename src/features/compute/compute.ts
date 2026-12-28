@@ -13,7 +13,7 @@ import type { Database } from "bun:sqlite";
 import { type Catboat } from "../../runtime/loop.ts";
 import { has, left } from "../../store/sqlite/migrations.ts";
 import { viewsLeft } from "../../store/sqlite/sql.ts";
-import { type Touched, touched } from "../../store/sqlite/write/touched.ts";
+import { type ChangeTracker, trackChanges } from "../../store/sqlite/write/touched.ts";
 import { type Migrations, type SQL, type SqliteDocStore, viewOf, type Who } from "../../store/store.ts";
 import { settle } from "./cells/recalculate.ts";
 import rules from "./compute.sql" with { type: "text" };
@@ -118,8 +118,8 @@ export function compute(s: Catboat, options: ComputeOptions = {}) {
   attachCompute(s);
   const store = s.store as SqliteDocStore;
   // the store's database is another once a snapshot is committed
-  const trackers = new WeakMap<Database, Touched>();
-  const tracker = () => trackers.get(s.db) ?? trackers.set(s.db, touched(s.db, false)).get(s.db)!;
+  const trackers = new WeakMap<Database, ChangeTracker>();
+  const tracker = () => trackers.get(s.db) ?? trackers.set(s.db, trackChanges(s.db, false)).get(s.db)!;
   const { stop } = runSources(
     {
       db: () => s.db,

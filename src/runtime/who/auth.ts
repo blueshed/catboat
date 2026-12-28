@@ -4,7 +4,7 @@
 import type { BunRequest, ServerWebSocket } from "bun";
 
 import type { Invalidation } from "../../store/invalidation.ts";
-import type { Soon, Who } from "../../store/store.ts";
+import type { MaybePromise, Who } from "../../store/store.ts";
 import type { OnStore } from "../store-kind.ts";
 
 /** A page's websocket, and what is known about the page. */
@@ -33,13 +33,13 @@ export type Auth = {
   visitor: (req: BunRequest, guest: boolean) => Promise<Visitor>;
   /** Whose page this is now, or null if it is to be closed. It is asked at each message, and before each change is sent. On
    * SQLite this and `whoHas` answer at once, as they are asked inside a write. */
-  current: (ws: Socket, tx?: unknown) => Soon<Who | null>;
+  current: (ws: Socket, tx?: unknown) => MaybePromise<Who | null>;
   /** Whose a link is. A person's opens pages, and an agent's opens the MCP endpoint. */
-  whoHas: (link: string | null | undefined, agent?: boolean, tx?: unknown) => Soon<Who | null>;
+  whoHas: (link: string | null | undefined, agent?: boolean, tx?: unknown) => MaybePromise<Who | null>;
   /** Whether a write may have changed who anybody is. */
-  mayChange: (what: Invalidation) => Soon<boolean>;
+  mayChange: (what: Invalidation) => MaybePromise<boolean>;
   /** The new link of somebody whose own write replaced the one they came with. */
-  renewed: (who: Who, tx?: unknown) => Soon<string | null>;
+  renewed: (who: Who, tx?: unknown) => MaybePromise<string | null>;
   /** A page was loaded with this link or session. */
   loaded: (token: string) => void | Promise<void>;
   /** A page wrote something. */

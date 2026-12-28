@@ -10,10 +10,10 @@ import type { Database } from "bun:sqlite";
 
 import { hourly } from "../../../runtime/hourly.ts";
 import type { Catboat } from "../../../runtime/loop.ts";
-import { added, type Hand, type InWrite, of, type Step } from "../../../store/in-write.ts";
+import { type Hand, type InWrite, type Step, trackAdded, waitFor } from "../../../store/in-write.ts";
 import type { PatchOp } from "../../../store/patch.ts";
 import { has, migrations, withoutViews } from "../../../store/sqlite/migrations.ts";
-import { keptOnSqlite, stepIn } from "../../../store/sqlite/write/in-write.ts";
+import { recordedBy, runStep } from "../../../store/sqlite/write/in-write.ts";
 import { type SQL, type SqliteDocStore, type Who } from "../../../store/store.ts";
 import { type Write } from "../../../store/write.ts";
 import { OWN_DOCS } from "../catboat-docs.ts";
@@ -86,18 +86,18 @@ export const trailing = (options: TrailOptions) =>
   function* (t: InWrite, me: Who, w: Write): Step<void | (() => Step<void>)> {
     if (isStep(w)) return;
     // whose hand it is, as it is now: what is kept of them stays as links are replaced and members leave
-    const { by, by_name, via } = (yield* of(t.hand(me))) ?? NOBODY;
+    const { by, by_name, via } = (yield* waitFor(t.handOf(me))) ?? NOBODY;
     function* put(key: string | number | null): Step<void> {
-      yield* of(
+      yield* waitFor(
         t.rows(
           `insert into catboat_trail (who, by, by_name, via, op, doc, kind, key, fields)
-           values ($1, $2, $3, $4, $5, $6, $7, ${t.key(8)}, $9)`,
-          ...[String(me), by, by_name, via, doing(w), w.doc, w.kind, t.kept(key), kept(w, options)],
+           values ($1, $2, $3, $4, $5, $6, $7, ${t.keyParam(8)}, $9)`,
+          ...[String(me), by, by_name, via, doing(w), w.doc, w.kind, t.keyValue(key), kept(w, options)],
         ),
       );
     }
     if (w.key != null) return () => put(w.key!);
-    const since = yield* added(t, me, w);
+    const since = yield* trackAdded(t, me, w);
     return function* () {
       const [key, ...others] = yield* since();
       yield* put(key == null || others.length ? null : key);
@@ -115,11 +115,11 @@ export function trimming(
     commit(function* (t) {
       if (keep.days != null) {
         const since = new Date(Date.now() - keep.days * 86_400_000).toISOString();
-        yield* of(t.rows(`delete from catboat_trail where at < $1`, since.replace(/\.\d+Z$/, "Z")));
+        yield* waitFor(t.rows(`delete from catboat_trail where at < $1`, since.replace(/\.\d+Z$/, "Z")));
       }
       if (keep.rows != null) {
         const last = `select id from catboat_trail order by id desc limit $1`;
-        yield* of(t.rows(`delete from catboat_trail where id not in (${last})`, keep.rows));
+        yield* waitFor(t.rows(`delete from catboat_trail where id not in (${last})`, keep.rows));
       }
     }),
   );
@@ -149,8 +149,8 @@ export function trail(db: Database, sql: SQL = "", options: TrailOptions = {}) {
     /** The app's SQL with the trail's default views after it, as `app` / `members` takes it. */
     sql: (on: Database) => `${typeof sql === "string" ? sql : sql(on)}\n;\n${rules}`,
     serve(s: Catboat) {
-      s.recorded(keptOnSqlite(trailing(options)));
-      trimming(s, options, (work) => (s.store as SqliteDocStore).mutate((on) => stepIn(on, work)));
+      s.recorded(recordedBy(trailing(options)));
+      trimming(s, options, (work) => (s.store as SqliteDocStore).mutate((on) => runStep(on, work)));
     },
   };
 }

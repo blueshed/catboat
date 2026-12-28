@@ -1,136 +1,138 @@
-// What a doc's view reads, from its SQL alone: its parts, one for each query of its `union all` where it is cut there safely,
-// else the view whole; the tables each part reads; and whether it reads the clock.
+// Works out, from the SQL of a doc's view alone, what each part of it reads. A view that is a `union all` of several selects is
+// split at each one, so that a write asks again only for the parts that read what it changed. A view that can't safely be split is
+// one part.
 import type { Database } from "bun:sqlite";
 
-import { folded, past, quote, type Token, tokens } from "../sql.ts";
+import type { DocViewPart } from "../../store.ts";
+import { foldCase, quote, skipQuoted, type Token, tokens } from "../sql.ts";
 
 const COLUMNS = "who, doc, kind, key, fields";
 
-/** A part of a doc's view: its query, giving who, doc, kind, key and fields (and sort, where the view says each
- * thing's place); the tables it reads (null: it may read what no trigger notes); and whether it reads the clock. */
-export type Part = { sql: string; reads: Set<string> | null; clock: boolean; sort: boolean };
+/** A part of a view, and the query that asks for it alone. */
+export type Part = DocViewPart & { sql: string };
 
-/** A view's query after its `as`, cut at each top-level `union all`: one piece, and why, where that isn't safe (a
- * `with` before it, a plain `union`, `intersect` or `except`, or an `order by` or `limit` after its last part). `skip`
- * finds its quoted words and comments. */
-export function cut(sql: string, skip = past): { parts: string[]; why?: string } {
-  const words: { word: string; at: number }[] = [];
-  let depth = 0;
-  let body = -1;
-  for (const { kind, value, from, to } of tokens(sql, skip)) {
-    if (kind === "mark") depth += value === "(" ? 1 : value === ")" ? -1 : 0;
-    if (kind !== "word" || depth) continue;
-    if (body >= 0) words.push({ word: value, at: from });
-    else if (value === "as") body = to;
-  }
-  const text = sql.slice(body);
-  const cuts: [number, number][] = [];
-  for (let w = 0; w < words.length; w++) {
-    const { word, at } = words[w]!;
-    if (word === "with" && w === 0) return { parts: [text], why: "it starts with a `with`" };
-    if (word === "intersect" || word === "except") return { parts: [text], why: `it says \`${word}\`` };
-    if (word === "union") {
-      const all = words[w + 1];
-      if (all?.word !== "all") return { parts: [text], why: "it says `union`, not `union all`" };
-      cuts.push([at - body, all.at + 3 - body]);
-    }
-    if (/^(?:order|limit|offset|fetch|for)$/.test(word) && cuts.length)
-      return { parts: [text], why: `its last part says \`${word}\`` };
-  }
+/** Split a view's query at each `union all` that isn't inside brackets. Where that would change what it says, the answer is the
+ * whole query as one part, and why. `skip` finds where quoted words and comments end. */
+export function splitUnion(sql: string, skip = skipQuoted): { parts: string[]; why?: string } {
+  const { query, words } = topWords(sql, skip);
+  const whole = (why: string) => ({ parts: [query], why });
   const parts: string[] = [];
   let from = 0;
-  for (const [at, end] of cuts) {
-    parts.push(text.slice(from, at));
-    from = end;
+  for (const [i, { word, at }] of words.entries()) {
+    if (word === "with" && i === 0) return whole("it starts with a `with`");
+    if (word === "intersect" || word === "except") return whole(`it says \`${word}\``);
+    if (word === "union") {
+      const next = words[i + 1];
+      if (next?.word !== "all") return whole("it says `union`, not `union all`");
+      parts.push(query.slice(from, at));
+      from = next.at + "all".length;
+    }
+    if (/^(?:order|limit|offset|fetch|for)$/.test(word) && parts.length) return whole(`its last part says \`${word}\``);
   }
-  parts.push(text.slice(from));
-  return { parts };
+  return { parts: [...parts, query.slice(from)] };
 }
-/** A doc view's per-part queries (cut at top-level `union all`) and whether it exposes a sixth `sort` column.
- * Returns `null` if no view of that name exists.  */
+
+/** A view's query, which is what follows its `as`, and the words in it that aren't inside brackets, each with its place. */
+function topWords(sql: string, skip: typeof skipQuoted) {
+  const words: { word: string; at: number }[] = [];
+  let depth = 0;
+  let start: number | undefined;
+  for (const { kind, value, from, to } of tokens(sql, skip)) {
+    if (kind === "mark" && value === "(") depth++;
+    if (kind === "mark" && value === ")") depth--;
+    if (kind !== "word" || depth) continue;
+    if (start !== undefined) words.push({ word: value, at: from - start });
+    else if (value === "as") start = to;
+  }
+  return { query: sql.slice(start ?? 0), words };
+}
+
+/** The query for each part of a view, and whether the view says each thing's place (its sixth column, `sort`). Null, if there is
+ * no such view. */
 export function partQueries(db: Database, view: string): { queries: string[]; sort: boolean } | null {
   const made = db
     .query<{ sql: string }, [string]>(`select sql from main.sqlite_master where type = 'view' and name = ?`)
     .get(view);
   if (!made) return null;
-  // a view may say each thing's place, its sixth column
   const sort = !!db.query(`select 1 from pragma_table_info(?) where name = 'sort'`).get(view);
   const columns = sort ? `${COLUMNS}, sort` : COLUMNS;
-  const said = cut(made.sql).parts;
-  const queries =
-    said.length > 1
-      ? said.map((p) => `select * from (with catboat_part (${columns}) as (${p}) select * from catboat_part)`)
-      : [`select ${columns} from main.${quote(view)}`];
+  const { parts } = splitUnion(made.sql);
+  // a part has its first select's column names only if it is the first, so each is given them
+  const named = (part: string) =>
+    `select * from (with catboat_part (${columns}) as (${part}) select * from catboat_part)`;
+  const queries = parts.length > 1 ? parts.map(named) : [`select ${columns} from main.${quote(view)}`];
   return { queries, sort };
 }
 
-/** The tables one query reads: each its SQL names where a table may stand, and each that a view named there reads. Null,
- * one of them is a table no trigger notes (`noted` has those that are). And whether it, or a view it reads, reads the clock. */
-export function readsOf(db: Database, sql: string, noted: ReadonlySet<string>) {
-  const store = new Map(
-    db
-      .query<{ name: string; type: string; sql: string }, []>(
-        `select name, type, sql from main.sqlite_master where type in ('table', 'view')`,
-      )
-      .all()
-      .map((it) => [folded(it.name), it]),
-  );
-  const found = new Set<string>();
+/** The tables that a query reads, by itself or through the views it names, and whether any of that reads the clock. The tables
+ * are null if one of them has no trigger to note a write to it. `watched` has those that do. */
+export function tablesRead(db: Database, sql: string, watched: ReadonlySet<string>) {
+  const all = db
+    .query<{ name: string; type: string; sql: string }, []>(
+      `select name, type, sql from main.sqlite_master where type in ('table', 'view')`,
+    )
+    .all();
+  const unread = new Map(all.map((it) => [foldCase(it.name), it]));
+  const tables = new Set<string>();
   const words: Token[] = [];
-  const walk = (text: string) => {
-    // whether a table may stand here: from a `from` or an `in` to the word that ends it, in each bracket open
-    let may = [false];
-    for (const token of tokens(text)) {
+
+  function read(query: string) {
+    // For each open bracket, whether a table may be named here: it may after `from` or `in`, up to the word that ends that. A
+    // table's name anywhere else is a column's, say.
+    const mayName = [false];
+    for (const token of tokens(query)) {
       words.push(token);
-      const { kind, value } = token;
-      const said = kind === "word" || kind === "mark" ? value : "";
-      if (said === "(") may.push(may.at(-1)!);
-      else if (said === ")") may.pop();
-      else if (/^(from|in)$/.test(said)) may = may.with(-1, true);
-      else if (/^(select|where|group|having|order|limit)$/.test(said)) may = may.with(-1, false);
-      else if (may.at(-1)) {
-        const it = store.get(folded(value));
-        // each is looked up once
-        store.delete(folded(value));
-        if (it?.type === "table") found.add(it.name);
-        else if (it) walk(it.sql);
+      const word = token.kind === "word" || token.kind === "mark" ? token.value : "";
+      if (word === "(") mayName.push(mayName.at(-1)!);
+      else if (word === ")") mayName.pop();
+      else if (/^(from|in)$/.test(word)) mayName[mayName.length - 1] = true;
+      else if (/^(select|where|group|having|order|limit)$/.test(word)) mayName[mayName.length - 1] = false;
+      else if (mayName.at(-1)) {
+        const name = foldCase(token.value);
+        const found = unread.get(name);
+        unread.delete(name);
+        if (found?.type === "table") tables.add(found.name);
+        else if (found) read(found.sql);
       }
     }
-  };
-  walk(sql);
-  return { reads: [...found].every((name) => noted.has(name)) ? found : null, clock: clocked(words) };
+  }
+  read(sql);
+  const isWatched = [...tables].every((name) => watched.has(name));
+  return { reads: isWatched ? tables : null, clock: readsClock(words) };
 }
 
-/** The functions that read the clock where they are given no time, or a time that is `now` or `subsec`. */
-const DATES = /^(current_(date|time|timestamp)|date|time|datetime|julianday|unixepoch|strftime|timediff)$/i;
+/** The functions that read the clock if they are given no time, or a time of `now` or `subsec`. */
+const DATE_FUNCTION = /^(current_(date|time|timestamp)|date|time|datetime|julianday|unixepoch|strftime|timediff)$/i;
 
-/** Whether a query (its `words`) reads the clock: by `current_time`, `current_date` or `current_timestamp`, or by one of
- * `DATES`. `now` is looked for anywhere in the query, as a time may come from a part of it. One put together as it runs
- * (`'no' || 'w'`) isn't seen. */
-function clocked(words: Token[]) {
-  const now = words.some(({ value }) => /^now$/i.test(value));
+/** Whether a query reads the clock. `now` counts wherever it is in the query, as a time may be passed on from another part of it. A
+ * `now` that is put together as the query runs (`'no' || 'w'`) isn't seen. */
+function readsClock(words: Token[]) {
+  const saysNow = words.some(({ value }) => /^now$/i.test(value));
   return words.some(({ kind, value }, i) => {
     const next = words[i + 1];
-    if (next?.kind !== "mark" || next.value !== "(")
-      return kind === "word" && /^current_(date|time|timestamp)$/.test(value);
-    if (!DATES.test(value)) return false;
-    const [first = [], second = []] = given(words.slice(i + 2));
-    // `strftime` is given a format, then a time; `timediff`, two times; any other, a time
-    const times = /^strftime$/i.test(value) ? [second] : /^timediff$/i.test(value) ? [first, second] : [first];
-    return now || times.some((time) => !time.length || time.some((said) => /^subsec(ond)?$/i.test(said.value)));
+    const isCall = next?.kind === "mark" && next.value === "(";
+    if (!isCall) return kind === "word" && /^current_(date|time|timestamp)$/.test(value);
+    if (!DATE_FUNCTION.test(value)) return false;
+    if (saysNow) return true;
+    const [first = [], second = []] = argumentsIn(words.slice(i + 2));
+    const isFormat = /^strftime$/i.test(value);
+    const isDifference = /^timediff$/i.test(value);
+    const times = isFormat ? [second] : isDifference ? [first, second] : [first];
+    return times.some((time) => !time.length || time.some((word) => /^subsec(ond)?$/i.test(word.value)));
   });
 }
 
-/** What a function is given, from the words after its bracket opens: each thing's own words, to where the bracket closes. */
-function given(words: Token[]) {
-  const things: Token[][] = [[]];
+/** What a function is given, each argument as its own words. `words` begin just after the function's bracket opens. */
+function argumentsIn(words: Token[]) {
+  const all: Token[][] = [[]];
   let depth = 0;
   for (const word of words) {
     const mark = word.kind === "mark" ? word.value : "";
     if (mark === ")" && !depth) break;
-    if (mark === "," && !depth) things.push([]);
-    else things.at(-1)!.push(word);
-    depth += mark === "(" ? 1 : mark === ")" ? -1 : 0;
+    if (mark === "," && !depth) all.push([]);
+    else all.at(-1)!.push(word);
+    if (mark === "(") depth++;
+    if (mark === ")") depth--;
   }
-  return things;
+  return all;
 }
