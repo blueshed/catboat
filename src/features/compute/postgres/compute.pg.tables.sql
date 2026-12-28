@@ -1,6 +1,6 @@
--- Compute's tables for Postgres (`catboat/postgres`), made where they aren't, at every start: those `computeTables`
--- (`src/features/compute/compute.ts`) makes on SQLite, which says what each is for, and what a server's copy of them needs
--- (`src/features/compute/postgres/compute.ts`). What each formula reads is worked out in that copy, and isn't kept here.
+-- Compute's tables for PostgreSQL, made where they aren't, at each start. The first ones are SQLite's too, and `computeTables`
+-- (`compute.ts`) says what each is for. The rest are for the copy that each server works on (`postgres/compute.ts`). What each
+-- formula reads is worked out in that copy, and isn't kept here.
 create table if not exists catboat_cell (
   member integer not null,
   path text not null,
@@ -44,8 +44,8 @@ create table if not exists catboat_credential_posts (
   primary key (member, credential)
 );
 
--- What each bag is still to keep: what its `from` was as each commit left it, `[[turn, value], …]`, with no value where it
--- was gone. A server may hear two commits together, and none runs the sources between one that has stopped and the next.
+-- What each bag is still to keep: what the cell it reads was as each commit left it, `[[commit, value], …]`, with no value
+-- where it was gone. `postgres/bags.ts` says why.
 create table if not exists catboat_bag_due (
   member integer not null,
   source text not null,
@@ -53,7 +53,7 @@ create table if not exists catboat_bag_due (
   primary key (member, source)
 );
 
--- A credential's `value` is sealed by the server before it is sent here, as a link is: `LINK_KEY` never is.
+-- A credential's `value` is sealed by the server before it is sent here, as a link is. The key (`LINK_KEY`) is never sent.
 create table if not exists catboat_compute_credential (
   who text not null,
   name text not null,
@@ -67,15 +67,15 @@ create table if not exists catboat_compute_credential (
   primary key (who, name)
 );
 
--- Which server runs the members' sources, until when by this database's clock: one at a time, and another once it stops.
+-- Which server runs the members' sources, and until when, by this database's clock (`postgres/source-leader.ts`).
 create table if not exists catboat_compute_lead (
   one integer primary key check (one = 1),
   instance text not null,
   until bigint not null
 );
 
--- Each row of those a server keeps a copy of, by its table and key, and when it was last made, changed or taken away:
--- each takes the next `seq`, so a server asks for those after the last it has. One taken away is named here still.
+-- The last change to each row of the tables that a server copies, by table and key. Every change takes the next `seq`, so a
+-- server asks for those after the last it has. A row that is gone still has its line here.
 create table if not exists catboat_compute_log (
   tbl text not null,
   owner text not null,
@@ -85,9 +85,9 @@ create table if not exists catboat_compute_log (
 );
 create index if not exists catboat_compute_log_seq on catboat_compute_log (seq);
 
--- Whatever changes one does so in turn with every other write (`lockSchema`, `src/app/postgres/postgres.ts`), so the next `seq` is the
--- last committed, and a server that asks for what came after misses none. Each table copied has both triggers
--- (`computeTablesPg`).
+-- A change to one of those tables waits its turn with every other write to the schema (`lockSchema`). So changes are committed
+-- in the order of their `seq`, and a server that asks for what came after the last it has misses none. Each of the tables
+-- has this trigger and the next (`computeTablesPg`).
 create or replace function catboat_compute_turn() returns trigger language plpgsql as $$
 begin
   perform pg_advisory_xact_lock(hashtext('catboat:' || tg_table_schema));
@@ -95,7 +95,7 @@ begin
 end;
 $$;
 
--- Told the columns that say whose a row is, and its name, if it has one.
+-- Its arguments are the columns of the table's key: whose a row is, and its name, if it has one.
 create or replace function catboat_compute_logged() returns trigger language plpgsql as $$
 declare
   keyed text := format('select ($1).%I::text, %s', tg_argv[0],
@@ -120,8 +120,8 @@ begin
 end;
 $$;
 
--- Each cell changed is marked, for compute to work out the formulas that read it before the write is done, as on SQLite.
--- What compute itself has worked out (`catboat.computed`) is marked already, in the copy it was worked out in.
+-- A cell that changes is marked, as on SQLite, so that compute works out the formulas that read it before the write is done.
+-- What compute itself writes (`catboat.computed`) isn't marked, as it was worked out in the copy already.
 create or replace function catboat_cell_marks() returns trigger language plpgsql as $$
 begin
   if coalesce(current_setting('catboat.computed', true), '') = '1' then return null; end if;
@@ -132,12 +132,12 @@ begin
   if tg_op <> 'DELETE' then
     insert into catboat_cell_dirty (member, path) values (new.member, new.path) on conflict do nothing;
   end if;
-  -- moved or gone, what read it where it was is worked out again too
+  -- where it has moved or gone, what read it at its old name is worked out again too
   if tg_op = 'DELETE' or tg_op = 'UPDATE' and (old.member, old.path) is distinct from (new.member, new.path) then
     insert into catboat_cell_dirty (member, path) values (old.member, old.path) on conflict do nothing;
   end if;
-  -- when a source last set its cell, what it is still to keep and what it said of the cell it feeds are its entry's:
-  -- changed, or taken away, none of them is what it says now
+  -- when a source last set its cell, what a bag is still to keep, and what a source said on the cell it feeds, belong to its
+  -- entry: once that is changed or gone, they are forgotten
   if tg_op <> 'INSERT' and old.path like 'sources/%' and (tg_op = 'DELETE' or old.value is distinct from new.value) then
     begin
       if old.value is json object and (old.value::jsonb ->> 'into') like '~/%' then
@@ -157,7 +157,7 @@ $$;
 create or replace trigger catboat_marks after insert or update or delete on catboat_cell
 for each row execute function catboat_cell_marks();
 
--- A member taken away takes their compute: their cells, their credentials, and what was shared with them.
+-- When a member goes, so does their compute: their cells, their credentials, and what others shared with them.
 create or replace function catboat_compute_member_gone() returns trigger language plpgsql as $$
 begin
   delete from catboat_cell where member = old.id;
@@ -176,7 +176,7 @@ $$;
 create or replace trigger catboat_compute_member_gone after delete on member
 for each row execute function catboat_compute_member_gone();
 
--- What was there before its changes were kept: a store's members, as compute is first turned on.
+-- The members who were there before compute was first turned on, whose changes were never logged.
 insert into catboat_compute_log (tbl, owner, name)
 select 'member', id::text, '' from member
 on conflict do nothing;

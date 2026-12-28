@@ -1,82 +1,77 @@
-// One source as it runs: what every kind does by the same rules, which are its cell, why it can't go on, and its end.
+// One source while it runs: how every kind sets its cell, says why it can't go on, and stops.
 import type { Json } from "../../cells/shinko/formula.ts";
-import type { Cells, Reach } from "../source-types.ts";
+import type { SetBy, SourceCells, SourceServices } from "../source-types.ts";
 import type { Timers } from "../timers.ts";
 
-/** What the sources of a member run on. */
-export type On = { cells: Cells; timers: Timers; reach: Reach };
+/** What a member's sources run on. */
+export type SourceContext = { cells: SourceCells; timers: Timers; services: SourceServices };
 
-/** The most sets of sources, each changing what the next reads, that one change leads to: a source past it feeds itself,
- * round about, and stops until it is changed. */
-export const DEEPEST = 10;
+/** The longest chain of sources, each setting what the next one reads, that one change may lead to. A source past it is fed
+ * by what it sets, by way of others, and stops until it is changed. */
+export const LONGEST_CHAIN = 10;
+export const FEEDS_ITSELF = `it feeds itself, round about, ${LONGEST_CHAIN} times`;
 
-/** A source as it runs: what it does by its kind goes through this, and nothing it does is heard once it has stopped. */
-export type Run = {
+/** A source as it runs. Every kind works through this, and nothing one does is kept once it has stopped. */
+export type SourceRun = {
   id: string;
-  /** Whether it goes on as it was, the server started again. */
+  /** Whether it goes on as it was, as the server has started again. */
   resumed: boolean;
-  /** Whether it was asked to run at once, whatever its schedule. */
+  /** Whether its member asked for it to run at once, whatever its schedule. */
   asked: boolean;
-  live: () => boolean;
-  /** What is stopped with it. */
-  stops: (() => unknown)[];
-  /** Say why it can't go on, or, with no why, that it does; and, `late`, that it waits for an answer. */
-  says: (why?: string, late?: boolean) => void;
-  fails: (e: Error) => void;
-  /** Stop it, as one fed by what it sets. */
-  feeds: () => void;
-  /** Set its cell, `depth` sets of sources after what began it; past the deepest, it stops. Answers whether that is done
-   * with: not where its entry says otherwise now. */
+  isRunning: () => boolean;
+  /** What is called as it stops. */
+  onStop: (() => unknown)[];
+  /** Say why it can't go on, or, with no why, that it does. `waiting` says that it has asked and has no answer yet. */
+  report: (why?: string, waiting?: boolean) => void;
+  fail: (e: Error) => void;
+  /** Set its cell, `depth` sources along the chain that led here. Past the longest, it stops. Answers whether that is dealt
+   * with, as it isn't where the source's entry has changed. */
   set: (value: Json, depth?: number) => Promise<boolean>;
 };
 
-export const FEEDS = `it feeds itself, round about, ${DEEPEST} times`;
-/** What the store can't keep is the store's to say, not each source's. */
-export const unkept = () => undefined;
+type SourceStart = { id: string; entry: string; into: string; resumed: boolean; asked: boolean };
 
-/** Say why a source can't run (`Commit.say`). */
-export const say = (cells: Cells, id: string, why?: string, into?: string, late?: boolean) =>
-  void cells.say(id, why, into, late).catch(unkept);
-
-/** What sets the cell that source `id` feeds, while its entry says what it `said`, `depth` sets of sources after what began
- * it. */
-export const setting = (id: string, said: string, into: string, value: Json, depth: number) =>
-  [into, value, typeof value === "string" ? "text/plain" : "application/json", { id, said, depth: depth + 1 }] as const;
-
-/** A source begun, and what stops it. */
-export function begin(
-  cells: Cells,
-  { id, said, into, resumed, asked }: { id: string; said: string; into: string; resumed: boolean; asked: boolean },
-): Run & { halt: () => void } {
-  cells.depth(id); // what was set before it starts led to nothing of its own
-  let live = true;
-  const halt = () => {
-    live = false;
-    for (const stop of run.stops.splice(0)) void stop();
+/** Begin a source: what its kind runs it with, and what stops it. */
+export function startSourceRun(cells: SourceCells, { id, entry, into, resumed, asked }: SourceStart) {
+  cells.chainDepth(id); // counts from here: what other sources set before it started is no chain of its own
+  let running = true;
+  const stop = () => {
+    running = false;
+    for (const end of run.onStop.splice(0)) void end();
   };
-  const run: Run & { halt: () => void } = {
-    halt,
+  const report: SourceRun["report"] = (why, waiting) => {
+    if (running) reportQuietly(cells, id, why, into, waiting);
+  };
+  const run: SourceRun = {
     id,
     resumed,
     asked,
-    live: () => live,
-    stops: [],
-    says: (why, late) => void (live && say(cells, id, why, into, late)),
-    fails: (e) => run.says(e.message),
-    feeds() {
-      run.says(`${FEEDS}: it stops until it is changed`);
-      halt();
-    },
+    isRunning: () => running,
+    onStop: [],
+    report,
+    fail: (e) => report(e.message),
     async set(value, depth = 0) {
-      if (!live) return false;
-      if (depth >= DEEPEST) {
-        run.feeds();
+      if (!running) return false;
+      if (depth >= LONGEST_CHAIN) {
+        report(`${FEEDS_ITSELF}: it stops until it is changed`);
+        stop();
         return true;
       }
-      const is = await cells.set(...setting(id, said, into, value, depth));
-      if (is) run.says();
-      return is;
+      const isSet = await cells.set(into, value, mediaTypeOf(value), setBy(id, entry, depth));
+      if (isSet) report();
+      return isSet;
     },
   };
-  return run;
+  return { run, stop };
 }
+
+/** Who sets a cell, one source further along the chain than what led to it. */
+export const setBy = (id: string, entry: string, depth: number): SetBy => ({ id, entry, depth: depth + 1 });
+
+export const mediaTypeOf = (value: Json) => (typeof value === "string" ? "text/plain" : "application/json");
+
+/** Say why a source can't run (`SourceCommit.report`). Where the store can't keep that, the store says so itself. */
+export const reportQuietly = (cells: SourceCells, id: string, why?: string, into?: string, waiting?: boolean) =>
+  void cells.report(id, why, into, waiting).catch(ignoreFailure);
+
+export const ignoreFailure = () => undefined;

@@ -1,100 +1,109 @@
-// Each member's sources, run from when the server starts, whether or not a page is open; and their credentials checked.
+// Runs each member's sources from when the server starts, whether or not a page is open, and checks their credentials.
 import type { Database } from "bun:sqlite";
 
 import { FencedError } from "../../../../store/write.ts";
-import { checksOn } from "../credentials/checks.ts";
+import { credentialChecker } from "../credentials/checks.ts";
 import { credentials } from "../credentials/credentials.ts";
 import { NET, type Net } from "../credentials/safe-fetch.ts";
-import { sources } from "../sources.ts";
+import type { SourceServices } from "../source-types.ts";
+import { runMemberSources } from "../sources.ts";
 import { TIMERS, type Timers } from "../timers.ts";
-import { together } from "./batch-writes.ts";
-import { depths } from "./chain-depth.ts";
-import { cellsOf } from "./member-cells.ts";
-import { commitsOn } from "./on-commit.ts";
+import { batchWrites } from "./batch-writes.ts";
+import { trackChainDepth } from "./chain-depth.ts";
+import { memberCells } from "./member-cells.ts";
+import { followCommits } from "./on-commit.ts";
 import type { Ground } from "./source-store.ts";
 
-/** What compute runs its sources on: a clock (`timers`), and the net a fetch goes out on. An app with a doc of its own that
- * compute has too is refused; one with assemblies starts without it (`mayStart`). */
+/** What compute runs its sources on: a clock (`timers`), and the network that a fetch goes out on (`net`). */
 export type ComputeOptions = { timers?: Timers; net?: Net };
 
-/** Run each member's sources on `ground` from now, and check each credential asked to be checked. */
+/** Run each member's sources on `ground` from now, and check each credential that is asked to be checked. */
 export function runSources(ground: Ground, { timers = TIMERS, net = NET }: ComputeOptions = {}) {
   const { db } = ground;
   const run = { stop, stopped: false };
-  /** A store another server has taken is written and read no more: compute stops. */
-  const fenced = (e: unknown) => {
+  const isStopped = () => run.stopped;
+
+  /** Once another server has taken the store, compute stops, and neither reads nor writes it again. */
+  const stopIfFenced = (e: unknown) => {
     if (e instanceof FencedError) stop();
     throw e;
   };
-  const mutate: Ground["mutate"] = (work) => ground.mutate(work).catch(fenced);
-  const batched = together(mutate, () => run.stopped);
-  const keys = credentials(db, net);
-  const sets = depths();
+  const mutate: Ground["mutate"] = (work) => ground.mutate(work).catch(stopIfFenced);
+  const batchWrite = batchWrites(mutate, isStopped);
+  const chains = trackChainDepth();
+  const commits = followCommits(ground, { mutate, isStopped, stop });
+  const memberCredentials = credentials(db, net);
 
-  const commits = commitsOn(ground, { mutate, stopped: () => run.stopped, stop });
-
-  /** Each member whose sources are run, from the first they have until the member is gone: one whose last source is taken
-   * away may have a post out still, which a source added again waits for. */
+  /** What stops each member's sources. A member stays here after their last source is taken away, until they are gone: a post
+   * of theirs may still be out, and a source added again waits for it. */
   const running = new Map<number, () => void>();
-  /** Run the sources of each member who has any, and end those of each who is gone; `resumed`, as the server starts. */
-  function members(resumed = false) {
-    if (run.stopped) return;
-    const now = new Map(
-      db()
-        .query<{ id: number; runs: number }, []>(
-          `select id, exists (select 1 from catboat_cell c where c.member = m.id and c.path glob 'sources/*') runs
-           from member m where not agent`,
-        )
-        .all()
-        .map(({ id, runs }) => [id, runs]),
-    );
-    for (const [member, end] of running)
-      if (!now.has(member)) {
+
+  /** Run the sources of each member who has any, and stop those of each who is gone. */
+  function updateMembers(resumed = false) {
+    if (isStopped()) return;
+    const members = membersAndSources(db());
+    for (const [member, stopSources] of running)
+      if (!members.has(member)) {
         running.delete(member);
-        end();
+        stopSources();
       }
-    for (const [member, runs] of now) {
-      if (!runs || running.has(member)) continue;
-      const still = (on: Database) => {
-        if (!on.query(`select 1 from member where id = ?`).get(member)) throw new Error("its member was taken away");
-      };
-      const cells = cellsOf(member, ground, {
-        batched: (work) =>
-          batched((on) => {
-            still(on);
-            work(on);
-          }),
-        sets,
-        commits,
-      });
-      const end = sources(cells, timers, {
-        web: async (url, credential, sent) => {
-          // stopped in a turn of its own, as other members' sources may be starting in this one
-          if (ground.fenced()) return Promise.reject(new FencedError()).catch(fenced);
-          still(db());
-          return keys.fetched(String(member), url, credential, sent);
-        },
-        mayNot: (credential, url) => keys.mayNot(String(member), credential, url),
-        holds: (credential) => JSON.stringify(keys.kept(String(member), credential)),
-        doc: (doc) => commits.docOf(member, doc),
-        resumed,
-      });
-      running.set(member, end);
-    }
+    for (const [member, hasSources] of members)
+      if (hasSources && !running.has(member)) running.set(member, startMember(member, resumed));
   }
 
-  const checks = checksOn(db, { keys, mutate, stopped: () => run.stopped });
-  commits.heard(members);
-  commits.heard(checks);
-  members(true);
-  checks();
+  function startMember(member: number, resumed: boolean) {
+    const cells = memberCells(member, ground, {
+      batchWrite: (work) =>
+        batchWrite((on) => {
+          requireMember(on, member);
+          work(on);
+        }),
+      chains,
+      commits,
+    });
+    const who = String(member);
+    const services: SourceServices = {
+      async request(url, credential, sent) {
+        // stopped in a later turn, as other members' sources may still be starting in this one
+        if (ground.fenced()) return Promise.reject(new FencedError()).catch(stopIfFenced);
+        requireMember(db(), member);
+        return memberCredentials.request(who, url, credential, sent);
+      },
+      whyNotPost: (credential, url) => memberCredentials.whyNotPost(who, credential, url),
+      credentialState: (credential) => JSON.stringify(memberCredentials.find(who, credential)),
+      readDoc: (doc) => commits.readDoc(member, doc),
+      resumed,
+    };
+    return runMemberSources(cells, timers, services);
+  }
 
-  /** End every source, and begin none again: the app stops. */
+  const checkCredentials = credentialChecker(db, { credentials: memberCredentials, mutate, isStopped });
+  commits.onChange(updateMembers);
+  commits.onChange(checkCredentials);
+  updateMembers(true);
+  checkCredentials();
+
   function stop() {
     run.stopped = true;
-    commits.end();
-    for (const end of running.values()) end();
+    commits.stop();
+    for (const stopSources of running.values()) stopSources();
     running.clear();
   }
   return run;
+}
+
+/** Each member who isn't an agent, and whether they have any source. */
+const membersAndSources = (db: Database) =>
+  new Map(
+    db
+      .query<{ id: number; hasSources: number }, []>(
+        `select id, exists (select 1 from catboat_cell c where c.member = m.id and c.path glob 'sources/*') hasSources
+         from member m where not agent`,
+      )
+      .all()
+      .map(({ id, hasSources }) => [id, hasSources > 0]),
+  );
+
+function requireMember(on: Database, member: number) {
+  if (!on.query(`select 1 from member where id = ?`).get(member)) throw new Error("its member was taken away");
 }

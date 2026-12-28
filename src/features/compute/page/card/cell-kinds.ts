@@ -1,88 +1,104 @@
-// What a cell can be, and which of them one is, by its name, its value and its media type; and the way it shows.
-import { sourceSays } from "../source-says.ts";
+// The kinds of cell there are, which of them one is, and the way it shows.
+import { describeSource } from "../source-says.ts";
 import type { Way } from "./cell-views.ts";
 
-/** A cell, as a doc of cells says it: the `key` it has there, its name, its value (none while it has none), its formula,
- * its media type, why it couldn't be worked out or isn't up to date, who it is shared with, and their names, and when it
- * was last set; whose it is, where it is another member's (`by`); and, a source, when the cell it feeds was (`fed`). */
+/** A cell, as a doc of cells gives it. */
 export type Cell = {
+  /** What the doc knows it by: its name, or, for one in `cells/*`, how a formula names it (`/2/guests`). */
   key: string;
   name: string;
+  /** Whose it is, where it is another member's. */
   by?: string;
+  /** When its value was last set. */
   at?: string;
+  /** For a source, when the cell it feeds was last set. */
   fed?: string;
   value: unknown;
   formula?: string;
   type?: string;
+  /** Why it couldn't be worked out, or its source can't run. */
   error?: string;
+  /** Why its value is out of date, though nothing is wrong with the cell itself. */
   trouble?: string;
+  /** Who else may read it: members by number, or "*" for everyone; and those members' names. */
   shared: unknown[];
   with?: string;
 };
-/** What a cell can be, chosen before it is written (`edit-<type>` writes it): its media type, how its field is
- * labelled, and the ways it may show, the first its own. */
-export const AS = {
-  text: { media: "text/plain", is: "Value", hint: "(words, kept as written)", ways: ["text", "markdown"] },
+
+/** For each kind of cell: its media type, how its field is labelled, and the ways it may show, its usual one first. */
+export const CELL_KINDS = {
+  text: { media: "text/plain", label: "Value", hint: "(words, kept as written)", ways: ["text", "markdown"] },
   number: {
     media: "application/json",
-    is: "Value",
+    label: "Value",
     hint: "(a number, as 60 or 2.5)",
     ways: ["number", "money", "text"],
   },
-  markdown: { media: "text/markdown", is: "Value", hint: "(markdown, kept as written)", ways: ["markdown", "text"] },
-  json: { media: "application/json", is: "Value", hint: "(JSON)", ways: ["tree", "line", "text"] },
+  markdown: {
+    media: "text/markdown",
+    label: "Value",
+    hint: "(markdown, kept as written)",
+    ways: ["markdown", "text"],
+  },
+  json: { media: "application/json", label: "Value", hint: "(JSON)", ways: ["tree", "line", "text"] },
   formula: {
     media: "application/json",
-    is: "Formula",
+    label: "Formula",
     hint: "(a function of other cells, called with them)",
     ways: ["number", "money", "text", "markdown", "tree", "line"],
   },
   code: {
     media: "text/javascript",
-    is: "Code",
+    label: "Code",
     hint: "(a generator's body: what it yields is drawn, here alone)",
     ways: ["line", "tree"],
   },
-  // a source shows as what it does, in words, whatever its type says
-  source: { media: "application/json", is: "What it does", hint: "", ways: [] },
-} satisfies Record<string, { media: string; is: string; hint: string; ways: Way[] }>;
-export type As = keyof typeof AS;
+  // a source shows as what it does, in words
+  source: { media: "application/json", label: "What it does", hint: "", ways: [] },
+} satisfies Record<string, { media: string; label: string; hint: string; ways: Way[] }>;
+export type CellKind = keyof typeof CELL_KINDS;
 
-/** A cell's media type, read: what its value is, the way it shows, and that way's options. */
-export function kept(type = "") {
-  const [media = "", ...parameters] = type.split(";").map((p) => p.trim());
-  const options: Record<string, string> = {};
-  for (const p of parameters) options[p.slice(0, p.indexOf("="))] = p.slice(p.indexOf("=") + 1);
-  const { shows, ...rest } = options;
-  return { media, shows, options: rest };
+/** Read a cell's media type, as `application/json; shows=money; currency=EUR`: what its value is, the way it shows, and that
+ * way's options. */
+export function readMediaType(type = "") {
+  const [media = "", ...parameters] = type.split(";").map((part) => part.trim());
+  const { shows, ...options }: Record<string, string | undefined> = Object.fromEntries(
+    parameters.map((parameter) => {
+      const equals = parameter.indexOf("=");
+      return [parameter.slice(0, equals), parameter.slice(equals + 1)];
+    }),
+  );
+  return { media, shows, options: options as Record<string, string> };
 }
 
-/** Whether a cell of this name is a source: one by its name, straight under `sources/`. */
+/** Whether a cell of this name is a source: one straight under `sources/`. */
 export const isSource = (name: string) => /^sources\/[^/]+$/.test(name);
 
-/** What a member keeps of a cell, to tell whether it was changed: its formula or its value, its type, and who may read
- * it. A formula's value isn't: it changes as what it reads does. */
-export const kepts = ({ formula, value, type, shared }: Cell) =>
-  JSON.stringify([formula ?? null, formula == null && value, type, shared]);
-
-/** A cell's type, as it is kept: a formula, a source by its name, markdown or code by its media type, or what its value
- * is. An entry no source is said by is JSON, to be put right as it is written. */
-export function asOf({ name, formula, type, value }: Cell): As {
+/** What a cell is. A formula or a source is one whatever its media type says, and an entry under `sources/` that is no
+ * source is JSON, so that it can be put right. */
+export function kindOf({ name, formula, type, value }: Cell): CellKind {
   if (formula != null) return "formula";
-  if (isSource(name) && sourceSays(value, "your")) return "source";
-  const { media } = kept(type);
+  if (isSource(name) && describeSource(value, "your")) return "source";
+  const { media } = readMediaType(type);
   if (media === "text/markdown") return "markdown";
   if (media === "text/javascript") return "code";
-  return typeof value === "string" ? "text" : typeof value === "number" ? "number" : "json";
+  if (typeof value === "string") return "text";
+  return typeof value === "number" ? "number" : "json";
 }
 
-/** The way a cell shows: the one it keeps, or its type's own, or, for a formula that keeps none, markdown where it says
- * it is, or what its value is. */
+/** The way a cell shows: the one its media type names, or its kind's usual one. A formula's usual way is whatever suits the
+ * value it has come to. */
 export function wayOf(cell: Cell): string {
-  const { media, shows } = kept(cell.type);
+  const { media, shows } = readMediaType(cell.type);
   if (shows) return shows;
-  const as = asOf(cell);
-  if (as !== "formula") return AS[as].ways[0] ?? "";
+  const kind = kindOf(cell);
+  if (kind !== "formula") return CELL_KINDS[kind].ways[0] ?? "";
   if (media === "text/markdown") return "markdown";
-  return typeof cell.value === "number" ? "number" : typeof cell.value === "string" ? "text" : "tree";
+  if (typeof cell.value === "number") return "number";
+  return typeof cell.value === "string" ? "text" : "tree";
 }
+
+/** What a person can change of a cell, as text, to tell whether someone has. A formula's value isn't among it, as that
+ * changes whenever what it reads does. */
+export const cellFingerprint = ({ formula, value, type, shared }: Cell) =>
+  JSON.stringify([formula ?? null, formula == null && value, type, shared]);

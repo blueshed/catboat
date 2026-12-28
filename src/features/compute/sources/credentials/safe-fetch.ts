@@ -1,11 +1,13 @@
-// Another server asked, for a source: only at a public address, never the server's own, or its network's; and at the address
-// it found public, not one its name answers when asked again.
-import { BlockList, isIP } from "node:net";
+// Asks another server something for a member's source. A member writes the address, so it could be one that only this server
+// can reach. So a request goes only to a public address, and to the very one that was found public: a name looked up a
+// second time could answer a private one.
+import { isIP } from "node:net";
 
-import type { Sent } from "../source-types.ts";
-import { heldBack, type Kept } from "./credential-entry.ts";
+import type { PostBody } from "../source-types.ts";
+import { type Credential, whyWithheld } from "./credential-entry.ts";
+import { isPublic } from "./public-address.ts";
 
-/** What a fetch reaches the web with: the platform's, or a test's. */
+/** What a request reaches the network with: the platform's, or a test's. */
 export type Net = {
   fetch: (
     url: URL,
@@ -22,118 +24,93 @@ export type Net = {
 };
 export const NET: Net = { fetch: (url, init) => fetch(url, init), lookup: (host) => Bun.dns.lookup(host) };
 
-/** How long a fetch waits for its answer, and a post, whose service may think before it says anything. */
-const WAIT = 10_000;
+/** How long a fetch waits for its answer; and a post, whose service may think before it says anything. */
+const FETCH_WAIT = 10_000;
 export const POST_WAIT = 120_000;
-/** What Bun says of an address it couldn't connect to, before anything was sent: another of the host's is tried. */
-const UNCONNECTED = new Set(["ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "EADDRNOTAVAIL", "FailedToOpenSocket"]);
 
-/** Ask `url`, with a credential where one is given, which goes to its own host alone, over https; or post it `sent`. */
-export async function ask(net: Net, url: unknown, kept?: Kept, sent?: Sent) {
-  const at = typeof url === "string" && URL.canParse(url) ? new URL(url) : undefined;
-  if (!at || (at.protocol !== "https:" && at.protocol !== "http:")) throw new Error("url is an http or https address");
-  // some servers refuse what `fetch` says of itself (Bun's name and version)
-  const headers: Record<string, string> = { "User-Agent": "catboat" };
-  // a header is one by its name whatever its case: what is put later stands, and the credential's is the credential
-  const put = (name: string, value: string) => {
-    for (const had of Object.keys(headers)) if (had.toLowerCase() === name.toLowerCase()) delete headers[had];
-    headers[name] = value;
-  };
-  for (const [name, value] of Object.entries(sent?.headers ?? {})) put(name, value);
-  if (sent) put("Content-Type", "application/json");
-  if (kept) {
-    const held = heldBack(kept, at, !!sent);
-    if (held) throw new Error(held);
-    if (kept.header) put(kept.header, kept.value!);
-    else at.searchParams.set(kept.query!, kept.value!);
-  }
-  const host = at.hostname.replace(/^\[|\]$/g, "");
-  const named = !isIP(host);
-  const addresses = named ? (await net.lookup(host).catch(() => [])).map((a) => a.address) : [host];
-  if (!addresses.length) throw new Error(`${at.hostname} can't be found`);
-  if (!addresses.every(isPublic)) throw new Error(`${at.hostname} is not a public address`);
-  if (named) put("Host", at.host);
-  // a post that was sent and not answered may have been done
-  const had = sent ? ": it may have had what was posted, and charged for it" : "";
-  return {
-    at,
-    had,
-    answer: await reached(net, at, addresses, { headers, had, body: sent?.body, name: named ? host : undefined }),
-  };
+/** The errors Bun gives where it couldn't connect, so that nothing was sent. */
+const NOT_CONNECTED = new Set(["ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "EADDRNOTAVAIL", "FailedToOpenSocket"]);
+
+/** Fetch `url`, or post `post` to it, with a credential where one is given, which goes only where it may (`whyWithheld`).
+ * Answers what came back and from which host; and, for a post, what to say if the rest of the answer fails to arrive, as the
+ * service may have done what was asked. */
+export async function askServer(net: Net, url: unknown, credential?: Credential, post?: PostBody) {
+  const target = typeof url === "string" ? URL.parse(url) : null;
+  if (!target || !/^https?:$/.test(target.protocol)) throw new Error("url is an http or https address");
+  const headers = requestHeaders(post);
+  if (credential) addCredential(credential, target, headers, !!post);
+
+  const host = target.hostname.replace(/^\[|\]$/g, "");
+  const isNamed = !isIP(host);
+  const addresses = isNamed ? await addressesOf(net, host) : [host];
+  if (!addresses.length) throw new Error(`${target.hostname} can't be found`);
+  if (!addresses.every(isPublic)) throw new Error(`${target.hostname} is not a public address`);
+  if (isNamed) setHeader(headers, "Host", target.host);
+
+  const mayHaveArrived = post ? ": it may have had what was posted, and charged for it" : "";
+  const request = { target, headers, body: post?.body, certificateName: isNamed ? host : undefined, mayHaveArrived };
+  return { host: target.host, mayHaveArrived, answer: await askFirstReachable(net, addresses, request) };
 }
 
-/** What `at` answers at the first of its `addresses` that is reached (a host may say an IPv6 one first that this machine
- * can't reach), all within one wait. The address asked is one of those checked, as a name looked up again could answer a
- * private one: its `name` is what the certificate is checked against. What goes wrong is said by its host alone, as an
- * error may say the address, and that the credential. */
-async function reached(
+function requestHeaders(post?: PostBody) {
+  // some servers refuse what `fetch` calls itself (Bun's name and version)
+  const headers: Record<string, string> = { "User-Agent": "catboat" };
+  for (const [name, value] of Object.entries(post?.headers ?? {})) setHeader(headers, name, value);
+  if (post) setHeader(headers, "Content-Type", "application/json");
+  return headers;
+}
+
+/** Set a header in place of any that has its name in other letters, as `x-key` and `X-Key` are one header. */
+function setHeader(headers: Record<string, string>, name: string, value: string) {
+  for (const other of Object.keys(headers)) if (other.toLowerCase() === name.toLowerCase()) delete headers[other];
+  headers[name] = value;
+}
+
+function addCredential(credential: Credential, target: URL, headers: Record<string, string>, isPost: boolean) {
+  const why = whyWithheld(credential, target, isPost);
+  if (why) throw new Error(why);
+  if (credential.header) setHeader(headers, credential.header, credential.value!);
+  else target.searchParams.set(credential.query!, credential.value!);
+}
+
+const addressesOf = async (net: Net, host: string) => (await net.lookup(host).catch(() => [])).map((a) => a.address);
+
+type AskedRequest = {
+  target: URL;
+  headers: Record<string, string>;
+  body?: string;
+  certificateName?: string;
+  mayHaveArrived: string;
+};
+
+/** What the first of these addresses that can be reached answers, all within one wait: a host may give an IPv6 address first
+ * that this machine can't reach. The certificate is checked against the host's name, though the request goes to an address.
+ * An error names the host alone, as the platform's own may repeat the address, and so a credential in it. */
+async function askFirstReachable(
   net: Net,
-  at: URL,
   addresses: string[],
-  { headers, had, body, name }: { headers: Record<string, string>; had: string; body?: string; name?: string },
+  { target, headers, body, certificateName, mayHaveArrived }: AskedRequest,
 ) {
-  const wait = body === undefined ? WAIT : POST_WAIT;
+  const wait = body === undefined ? FETCH_WAIT : POST_WAIT;
   const signal = AbortSignal.timeout(wait);
   for (const address of addresses) {
-    const to = new URL(at);
-    if (name) to.hostname = address.includes(":") ? `[${address}]` : address;
+    const url = new URL(target);
+    if (certificateName) url.hostname = address.includes(":") ? `[${address}]` : address;
     const answer = await net
-      .fetch(to, {
+      .fetch(url, {
         ...(body !== undefined && { method: "POST" as const, body }),
         headers,
-        ...(name && { tls: { serverName: name } }),
+        ...(certificateName && { tls: { serverName: certificateName } }),
         redirect: "error",
         signal,
       })
       .catch((e: Error & { code?: string }) => e);
     if (!(answer instanceof Error)) return answer;
-    if (answer.name === "TimeoutError") throw new Error(`${at.host} didn't answer in ${wait / 1000} s${had}`);
-    // the next is tried only where this one couldn't be connected to: one that was may have had what was sent (a post,
-    // once an address), and answered otherwise than yes (a redirect, a certificate)
-    if (!UNCONNECTED.has(answer.code ?? "")) throw new Error(`${at.host} couldn't be reached${had}`);
+    if (answer.name === "TimeoutError")
+      throw new Error(`${target.host} didn't answer in ${wait / 1000} s${mayHaveArrived}`);
+    // the next address is tried only where this one was never connected to: a server that was may have had the post, and a
+    // redirect or a wrong certificate would be the same at the next
+    if (!NOT_CONNECTED.has(answer.code ?? "")) throw new Error(`${target.host} couldn't be reached${mayHaveArrived}`);
   }
-  throw new Error(`${at.host} couldn't be reached`);
-}
-
-/** What isn't out on the internet: this machine, its network, a link's own, those for many, and those kept for a
- * network's own use or for examples in writing. */
-const INSIDE = new BlockList();
-for (const [address, bits] of [
-  ["0.0.0.0", 8],
-  ["10.0.0.0", 8],
-  ["100.64.0.0", 10],
-  ["127.0.0.0", 8],
-  ["168.63.129.16", 32], // the machine an Azure server runs on, to that server
-  ["169.254.0.0", 16],
-  ["172.16.0.0", 12],
-  ["192.0.0.0", 24],
-  ["192.0.2.0", 24],
-  ["192.168.0.0", 16],
-  ["198.18.0.0", 15],
-  ["198.51.100.0", 24],
-  ["203.0.113.0", 24],
-  ["224.0.0.0", 3],
-] as const) {
-  INSIDE.addSubnet(address, bits, "ipv4");
-  INSIDE.addSubnet(`64:ff9b::${address}`, 96 + bits, "ipv6"); // the same, reached by NAT64
-}
-for (const [address, bits] of [
-  ["::", 96], // this machine, and an IPv4 address as it was once carried
-  ["::ffff:0:0:0", 96], // one translated
-  ["64:ff9b:1::", 48], // NAT64 within a network
-  ["100::", 64], // discarded
-  ["2001::", 32], // Teredo
-  ["2001:db8::", 32], // examples in writing
-  ["2002::", 16], // 6to4, which is retired
-  ["fc00::", 7], // a network's own
-  ["fe80::", 10], // a link's own
-  ["fec0::", 10], // a site's own
-  ["ff00::", 8], // for many
-] as const)
-  INSIDE.addSubnet(address, bits, "ipv6");
-
-/** Whether an address is out on the internet. An IPv4 one mapped in an IPv6 one (`::ffff:…`) is judged as itself. */
-export function isPublic(address: string) {
-  const kind = isIP(address);
-  return kind !== 0 && !INSIDE.check(address, kind === 6 ? "ipv6" : "ipv4");
+  throw new Error(`${target.host} couldn't be reached`);
 }

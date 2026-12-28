@@ -1,37 +1,40 @@
-// A source that keeps the last values another cell had (`bag`).
+// A source that keeps the last values another cell had (`bag`): one for each commit that changed it.
 import type { Json } from "../../cells/shinko/formula.ts";
-import type { Bag } from "../source-entry.ts";
-import type { On, Run } from "./source-run.ts";
+import type { BagSource } from "../source-entry.ts";
+import type { SourceContext, SourceRun } from "./source-run.ts";
 
-/** A bag: `from`'s last values, one for each commit that changed it, seen as it is made. Going on as it was, or asked to
- * run, it begins with what it kept. */
-export function keeps({ cells }: On, run: Run, { from, into, keep }: Bag) {
-  const had = cells.get(into);
-  let kept: Json[] = (run.resumed || run.asked) && Array.isArray(had) ? had.slice(-keep) : [];
-  let seen = JSON.stringify(kept.at(-1));
-  /** Whether there is more to write, and how deep the deepest set was that brought it. */
-  let fresh = false;
-  let deep = 0;
-  const see = () => {
-    const depth = cells.depth(run.id, from);
-    for (const value of cells.been(run.id, from)) {
-      const now = JSON.stringify(value);
-      if (now === seen) continue;
-      seen = now;
-      if (value === undefined) continue; // taken away
+/** Values are taken at each commit, as it is made, so that none is missed; and written once for commits that come together.
+ * A bag that goes on as it was, or is asked to run, begins with what it kept. */
+export function runBag({ cells }: SourceContext, run: SourceRun, { from, into, keep }: BagSource) {
+  const before = cells.get(into);
+  let kept: Json[] = (run.resumed || run.asked) && Array.isArray(before) ? before.slice(-keep) : [];
+  let lastTaken = JSON.stringify(kept.at(-1));
+  let isWritten = true;
+  /** The longest chain of sources behind what is still to be written. */
+  let depth = 0;
+
+  const takeValues = () => {
+    const chain = cells.chainDepth(run.id, from);
+    for (const value of cells.valuesSince(run.id, from)) {
+      const text = JSON.stringify(value);
+      if (text === lastTaken) continue;
+      lastTaken = text;
+      if (value === undefined) continue; // the cell was taken away
       kept = [...kept, value].slice(-keep);
-      fresh = true;
-      deep = Math.max(deep, depth);
+      isWritten = false;
+      depth = Math.max(depth, chain);
     }
   };
   const write = () => {
-    if (!fresh) return;
-    const depth = deep;
-    [fresh, deep] = [false, 0];
-    void run.set(kept, depth).catch(run.fails);
+    if (isWritten) return;
+    const chain = depth;
+    isWritten = true;
+    depth = 0;
+    void run.set(kept, chain).catch(run.fail);
   };
-  see();
-  fresh = JSON.stringify(kept) !== JSON.stringify(had);
+
+  takeValues();
+  isWritten = JSON.stringify(kept) === JSON.stringify(before);
   write();
-  run.stops.push(cells.tap(see), cells.heard(write));
+  run.onStop.push(cells.onEachCommit(takeValues), cells.onChange(write));
 }

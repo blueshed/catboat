@@ -15,7 +15,7 @@
 import type { Database } from "bun:sqlite";
 
 import { attachCompute } from "../features/compute/compute.ts";
-import { examples } from "../features/compute/needs/needs.ts";
+import { placeExamples } from "../features/compute/needs/preview-needs.ts";
 import type { Preview } from "../features/door/mcp.ts";
 import { attachUndo, undoOptionsOf } from "../features/history/undo/undo.ts";
 import { catboat } from "../features/people/catboat.ts";
@@ -79,7 +79,7 @@ function previewsOf(s: Catboat, remake: Remake) {
         // a copy of an app with compute works its formulas out as the app does, and runs no source, showing the examples
         // its needs give of what they bring; before undo, as the app has it, so what undo keeps of a write is the
         // write worked out
-        if (computes(on)) attachCompute(t, examples);
+        if (computes(on)) attachCompute(t, placeExamples);
         if (has(on, "catboat_undo")) attachUndo(t, undoOptionsOf(s));
         const holds = async () => held() && (await s.whoIs(ws)) === me && (await isStill(rows, tried));
         const { pass: opens, until } = pass(s, me, holds, PREVIEW_MINUTES, t, "try");

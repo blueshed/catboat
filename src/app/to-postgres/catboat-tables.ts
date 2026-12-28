@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 
 import type { TransactionSQL } from "bun";
 
-import { COPIED, workedOut } from "../../features/compute/postgres/tables.ts";
+import { COPIED_TABLES, setWorkedOut } from "../../features/compute/postgres/tables.ts";
 import { put, type Row, syncIdentity } from "./rows.ts";
 
 /** Catboat's own tables beside `member`, moved as they are, in the order their rows point at each other. A sealed link or
@@ -16,7 +16,7 @@ export const OWN = [
   "catboat_file",
   "catboat_trail",
   "catboat_trail_limit",
-  ...Object.keys(COPIED).filter((name) => name !== "member"),
+  ...Object.keys(COPIED_TABLES).filter((name) => name !== "member"),
   "catboat_cell_dirty",
 ];
 
@@ -47,7 +47,7 @@ export async function moveOwn(
     where c.relnamespace = ${schema}::regnamespace and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
   `) as { tbl: string; col: string; type: string; numbered: boolean }[];
   // what the cells work out is moved too, so nothing is marked to be worked out again
-  await workedOut(tx, true);
+  await setWorkedOut(tx, true);
   for (const [table, rows] of own) {
     const mine = columns.filter(({ tbl, col }) => tbl === table && rows[0] && col in rows[0]);
     await put(
@@ -60,5 +60,5 @@ export async function moveOwn(
     );
     for (const { col } of mine.filter((c) => c.numbered)) await syncIdentity(tx, table, col, given.get(table));
   }
-  await workedOut(tx, false);
+  await setWorkedOut(tx, false);
 }

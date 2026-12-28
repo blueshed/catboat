@@ -1,16 +1,19 @@
-// What the app's assemblies need of the member's compute, as one element a page places and opens (`show()`): a panel over
-// the page, reading and writing the member's `needs` doc (`src/features/compute/needs/needs.sql`), whose needs are each set up by a button and
-// only then: as the app says it, or from another member's who shares theirs. One the member has otherwise than the app
-// says is offered as the app says it, to take or leave. What an app since taken away left is listed last, to be taken away
-// together, once a dialog has asked. A credential is the member's to give: its button asks for it (a bubbling
-// `credential` event), and the page opens Credentials with all but its value filled in (`the-credentials`, `give()`).
+// The panel of what an app needs of a member's compute, which a page places and opens (`show()`). It reads and writes the
+// member's `needs` doc (`src/features/compute/needs/needs.sql`). Nothing is set up until the member presses a button:
+//
+//   Set it up, or Use Ben's    as the app says it, or by reading the cell of a member who shares theirs
+//   Take the app's             where the member's own is otherwise than the app says
+//   Share it with everyone     where the app needs it shared, and it isn't
+//   Give it                    a credential, which the page asks for: this sends a `credential` event, which bubbles, and the
+//                              page opens Credentials with it filled in (`the-credentials`, `give()`)
+//   Take away what's left      what an app that has gone needed, once a dialog has asked
 //
 //   <the-needs id="needs"></the-needs>
 //   <button slot="mine" onclick="needs.show()">Needs</button>
 import type { CatboatDoc } from "../../../runtime/page/catboat-doc.ts";
 import { define } from "../../../runtime/page/thing.ts";
-import { openIn, PANEL_CSS, partOf } from "./panel.ts";
-import { sourceSays } from "./source-says.ts";
+import { findPart, openDoc, PANEL_CSS } from "./panel.ts";
+import { describeSource } from "./source-says.ts";
 
 const HTML = `<style>${PANEL_CSS}
 li small { opacity: 0.75; }
@@ -33,10 +36,10 @@ li code { overflow-wrap: anywhere; }
   </form>
 </dialog>`;
 
-/** A credential as a need says it: never its value. */
+/** A credential as a need gives it: never with a value. */
 export type CredentialAsked = { name: string; host: string; header?: string; query?: string; posts?: boolean };
 
-/** A need as the doc says it. */
+/** A need as the doc gives it. `needs.sql` says what each field is. */
 type Need = {
   key: string;
   what: "cell" | "source" | "credential";
@@ -49,168 +52,189 @@ type Need = {
   unshared: boolean;
   shared: { member: number; name: string }[];
 };
-/** The needs one button sets up: those still to set up that aren't optional, and with none of those, the optional. A
- * credential is never among them: it is the member's to give. */
-const rest = (needs: Need[]) => {
-  const todo = needs.filter((n) => !n.met && n.what !== "credential");
-  const asked = todo.filter((n) => !n.optional);
-  return asked.length ? asked : todo;
-};
-
-/** What a need is, in a line: a cell's value or formula, what a source does, where a credential goes, and to post. */
-function said({ what, need }: Need): string {
-  if (what === "credential")
-    return `for ${need.host as string}, ${need.header == null ? `as the parameter ${need.query as string}` : `in the header ${need.header as string}`}${need.posts ? ", to post with" : ""}`;
-  if (what === "source") return sourceSays(need.json, "your");
-  const is = (need.formula as string | undefined) ?? JSON.stringify(need.json);
-  return `= ${is.length > 60 ? `${is.slice(0, 59)}…` : is}`;
-}
 
 export class TheNeeds extends HTMLElement {
   readonly #root = this.attachShadow({ mode: "open" });
-  /** The member's `needs`, opened on the first `show()`, telling each change as it comes. */
+  /** The member's `needs` doc, once it is open. */
   #doc?: CatboatDoc;
-  /** The needs as last listed, by name. */
+  /** The needs as last listed, by key. */
   #needs = new Map<string, Need>();
-  /** The need last set up from here: once the list says it is, the next one still to set up is focused. */
-  #after?: string;
+  /** The need whose button was last pressed. Once it is set up, the keyboard goes on to the next. */
+  #lastPressed?: string;
 
   constructor() {
     super();
     this.#root.innerHTML = HTML;
-    this.#$("needs").addEventListener("click", (e) => {
+    const taking = this.#part<HTMLDialogElement>("taking");
+    this.#part("needs").addEventListener("click", (e) => {
       const button = (e.target as Element).closest<HTMLButtonElement>("button[data-name]");
       const need = button && this.#needs.get(button.dataset.name!);
-      if (!need) return;
-      if (need.what === "credential") {
-        const { host, header, query, posts } = need.need as Omit<CredentialAsked, "name">;
-        const detail: CredentialAsked = { name: need.key.slice("credentials/".length), host, header, query, posts };
-        return void this.dispatchEvent(new CustomEvent("credential", { bubbles: true, composed: true, detail }));
-      }
-      const { use: said = "" } = button.dataset;
-      const use = /^\d+$/.test(said) ? Number(said) : said;
-      this.#after = need.key;
-      void this.#doc!.write("a-need", need.key, { use }, this).then((no) => (this.#$("why").textContent = no));
+      if (need?.what === "credential") this.#askForCredential(need);
+      else if (need) void this.#setUp(need, button.dataset.use!);
     });
-    this.#$("add").addEventListener("click", () => void this.#rest());
-    const taking = this.#$<HTMLDialogElement>("taking");
-    this.#$("left").addEventListener("click", () => {
-      const names = this.#left().map((n) => n.key);
-      this.#$("taken").textContent =
+    this.#part("add").addEventListener("click", () => void this.#setUpRest());
+    this.#part("left").addEventListener("click", () => {
+      const names = this.#leftOver().map((need) => need.key);
+      this.#part("taken").textContent =
         `${names.join(", ")}: no app needs ${names.length > 1 ? "them" : "it"} now. A source goes with the cell it fed. A formula of yours that reads one will say why, until it is there again.`;
       taking.showModal();
     });
-    this.#$("keep").addEventListener("click", () => taking.close());
-    this.#$("take").addEventListener("submit", (e) => {
+    this.#part("keep").addEventListener("click", () => taking.close());
+    this.#part("take").addEventListener("submit", (e) => {
       e.preventDefault();
       taking.close();
-      void this.#each(this.#left(), "none");
+      void this.#useAll(this.#leftOver(), "none");
     });
   }
 
-  /** What an app taken away left. */
-  #left() {
-    return [...this.#needs.values()].filter((n) => n.left);
-  }
-
-  /** Set up each need its button is for, as the app says it, in order. */
-  async #rest() {
-    const todo = rest([...this.#needs.values()]);
-    this.#after = todo.at(-1)?.key;
-    await this.#each(todo, "mine");
-  }
-
-  /** Say the same of each need, one after another: one refused stops the rest, and says why. */
-  async #each(needs: Need[], use: string) {
-    for (const { key } of needs) {
-      const no = await this.#doc!.write("a-need", key, { use }, this);
-      if (no) return void (this.#$("why").textContent = no);
-    }
-  }
-
-  /** Open the panel over the page, with what is needed of the member, kept up as it changes. */
+  /** Open the panel, with what is needed of the member, kept up as it changes. */
   show() {
-    this.#$<HTMLDialogElement>("panel").showModal();
-    this.#doc ??= openIn(this.#root, "needs", () => this.#list());
-    this.#$("why").textContent = "";
+    this.#part<HTMLDialogElement>("panel").showModal();
+    this.#doc ??= openDoc(this.#root, "needs", () => this.#list());
+    this.#part("why").textContent = "";
     this.#list();
   }
 
-  #$<T extends HTMLElement = HTMLElement>(id: string) {
-    return partOf<T>(this.#root, id);
+  /** What is there still, though the app that needed it has gone. */
+  #leftOver() {
+    return [...this.#needs.values()].filter((need) => need.left);
   }
 
-  /** What is needed, as the doc has it now: each set up, or the ways it can be. */
+  #askForCredential({ key, need }: Need) {
+    const { host, header, query, posts } = need as Omit<CredentialAsked, "name">;
+    const detail: CredentialAsked = { name: key.slice("credentials/".length), host, header, query, posts };
+    this.dispatchEvent(new CustomEvent("credential", { bubbles: true, composed: true, detail }));
+  }
+
+  /** Set one up as its button says: `use` is "mine", "everyone", or the number of a member who shares theirs. */
+  async #setUp({ key }: Need, use: string) {
+    this.#lastPressed = key;
+    const value = /^\d+$/.test(use) ? Number(use) : use;
+    this.#part("why").textContent = await this.#doc!.write("a-need", key, { use: value }, this);
+  }
+
+  async #setUpRest() {
+    const needs = toSetUpTogether([...this.#needs.values()]);
+    this.#lastPressed = needs.at(-1)?.key;
+    await this.#useAll(needs, "mine");
+  }
+
+  /** Write the same `use` to each need, one after another. The first that is refused says why, and ends it. */
+  async #useAll(needs: Need[], use: string) {
+    for (const { key } of needs) {
+      const refused = await this.#doc!.write("a-need", key, { use }, this);
+      if (!refused) continue;
+      this.#part("why").textContent = refused;
+      return;
+    }
+  }
+
   #list() {
-    const needs = [...this.#doc!.children].map((el): Need => {
-      const { what, need, file = "", left, optional, met, differs, unshared, shared } = (el as HTMLElement).dataset;
-      return {
-        key: el.getAttribute("key")!,
-        what: what as Need["what"],
-        need: JSON.parse(need ?? "{}") as Need["need"],
-        file,
-        left: left === "true",
-        optional: optional === "true",
-        met: met === "true",
-        differs: differs === "true",
-        unshared: unshared === "true",
-        shared: JSON.parse(shared ?? "[]") as Need["shared"],
-      };
-    });
-    this.#needs = new Map(needs.map((n) => [n.key, n]));
-    const button = (name: string, use: string, words: string, does = false) => {
-      const b = Object.assign(document.createElement("button"), { type: "button", textContent: words });
-      Object.assign(b.dataset, { name, use });
-      if (does) b.className = "does";
-      b.setAttribute("aria-label", `${words}: ${name}`);
-      return b;
-    };
-    this.#$("needs").replaceChildren(
-      ...needs.map((n) => {
-        const li = document.createElement("li");
-        const what = document.createElement("span");
-        what.innerHTML = `<code></code> <small></small><br /><small></small>`;
-        const [name, kind, is] = what.querySelectorAll("code, small");
-        name!.textContent = n.key;
-        kind!.textContent = `${n.what}${n.optional ? ", optional" : ""}${n.differs ? ", yours is otherwise" : n.unshared ? ", yours isn't shared" : n.left ? `, left by ${n.file.replace(".needs.json", "")}` : ""}`;
-        is!.textContent = said(n);
-        const ways = document.createElement("span");
-        if (n.differs) ways.append(button(n.key, "mine", "Take the app's"));
-        else if (n.unshared) ways.append(button(n.key, "everyone", "Share it with everyone"));
-        else if (n.met)
-          ways.append(
-            Object.assign(document.createElement("span"), {
-              className: "met",
-              textContent: n.left ? "Not needed now" : "Set up",
-            }),
-          );
-        else if (n.what === "credential") ways.append(button(n.key, "give", "Give it", true));
-        else
-          ways.append(
-            ...n.shared.map((m) => button(n.key, String(m.member), `Use ${m.name}'s`)),
-            button(n.key, "mine", "Set it up", true),
-          );
-        li.append(what, ways);
-        return li;
-      }),
-    );
-    this.#$("none").hidden = needs.length > 0;
-    const todo = rest(needs);
-    const isOptional = todo[0]?.optional;
-    Object.assign(this.#$("add"), {
-      hidden: !todo.length,
-      className: isOptional ? "" : "does",
-      textContent: isOptional ? "Set up the optional ones" : "Set up the rest",
-    });
-    this.#$("left").hidden = this.#left().length === 0;
-    // set up from here, its row is drawn again without the button that was focused: focus goes on to the next need
-    // still to set up, after it and then from the top, or, with none, to Close
-    const at = needs.findIndex((n) => n.key === this.#after && n.met && !n.differs && !n.unshared);
-    if (at < 0) return;
-    this.#after = undefined;
-    const rows = [...this.#$("needs").children];
-    const next = [...rows.slice(at + 1), ...rows.slice(0, at)].map((r) => r.querySelector("button")).find(Boolean);
-    (next ?? this.#$("close")).focus();
+    const needs = [...this.#doc!.children].map((element) => readNeed(element as HTMLElement));
+    this.#needs = new Map(needs.map((need) => [need.key, need]));
+    this.#part("needs").replaceChildren(...needs.map(listItem));
+    this.#part("none").hidden = needs.length > 0;
+    this.#part("left").hidden = this.#leftOver().length === 0;
+
+    const [first] = toSetUpTogether(needs);
+    const add = this.#part("add");
+    add.hidden = !first;
+    add.className = first?.optional ? "" : "does";
+    add.textContent = first?.optional ? "Set up the optional ones" : "Set up the rest";
+    this.#focusNext(needs);
+  }
+
+  /** Once the need last pressed is set up, its button is gone. The keyboard goes to the next one's, on from there and then
+   * from the top, or to Close where none is left. */
+  #focusNext(needs: Need[]) {
+    const done = needs.findIndex((n) => n.key === this.#lastPressed && n.met && !n.differs && !n.unshared);
+    if (done < 0) return;
+    this.#lastPressed = undefined;
+    const items = [...this.#part("needs").children];
+    const others = [...items.slice(done + 1), ...items.slice(0, done)];
+    const next = others.map((item) => item.querySelector("button")).find((button) => button !== null);
+    (next ?? this.#part("close")).focus();
+  }
+
+  #part<T extends HTMLElement = HTMLElement>(id: string) {
+    return findPart<T>(this.#root, id);
   }
 }
+
+/** The needs that one button sets up: those still to be set up that the app can't do without, or, with none of those, the
+ * optional ones. A credential is never among them, as only the member can give it. */
+function toSetUpTogether(needs: Need[]) {
+  const unmet = needs.filter((need) => !need.met && need.what !== "credential");
+  const required = unmet.filter((need) => !need.optional);
+  return required.length ? required : unmet;
+}
+
+function readNeed(element: HTMLElement): Need {
+  const { what, need, file = "", left, optional, met, differs, unshared, shared } = element.dataset;
+  return {
+    key: element.getAttribute("key")!,
+    what: what as Need["what"],
+    need: JSON.parse(need ?? "{}") as Need["need"],
+    file,
+    left: left === "true",
+    optional: optional === "true",
+    met: met === "true",
+    differs: differs === "true",
+    unshared: unshared === "true",
+    shared: JSON.parse(shared ?? "[]") as Need["shared"],
+  };
+}
+
+/** A need in the list: its name, what it is, and the ways it can be set up. */
+function listItem(need: Need) {
+  const item = document.createElement("li");
+  item.innerHTML = `<span><code></code> <small></small><br /><small></small></span><span></span>`;
+  const [name, kind, description] = item.querySelectorAll("code, small");
+  name!.textContent = need.key;
+  kind!.textContent = `${need.what}${need.optional ? ", optional" : ""}${stateOf(need)}`;
+  description!.textContent = describe(need);
+  item.lastElementChild!.append(...waysToSetUp(need));
+  return item;
+}
+
+function stateOf({ differs, unshared, left, file }: Need) {
+  if (differs) return ", yours is otherwise";
+  if (unshared) return ", yours isn't shared";
+  return left ? `, left by ${file.replace(".needs.json", "")}` : "";
+}
+
+/** What a need is, in a line: a cell's value or formula, what a source does, or where a credential goes. */
+function describe({ what, need }: Need): string {
+  if (what === "source") return describeSource(need.json, "your");
+  if (what === "credential") {
+    const { host, header, query, posts } = need as Omit<CredentialAsked, "name">;
+    const place = header == null ? `as the parameter ${query}` : `in the header ${header}`;
+    return `for ${host}, ${place}${posts ? ", to post with" : ""}`;
+  }
+  const written = (need.formula as string | undefined) ?? JSON.stringify(need.json);
+  return `= ${written.length > 60 ? `${written.slice(0, 59)}…` : written}`;
+}
+
+function waysToSetUp({ key, what, met, differs, unshared, left, shared }: Need): HTMLElement[] {
+  if (differs) return [useButton(key, "mine", "Take the app's")];
+  if (unshared) return [useButton(key, "everyone", "Share it with everyone")];
+  if (met) {
+    const textContent = left ? "Not needed now" : "Set up";
+    return [Object.assign(document.createElement("span"), { className: "met", textContent })];
+  }
+  if (what === "credential") return [mainButton(useButton(key, "give", "Give it"))];
+  return [
+    ...shared.map(({ member, name }) => useButton(key, String(member), `Use ${name}'s`)),
+    mainButton(useButton(key, "mine", "Set it up")),
+  ];
+}
+
+function useButton(name: string, use: string, words: string) {
+  const button = Object.assign(document.createElement("button"), { type: "button", textContent: words });
+  Object.assign(button.dataset, { name, use });
+  button.setAttribute("aria-label", `${words}: ${name}`);
+  return button;
+}
+
+const mainButton = (button: HTMLButtonElement) => Object.assign(button, { className: "does" });
 define("the-needs", TheNeeds);

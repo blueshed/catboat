@@ -4,7 +4,8 @@ import { deserialize, serialize } from "bun:jsc";
 import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 
-import { heldNeeds, workedOut } from "../../features/compute/needs/needs.ts";
+import { checkNeeds } from "../../features/compute/needs/check-needs.ts";
+import { tryFormulas } from "../../features/compute/needs/try-formulas.ts";
 import { makeAgain } from "../../features/people/members/members.ts";
 import { runSync } from "../../store/in-write.ts";
 import { health } from "../../store/sqlite/read/view-health.ts";
@@ -218,15 +219,15 @@ async function brings({ live, next, compute }: Scripts) {
   const own = (file: string) => live.get(file) !== next.get(file);
   const needs = [...next].flatMap(([name, code]) => (name.endsWith(".needs.json") ? { name, code } : []));
   try {
-    heldNeeds(
+    checkNeeds(
       needs.filter(({ name }) => own(name)),
       needs.filter(({ name }) => !own(name)),
     );
   } catch (e) {
     return { fault: (e as Error).message, untried: "" };
   }
-  const was = new Set([...(await faults(live, compute)), ...workedOut(live).fails.map(({ why }) => why)]);
-  const { fails, unsaid } = workedOut(next);
+  const was = new Set([...(await faults(live, compute)), ...tryFormulas(live).failed.map(({ why }) => why)]);
+  const { failed: fails, unknown: unsaid } = tryFormulas(next);
   const missing = new Set(unsaid.flatMap(({ files, what }) => (files.some(own) ? what : [])));
   const broken = fails.find(({ files, why }) => files.some(own) || !was.has(why));
   return {

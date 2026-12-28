@@ -1,5 +1,5 @@
--- Compute's docs and their rules for Postgres (`catboat/postgres`), remade at every start after the app's SQL: what
--- `src/features/compute/compute.sql` says for SQLite, which says what each doc is, in Postgres's words. A test holds both to one walk.
+-- Compute's docs and their rules for PostgreSQL, made again at each start after the app's SQL. `compute.sql` is SQLite's, and
+-- says what each doc and rule is for. One test walks through both.
 
 create view doc_cells (who, doc, kind, key, fields, sort) as
 select a.who, 'cells'::text, 'a-cell'::text, c.path,
@@ -29,12 +29,13 @@ create or replace function catboat_now() returns text language sql volatile as $
   select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
 $$;
 
--- JSON text with no space between its parts, as SQLite's `json()` leaves it: its own order kept, which jsonb's isn't.
+-- JSON text with no space between its parts, as SQLite's `json()` leaves it. Its keys stay in the order they were written, which
+-- jsonb would change.
 create or replace function catboat_json(said text) returns text language sql immutable strict as $$
   select regexp_replace(said, '("(?:[^"\\]|\\.)*")|\s+', '\1', 'g');
 $$;
 
--- What a cell's value, formula and sharing are held to, as it is added and as it is changed.
+-- Refuse a cell whose value, formula or sharing can't be, as it is added and as it is changed.
 create or replace function catboat_cell_held(said jsonb) returns void language plpgsql immutable as $$
 begin
   if jsonb_typeof(said -> 'json') <> 'null'
@@ -88,7 +89,7 @@ begin
   if exists (select 1 from catboat_cell where member = mine and path = named) then
     raise exception 'there is a cell called %: change it', named using errcode = 'P0001';
   end if;
-  -- one more would stop the last of those that run, by its name, and not itself
+  -- with one more, the one that didn't run would be the last by name, and perhaps not the new one
   if named ~ '^sources/[^/]+$'
     and (select count(*) from catboat_cell where member = mine and path ~ '^sources/[^/]+$') >= 20 then
     raise exception 'at most 20 sources run, and you have 20: take one away first' using errcode = 'P0001';
@@ -123,12 +124,12 @@ begin
     formula = formula_,
     value = case when formula_ is null then json_ else c.value end,
     error = case when formula_ is not null then c.error end,
-    -- a value of the member's own is up to date
+    -- a value that the member writes is up to date
     trouble = case when formula_ is null and (c.formula is not null or json_ is distinct from old.fields ->> 'json')
       then null else c.trouble end,
     type = new.fields ->> 'type',
     shared = case when jsonb_typeof(new.fields -> 'shared') = 'array' then new.fields -> 'shared' else '[]'::jsonb end,
-    -- a formula keeps no time: what it reads keeps it
+    -- a formula has no time of its own: the cells it reads have
     at = case when formula_ is not null then null
       when c.formula is not null or json_ is distinct from old.fields ->> 'json' then catboat_now()
       else c.at end
@@ -170,7 +171,7 @@ select a.who, 'credentials'::text, 'a-credential'::text, k.name,
 from asks a join catboat_compute_credential k on k.who = a.member::text
 where a.who not like 'compute/%';
 
--- `value` comes sealed: the server seals it as it checks it (`src/features/compute/postgres/compute.ts`).
+-- `value` comes here sealed: the server seals it once it has checked it (`postgres/compute.ts`).
 create or replace function catboat_doc_credentials_write() returns trigger language plpgsql as $$
 declare
   asking record;

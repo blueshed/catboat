@@ -1,6 +1,6 @@
 // A page's Preview of an assembly, on either database: a copy of the store with the assembly made on it, held for the
 // page, which opens docs and writes there. How a copy is made and kept is each database's own (`PreviewStore`).
-import { toSetUp } from "../features/compute/needs/needs.ts";
+import { needsToSetUp } from "../features/compute/needs/preview-needs.ts";
 import { type Catboat } from "../runtime/loop.ts";
 import { type Told } from "../runtime/tell/compare.ts";
 import { type Socket } from "../runtime/who/auth.ts";
@@ -125,7 +125,7 @@ export function previewing<T extends Trying>(store: PreviewStore<T>) {
       `select code from catboat_assembly_code where assembly = $1 and name like '%.needs.json' and code <> ''`,
       Number(at.assembly),
     );
-    for (const key of toSetUp(
+    for (const key of needsToSetUp(
       needs,
       files.map((f) => f.code),
     ))

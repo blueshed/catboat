@@ -1,15 +1,14 @@
-// Compute on Postgres (`catboat/postgres`): the same cells, formulas, credentials, sources and needs as on SQLite, kept
-// in the app's schema and worked out by the same code (`src/features/compute/compute.ts`). That code reads its database at once, and
-// Postgres is read over a connection, so each server keeps a copy of what compute keeps, in a SQLite database in its
-// memory (`src/features/compute/postgres/copy.ts`), and works on that:
+// Compute on PostgreSQL (`catboat/postgres`): the same cells, formulas, credentials, sources and needs as on SQLite, worked
+// out by the same code. That code reads its database at once, and PostgreSQL is read over a connection. So each server keeps
+// a copy of compute's tables in a SQLite database in its memory, and works on that.
 //
-// - A write takes its turn, as every write to the schema does. What it changed of the cells is put in the copy, the
-//   formulas it reaches are worked out there (`settle`), what that changed is written back in the same transaction, and
-//   the copy is put back as it was: it holds only what is committed.
-// - Each change to compute's tables is numbered (`catboat_compute_log`), so once a commit is heard, this server's or
-//   another's, the copy asks for what came after the last it has.
-// - One server runs the members' sources, for them all (`catboat_compute_lead`), while it says it is there, and another
-//   takes them up once it stops. What a source sets is written only while its server still has them.
+//   copy.ts           a write is worked out on the copy, and what that changed is written back in the same transaction. The
+//                     copy is then put back as it was, so that it only ever holds what is committed.
+//   live-copy.ts      every change to compute's tables is numbered (`catboat_compute_log`). Once a commit is heard, from
+//                     this server or another, the copy asks for the changes after the last it has.
+//   source-leader.ts  one server runs the members' sources for them all, while it says that it is there; another takes over
+//                     once it stops. What a source sets is written only while its server still has them.
+//   bags.ts, tables.ts
 import type { TransactionSQL } from "bun";
 
 import type { Catboat } from "../../../runtime/loop.ts";
@@ -19,62 +18,61 @@ import { PG_SQL } from "../../../store/postgres/sql.ts";
 import { viewsLeft } from "../../../store/sqlite/sql.ts";
 import { hooksOf } from "../../../store/store.ts";
 import { mayStart } from "../compute.ts";
-import { examples } from "../needs/needs.ts";
+import { placeExamples } from "../needs/preview-needs.ts";
 import { type Asking, credentialWritten } from "../sources/credentials/credential-write.ts";
 import type { ComputeOptions } from "../sources/running/run-sources.ts";
-import { liveCopy } from "./live-copy.ts";
-import { leads } from "./source-leader.ts";
+import { type LiveCopy, liveCopy } from "./live-copy.ts";
+import { runSourcesOnOneServer } from "./source-leader.ts";
 import { computeSqlPg, holdsAssemblies } from "./tables.ts";
 
-/** Each write on `s` works out the formulas it reaches, inside its transaction, and a credential is checked, and sealed,
- * before it is sent. A Preview, which runs no source, is given its live needs files (`shows`): the example each gives of
- * what a source brings is put in the cell it feeds. */
-export async function attachComputePg(
-  s: Catboat,
-  store: PostgresDocStore,
-  secret: string,
-  shows?: { name: string; code: string }[],
-) {
+type NeedsFile = { name: string; code: string };
+
+/** From now, each write on `s` works out the formulas it reaches, inside its transaction, and a write of a credential is
+ * checked before it is sent, its value sealed. `previewNeeds` are given for a Preview, which runs no source: its live needs
+ * files, whose examples are put in the cells that the sources would feed. */
+export async function attachComputePg(s: Catboat, store: PostgresDocStore, secret: string, previewNeeds?: NeedsFile[]) {
   const copy = liveCopy(store, secret);
   await copy.caughtUp();
-  if (shows) {
-    copy.db.run(`create table catboat_assembly_live (name text primary key, assembly integer);
-      create table catboat_assembly_code (assembly integer, name text, code text)`);
-    for (const { name, code } of shows) {
-      copy.db.run(`insert into catboat_assembly_live values (?, 1)`, [name]);
-      copy.db.run(`insert into catboat_assembly_code values (1, ?, ?)`, [name, code]);
-    }
-  }
-  const hooks = hooksOf(store)!;
+  if (previewNeeds) addNeedsFiles(copy, previewNeeds);
+  const { links } = hooksOf(store)!;
   store.recorded(async (me, write, tx) => {
     if (write.doc === "credentials") {
-      const [asks] = (await tx`select member, agent from asks where who = ${String(me)}`) as Asking[];
-      await copy.worked(tx, (on) => credentialWritten(on, asks, me, write));
+      const [asking] = (await tx`select member, agent from asks where who = ${String(me)}`) as Asking[];
+      await copy.work(tx, (on) => credentialWritten(on, asking, me, write));
       const fields = write.fields as Record<string, unknown> | null | undefined;
       if (typeof fields?.value === "string" && fields.value)
-        write.fields = { ...fields, value: hooks.links.seal(fields.value) };
+        write.fields = { ...fields, value: links.seal(fields.value) };
     }
-    return () => copy.settled(tx, false, shows && examples);
+    return () => copy.settle(tx, false, previewNeeds && placeExamples);
   });
   return copy;
 }
 
-/** Compute put beside an app's SQL on Postgres: `sql` to pass on, and `serve(s, store)`, which works each write out and
- * runs the members' sources, on one server at a time. */
+/** Put needs files in the copy, where `placeExamples` looks for them: compute's copy has no assemblies otherwise. */
+function addNeedsFiles({ db }: LiveCopy, files: NeedsFile[]) {
+  db.run(`create table catboat_assembly_live (name text primary key, assembly integer);
+    create table catboat_assembly_code (assembly integer, name text, code text)`);
+  for (const { name, code } of files) {
+    db.run(`insert into catboat_assembly_live values (?, 1)`, [name]);
+    db.run(`insert into catboat_assembly_code values (1, ?, ?)`, [name, code]);
+  }
+}
+
+/** Compute beside an app's SQL: `sql` is what the store runs as it starts, `on` whether compute started, which it doesn't
+ * beside an assembly's doc of the same name as one of compute's (`mayStart`), and `serve` begins it on the live store. */
 export function postgresCompute(appSql: PgAppSql, secret: string, options: ComputeOptions = {}) {
-  let on: boolean | undefined;
+  let isOn: boolean | undefined;
   return {
     sql: async (tx: TransactionSQL) => {
       const own = await evalAppSql(appSql, tx);
-      // a doc that a migration made stands already, and one of this SQL's isn't made yet
-      on ??= mayStart((await viewsPg(tx)).union(viewsLeft([own], PG_SQL)), await holdsAssemblies(tx));
-      return on ? `${own}\n;\n${await computeSqlPg(tx)}` : own;
+      // the app's views: those its migrations have made already, and those that this SQL is about to make
+      isOn ??= mayStart((await viewsPg(tx)).union(viewsLeft([own], PG_SQL)), await holdsAssemblies(tx));
+      return isOn ? `${own}\n;\n${await computeSqlPg(tx)}` : own;
     },
-    /** Whether it started: not beside an assembly with a doc that compute says too (`mayStart`). */
-    on: () => !!on,
+    on: () => !!isOn,
     async serve(s: Catboat, store: PostgresDocStore) {
       const copy = await attachComputePg(s, store, secret);
-      await leads(s, store, copy, options);
+      await runSourcesOnOneServer(s, store, copy, options);
       s.onStop(copy.close);
     },
   };

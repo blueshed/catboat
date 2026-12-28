@@ -1,35 +1,45 @@
-// Writes asked for at once, done in one commit.
+// Puts the writes that are asked for at once in one commit, as each commit is an upload on a snapshot store.
 import type { Database } from "bun:sqlite";
 
 import type { Ground } from "./source-store.ts";
 
-/** Work done in commits (`mutate`), all that is asked for at once in one, as each is an upload on a snapshot store. One
- * that is refused is refused alone: the rest are done again without it, so nothing hears of what it wrote. None is begun
- * once compute has stopped. */
-export function together(mutate: Ground["mutate"], stopped: () => boolean) {
-  type One = { work: (on: Database) => void } & Omit<PromiseWithResolvers<void>, "promise">;
-  let asked: One[] = [];
+type Write = { work: (on: Database) => void; resolve: () => void; reject: (why: unknown) => void };
+
+/** Gives what does a piece of work in the next commit (`mutate`), along with all else asked for by then. Work that throws is
+ * refused alone: the rest is done again without it, so nobody hears of what it wrote. Once compute has stopped, all is
+ * refused. */
+export function batchWrites(mutate: Ground["mutate"], isStopped: () => boolean) {
+  let asked: Write[] = [];
+
   async function commit() {
-    let now = asked;
+    let writes = asked;
     asked = [];
-    while (now.length) {
-      let doing: One | undefined;
-      try {
-        if (stopped()) throw new Error("compute has stopped");
-        await mutate((on) => {
-          for (doing of now) doing.work(on);
-          doing = undefined;
-        });
-        for (const { resolve } of now) resolve();
-        return;
-      } catch (e) {
-        const refused = doing ? [doing] : now;
-        for (const { reject } of refused) reject(e);
-        now = now.filter((one) => !refused.includes(one));
-      }
+    while (writes.length) {
+      const refusal = await tryTogether(writes);
+      if (!refusal) return writes.forEach(({ resolve }) => resolve());
+      const { refused, why } = refusal;
+      for (const { reject } of refused) reject(why);
+      writes = writes.filter((write) => !refused.includes(write));
     }
   }
-  return (work: One["work"]) => {
+
+  /** Do all these writes in one commit. Where it fails, gives those to refuse: the one that threw, or, where the commit
+   * itself failed, all of them. */
+  async function tryTogether(writes: Write[]): Promise<{ refused: Write[]; why: unknown } | undefined> {
+    let current: Write | undefined;
+    try {
+      if (isStopped()) throw new Error("compute has stopped");
+      await mutate((on) => {
+        for (current of writes) current.work(on);
+        current = undefined;
+      });
+      return undefined;
+    } catch (why) {
+      return { refused: current ? [current] : writes, why };
+    }
+  }
+
+  return (work: Write["work"]) => {
     const { promise, resolve, reject } = Promise.withResolvers<void>();
     if (!asked.length) setTimeout(() => void commit());
     asked.push({ work, resolve, reject });

@@ -453,7 +453,14 @@ test("a card not up to date shows the last it had, and why; one shared with a me
   expect(small("sources/odd", "late").textContent).toBe(
     ((await s.read(1, "cells")) as any[]).find((c) => c.key === "sources/odd").fields.error,
   );
-  await cleared("wind", "gale", "sources/odd");
+  // a formula that never had a value says why in the value's place
+  await me.set("~/words", "twelve");
+  await me.def("~/twice", "{~/words} * 2");
+  await until(() => small("twice", "late"), "a formula that never worked out");
+  const { error } = ((await s.read(1, "cells")) as any[]).find((c) => c.key === "twice").fields;
+  expect(error).toBeString();
+  expect(listed().find(([n]) => n === "twice")?.[3]).toBe(error);
+  await cleared("wind", "gale", "sources/odd", "words", "twice");
 });
 
 test("what is written is never guessed at: text stays text, a number is a number, markdown is kept as markdown", async () => {
@@ -640,7 +647,7 @@ test("a code cell is drawn as what it yields, worked out in a frame locked apart
 });
 
 test("a run stopped before it starts makes no frame, and is answered never", async () => {
-  const { series } = await import("../../../../../src/features/compute/page/card/chart-sandbox.ts");
+  const { runCode: series } = await import("../../../../../src/features/compute/page/card/chart-sandbox.ts");
   let answered = false;
   void series("yield 1;", AbortSignal.abort()).then(() => (answered = true));
   await Bun.sleep(5);

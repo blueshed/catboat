@@ -1,6 +1,6 @@
 // What an assembly does, in words, for whoever approves it to weigh: what it adds, replaces and takes away, what its needs ask
 // of each member, and what its SQL can reach.
-import { sourceSays } from "../../features/compute/page/source-says.ts";
+import { describeSource } from "../../features/compute/page/source-says.ts";
 import { uncommented } from "../../store/sqlite/sql.ts";
 import { pagesIn } from "./code.ts";
 
@@ -67,7 +67,7 @@ function needs(code: Record<string, string>) {
               named.sources,
               cell.slice("sources/".length),
               need,
-              sourceSays((need as { json?: unknown })?.json, "their"),
+              describeSource((need as { json?: unknown })?.json, "their"),
             );
           else say(named.cells, cell, need);
         for (const [credential, need] of Object.entries(credentials)) {

@@ -1,17 +1,19 @@
-// What the library's panels share (`the-credentials`, `the-cells`, `the-cell`, `the-needs`): their look, a panel over the
-// page, and the dialogs it asks in as the page asks a thing's question (page.css), what a dialog does furthest right, in
-// the blue, or in red where it can't be undone; and how each finds its parts, opens a doc, and says what it found. A
-// panel is no taller than the window: its list alone scrolls, between its heading and Add and Close at its foot.
+// What compute's panels share (`the-cells`, `the-cell`, `the-credentials`, `the-needs`): their look, and how each finds its
+// parts, opens a doc and says what came of something.
+//
+// A panel opens over the page, no taller than the window: its list alone scrolls, between its heading and the buttons at its
+// foot. Its dialogs are as the page's own are (`page.css`): the button that does the thing is furthest right, in blue, or in
+// red where it can't be undone.
 import "../../../runtime/page/catboat-doc.ts";
 import type { CatboatDoc } from "../../../runtime/page/catboat-doc.ts";
 
 /** A part of a panel, by its id, or `panel`, the panel itself. */
-export const partOf = <T extends HTMLElement = HTMLElement>(root: ShadowRoot, id: string) =>
+export const findPart = <T extends HTMLElement = HTMLElement>(root: ShadowRoot, id: string) =>
   root.querySelector<T>(id === "panel" ? `[part~="panel"]` : `#${id}`)!;
 
-/** A doc opened in a panel, out of sight, telling `changed` each change from here on: whoever opens it has it by then, and
- * draws what it holds so far. */
-export function openIn(root: ShadowRoot, name: string, changed: () => void) {
+/** Open a doc inside a panel, out of sight. `changed` is called at each change from here on, but not for what the doc holds
+ * already. */
+export function openDoc(root: ShadowRoot, name: string, changed: () => void) {
   const doc = Object.assign(document.createElement("catboat-doc") as CatboatDoc, { hidden: true });
   doc.setAttribute("doc", name);
   root.append(doc);
@@ -19,8 +21,8 @@ export function openIn(root: ShadowRoot, name: string, changed: () => void) {
   return doc;
 }
 
-/** Say what was found, or, where it `fails`, why, in red. */
-export function say(where: HTMLElement, words: string, fails = false) {
+/** Say what came of something, in red where it `fails`. */
+export function showStatus(where: HTMLElement, words: string, fails = false) {
   where.textContent = words;
   where.dataset.fails = fails ? "1" : "";
 }
@@ -164,7 +166,7 @@ input, select, textarea {
   background: none;
   color: inherit;
 }
-/* the select drawn as the fields are, not by the platform, with the page's chevron */
+/* a select is drawn as the other fields are, with the page's own chevron */
 select {
   appearance: none;
   padding-inline-end: 2rem;

@@ -1,19 +1,33 @@
-// What a formula reads: a member's cell, or everyone's who share it, by its path (`~/eggs/price`, `/3/eggs`, `/*/eggs`).
+// A member's cells as they are named and kept: what a name may be, where a reference to one points, and its row.
+//
+//   price, cart/total      a cell's name, among its member's own
+//   ~/price                the same from the root: "my price", whoever reads it
+//   /3/eggs                member 3's `eggs`
+//   /*/eggs                everyone's `eggs`, of those who share it with the reader
 import type { Database } from "bun:sqlite";
 
-import { UNANSWERED } from "../sources/kinds/post.ts";
-import { AT, sourceOf } from "../sources/source-entry.ts";
 import type { Json } from "./shinko/formula.ts";
 
-/** The most a cell holds, as JSON in bytes, and so the most read of an answer. `src/features/compute/compute.sql` and
- * `src/features/compute/postgres/compute.pg.rules.sql` say it too: a trigger can't read it from here. */
+/** The most a cell holds, as JSON in bytes, and so the most that is read of an answer. A trigger can't read it from here, so
+ * `compute.sql` and `postgres/compute.pg.rules.sql` write the number too. */
 export const MAX_VALUE = 5 << 20;
 
-/** Where a cell is: whose, and its name. */
-export type Spot = { member: number; path: string };
-export const keyOf = ({ member, path }: Spot) => `${member}/${path}`;
-/** A cell as it is kept. */
-export type Row = Spot & {
+/** What a cell's name is, in words, and as a pattern. The `cells` doc holds a name written to it to the same in SQL, whoever
+ * writes it. This is for a name that a source or a needs file gives, before there is such a cell. A test holds the pattern
+ * and both databases' rules to the same names. */
+export const CELL_NAME_WORDS = "a path of words, as price or cart/total: no ~, *, { or }, and no part empty or a dot";
+export const CELL_NAME = /^(?! )(?!(.*\/)?\.\.?(\/|$))[^~*{}/\0]+(\/[^~*{}/\0]+)*(?<! )$/s;
+
+/** A path from a root, as any of the last three above. It captures whose (nothing for `~`), and the path below. */
+export const ROOTED_PATH = /^(?:~|\/(\d+|\*))\/(.+)$/s;
+
+/** Where a cell is: whose it is, and its name. */
+export type CellAddress = { member: number; path: string };
+export const keyOf = ({ member, path }: CellAddress) => `${member}/${path}`;
+
+/** A cell as the store keeps it. `error` is why its own formula or source fails; `trouble`, why its value is out of date
+ * though nothing is wrong with the cell itself. */
+export type CellRow = CellAddress & {
   value: string | null;
   formula: string | null;
   shared: string;
@@ -23,11 +37,14 @@ export type Row = Spot & {
 
 /** The cell at a member's `path`, if there is one. */
 export const rowOf = (db: Database, member: number, path: string) =>
-  db.query<Row, [number, string]>(`select * from catboat_cell where member = ? and path = ?`).get(member, path);
+  db.query<CellRow, [number, string]>(`select * from catboat_cell where member = ? and path = ?`).get(member, path);
 
-/** Where a reference in a formula of `owner`'s, at `at`, points: a path of a member's, or of everyone's (`*`); or nowhere. */
+export const parsed = (value: string | null): Json => (value === null ? undefined : (JSON.parse(value) as Json));
+
+/** Where a reference points, in a formula that `owner` keeps in the cell at `at`: a path of one member's, or of everyone's
+ * (`*`). One that isn't from a root is beside that cell, as in a folder; one that climbs past the top points nowhere. */
 export function resolve(owner: number, at: string, ref: string): { member: number | "*"; path: string } | undefined {
-  const [, whose, path] = AT.exec(ref) ?? [];
+  const [, whose, path] = ROOTED_PATH.exec(ref) ?? [];
   if (path) return { member: whose === undefined ? owner : whose === "*" ? "*" : Number(whose), path };
   const parts = at.split("/").slice(0, -1);
   for (const part of ref.split("/")) {
@@ -39,147 +56,12 @@ export function resolve(owner: number, at: string, ref: string): { member: numbe
   return parts.length ? { member: owner, path: parts.join("/") } : undefined;
 }
 
-/** Whether one path is the other, or below it: what reads one is changed by the other. */
-export const meet = (a: string, b: string) => `${a}/`.startsWith(`${b}/`) || `${b}/`.startsWith(`${a}/`);
-/** A path and each above it, as a list in JSON for a query: `a/b` is `["a", "a/b"]`. */
-export const upTo = (path: string) => JSON.stringify(path.split("/").map((_, n, all) => all.slice(0, n + 1).join("/")));
+/** Whether one path is the other, or is below it: a change to either changes what a reader of the other sees. */
+export const overlaps = (a: string, b: string) => `${a}/`.startsWith(`${b}/`) || `${b}/`.startsWith(`${a}/`);
 
-export const parsed = (value: string | null): Json => (value === null ? undefined : (JSON.parse(value) as Json));
+/** A path and each one above it, as a JSON list that a query reads: `a/b` gives `["a", "a/b"]`. */
+export const pathAndParents = (path: string) =>
+  JSON.stringify(path.split("/").map((_, n, parts) => parts.slice(0, n + 1).join("/")));
 
-/** A member's cell, as a formula reads it: its value, who it is shared with, and, where the value isn't kept up, why
- * (`late`), from the cell where that began. */
-export type Near = { path: string; value: Json; shared: unknown[]; late?: string };
-
-/** The cells a path reads, of one member or of everyone, by member and in the order of their paths: the one there, those
- * above it, and those below it (between `p/` and `p0`, as "0" is the character after "/"). */
-function near(db: Database, path: string, member?: number): Map<number, Near[]> {
-  const rows =
-    member === undefined
-      ? db
-          .query<Row, [string, string, string]>(
-            `select * from catboat_cell where path in (select value from json_each(?1)) or path > ?2 and path < ?3
-             order by member, path`,
-          )
-          .all(upTo(path), `${path}/`, `${path}0`)
-      : // each found by its key
-        db
-          .query<Row, [string, string, string, number]>(
-            `select * from catboat_cell where member = ?4 and path in (select value from json_each(?1))
-             union all select * from catboat_cell where member = ?4 and path > ?2 and path < ?3 order by path`,
-          )
-          .all(upTo(path), `${path}/`, `${path}0`, member);
-  const by = new Map<number, Near[]>();
-  for (const { member, path, value, shared, error, trouble } of rows) {
-    const cell: Near = { path, value: parsed(value), shared: JSON.parse(shared) as unknown[] };
-    // a source's own cell holds what it was told to do, which is as it is whether or not it can be done
-    if (!path.startsWith("sources/")) cell.late = error === null ? (trouble ?? undefined) : `${path}: ${error}`;
-    (by.get(member) ?? by.set(member, []).get(member)!).push(cell);
-  }
-  return by;
-}
-
-/** What `reader` reads at a member's `path`, from their cells near it: its value, where they may read it; or, where
- * there is no cell there, the cells below it they may read as an object, or what the nearest cell above it holds. Each
- * cell read that isn't kept up is `told`. */
-function readIn(cells: Near[], member: number, reader: number, path: string, told: (cell: Near) => void): Json {
-  const may = ({ shared }: Near) => member === reader || shared.some((s) => s === "*" || s === reader);
-  const read = (cell: Near) => {
-    if (cell.late !== undefined) told(cell);
-    return cell.value;
-  };
-  const at = cells.find((c) => c.path === path);
-  if (at) return may(at) ? read(at) : undefined;
-  const below = cells.filter((c) => c.path.startsWith(`${path}/`) && may(c));
-  if (below.length) return gathered(below.map((c) => [c.path.slice(path.length + 1), read(c)]));
-  const above = cells.filter((c) => path.startsWith(`${c.path}/`)).at(-1);
-  if (!above || !may(above)) return undefined;
-  let value = read(above);
-  for (const key of path.slice(above.path.length + 1).split("/"))
-    value =
-      value !== null && typeof value === "object" && Object.hasOwn(value, key)
-        ? (value as Record<string, Json>)[key]
-        : undefined;
-  return value;
-}
-
-/** Values by their paths, as one object: `eggs/price` is `{ eggs: { price } }`. An object a cell holds is copied before
- * another's value is put in it, as others read that cell; and none has a prototype, so a name reaches nothing but it. */
-function gathered(values: [path: string, value: Json][]): Json {
-  const made = new Set<Json>();
-  const own = (value?: Json) => {
-    if (made.has(value)) return value as Record<string, Json>;
-    const copy: object = Array.isArray(value)
-      ? [...(value as Json[])]
-      : Object.assign(Object.create(null) as object, typeof value === "object" ? value : {});
-    made.add(copy);
-    return copy as Record<string, Json>;
-  };
-  const out = own();
-  for (const [path, value] of values) {
-    const names = path.split("/");
-    const last = names.pop()!;
-    let into = out;
-    for (const name of names) into = into[name] = own(into[name]);
-    into[last] = value;
-  }
-  return out;
-}
-
-/** The cell a source feeds, by its name, as its `into` says it: `~/now` is `now`. */
-export const fedBy = (into: string) => into.slice(2);
-
-/** Trouble for a cell that does not exist yet because the source feeding it (or a path meeting it) has failed or is
- * waiting for its first answer. */
-function sourceTrouble(db: Database, member: number, path: string): string | undefined {
-  const rows = db
-    .query<{ path: string; value: string | null; error: string | null; postWhy: string | null }, [number]>(
-      `select c.path, c.value, c.error, p.why postWhy from catboat_cell c
-       left join catboat_post p on p.member = c.member and 'sources/' || p.source = c.path
-       where c.member = ?1 and c.path glob 'sources/*' and c.path not glob 'sources/*/*'
-         and c.formula is null
-       order by c.path`,
-    )
-    .all(member);
-  const fed = new Set<string>();
-  for (const row of rows) {
-    const source = sourceOf(parsed(row.value));
-    if (typeof source === "string" || fed.has(source.into)) continue;
-    fed.add(source.into);
-    if (!meet(fedBy(source.into), path)) continue;
-    if (row.error !== null) return `${row.path}: ${row.error}`;
-    if (source.kind === "post" && row.postWhy === UNANSWERED) return `${row.path}: asked, and not answered yet`;
-  }
-  return undefined;
-}
-
-/** What a formula of `owner`'s, at `at`, reads by a reference: one member's cell, or everyone's who share it with them, by
- * member. The cells everyone has at a path are kept in `kept`, for the other formulas of a write that read them. Each
- * cell read that isn't kept up is `told`, with whose it is. */
-export function lookup(
-  db: Database,
-  owner: number,
-  at: string,
-  ref: string,
-  kept = new Map<string, Map<number, Near[]>>(),
-  told?: (member: number, cell: Near) => void,
-): Json {
-  const to = resolve(owner, at, ref);
-  if (!to) return undefined;
-  const { member, path } = to;
-  const read = (of: number, cells: Near[]) => {
-    const val = readIn(cells, of, owner, path, (cell) => told?.(of, cell));
-    if (val === undefined && of === owner && told) {
-      const late = sourceTrouble(db, of, path);
-      if (late) told(of, { path, value: undefined, shared: [], late });
-    }
-    return val;
-  };
-  if (member !== "*") return read(member, near(db, path, member).get(member) ?? []);
-  const everyone = kept.get(path) ?? kept.set(path, near(db, path)).get(path)!;
-  const out: Record<string, Json> = {};
-  for (const [of, cells] of everyone) {
-    const value = read(of, cells);
-    if (value !== undefined) out[of] = value;
-  }
-  return out;
-}
+/** The name of the cell that a source feeds, from the path its entry gives: `~/now` is `now`. */
+export const cellFedBy = (into: string) => into.slice(2);

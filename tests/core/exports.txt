@@ -419,7 +419,7 @@ besides: function besides(db: Database, sql: SQL, once: Migrations, asked: boole
     sql: SQL;
     compute: undefined;
 } | {
-    sql: (on: Database) => string;
+    sql: (db: Database) => string;
     compute: ComputeOptions;
 };
 
@@ -427,7 +427,7 @@ compute: function compute(s: Catboat, options?: ComputeOptions): {
     stop: () => void;
 };
 
-computeSql: const computeSql: (sql: SQL) => (on: Database) => string;
+computeSql: const computeSql: (sql: SQL) => (db: Database) => string;
 
 computeTables: function computeTables(db: Database): void;
 
@@ -435,7 +435,7 @@ credentialWritten: function credentialWritten(db: Database, asks: Asking | undef
 
 keepReads: function keepReads(db: Database, member: number, path: string): void;
 
-lookup: function lookup(db: Database, owner: number, at: string, ref: string, kept?: Map<string, Map<number, Near[]>>, told?: (member: number, cell: Near) => void): Json;
+lookup: function lookup(db: Database, owner: number, at: string, ref: string, cache?: Map<string, Map<number, ReadableCell[]>>, onStale?: (member: number, cell: ReadableCell) => void): Json;
 
 mayStart: function mayStart(views: Set<string>, holds: boolean): boolean;
 
@@ -452,7 +452,7 @@ resolve: function resolve(owner: number, at: string, ref: string): {
     path: string;
 } | undefined;
 
-rowOf: const rowOf: (db: Database, member: number, path: string) => Row | null;
+rowOf: const rowOf: (db: Database, member: number, path: string) => CellRow | null;
 
 runSources: function runSources(ground: Ground, { timers, net }?: ComputeOptions): {
     stop: () => void;
@@ -1371,10 +1371,10 @@ Cards: abstract class Cards extends HTMLElement {
     protected opened(name: string, changed: () => void): CatboatDoc & {
         hidden: boolean;
     };
-    protected told(doc: CatboatDoc): Cell[];
-    protected clear(): void;
     protected abstract empty(none: boolean): void;
+    protected told(doc: CatboatDoc): Cell[];
     protected list(cells: Cell[]): void;
+    protected clear(): void;
     protected editing(cell?: Cell, named?: string): void;
 }
 

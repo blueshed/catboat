@@ -1,39 +1,41 @@
-// A member's credentials, and what their sources reach with them. A credential is what a service asks for (an API key, a
-// bearer token), kept by its name for the member who gave it: the host it goes to, and where it goes there (a header, or a
-// query parameter), with its value sealed (`src/store/sqlite/who/seal.ts`) and never said again, to a page, a cell or an agent. The server
-// puts it in what a source asks, to that host alone and over https; and in what one posts only where the member said, as
-// they gave it, that it may (`posts`), as a post sends what a cell holds, and may be charged for.
+// A member's credentials, and what their sources reach with them.
+//
+// A credential is what a service asks for, such as an API key. Its member gives it a name, and says the host it goes to and
+// where it goes there: in a header, or in a query parameter. Its value is kept sealed (`src/store/sqlite/who/seal.ts`), and is
+// never told again, to a page, a cell or an agent. The server adds it to what a source sends, to that host alone and over
+// https. A source that posts may use it only where its member has said so (`posts`), as a post sends what a cell holds and
+// may be charged for.
 import type { Database } from "bun:sqlite";
 
 import { readBounded } from "../../../../runtime/bounded-body.ts";
 import { MAX_VALUE } from "../../cells/cells.ts";
 import type { Json } from "../../cells/shinko/formula.ts";
-import type { Sent } from "../source-types.ts";
-import { heldBack, type Kept } from "./credential-entry.ts";
-import { ask, NET, type Net } from "./safe-fetch.ts";
+import type { PostBody } from "../source-types.ts";
+import { type Credential, whyWithheld } from "./credential-entry.ts";
+import { askServer, NET, type Net } from "./safe-fetch.ts";
 
-/** What is said where a service wouldn't take the credential itself, and the statuses it says so by: a source that says it
- * is run again once its credential is changed (`credentialWritten`). */
+/** What a source says where a service refused the credential itself. A source that says so is run again once the credential
+ * is changed (`credentialWritten`). */
 export const REFUSED = "it refused the credential";
-const REFUSES = new Set([401, 403]);
-/** One credential as it may be told: never its value. */
-export type Told = { name: string; host: string; header?: string; query?: string; posts: boolean };
+const REFUSED_STATUS = new Set([401, 403]);
 
-/** The credentials' table: each kept by its member and name, and an address it is asked to be checked at (`checking`)
- * and how one last answered it (`checked`). */
+/** A credential as it may be told: all but its value. */
+export type ListedCredential = { name: string; host: string; header?: string; query?: string; posts: boolean };
+
+type CredentialRow = Omit<Credential, "posts"> & { posts: number };
+
+/** `checking` is an address that the credential is asked to be checked at, and `checked` how one last answered it. */
 export const credentialTables = (db: Database) =>
   db.run(`create table if not exists catboat_compute_credential (who text not null, name text not null,
     host text not null, header text, query text, value text not null, checking text, checked text,
     posts integer not null default 0, primary key (who, name))`);
 
-const none = (name: string) => `no credential called ${name}`;
-
-/** A member's credentials: tell what they have, open one, fetch or post with one, and check one. They are kept, changed and
- * forgotten through the `credentials` doc (`src/features/compute/compute.sql`). */
+/** Each member's credentials: what they have, and what the server does with one. They are given, changed and forgotten through
+ * the `credentials` doc (`src/features/compute/compute.sql`). */
 export function credentials(db: () => Database, net: Net = NET) {
-  const told = (who: string): Told[] =>
+  const list = (who: string): ListedCredential[] =>
     db()
-      .query<{ name: string; host: string; header: string | null; query: string | null; posts: number }, [string]>(
+      .query<Omit<CredentialRow, "value">, [string]>(
         `select name, host, header, query, posts from catboat_compute_credential where who = ? order by name`,
       )
       .all(who)
@@ -44,44 +46,45 @@ export function credentials(db: () => Database, net: Net = NET) {
         posts: !!posts,
       }));
 
-  /** A credential of `who`'s, by its name, its value opened, if they have one. */
-  const keptAs = (who: string, name: string): Kept | null => {
-    const kept = db()
-      .query<Omit<Kept, "posts"> & { posts: number }, [string, string]>(
+  /** A member's credential by its name, with its value opened, if they have one. */
+  function find(who: string, name: string): Credential | null {
+    const row = db()
+      .query<CredentialRow, [string, string]>(
         `select name, host, header, query, decrypt(value) value, posts from catboat_compute_credential
          where who = ? and name = ?`,
       )
       .get(who, name);
-    return kept && { ...kept, posts: !!kept.posts };
-  };
-
-  function opened(who: string, name: string): Kept {
-    const kept = keptAs(who, name);
-    if (!kept) throw new Error(none(name));
-    return kept;
+    return row && { ...row, posts: !!row.posts };
   }
 
-  /** Why `who` can't post to `url` with their credential `name`, before anything is sent; nothing where they can. */
-  function mayNot(who: string, name: string, url: string) {
-    const kept = keptAs(who, name);
-    return kept ? heldBack(kept, new URL(url), true) : none(name);
+  function requireNamed(who: string, name: string): Credential {
+    const credential = find(who, name);
+    if (!credential) throw new Error(noneCalled(name));
+    return credential;
   }
 
-  /** What `url` answers, as JSON (or its text), fetched for `who`, or posted `sent`, with their credential `name` if
-   * one is named. */
-  async function fetched(who: string, url: string, name?: string, sent?: Sent): Promise<Json> {
-    const { at, answer, had } = await ask(net, url, name === undefined ? undefined : opened(who, name), sent);
+  /** Why `who` can't post to `url` with their credential `name`, if they can't, before anything is sent. */
+  function whyNotPost(who: string, name: string, url: string) {
+    const credential = find(who, name);
+    return credential ? whyWithheld(credential, new URL(url), true) : noneCalled(name);
+  }
+
+  /** What `url` answers, as JSON or else as text: fetched for `who`, or posted `body`, with their credential `name` if one is
+   * named. */
+  async function request(who: string, url: string, name?: string, body?: PostBody): Promise<Json> {
+    const credential = name === undefined ? undefined : requireNamed(who, name);
+    const { host, answer, mayHaveArrived } = await askServer(net, url, credential, body);
     if (!answer.ok) {
-      const refused = name !== undefined && REFUSES.has(answer.status);
-      throw new Error(`${at.host} answered ${answer.status}${refused ? `: ${REFUSED}` : ""}`);
+      const refused = credential && REFUSED_STATUS.has(answer.status) ? `: ${REFUSED}` : "";
+      throw new Error(`${host} answered ${answer.status}${refused}`);
     }
-    // read as it comes, and stopped once it is more than a value may hold
+    // read as it arrives, and stopped once it is more than a value may hold
     const bytes = answer.body
       ? await readBounded(answer.body, MAX_VALUE).catch(() => {
-          throw new Error(`${at.host} stopped as it answered${had}`);
+          throw new Error(`${host} stopped as it answered${mayHaveArrived}`);
         })
       : Buffer.alloc(0);
-    if (!bytes) throw new Error(`${at.host} answered more than a value may hold`);
+    if (!bytes) throw new Error(`${host} answered more than a value may hold`);
     const text = bytes.toString("utf8");
     try {
       return JSON.parse(text) as Json;
@@ -90,16 +93,18 @@ export function credentials(db: () => Database, net: Net = NET) {
     }
   }
 
-  /** How `url` answers a credential, so a mistake is found before a source runs on it: its status alone, never what it
-   * says, which may say the credential again. */
+  /** How `url` answers a credential, so that a mistake is found before a source runs on it. It gives the status alone, as what
+   * the address says may repeat the credential. */
   async function check(who: string, name: string, url: unknown) {
-    const { at, answer } = await ask(net, url, opened(who, name));
+    const { host, answer } = await askServer(net, url, requireNamed(who, name));
     await answer.body?.cancel();
-    const said = `${at.host} answered ${answer.status}${answer.statusText ? ` ${answer.statusText}` : ""}`;
-    if (answer.ok) return said;
-    if (REFUSES.has(answer.status)) throw new Error(`${said}: ${REFUSED}`);
-    throw new Error(`${said}, which doesn't say whether the credential is right: try an address its service answers`);
+    const status = `${host} answered ${answer.status}${answer.statusText ? ` ${answer.statusText}` : ""}`;
+    if (answer.ok) return status;
+    if (REFUSED_STATUS.has(answer.status)) throw new Error(`${status}: ${REFUSED}`);
+    throw new Error(`${status}, which doesn't say whether the credential is right: try an address its service answers`);
   }
 
-  return { told, kept: keptAs, mayNot, fetched, check };
+  return { list, find, whyNotPost, request, check };
 }
+
+const noneCalled = (name: string) => `no credential called ${name}`;

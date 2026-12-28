@@ -1,23 +1,24 @@
--- Compute's docs and their rules (`src/features/compute/compute.ts`, whose `computeTables` says what each table is for), made again at each
--- start after the app's SQL.
+-- Compute's docs and their rules, made again at each start after the app's SQL. `computeTables` (`compute.ts`) says what each
+-- table is for.
 --
--- `cells` is a member's own: each `a-cell`, keyed by its `name` (`price`, or `cart/total`), says:
---   `json`     its value as JSON text, none while it has none
---   `formula`  one worked out over other cells
+-- `cells` is a member's own cells, written by them and their agents. Each is an `a-cell`, keyed by its `name` (`price`, or
+-- `cart/total`), with:
+--   `json`     its value as JSON text, if it has one
+--   `formula`  what its value is worked out by, if it is, from other cells
 --   `type`     its media type: what it is, and how it shows
---   `error`    why its formula couldn't be worked out, or its source can't run: its value is the last it had
---   `trouble`  why its value isn't up to date though nothing is wrong with it itself: a source that feeds it, or a cell
---              it reads, can't go on, said with the cell where that began
---   `shared`   who else may read it: member ids, or "*", everyone; and `with`, the names of those members
+--   `error`    why its formula couldn't be worked out, or its source can't run. Its value is then the last it had
+--   `trouble`  why its value is out of date though nothing is wrong with the cell itself: a source that feeds it, or a cell
+--              it reads, can't go on. It begins with the name of the cell where that began
+--   `shared`   who else may read it: member ids, or "*" for everyone; and `with`, the names of those members
 --   `at`       when its value was last set
--- A member's cells are written by them and their agents.
 --
--- `cells/<id>` is member <id>'s cells shared with whoever asks, their values alone: never their formulas, nor why one
--- couldn't be worked out (which may say what a cell it reads holds), nor where a trouble of theirs began. `cells/*` is
--- every other member's so shared, each keyed as a formula names it (`/2/guests`), with the `member` whose it is, `by`
--- (their name) and its own `name`.
+-- `cells/<id>` is what member <id> shares with whoever asks: the values alone, and never a formula. It says that one couldn't
+-- be worked out, or is out of date, but not why, as that may tell what is in a cell they don't share. `cells/*` is all that
+-- every other member shares, each keyed as a formula names it (`/2/guests`), with the `member` whose it is, their name
+-- (`by`) and the cell's own `name`.
 --
--- A member's sources read their docs as `compute/<id>`, an agent of theirs, so a cell holds nothing an agent may not see.
+-- A member's sources read docs as `compute/<id>`, which is an agent of theirs, so no source puts in a cell what an agent may
+-- not see.
 create view doc_cells (who, doc, kind, key, fields, sort) as
 select a.who, 'cells', 'a-cell', c.path,
   json_object('name', c.path, 'json', c.value, 'formula', c.formula, 'type', c.type, 'error', c.error, 'trouble', c.trouble,
@@ -38,9 +39,9 @@ select a.who, 'cells/*', 'a-cell', '/' || c.member || '/' || c.path,
 from asks a join catboat_cell c on c.member <> a.member join member m on m.id = c.member
 where exists (select 1 from json_each(c.shared) s where s.value in ('*', a.member));
 
--- A cell is added by its name, a value (`json`) or a `formula`, a `type`, and who it is `shared` with. A name is
--- written as a path below one's own, without `~/`; one taken is changed, not added again. With a formula, `json` is
--- its result, and is let be, so undo adds a cell again as the doc said it.
+-- Adding a cell takes its name, a value (`json`) or a `formula`, a `type`, and who it is `shared` with. The name is written
+-- without `~/`, and one already taken is refused. With a formula, `json` is taken to be its result, and passed over: so undo
+-- can add a cell again just as the doc gave it.
 create trigger catboat_cell_add instead of insert on doc_cells when new.kind = 'a-cell' begin
   select raise(abort, 'a cell is added to your own cells') where new.doc <> 'cells';
   select raise(abort, 'compute is a member''s') where new.who glob 'compute/*'
@@ -49,7 +50,7 @@ create trigger catboat_cell_add instead of insert on doc_cells when new.kind = '
     where trim(coalesce(new.fields ->> 'name', ''), ' /') = '' or json_type(new.fields, '$.name') <> 'text';
   select raise(abort, 'a name is a path of words, as price or cart/total: no ~, *, { or }, and no part empty or a dot')
     where new.fields ->> 'name' glob '*[~*{}]*' or trim(new.fields ->> 'name', ' /') glob '*//*'
-      or instr(new.fields ->> 'name', char(0)) -- `glob` reads no further than one
+      or instr(new.fields ->> 'name', char(0)) -- `glob` stops reading at a NUL
       or '/' || trim(new.fields ->> 'name', ' /') || '/' glob '*/./*' or '/' || trim(new.fields ->> 'name', ' /') || '/' glob '*/../*';
   select raise(abort, 'json is the value as JSON text, as "3" or "\"words\""')
     where json_type(new.fields, '$.json') <> 'null'
@@ -64,7 +65,7 @@ create trigger catboat_cell_add instead of insert on doc_cells when new.kind = '
   select raise(abort, 'there is a cell called ' || trim(new.fields ->> 'name', ' /') || ': change it')
     where exists (select 1 from catboat_cell where member = (select member from asks where who = new.who)
       and path = trim(new.fields ->> 'name', ' /'));
-  -- one more would stop the last of those that run, by its name, and not itself
+  -- with one more, the one that didn't run would be the last by name, and perhaps not the new one
   select raise(abort, 'at most 20 sources run, and you have 20: take one away first')
     where trim(new.fields ->> 'name', ' /') glob 'sources/*' and trim(new.fields ->> 'name', ' /') not glob 'sources/*/*'
       and (select count(*) from catboat_cell where member = (select member from asks where who = new.who)
@@ -76,10 +77,10 @@ create trigger catboat_cell_add instead of insert on doc_cells when new.kind = '
     iif(new.fields ->> 'formula' is null and new.fields ->> 'json' is not null, strftime('%Y-%m-%dT%H:%M:%fZ'), null));
 end;
 
--- A cell is changed as its fields are said to become: one with a `formula` is worked out by it; one with none holds
--- its `json` (`{ "formula": null, "json": "5" }` makes a formula a value; a formula's `json`, its result, none while it
--- has none, is let be). Its `error` and `at` are compute's to say. Said as it is, nothing is written. A source is run at
--- once, not when it is next due, by `{ "run": true }`, which changes nothing it says (`asked` counts them).
+-- Changing a cell takes what its fields are to become. With a `formula` it is worked out by that, and without one it holds its
+-- `json`: so `{ "formula": null, "json": "5" }` turns a formula into a value. `error` and `at` are compute's own to write.
+-- Where nothing differs, nothing is written. `{ "run": true }` runs a source at once, whenever it is next due, and changes
+-- nothing in its entry: `asked` counts how often that was asked.
 create trigger catboat_cell_edit instead of update on doc_cells when old.kind = 'a-cell' begin
   select raise(abort, 'a cell is changed by its member, in their own cells') where new.doc <> 'cells';
   select raise(abort, 'compute is a member''s') where new.who glob 'compute/*';
@@ -101,12 +102,12 @@ create trigger catboat_cell_edit instead of update on doc_cells when old.kind = 
     formula = new.fields ->> 'formula',
     value = iif(new.fields ->> 'formula' is null, json(new.fields ->> 'json'), value),
     error = iif(new.fields ->> 'formula' is null, null, error),
-    -- a value of the member's own is up to date
+    -- a value that the member writes is up to date
     trouble = iif(new.fields ->> 'formula' is null and (formula is not null
       or new.fields ->> 'json' is not old.fields ->> 'json'), null, trouble),
     type = new.fields ->> 'type',
     shared = coalesce(new.fields -> 'shared', '[]'),
-    -- a formula keeps no time: what it reads keeps it
+    -- a formula has no time of its own: the cells it reads have
     at = iif(new.fields ->> 'formula' is not null, null,
       iif(formula is not null or new.fields ->> 'json' is not old.fields ->> 'json', strftime('%Y-%m-%dT%H:%M:%fZ'), at))
   where member = (select member from asks where who = new.who) and path = old.key
@@ -121,10 +122,10 @@ create trigger catboat_cell_remove instead of delete on doc_cells when old.kind 
   delete from catboat_cell where member = (select member from asks where who = old.who) and path = old.key;
 end;
 
--- Each cell changed, however it is (a write, a source, a formula worked out), is marked, for compute to work out the
--- formulas that read it again before the write is done (`settle`): where what a formula reads of it has changed (its
--- value, who may read it, and whether it is kept up), its own formula, or where it is. A mark is made where there is none
--- (not `or ignore`, which an upsert's own conflict rule would override).
+-- Whatever changes a cell, a write or a source or a formula worked out, marks it, so that compute works out the formulas that
+-- read it before the write is done (`settle`). It is marked where its formula or its name changes, or anything that a formula
+-- reads of it does: its value, who may read it, and whether it is up to date. `where not exists` is used and not
+-- `insert or ignore`, as an upsert that fires this trigger would put its own conflict rule in place of `ignore`.
 create trigger catboat_cell_added after insert on catboat_cell begin
   insert into catboat_cell_dirty (member, path) select new.member, new.path
     where not exists (select 1 from catboat_cell_dirty where member = new.member and path = new.path);
@@ -135,7 +136,7 @@ when old.value is not new.value or old.formula is not new.formula or old.shared 
   or old.member is not new.member or old.path is not new.path begin
   insert into catboat_cell_dirty (member, path) select new.member, new.path
     where not exists (select 1 from catboat_cell_dirty where member = new.member and path = new.path);
-  -- moved, what read it where it was is worked out again too
+  -- where it has moved, what read it at its old name is worked out again too
   insert into catboat_cell_dirty (member, path) select old.member, old.path
     where (old.member is not new.member or old.path is not new.path)
       and not exists (select 1 from catboat_cell_dirty where member = old.member and path = old.path);
@@ -143,7 +144,7 @@ end;
 create trigger catboat_cell_gone after delete on catboat_cell begin
   insert into catboat_cell_dirty (member, path) select old.member, old.path
     where not exists (select 1 from catboat_cell_dirty where member = old.member and path = old.path);
-  -- formulas reading the cell a failing source fed need to clear their trouble even when that cell never existed
+  -- a source is gone: what reads the cell it fed stops saying why that is out of date, even where that cell never existed
   insert into catboat_cell_dirty (member, path) select old.member, substr(old.value ->> 'into', 3)
     where old.path glob 'sources/*' and old.value ->> 'into' glob '~/*'
       and not exists (select 1 from catboat_cell_dirty where member = old.member and path = substr(old.value ->> 'into', 3));
@@ -152,8 +153,8 @@ create trigger catboat_cell_gone after delete on catboat_cell begin
     and substr(trouble, 1, length(old.path) + 2) = old.path || ': ';
 end;
 
--- When a source last set its cell and what it said of the cell it feeds are its entry's: once that is changed, or taken
--- away (above), they are forgotten, and it fetches anew.
+-- When a source last set its cell, and what it said on the cell it feeds, belong to its entry. Once that is changed they are
+-- forgotten, as they are when it is taken away (above), and it begins anew.
 create trigger catboat_source_said after update of value on catboat_cell
 when old.path glob 'sources/*' and old.value is not new.value begin
   insert into catboat_cell_dirty (member, path) select old.member, substr(old.value ->> 'into', 3)
@@ -164,7 +165,7 @@ when old.path glob 'sources/*' and old.value is not new.value begin
     and substr(trouble, 1, length(old.path) + 2) = old.path || ': ';
 end;
 
--- A member taken away takes their compute: their cells, their credentials, and what was shared with them.
+-- When a member goes, so does their compute: their cells, their credentials, and what others shared with them.
 create trigger catboat_compute_member_gone after delete on member begin
   delete from catboat_cell where member = old.id;
   delete from catboat_compute_credential where who = old.id;
@@ -174,11 +175,10 @@ create trigger catboat_compute_member_gone after delete on member begin
   where exists (select 1 from json_each(shared) s where s.value = old.id);
 end;
 
--- `credentials` is a member's own (`src/features/compute/sources/credentials/credentials.ts`): each `a-credential`, keyed by its name, says its `host` and where
--- it goes there (`header` or `query`), never its value; whether it may be posted with (`posts`: not, until the member says
--- so); and `checked`, how an address last answered it (`{ said, fails }`). One is given (`value`) at the member's own
--- page, never by an agent, and checked before it is kept. Writing `check` (an address), as it is given or later, asks the
--- server how that address answers it, and the answer comes back as `checked`.
+-- `credentials` is a member's own (`sources/credentials/credentials.ts`). Each is an `a-credential`, keyed by its name, with its
+-- `host`, where it goes there (`header` or `query`), and whether a source may post with it (`posts`), which none may until the
+-- member says so. Its value is never told. It is given (`value`) at the member's own page, and never by an agent. Writing
+-- `check`, an address, asks the server how that address answers the credential, and `checked` then says (`{ said, fails }`).
 create view doc_credentials (who, doc, kind, key, fields, sort) as
 select a.who, 'credentials', 'a-credential', k.name,
   json_object('host', k.host, 'header', k.header, 'query', k.query,
@@ -186,8 +186,8 @@ select a.who, 'credentials', 'a-credential', k.name,
 from asks a join catboat_compute_credential k on k.who = a.member
 where a.who not glob 'compute/*';
 
--- What the server checks (`credentialWritten`) is held here too: an agent only asks for a check, and a value is given
--- again for a new host.
+-- The server checks a write first (`credentialWritten`), and these rules hold to the same: an agent may only ask for a check,
+-- and a new host needs the value given again.
 create trigger catboat_credential_add instead of insert on doc_credentials
 when new.doc = 'credentials' and new.kind = 'a-credential' begin
   select raise(abort, 'a credential is given at your own page, never by an agent')

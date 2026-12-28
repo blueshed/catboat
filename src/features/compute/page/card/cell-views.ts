@@ -1,24 +1,23 @@
-// How a cell shows (`src/features/compute/page/the-cell.ts`): an element for each way, named `show-<way>`, that draws the value it is given. A
-// cell names its way in its media type's `shows` parameter (`application/json; shows=money; currency=EUR`), and the rest
-// of the parameters are that way's options. The card finds the element by the way's name, so a page shows a cell its own
-// way by defining one (an assembly's `show-candles`), and a way no element is defined for shows as a tree. Each is given
-// its options, then its value, each time the value changes, and draws in its own light DOM, which the card styles.
+// The ways a cell's value shows: an element for each, named `show-<way>`, that draws the value it is given.
+//
+// A cell names its way in its media type (`application/json; shows=money; currency=EUR`), and the other parameters are that
+// way's options. The card finds the element by its name, so a page adds a way of its own by defining one (`show-candles`,
+// say). An element is given its options, then its value, and draws in its own light DOM, which the card styles.
 import { define } from "../../../../runtime/page/thing.ts";
+import { areNumbers } from "./chart-sandbox.ts";
 
-/** A way to show a cell: given its options, then its value. */
-export type Shows = HTMLElement & { options: Record<string, string>; value: unknown };
+/** An element that shows a cell: given its options, then its value, and its value again each time that changes. */
+export type CellView = HTMLElement & { options: Record<string, string>; value: unknown };
 
-/** The ways the library defines. */
+/** The ways that the library defines. */
 export type Way = "text" | "number" | "money" | "markdown" | "tree" | "line";
 
-/** A value as words: a string as itself, anything else as JSON. */
-const words = (value: unknown) => (typeof value === "string" ? value : (JSON.stringify(value) ?? ""));
-/** A number as the reader's locale writes it. */
-const counted = (n: number) => new Intl.NumberFormat().format(n);
-const escaped = (text: string) =>
-  text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+/** A value as text: a string as it is, and anything else as JSON. */
+const asText = (value: unknown) => (typeof value === "string" ? value : (JSON.stringify(value) ?? ""));
+/** A number as the reader's own language writes it. */
+const formatNumber = (number: number) => new Intl.NumberFormat().format(number);
 
-abstract class Show extends HTMLElement {
+abstract class Show extends HTMLElement implements CellView {
   options: Record<string, string> = {};
   #value: unknown;
   get value() {
@@ -31,163 +30,186 @@ abstract class Show extends HTMLElement {
   protected abstract draw(value: unknown): void;
 }
 
-/** The value as words, line breaks kept. */
 class ShowText extends Show {
   protected draw(value: unknown) {
-    this.textContent = words(value);
+    this.textContent = asText(value);
   }
 }
 
-/** A number as such; anything else as words. */
 class ShowNumber extends Show {
   protected draw(value: unknown) {
-    this.textContent = typeof value === "number" ? counted(value) : words(value);
+    this.textContent = typeof value === "number" ? formatNumber(value) : asText(value);
   }
 }
 
-/** A number as money in the cell's `currency` (EUR), or to two places where it names none the platform knows. */
+/** A number as money in the cell's `currency` (EUR), or to two places where the platform knows no such currency. */
 class ShowMoney extends Show {
   protected draw(value: unknown) {
-    if (typeof value !== "number") return void (this.textContent = words(value));
-    let money: Intl.NumberFormat;
+    this.textContent = typeof value === "number" ? this.#format().format(value) : asText(value);
+  }
+  #format() {
     try {
-      money = new Intl.NumberFormat(undefined, { style: "currency", currency: this.options.currency ?? "" });
+      return new Intl.NumberFormat(undefined, { style: "currency", currency: this.options.currency ?? "" });
     } catch {
-      money = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
-    this.textContent = money.format(value);
   }
 }
 
-/** Markdown's everyday part: headings, paragraphs, lists, bold, emphasis, code and https links. Its words are
- * escaped before any of it is read, so what a cell says is never markup of its own. */
+/** The everyday part of markdown: headings, paragraphs, lists, bold, emphasis, code and https links. The text is escaped
+ * before any of that is read, so nothing in a cell is ever markup of its own. */
 class ShowMarkdown extends Show {
   protected draw(value: unknown) {
-    this.innerHTML = words(value)
+    const blocks = asText(value)
       .split(/\n\s*\n/)
-      .filter((block) => block.trim())
-      .map((block) => {
-        const lines = block.trim().split("\n");
-        const heading = /^(#{1,6})\s+(.*)$/.exec(lines[0]!);
-        if (heading && lines.length === 1) {
-          const n = Math.min(heading[1]!.length + 2, 6);
-          return `<h${n}>${inline(heading[2]!)}</h${n}>`;
-        }
-        if (lines.every((line) => /^[-*]\s/.test(line)))
-          return `<ul>${lines.map((line) => `<li>${inline(line.slice(2))}</li>`).join("")}</ul>`;
-        if (lines.every((line) => /^\d+\.\s/.test(line)))
-          return `<ol>${lines.map((line) => `<li>${inline(line.replace(/^\d+\.\s/, ""))}</li>`).join("")}</ol>`;
-        return `<p>${lines.map(inline).join("<br>")}</p>`;
-      })
-      .join("");
+      .filter((block) => block.trim());
+    this.innerHTML = blocks.map(blockHtml).join("");
   }
 }
 
-function inline(text: string) {
-  return escaped(text)
+function blockHtml(block: string) {
+  const lines = block.trim().split("\n");
+  const items = (mark: RegExp) => lines.map((line) => `<li>${inlineHtml(line.replace(mark, ""))}</li>`).join("");
+  const heading = lines.length === 1 ? /^(#{1,6})\s+(.*)$/.exec(lines[0]!) : null;
+  if (heading) {
+    // the panel's own headings are h1 and h2
+    const level = Math.min(heading[1]!.length + 2, 6);
+    return `<h${level}>${inlineHtml(heading[2]!)}</h${level}>`;
+  }
+  if (lines.every((line) => /^[-*]\s/.test(line))) return `<ul>${items(/^[-*]\s/)}</ul>`;
+  if (lines.every((line) => /^\d+\.\s/.test(line))) return `<ol>${items(/^\d+\.\s/)}</ol>`;
+  return `<p>${lines.map(inlineHtml).join("<br>")}</p>`;
+}
+
+const inlineHtml = (text: string) =>
+  escapeHtml(text)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/\*([^*]+)\*/g, "<em>$1</em>")
     .replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-}
 
-/** JSON as a tree: each object and list a fold, open, of its keys and what each holds; and a long string one, closed, so
- * a service's answer isn't hidden by what it signs it with. Of a large value only the beginning is open: the rest is
- * folds, each drawn as it is opened, and a long list is drawn a part at a time. */
+const escapeHtml = (text: string) =>
+  text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+/** JSON as a tree, each object and list in it a fold that opens on what it holds. A large value is drawn as it is opened: only
+ * its beginning is open at first, and a long list is drawn a part at a time. */
 class ShowTree extends Show {
   protected draw(value: unknown) {
-    this.replaceChildren(tree(value, { left: OPEN }));
+    this.replaceChildren(treeOf(value, { left: OPEN_AT_FIRST }));
   }
 }
 
-/** How many keys the tree draws open at once, in all its folds; and how many of one fold's. */
-const OPEN = 500;
-const AT_ONCE = 100;
+/** How many rows are open when a tree is first drawn, in all its folds, or in one that is opened later. */
+const OPEN_AT_FIRST = 500;
+/** How many rows one fold draws at a time. */
+const ROWS_AT_ONCE = 100;
+/** A string longer than this, as JSON, is folded too, so that what a service signs its answer with doesn't hide the answer;
+ * and how much of one its fold shows. */
+const LONG_STRING = 200;
+const LONG_STRING_SHOWN = 40;
 
-/** How long a string is, as JSON, before the tree folds it, and how much of it the fold says. */
-const LONG = 200;
-const SAID = 40;
+/** What may still be drawn open, counted down by all the folds that are drawn together. */
+type Room = { left: number };
 
-function tree(value: unknown, room: { left: number }): Node {
-  if (value === null || typeof value !== "object") {
-    const leaf = document.createElement("span");
-    leaf.textContent = JSON.stringify(value) ?? "nothing";
-    if (leaf.textContent.length <= LONG) return leaf;
-    const fold = document.createElement("details");
-    const summary = document.createElement("summary");
-    summary.textContent = `${leaf.textContent.slice(0, SAID)}… (${counted((value as string).length)} characters)`;
-    fold.append(summary, leaf);
-    return fold;
-  }
-  const fold = document.createElement("details");
-  const keys = Object.keys(value);
-  const summary = document.createElement("summary");
-  summary.textContent = Array.isArray(value) ? `[${keys.length}]` : `{${keys.length}}`;
-  fold.append(summary);
-  let drawn = 0;
-  /** The next of its keys, and what each holds. */
-  const next = (room: { left: number }) => {
-    const now = keys.slice(drawn, (drawn += AT_ONCE));
-    room.left -= now.length;
-    return now.map((key) => {
-      const row = document.createElement("div");
-      const name = document.createElement("b");
-      name.textContent = `${key}: `;
-      row.append(name, tree((value as Record<string, unknown>)[key], room));
-      return row;
-    });
-  };
-  const fill = (room: { left: number }) => {
-    fold.append(...next(room));
-    if (drawn >= keys.length) return;
-    const more = document.createElement("button");
-    more.type = "button";
-    const says = () => {
-      const left = keys.length - drawn;
-      more.textContent = left > AT_ONCE ? `${counted(AT_ONCE)} more of ${counted(left)}` : `${counted(left)} more`;
-    };
-    more.addEventListener("click", () => {
-      more.before(...next({ left: OPEN }));
-      if (drawn < keys.length) says();
-      else more.remove();
-    });
-    says();
-    fold.append(more);
-  };
-  if (room.left > 0) {
-    fold.open = true;
-    fill(room);
-  } else fold.addEventListener("toggle", () => fill({ left: OPEN }), { once: true });
+function treeOf(value: unknown, room: Room): Node {
+  if (value !== null && typeof value === "object") return foldOf(value, room);
+  const leaf = document.createElement("span");
+  leaf.textContent = JSON.stringify(value) ?? "nothing";
+  return typeof value === "string" && leaf.textContent.length > LONG_STRING ? longStringFold(value, leaf) : leaf;
+}
+
+function longStringFold(value: string, leaf: HTMLElement) {
+  const shown = leaf.textContent.slice(0, LONG_STRING_SHOWN);
+  const fold = emptyFold(`${shown}… (${formatNumber(value.length)} characters)`);
+  fold.append(leaf);
   return fold;
 }
 
-/** A list of numbers, or of pairs whose last is the number (`[time, price]`), as a line, with the last of them. */
+function emptyFold(summary: string) {
+  const fold = document.createElement("details");
+  fold.append(Object.assign(document.createElement("summary"), { textContent: summary }));
+  return fold;
+}
+
+/** An object or a list: open, while there is room, and otherwise closed, and drawn once it is opened. */
+function foldOf(value: object, room: Room) {
+  const keys = Object.keys(value);
+  const fold = emptyFold(Array.isArray(value) ? `[${keys.length}]` : `{${keys.length}}`);
+  let drawn = 0;
+  const undrawn = () => keys.length - drawn;
+
+  const nextRows = (room: Room) => {
+    const next = keys.slice(drawn, drawn + ROWS_AT_ONCE);
+    drawn += next.length;
+    room.left -= next.length;
+    return next.map((key) => rowOf(key, (value as Record<string, unknown>)[key], room));
+  };
+  const draw = (room: Room) => {
+    fold.append(...nextRows(room));
+    if (undrawn()) fold.append(moreButton());
+  };
+  const moreButton = () => {
+    const button = Object.assign(document.createElement("button"), { type: "button" });
+    const label = () => {
+      button.textContent =
+        undrawn() > ROWS_AT_ONCE
+          ? `${formatNumber(ROWS_AT_ONCE)} more of ${formatNumber(undrawn())}`
+          : `${formatNumber(undrawn())} more`;
+    };
+    button.addEventListener("click", () => {
+      button.before(...nextRows({ left: OPEN_AT_FIRST }));
+      if (undrawn()) label();
+      else button.remove();
+    });
+    label();
+    return button;
+  };
+
+  if (room.left > 0) {
+    fold.open = true;
+    draw(room);
+  } else fold.addEventListener("toggle", () => draw({ left: OPEN_AT_FIRST }), { once: true });
+  return fold;
+}
+
+function rowOf(key: string, value: unknown, room: Room) {
+  const row = document.createElement("div");
+  row.append(Object.assign(document.createElement("b"), { textContent: `${key}: ` }), treeOf(value, room));
+  return row;
+}
+
+/** A list of numbers, or of pairs whose last is the number (`[time, price]`), as a line. */
 class ShowLine extends Show {
   protected draw(value: unknown) {
-    // a list's holes are read as nothing, which isn't a number
-    const ys = Array.isArray(value)
-      ? Array.from(value as unknown[], (y): unknown => (Array.isArray(y) ? (y as unknown[]).at(-1) : y))
+    const numbers = Array.isArray(value)
+      ? Array.from(value as unknown[], (item): unknown => (Array.isArray(item) ? (item as unknown[]).at(-1) : item))
       : [];
-    if (ys.length < 2 || !ys.every((y) => typeof y === "number" && Number.isFinite(y)))
-      return void (this.textContent = "a line shows a list of two numbers or more");
-    const numbers = ys as number[];
-    const [low, high] = [numbers.reduce((a, b) => Math.min(a, b)), numbers.reduce((a, b) => Math.max(a, b))];
-    const points = numbers
-      .map(
-        (y, i) =>
-          `${((i * 300) / (numbers.length - 1)).toFixed(1)},${(76 - ((y - low) / (high - low || 1)) * 72).toFixed(1)}`,
-      )
-      .join(" ");
-    this.innerHTML = `<svg viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label="a line of ${numbers.length} numbers"><polyline points="${points}" /></svg><small>last ${counted(numbers.at(-1)!)}, low ${counted(low)}, high ${counted(high)}</small>`;
+    if (numbers.length < 2 || !areNumbers(numbers)) {
+      this.textContent = "a line shows a list of two numbers or more";
+      return;
+    }
+    // not `Math.min(...numbers)`, as a call takes only so many arguments
+    const low = numbers.reduce((a, b) => Math.min(a, b));
+    const high = numbers.reduce((a, b) => Math.max(a, b));
+    const [last] = numbers.slice(-1) as [number];
+    this.innerHTML = `<svg viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label="a line of ${numbers.length} numbers"><polyline points="${linePoints(numbers, low, high)}" /></svg><small>last ${formatNumber(last)}, low ${formatNumber(low)}, high ${formatNumber(high)}</small>`;
   }
 }
 
-for (const [way, kind] of [
-  ["text", ShowText],
-  ["number", ShowNumber],
-  ["money", ShowMoney],
-  ["markdown", ShowMarkdown],
-  ["tree", ShowTree],
-  ["line", ShowLine],
-] as const)
-  define(`show-${way}`, kind);
+/** The numbers as points across a picture 300 wide and 80 high, with 4 left clear above and below. */
+function linePoints(numbers: number[], low: number, high: number) {
+  const range = high - low || 1;
+  const point = (number: number, n: number) => {
+    const x = (n * 300) / (numbers.length - 1);
+    const y = 76 - ((number - low) / range) * 72;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  };
+  return numbers.map(point).join(" ");
+}
+
+define("show-text", ShowText);
+define("show-number", ShowNumber);
+define("show-money", ShowMoney);
+define("show-markdown", ShowMarkdown);
+define("show-tree", ShowTree);
+define("show-line", ShowLine);

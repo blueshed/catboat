@@ -2,11 +2,11 @@
 import { expect, test } from "bun:test";
 
 import {
-  asOf,
   type Cell,
+  cellFingerprint,
   isSource,
-  kept,
-  kepts,
+  kindOf,
+  readMediaType,
   wayOf,
 } from "../../../../../src/features/compute/page/card/cell-kinds.ts";
 
@@ -31,16 +31,16 @@ test("a cell is what its formula, its name, its media type or its value says, in
     [{ formula: "{~/b}" }, "formula", "tree"],
     [{ value: 12, type: "application/json; shows=money; currency=EUR" }, "number", "money"],
   ];
-  for (const [more, as, way] of said) expect([more, asOf(cell(more)), wayOf(cell(more))]).toEqual([more, as, way]);
+  for (const [more, as, way] of said) expect([more, kindOf(cell(more)), wayOf(cell(more))]).toEqual([more, as, way]);
 });
 
 test("a media type is read as its value's, the way it shows, and that way's options", () => {
-  expect(kept("application/json; shows=money; currency=EUR")).toEqual({
+  expect(readMediaType("application/json; shows=money; currency=EUR")).toEqual({
     media: "application/json",
     shows: "money",
     options: { currency: "EUR" },
   });
-  expect(kept()).toEqual({ media: "", shows: undefined, options: {} });
+  expect(readMediaType()).toEqual({ media: "", shows: undefined, options: {} });
 });
 
 test("a source is straight under sources/", () => {
@@ -48,9 +48,11 @@ test("a source is straight under sources/", () => {
 });
 
 test("a cell is changed by its formula, its value, its type or who it is shared with, and not by what a formula comes to", () => {
-  const was = kepts(cell({ value: 1 }));
-  expect(kepts(cell({ value: 2 }))).not.toBe(was);
-  expect(kepts(cell({ value: 1, shared: ["*"] }))).not.toBe(was);
-  expect(kepts(cell({ value: 1, error: "late", at: "now" }))).toBe(was);
-  expect(kepts(cell({ formula: "{~/b}", value: 1 }))).toBe(kepts(cell({ formula: "{~/b}", value: 2 })));
+  const was = cellFingerprint(cell({ value: 1 }));
+  expect(cellFingerprint(cell({ value: 2 }))).not.toBe(was);
+  expect(cellFingerprint(cell({ value: 1, shared: ["*"] }))).not.toBe(was);
+  expect(cellFingerprint(cell({ value: 1, error: "late", at: "now" }))).toBe(was);
+  expect(cellFingerprint(cell({ formula: "{~/b}", value: 1 }))).toBe(
+    cellFingerprint(cell({ formula: "{~/b}", value: 2 })),
+  );
 });

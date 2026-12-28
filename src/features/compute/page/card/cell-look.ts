@@ -1,11 +1,10 @@
-// The look of a cell's card, and the HTML of its back and of the dialogs it asks in (`catboat/the-cell`).
+// How a cell's card looks (`CSS`), and the HTML of its back and of the dialogs it asks in (`BACK`).
 import { PANEL_CSS } from "../panel.ts";
 
-/** What each of them is drawn with, after its own HTML: the look, the back, and the dialog it asks in. */
 export const CSS = `${PANEL_CSS}
 #cells { gap: 0.75rem; }
 #cells > li { display: block; padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: 0.75rem; }
-/* its type beneath its name, each the width there is beside Edit, however long the name */
+/* the kind is beneath the name, each as wide as there is room for beside Edit */
 .front header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 0.5rem; }
 .front header b { overflow-wrap: anywhere; }
 .front header small { grid-row: 2; font-size: 0.75rem; opacity: 0.75; }
@@ -18,7 +17,7 @@ export const CSS = `${PANEL_CSS}
 show-number, show-money { display: block; font-size: 1.6rem; font-weight: 600; }
 show-text { display: block; white-space: pre-wrap; }
 show-markdown { display: block; }
-/* words of a cell's own: their lists and headings are the browser's, not the panel's rows and title */
+/* a list or a heading in a cell's own words looks as the browser draws it, not as the panel's rows and title do */
 #cells show-markdown :is(ul, ol, li, p, h2) { all: revert; }
 #cells show-markdown > :first-child { margin-block-start: 0; }
 #cells show-markdown > :last-child { margin-block-end: 0; }
@@ -30,18 +29,18 @@ show-line { display: block; }
 show-line svg { display: block; inline-size: 100%; block-size: 5rem; }
 show-line polyline { fill: none; stroke: var(--blue); stroke-width: 2; vector-effect: non-scaling-stroke; }
 show-line small { font-size: 0.8rem; opacity: 0.75; }
-/* the back turns in each time it is put on a card: an element put in the page again starts its animation again */
+/* the back turns in each time it is put on a card, as an element put in the page again starts its animation again */
 #cells #edit { animation: turn 0.3s ease-out; }
 @keyframes turn { from { transform: perspective(60rem) rotateY(-90deg); } }
 @media (prefers-reduced-motion: reduce) { #cells #edit { animation: none; } }
-/* the type and the way, each chosen as one of its buttons: each in sight, one press away */
+/* the kind and the way are each chosen from buttons, all in sight */
 #as, #ways { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 #ways button { text-transform: capitalize; }
 #as [aria-pressed="true"], #ways [aria-pressed="true"] { color: Canvas; background: var(--blue); border-color: transparent; }
 #remove-this { margin-inline-end: auto; }
-/* on a phone, its three answers in one row, and its type in one beside Edit */
+/* on a phone the form's three buttons fit in one row, and a card's kind in one beside Edit */
 @media (max-width: 30rem) { #edit .answers button, .front header button { padding-inline: 0.5rem; } }
-/* JSON, a formula and code in a fixed width, as written; a code cell's code shown over its lines */
+/* JSON, a formula and code are in a fixed width */
 .fixed, .front code.code { font-family: ui-monospace, monospace; }
 .front code.code { white-space: pre-wrap; }
 edit-source { display: grid; gap: 0.25rem; }

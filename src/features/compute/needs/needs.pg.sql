@@ -1,9 +1,9 @@
--- `needs` for Postgres (`catboat/postgres`), remade at every start after compute's rules where the store has assemblies
--- too: what `src/features/compute/needs/needs.sql` says for SQLite, which says what each field is, in Postgres's words.
+-- The `needs` doc for PostgreSQL, made again at each start, after compute's rules, where the store has assemblies. `needs.sql`
+-- is SQLite's, and says what each field is and what `use` does.
 
--- Whether a cell's value, JSON text, is what a need says, whatever order either is written in.
+-- Whether a cell's value, as JSON text, is what a need gives, whatever order the keys of either are in.
 create or replace function catboat_same_json(said text, need jsonb) returns boolean language sql immutable as $$
-  -- jsonb can't hold \u0000, so a value with one is none a need says
+  -- jsonb can't hold \u0000, so a value with one in it is no need's
   select coalesce(case when position('\u0000' in said) = 0 then said::jsonb = need end, false);
 $$;
 
@@ -19,7 +19,7 @@ every_one as (
   union all
   select file, 'credentials/' || n.key, 'credential', n.value from live, jsonb_each(live.code -> 'credentials') n
 ),
--- each once, by the first file to say it; shared with everyone, or to post, where any file says so
+-- each need once, from the first file that has it; shared with everyone, or to post, where any file says so
 said as (
   select file, key, what, everyone, posts, optional,
     need || case when everyone then '{"shared": ["*"]}'::jsonb when posts then '{"posts": true}'::jsonb else '{}'::jsonb end as need
@@ -30,11 +30,11 @@ said as (
     from every_one) every_file
   where nth = 1
 ),
--- the cell each need is: its own name, or the cell a source feeds
+-- with the cell that each need is about: itself, or the one that a source feeds
 named as (
   select *, case when what = 'source' then substr(need #>> '{json,into}', 3) else key end as cell from said
 ),
--- each cell or source a file once live said, that none live says now, the latest first
+-- each cell or source that a file once live needed, and none does now, with the version it was in
 once as (
   select c.name as file, n.key, case when n.key like 'sources/%' then 'source' else 'cell' end as what,
     n.value - 'example' as need, p.version
@@ -88,7 +88,7 @@ declare
   met boolean := (old.fields ->> 'met')::boolean;
   differs boolean := (old.fields ->> 'differs')::boolean;
   unshared boolean := (old.fields ->> 'unshared')::boolean;
-  -- the cell it is, or the one its source feeds
+  -- the cell it is about: itself, or the one that the source feeds
   cell text := case when old.fields ->> 'what' = 'source' then substr(old.fields #>> '{need,json,into}', 3) else old.key end;
   json_ text;
 begin
@@ -114,7 +114,7 @@ begin
     raise exception 'use is "mine", or a member who shares % with you', old.key using errcode = 'P0001';
   end if;
 
-  -- its value as its file writes it, in that order
+  -- the value from the file's own text, as jsonb has changed the order of its keys
   select catboat_json((c.code::json #> array['cells', old.key, 'json'])::text) into json_
   from catboat_assembly_live l join catboat_assembly_code c on c.assembly = l.assembly and c.name = l.name
   where l.name = old.fields ->> 'file';
@@ -131,7 +131,7 @@ begin
     values (new.who, 'cells', 'a-cell', jsonb_build_object('name', old.key, 'json', json_, 'formula', need ->> 'formula',
       'type', need ->> 'type', 'shared', coalesce(need -> 'shared', '[]'::jsonb)));
   else
-    -- the cell they keep already is made to read theirs, its type as it was; where they keep none, one is added
+    -- a cell the member has already is made to read the other's, and keeps its type; where they have none, one is added
     update doc_cells set fields = fields || jsonb_build_object('formula', '{/' || use || '/' || key || '}')
       where who = new.who and doc = 'cells' and kind = 'a-cell' and key = cell;
     if not found then

@@ -1,12 +1,16 @@
 // The modules a page loads from `/_catboat/`, built in memory: those an import map names, blank's own page's, and
 // Preview's `frame.js`. Their sources are in the program itself, as bytes, so they are built the same from source, inside
 // `node_modules` and in an app compiled to one file; not as text, which Bun 1.5's merged coverage counts as code never run.
+import cards from "../../features/compute/page/card/cards.ts" with { type: "bytes" };
 import cellCard from "../../features/compute/page/card/cell-card.ts" with { type: "bytes" };
-import edits from "../../features/compute/page/card/cell-editors.ts" with { type: "bytes" };
 import cellKinds from "../../features/compute/page/card/cell-kinds.ts" with { type: "bytes" };
 import cellLook from "../../features/compute/page/card/cell-look.ts" with { type: "bytes" };
-import shows from "../../features/compute/page/card/cell-views.ts" with { type: "bytes" };
-import series from "../../features/compute/page/card/chart-sandbox.ts" with { type: "bytes" };
+import cellViews from "../../features/compute/page/card/cell-views.ts" with { type: "bytes" };
+import chartSandbox from "../../features/compute/page/card/chart-sandbox.ts" with { type: "bytes" };
+import cellEditors from "../../features/compute/page/edit/cell-editors.ts" with { type: "bytes" };
+import cellForm from "../../features/compute/page/edit/cell-form.ts" with { type: "bytes" };
+import sourceEditor from "../../features/compute/page/edit/source-editor.ts" with { type: "bytes" };
+import typedValues from "../../features/compute/page/edit/typed-values.ts" with { type: "bytes" };
 import panel from "../../features/compute/page/panel.ts" with { type: "bytes" };
 import sourceSays from "../../features/compute/page/source-says.ts" with { type: "bytes" };
 import theCell from "../../features/compute/page/the-cell.ts" with { type: "bytes" };
@@ -50,21 +54,25 @@ export const BROWSER_SOURCES: Record<string, string> = {
   "/building/browser/public-modules.ts": utf8.decode(publicModules),
   "/runtime/page/attrs.ts": utf8.decode(attrs),
   "/runtime/page/catboat-doc.ts": utf8.decode(catboatDoc),
+  "/features/compute/page/card/cards.ts": utf8.decode(cards),
   "/features/compute/page/card/cell-card.ts": utf8.decode(cellCard),
   "/features/compute/page/card/cell-kinds.ts": utf8.decode(cellKinds),
   "/features/compute/page/card/cell-look.ts": utf8.decode(cellLook),
   "/building/page/code.ts": utf8.decode(code),
-  "/features/compute/page/card/cell-editors.ts": utf8.decode(edits),
+  "/features/compute/page/edit/cell-editors.ts": utf8.decode(cellEditors),
+  "/features/compute/page/edit/cell-form.ts": utf8.decode(cellForm),
+  "/features/compute/page/edit/source-editor.ts": utf8.decode(sourceEditor),
+  "/features/compute/page/edit/typed-values.ts": utf8.decode(typedValues),
   "/building/page/frame.ts": utf8.decode(frame),
   "/store/patch.ts": utf8.decode(patch),
   "/runtime/page/shell/qr.ts": utf8.decode(qr),
   "/building/page/frame-socket.ts": utf8.decode(relay),
   "/runtime/page/shell/route.ts": utf8.decode(route),
   "/runtime/page/shell/said.ts": utf8.decode(said),
-  "/features/compute/page/card/chart-sandbox.ts": utf8.decode(series),
+  "/features/compute/page/card/chart-sandbox.ts": utf8.decode(chartSandbox),
   "/runtime/page/shell/sha256.ts": utf8.decode(sha256),
   "/features/compute/page/panel.ts": utf8.decode(panel),
-  "/features/compute/page/card/cell-views.ts": utf8.decode(shows),
+  "/features/compute/page/card/cell-views.ts": utf8.decode(cellViews),
   "/features/compute/page/source-says.ts": utf8.decode(sourceSays),
   "/store/sqlite/sql.ts": utf8.decode(sql),
   "/features/compute/page/the-cell.ts": utf8.decode(theCell),

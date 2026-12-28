@@ -5,8 +5,8 @@ import { expect, test } from "bun:test";
 
 import { computeTables, lookup, settle } from "catboat/compute";
 
-import { together } from "../../../../src/features/compute/sources/running/batch-writes.ts";
-import { depths } from "../../../../src/features/compute/sources/running/chain-depth.ts";
+import { batchWrites } from "../../../../src/features/compute/sources/running/batch-writes.ts";
+import { trackChainDepth } from "../../../../src/features/compute/sources/running/chain-depth.ts";
 
 /** Cells of member 1's, each a value or a formula, marked changed. */
 function cells(db: Database, said: Record<string, number | string>) {
@@ -41,17 +41,17 @@ test("each formula is worked out after all it reads, and those that read each ot
 });
 
 test("a set is as deep as the sets that led to what it read", () => {
-  const sets = depths();
-  sets.changed(1, new Set(["1/a", "1/a/b"]));
-  const first = sets.count();
-  sets.changed(2, new Set(["2/c"]));
-  expect(sets.after(0)).toBe(2);
-  expect(sets.after(0, { member: 1, path: "a" })).toBe(1);
+  const sets = trackChainDepth();
+  sets.recordSet(1, new Set(["1/a", "1/a/b"]));
+  const first = sets.setCount();
+  sets.recordSet(2, new Set(["2/c"]));
+  expect(sets.deepestSince(0)).toBe(2);
+  expect(sets.deepestSince(0, { member: 1, path: "a" })).toBe(1);
   // what is below a path is part of it; another member's isn't, unless everyone's is asked for
-  expect(sets.after(0, { member: 1, path: "c" })).toBe(0);
-  expect(sets.after(0, { member: "*", path: "c" })).toBe(2);
-  expect(sets.after(first, { member: 1, path: "a" })).toBe(0);
-  expect(sets.after(sets.count())).toBe(0);
+  expect(sets.deepestSince(0, { member: 1, path: "c" })).toBe(0);
+  expect(sets.deepestSince(0, { member: "*", path: "c" })).toBe(2);
+  expect(sets.deepestSince(first, { member: 1, path: "a" })).toBe(0);
+  expect(sets.deepestSince(sets.setCount())).toBe(0);
 });
 
 test("what is asked for at once is one commit; one refused is done without, and none is begun once stopped", async () => {
@@ -59,7 +59,7 @@ test("what is asked for at once is one commit; one refused is done without, and 
   const did: string[] = [];
   let commits = 0;
   let stopped = false;
-  const ask = together(
+  const ask = batchWrites(
     (work) => {
       commits++;
       return Promise.resolve().then(() => work(db));

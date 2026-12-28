@@ -1,33 +1,36 @@
-// How many sets of sources, each changing what the next reads, led to a cell: so a source fed by what it sets is found.
-import { meet, type resolve } from "../../cells/cells.ts";
+// How long a chain of sources is, each setting what the next one reads, so that one fed by what it sets is found.
+import { overlaps, type resolve } from "../../cells/cells.ts";
 
-/** The sets of sources there have been, by the cells each has changed, itself or by the formulas that read it: how many
- * sets, each changing what the next reads, led to the last that changed a cell (`depth`), so a source fed by what it
- * sets is found. */
-export function depths() {
-  const cells = new Map<number, Map<string, { depth: number; nth: number }>>();
-  let count = 0;
+/** Remembers, for each cell, the last source that changed it, whether by setting it or by way of the formulas that read what
+ * it set, and how long the chain was that led there. */
+export function trackChainDepth() {
+  const byMember = new Map<number, Map<string, { depth: number; order: number }>>();
+  let sets = 0;
+
   return {
-    /** A set, `depth` deep, has changed cells, each said as `<member>/<path>`. */
-    changed(depth: number, keys: Set<string>) {
-      count++;
-      for (const key of keys) {
-        const at = key.indexOf("/");
-        const member = Number(key.slice(0, at));
-        (cells.get(member) ?? cells.set(member, new Map()).get(member)!).set(key.slice(at + 1), { depth, nth: count });
+    /** A source, `depth` along its chain, has changed cells, each given as `<member>/<path>`. */
+    recordSet(depth: number, changed: Set<string>) {
+      sets++;
+      for (const key of changed) {
+        const slash = key.indexOf("/");
+        const member = Number(key.slice(0, slash));
+        const cells = byMember.get(member) ?? new Map<string, { depth: number; order: number }>();
+        byMember.set(member, cells.set(key.slice(slash + 1), { depth, order: sets }));
       }
     },
-    /** How many sets there have been. */
-    count: () => count,
-    /** How deep the deepest was of those after the first `since` that changed what a path reads, or, with none, any cell. */
-    after(since: number, to?: ReturnType<typeof resolve>) {
+    /** How many times sources have set cells so far: what `deepestSince` counts from. */
+    setCount: () => sets,
+    /** The longest chain, after the first `since` sets, that changed what `target` reads; or, with none, any cell. */
+    deepestSince(since: number, target?: ReturnType<typeof resolve>) {
       let deepest = 0;
-      if (since === count) return deepest;
-      for (const [member, changed] of cells)
-        if (!to || to.member === "*" || to.member === member)
-          for (const [path, { depth, nth }] of changed)
-            if (nth > since && depth > deepest && (!to || meet(path, to.path))) deepest = depth;
+      if (since === sets) return deepest;
+      for (const [member, cells] of byMember) {
+        if (target && target.member !== "*" && target.member !== member) continue;
+        for (const [path, { depth, order }] of cells)
+          if (order > since && depth > deepest && (!target || overlaps(path, target.path))) deepest = depth;
+      }
       return deepest;
     },
   };
 }
+export type ChainDepth = ReturnType<typeof trackChainDepth>;

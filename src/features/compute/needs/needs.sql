@@ -1,22 +1,23 @@
--- `needs`: what the live assemblies need of the member's compute (`*.needs.json`, `src/features/compute/needs/needs.ts`), made again at each
--- start after compute's rules where the store has assemblies too (`computeSql`). Each `a-need`, keyed by its name (a
--- cell's, `sources/<id>`, or `credentials/<name>`), says:
---   `what`      it is: a `cell`, a `source` or a `credential`
---   `need`      as its file says it, but for its `example`, which is for Preview alone
---   `file`      that says it: the first by name, where two do, shared, or to post, where any says so
---   `optional`  whether the member may do without it, as every file that says it says so
---   `met`       whether the member has the cell, or the source, or the cell it feeds as a formula, read from another
---               member's; or a credential by that name for that host, which may post where one is needed to
---   `differs`   whether the member's formula, or source's entry, is otherwise than the need says it, and isn't read from
---               another member's: a later assembly changed it, or they did
---   `unshared`  whether an app needs it shared with everyone, and the member's isn't
---   `shared`    the members who share the cell it is, or the cell the source feeds, with the member, each
---               `{ member, name }`, so one may be used in place of setting it up; none for a cell the need itself shares
---               with everyone, as each member has their own
---   `left`      whether nothing live needs it: a cell or a source of the member's, still as some file once live said it
---               (its formula, its source's entry, or a value by its name), by the `file` that last said it
--- Cells come before sources, so a source feeds a cell already made with its type, and credentials last. An agent's compute
--- reads none.
+-- The `needs` doc: what the live assemblies need of the member's compute (`needs.ts`). It is made again at each start, after
+-- compute's rules, where the store has assemblies. Each is an `a-need`, keyed by its name (a cell's, `sources/<id>`, or
+-- `credentials/<name>`), with:
+--   `what`      a `cell`, a `source` or a `credential`
+--   `need`      what its file says of it, but for its `example`, which is for Preview alone
+--   `file`      the file that needs it, or the first by name where several do. Where any of them needs it shared, or to post,
+--               `need` says so
+--   `optional`  whether the member may do without it, as they may where every file that needs it says so
+--   `met`       whether the member has it: the cell; or the source, or in its place a formula, in the cell it would feed,
+--               that reads another member's; or a credential by that name for that host, which may post if it has to
+--   `differs`   whether the member's formula, or their source's entry, is other than the need gives. One that reads another
+--               member's doesn't count
+--   `unshared`  whether it is needed shared with everyone, and the member's isn't
+--   `shared`    the members who share this cell, or the cell that the source feeds, with this member, each as
+--               `{ member, name }`: theirs can be used in place of setting it up. A cell that the need shares with everyone
+--               has none, as each member is to have their own
+--   `left`      whether no live file needs it, though one once did, and the member's is still as that file gave it. `file` is
+--               then the last that did
+-- Cells are listed before sources, so that a source feeds a cell which has its type already, and credentials come last. An
+-- agent has no needs.
 create view doc_needs (who, doc, kind, key, fields, sort) as
 with live as (
   select l.name file, c.code from catboat_assembly_live l
@@ -29,7 +30,7 @@ every_one as (
   union all
   select file, 'credentials/' || n.key, 'credential', n.value from live, json_each(live.code, '$.credentials') n
 ),
--- each once, by the first file to say it; shared with everyone, or to post, where any file says so
+-- each need once, from the first file that has it; shared with everyone, or to post, where any file says so
 said as (
   select file, key, what, everyone, optional,
     iif(everyone, json_set(need, '$.shared', json('["*"]')), iif(posts, json_set(need, '$.posts', json('true')), need)) need,
@@ -41,11 +42,11 @@ said as (
     from every_one)
   where nth = 1
 ),
--- the cell each need is: its own name, or the cell a source feeds
+-- with the cell that each need is about: itself, or the one that a source feeds
 named as (
   select file, key, what, need, everyone, posts, optional, iif(what = 'source', substr(json_extract(need, '$.json.into'), 3), key) cell from said
 ),
--- each cell or source a file once live said, that none live says now, the latest first
+-- each cell or source that a file once live needed, and none does now, with the version it was in
 once as (
   select c.name file, n.key key, iif(n.key glob 'sources/*', 'source', 'cell') what,
     json_remove(n.value, '$.example') need, p.version version
@@ -90,14 +91,14 @@ from (select a.who, n.*, row_number() over (partition by a.who, n.key order by n
     else c.formula is null end)
 where nth = 1;
 
--- A need is set up by the member, or their agent, one at a time and only when asked, by `use`:
---   "mine"      the cell, or the source, is added as the need says it; or, where it `differs`, its formula, or its entry,
---               is made what the need says, and nothing else of it changed
---   <member>    the cell, or the cell the source feeds, is made a formula reading that member's, which they share
---   "everyone"  one that is `unshared` is shared with everyone
---   "none"      one `left` is taken away, a source with the cell it fed, where nothing live needs that
--- Each is written as the member's own write of it is (`doc_cells`), and held to its rules. A credential is given at the
--- member's own page, in Credentials.
+-- The member, or their agent, sets a need up by writing `use` to it:
+--   "mine"      adds the cell or the source as the need gives it; or, where theirs `differs`, puts its formula or its entry
+--               right, and changes nothing else of it
+--   <member>    makes the cell, or the cell that the source feeds, a formula that reads that member's, which they share
+--   "everyone"  shares one that is `unshared` with everyone
+--   "none"      takes away one that is `left`, and with a source the cell it fed, unless something live needs that
+-- Each is done by a write to `doc_cells`, and so is held to the same rules as a member's own. A credential isn't set up here:
+-- it is given at the member's own page.
 create trigger catboat_need_use instead of update on doc_needs when old.kind = 'a-need' begin
   select raise(abort, 'a credential is given at your own page, in Credentials')
     where old.fields ->> 'what' = 'credential';
@@ -124,11 +125,11 @@ create trigger catboat_need_use instead of update on doc_needs when old.kind = '
       where s.value ->> 'member' = new.fields ->> 'use' and json_type(new.fields, '$.use') = 'integer');
   insert into doc_cells (who, doc, kind, fields)
   select new.who, 'cells', 'a-cell', json_object('name', old.key,
-      -- the value as JSON text: `||` makes it words, where a cast would keep it JSON
+      -- `|| ''` makes the JSON value into text, which a cast would leave as JSON
       'json', (old.fields -> '$.need.json') || '', 'formula', old.fields ->> '$.need.formula',
       'type', old.fields ->> '$.need.type', 'shared', coalesce(old.fields -> '$.need.shared', json('[]')))
   where new.fields ->> 'use' = 'mine' and not old.fields ->> 'met';
-  -- the cell they keep already is made to read theirs, its type as it was; where they keep none, one is added
+  -- a cell the member has already is made to read the other's, and keeps its type; where they have none, one is added
   update doc_cells set fields = json_patch(fields,
       json_object('formula', '{/' || (new.fields ->> 'use') || '/' || key || '}'))
     where who = new.who and doc = 'cells' and kind = 'a-cell' and json_type(new.fields, '$.use') = 'integer'

@@ -6,6 +6,11 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Compute is written for somebody reading the code for the first time (`src/features/compute/`). Looking a value up, the functions a
+  formula may call, the order formulas are worked out in and the writes a source makes are each a file (`cells/`); so are checking
+  a needs file, trying its formulas and showing it in Preview (`needs/`), and the forms a cell is edited in (`page/edit/`).
+  Long functions are parted by what they do, and the comments, in the SQL too, are in plain sentences. What a cell, a source, a
+  credential and a need do is as it was. An app imports the same names; two types they show are renamed (`ReadableCell`, `CellRow`).
 - History is written for somebody reading the code for the first time (`src/features/history/`). What undo keeps is called a change,
   and is a table of what each kind of one has; its rules, its rows, how one is kept and how one is undone are each a file
   (`undo/changes/`). What the trail keeps and what undo does are as they were, and so is what an app calls.

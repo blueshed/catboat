@@ -1,14 +1,17 @@
-// The member's credentials, for the sources that fetch or post for them, as one element a page places and opens (`show()`):
-// a panel over the page, reading and writing the member's `credentials` doc, listing each by its name, the host it goes
-// to, where it goes there and whether it may post, never its value. Each is given and changed in one dialog, and forgotten
-// in another. Try it keeps it, and asks the server how an address on its host answers it. Where the app needs a credential
-// (`the-needs`), `give()` opens the giving dialog alone, all but its value filled in.
+// The panel of a member's credentials, which a page places and opens (`show()`). It lists each by its name, where it goes and
+// whether it may post, and never by its value. The server keeps them, for the member's sources to fetch and post with.
+//
+//   giving      a dialog to give one, or change one. Try it saves it first, then asks the server how an address answers it.
+//   trying      a dialog to try one that is kept
+//   forgetting  a dialog that asks before one is forgotten
+//
+// Where the app needs a credential (`the-needs`), `give()` opens the first dialog alone, filled in but for the value.
 //
 //   <the-credentials id="credentials"></the-credentials>
 //   <button slot="mine" onclick="credentials.show()">Credentials</button>
 import type { CatboatDoc } from "../../../runtime/page/catboat-doc.ts";
 import { define } from "../../../runtime/page/thing.ts";
-import { openIn, PANEL_CSS, partOf, say } from "./panel.ts";
+import { findPart, openDoc, PANEL_CSS, showStatus } from "./panel.ts";
 import type { CredentialAsked } from "./the-needs.ts";
 
 const HTML = `<style>${PANEL_CSS}</style>
@@ -50,258 +53,275 @@ const HTML = `<style>${PANEL_CSS}</style>
   </form>
 </dialog>`;
 
-/** A credential as the doc says it: never its value; and how an address last answered it, once one has. */
+/** A credential as the doc gives it, with how an address last answered it, if one has. */
 type Kept = CredentialAsked & { checked?: { said: string; fails?: boolean } };
 
 export class TheCredentials extends HTMLElement {
   readonly #root = this.attachShadow({ mode: "open" });
-  /** The member's `credentials`, opened on the first `show()`, telling each change as it comes. */
+  /** The member's `credentials` doc, once it is open. */
   #doc?: CatboatDoc;
   /** The credentials as last listed, by name. */
   #kept = new Map<string, Kept>();
-  /** A check asked and not yet answered: which credential, and where its answer is said. */
-  #asked?: { name: string; said: HTMLElement };
-  /** Whether the giving dialog changes one kept, or adds one. */
-  #changing = false;
-  /** The one the app needs that the giving dialog gives, if it does: of a name kept already, the one kept is changed. */
-  #needs?: CredentialAsked;
+  /** The check that is waited for: of which credential, and where its answer is shown. */
+  #check?: { name: string; status: HTMLElement };
+  /** Whether the giving dialog changes a credential that is kept, or gives a new one. */
+  #isChanging = false;
+  /** The credential that the app needs, where that is what the giving dialog is for. If one of its name is kept already, that
+   * is changed. */
+  #needed?: CredentialAsked;
 
   constructor() {
     super();
     this.#root.innerHTML = HTML;
-    const $ = <T extends HTMLElement = HTMLElement>(id: string) => this.#$<T>(id);
-    $("add").addEventListener("click", () => this.#giving());
-    $("give-up").addEventListener("click", () => $<HTMLDialogElement>("giving").close());
-    $("try-done").addEventListener("click", () => $<HTMLDialogElement>("trying").close());
-    $("keep").addEventListener("click", () => $<HTMLDialogElement>("forgetting").close());
-    $("where").addEventListener("change", () => {
-      $<HTMLInputElement>("place").placeholder =
-        $<HTMLSelectElement>("where").value === "header" ? "X-Finnhub-Token" : "apikey";
+    const onClick = (id: string, click: () => void) => this.#part(id).addEventListener("click", click);
+    onClick("add", () => this.#openGiving());
+    onClick("give-try", () => void this.#give({ andTry: true }));
+    onClick("give-up", () => this.#dialog("giving").close());
+    onClick("try-done", () => this.#dialog("trying").close());
+    onClick("keep", () => this.#dialog("forgetting").close());
+    this.#onSubmit("give", () => this.#give({ andTry: false }));
+    this.#onSubmit("try", () => this.#tryKept());
+    this.#onSubmit("forget", () => this.#forget());
+    this.#select("where").addEventListener("change", () => {
+      this.#input("place").placeholder = this.#select("where").value === "header" ? "X-Finnhub-Token" : "apikey";
     });
-    const submit = (id: string, does: () => Promise<void>) =>
-      $(id).addEventListener("submit", (e) => {
-        e.preventDefault();
-        void does();
+    this.#part("kept").addEventListener("click", (e) => this.#onListClick(e));
+    // a check whose dialog is closed has nowhere to show its answer
+    for (const id of ["giving", "trying"])
+      this.#dialog(id).addEventListener("close", () => {
+        if (this.#check?.status.closest("dialog") === this.#dialog(id)) this.#check = undefined;
       });
-    submit("give", () => this.#give());
-    submit("try", () => this.#tryKept());
-    submit("forget", () => this.#forget());
-    $("give-try").addEventListener("click", () => void this.#give($<HTMLInputElement>("give-at")));
-    for (const dialog of ["giving", "trying"])
-      $(dialog).addEventListener("close", () => {
-        if (this.#asked?.said.closest("dialog") === $(dialog)) this.#asked = undefined;
-      });
-    $("kept").addEventListener("click", (e) => {
-      const button = (e.target as Element).closest<HTMLButtonElement>("button[data-name]");
-      if (!button) return;
-      const { name = "", does } = button.dataset;
-      const kept = this.#kept.get(name);
-      if (!kept) return;
-      if (does === "edit") return this.#giving(kept);
-      if (does === "try") {
-        $("tried").textContent = name;
-        const at = $<HTMLInputElement>("try-at");
-        if (!at.value.includes(`//${kept.host}/`)) at.value = `https://${kept.host}/`;
-        say($("trying-said"), "");
-        return $<HTMLDialogElement>("trying").showModal();
-      }
-      $("forgotten").textContent = name;
-      $<HTMLDialogElement>("forgetting").showModal();
-    });
   }
 
-  /** The dialog to give one, empty, or as something needs it (`asked`), its name, host and place filled in; or to
-   * change one kept, filled in but its value, which is kept if left empty. */
-  #giving(kept?: Kept, asked?: CredentialAsked) {
-    const $ = <T extends HTMLElement = HTMLElement>(id: string) => this.#$<T>(id);
-    const said = kept ?? asked;
-    $<HTMLFormElement>("give").reset();
-    $("giving-title").textContent = kept ? `Change ${kept.name}` : asked ? `Give ${asked.name}` : "Add a credential";
-    const name = $<HTMLInputElement>("name");
-    const value = $<HTMLInputElement>("value");
-    this.#changing = !!kept;
-    this.#needs = asked;
-    name.readOnly = !!said;
-    this.#valueKept(!!kept);
-    if (said) {
-      name.value = said.name;
-      $<HTMLInputElement>("host").value = said.host;
-      $<HTMLSelectElement>("where").value = said.header == null ? "query" : "header";
-      $<HTMLInputElement>("place").value = said.header ?? said.query ?? "";
-      $<HTMLInputElement>("posts").checked = said.posts === true;
-    }
-    this.#needing();
-    $<HTMLDialogElement>("giving").showModal();
-    (said ? value : name).focus();
-  }
-
-  /** Whether a value left empty is the one kept. */
-  #valueKept(is: boolean) {
-    const placeholder = is ? "kept: type a new one to replace it" : "";
-    Object.assign(this.#$<HTMLInputElement>("value"), { required: !is, placeholder });
-  }
-
-  /** Open the panel over the page, with what the member has, kept up as it changes. */
+  /** Open the panel, with what the member has, kept up as it changes. */
   show() {
-    this.#$<HTMLDialogElement>("panel").showModal();
-    this.#open();
+    this.#dialog("panel").showModal();
+    this.#openDoc();
     this.#list();
   }
 
-  /** Ask for a credential as something needs it (`the-needs`): its name, host and where it goes filled in, its value
-   * the member's to type. */
+  /** Ask the member for a credential that something needs, filled in but for its value. */
   give(asked: CredentialAsked) {
-    this.#open();
-    this.#giving(undefined, asked);
-    // asked before the member's credentials are in, what it says of one kept by that name is said again once they are
-    void this.#whole().then(
-      () => this.#needs === asked && this.#$<HTMLDialogElement>("giving").open && this.#needing(),
-    );
+    this.#openDoc();
+    this.#openGiving({ asked });
+    // whether one of this name is kept already is known only once the doc has come
+    void this.#loaded().then(() => {
+      if (this.#needed === asked && this.#dialog("giving").open) this.#showNeeded();
+    });
   }
 
-  /** What the giving dialog says of the one the app needs, where one of its name is kept: given, it changes that one, its
-   * value typed again for another host, or kept for the same. */
-  #needing() {
-    const needs = this.#needs;
-    const was = needs && this.#kept.get(needs.name);
-    if (!was) return say(this.#$("giving-said"), "");
-    const same = was.host === needs.host;
-    if (same) this.#valueKept(true);
-    say(
-      this.#$("giving-said"),
-      `You keep ${was.name} for ${was.host}: saved, it ${same ? "is as the app says, its value kept" : `goes to ${needs.host} as the app says`}.`,
-    );
+  #openDoc() {
+    this.#doc ??= openDoc(this.#root, "credentials", () => this.#list());
   }
 
-  /** The member's `credentials`, opened once. */
-  #open() {
-    this.#doc ??= openIn(this.#root, "credentials", () => this.#list());
-  }
-
-  /** Once the member's credentials are in, whole: the doc says its `rev` once it is told them. */
-  #whole() {
+  /** Resolves once the doc has come: it then has a `rev`. */
+  #loaded() {
     const doc = this.#doc!;
-    return new Promise<void>((done) => {
-      const whole = () => doc.hasAttribute("rev") && (doc.removeEventListener("changed", whole), done(), true);
-      if (!whole()) doc.addEventListener("changed", whole);
-    });
-  }
-
-  #$<T extends HTMLElement = HTMLElement>(id: string) {
-    return partOf<T>(this.#root, id);
-  }
-
-  /** What the member has, as the doc has it now: never a value. A check asked is said once it is answered. */
-  #list() {
-    const kept = [...this.#doc!.children].map((el): Kept => {
-      const { host = "", header, query, posts, checked } = (el as HTMLElement).dataset;
-      return {
-        name: el.getAttribute("key")!,
-        host,
-        header,
-        query,
-        posts: posts === "true",
-        checked: checked == null ? undefined : (JSON.parse(checked) as Kept["checked"]),
+    return new Promise<void>((resolve) => {
+      const check = () => {
+        if (!doc.hasAttribute("rev")) return false;
+        doc.removeEventListener("changed", check);
+        resolve();
+        return true;
       };
+      if (!check()) doc.addEventListener("changed", check);
     });
-    this.#kept = new Map(kept.map((k) => [k.name, k]));
-    const button = (does: string, words: string, name: string) => {
-      const b = Object.assign(document.createElement("button"), { type: "button", textContent: words });
-      Object.assign(b.dataset, { does, name });
-      b.setAttribute("aria-label", `${does === "try" ? "Try" : words} ${name}`);
-      return b;
-    };
-    this.#$("kept").replaceChildren(
-      ...kept.map(({ name, host, header, query, posts }) => {
-        const li = document.createElement("li");
-        const said = document.createElement("span");
-        said.innerHTML = `<b></b> to <code></code>, ${header == null ? "as the parameter" : "in the header"} <code></code>`;
-        const [b, at, place] = said.querySelectorAll("b, code");
-        b!.textContent = name;
-        at!.textContent = host;
-        place!.textContent = header ?? query ?? "";
-        if (posts) said.append(", and may post");
-        const both = document.createElement("span");
-        both.append(button("try", "Try it", name), button("edit", "Edit", name), button("forget", "Forget", name));
-        li.append(said, both);
-        return li;
-      }),
-    );
-    this.#$("none").hidden = kept.length > 0;
-    const asked = this.#asked;
-    const answer = asked && this.#kept.get(asked.name)?.checked;
-    if (asked && answer) {
-      this.#asked = undefined;
-      say(asked.said, answer.said, answer.fails);
+  }
+
+  #list() {
+    const kept = [...this.#doc!.children].map((element) => readCredential(element as HTMLElement));
+    this.#kept = new Map(kept.map((credential) => [credential.name, credential]));
+    this.#part("kept").replaceChildren(...kept.map(listItem));
+    this.#part("none").hidden = kept.length > 0;
+    this.#showAnswer();
+  }
+
+  /** Show how an address answered the check that is waited for, once the doc has that. */
+  #showAnswer() {
+    const answer = this.#check && this.#kept.get(this.#check.name)?.checked;
+    if (!answer) return;
+    showStatus(this.#check!.status, answer.said, answer.fails);
+    this.#check = undefined;
+  }
+
+  #waitForCheck(name: string, status: HTMLElement) {
+    this.#check = { name, status };
+    this.#showAnswer();
+  }
+
+  #onListClick(e: Event) {
+    const button = (e.target as Element).closest<HTMLButtonElement>("button[data-name]");
+    const kept = button && this.#kept.get(button.dataset.name!);
+    if (!kept) return;
+    if (button.dataset.does === "edit") this.#openGiving({ kept });
+    else if (button.dataset.does === "try") this.#openTrying(kept);
+    else {
+      this.#part("forgotten").textContent = kept.name;
+      this.#dialog("forgetting").showModal();
     }
   }
 
-  /** The credential as the dialog says it: its value left out where none is typed, to keep the one given; and where
-   * it goes that it doesn't now, taken away. */
-  #given(): Record<string, string | boolean | null> {
-    const value = (id: string) => this.#$<HTMLInputElement>(id).value;
-    const place = value("place").trim();
-    const header = this.#$<HTMLSelectElement>("where").value === "header";
-    return {
-      host: value("host").trim().toLowerCase(),
-      header: header ? place : null,
-      query: header ? null : place,
-      posts: this.#$<HTMLInputElement>("posts").checked,
-      ...(value("value") ? { value: value("value") } : {}),
-    };
+  /** Open the giving dialog: empty, filled in to change one that is `kept`, or filled in for one that is `asked` for. */
+  #openGiving({ kept, asked }: { kept?: Kept; asked?: CredentialAsked } = {}) {
+    const from = kept ?? asked;
+    this.#part<HTMLFormElement>("give").reset();
+    this.#part("giving-title").textContent = kept
+      ? `Change ${kept.name}`
+      : asked
+        ? `Give ${asked.name}`
+        : "Add a credential";
+    this.#isChanging = !!kept;
+    this.#needed = asked;
+    this.#input("name").readOnly = !!from;
+    this.#setValueIsKept(!!kept);
+    if (from) {
+      this.#input("name").value = from.name;
+      this.#input("host").value = from.host;
+      this.#select("where").value = from.header == null ? "query" : "header";
+      this.#input("place").value = from.header ?? from.query ?? "";
+      this.#input("posts").checked = from.posts === true;
+    }
+    this.#showNeeded();
+    this.#dialog("giving").showModal();
+    this.#input(from ? "value" : "name").focus();
   }
 
-  /** Save the dialog: the credential kept, or changed. Tried (`at`, an address on its host), it is kept and the
-   * dialog stays, to say how the address answers it; refused, it says why and stays. */
-  async #give(at?: HTMLInputElement) {
-    const said = this.#$("giving-said");
-    const form = this.#$<HTMLFormElement>("give");
-    if (at && !form.reportValidity()) return say(said, "");
-    const name = this.#$<HTMLInputElement>("name").value.trim();
-    const check = at ? { check: at.value.trim() || `https://${this.#$<HTMLInputElement>("host").value.trim()}/` } : {};
-    // added or changed as the dialog was opened, never by what the list holds: one added with a name taken is
-    // refused, and says so; one the app needs changes the one of its name, if one is kept, which is known once the
-    // member's credentials are in
-    const kept = this.#changing || (!!this.#needs && (await this.#whole(), this.#kept.has(name)));
-    const fields = { ...this.#given(), ...check };
-    if (at) say(said, "Trying…");
-    const no = kept
+  /** Whether a value left empty keeps the one there is, or has to be typed. */
+  #setValueIsKept(isKept: boolean) {
+    const value = this.#input("value");
+    value.required = !isKept;
+    value.placeholder = isKept ? "kept: type a new one to replace it" : "";
+  }
+
+  /** Say what saving will do where the member keeps one already by the name that the app needs: it is changed, and its value is
+   * kept only if it is for the same host. */
+  #showNeeded() {
+    const needed = this.#needed;
+    const kept = needed && this.#kept.get(needed.name);
+    const status = this.#part("giving-said");
+    if (!kept) return showStatus(status, "");
+    const isSameHost = kept.host === needed.host;
+    if (isSameHost) this.#setValueIsKept(true);
+    const change = isSameHost ? "is as the app says, its value kept" : `goes to ${needed.host} as the app says`;
+    showStatus(status, `You keep ${kept.name} for ${kept.host}: saved, it ${change}.`);
+  }
+
+  /** Save what the giving dialog holds, and close it; or, to try it, leave it open to show how the address answers. */
+  async #give({ andTry }: { andTry: boolean }) {
+    const status = this.#part("giving-said");
+    if (andTry && !this.#part<HTMLFormElement>("give").reportValidity()) return showStatus(status, "");
+    const name = this.#input("name").value.trim();
+    const isChange = this.#isChanging || (this.#needed !== undefined && (await this.#isKept(name)));
+    const fields = this.#typedFields();
+    if (andTry) fields.check = this.#input("give-at").value.trim() || `https://${this.#input("host").value.trim()}/`;
+    if (andTry) showStatus(status, "Trying…");
+    // a new one by a name already taken is refused by the doc, and so is never written over
+    const refused = isChange
       ? await this.#doc!.write("a-credential", name, fields, this)
       : await this.#doc!.write("a-credential", null, { name, ...fields }, this);
-    if (no) return say(said, no, true);
-    this.#$<HTMLInputElement>("value").value = "";
-    if (!at) return this.#$<HTMLDialogElement>("giving").close();
-    // kept now: changed from here on, and its value kept unless another is typed
-    this.#$("giving-title").textContent = `Change ${name}`;
-    this.#changing = true;
-    this.#$<HTMLInputElement>("name").readOnly = true;
-    this.#valueKept(true);
-    this.#ask(name, said);
+    if (refused) return showStatus(status, refused, true);
+
+    this.#input("value").value = "";
+    if (!andTry) return this.#dialog("giving").close();
+    this.#part("giving-title").textContent = `Change ${name}`;
+    this.#isChanging = true;
+    this.#input("name").readOnly = true;
+    this.#setValueIsKept(true);
+    this.#waitForCheck(name, status);
   }
 
-  /** A check asked, its answer said where it is looked for, once the doc has it. */
-  #ask(name: string, said: HTMLElement) {
-    this.#asked = { name, said };
-    this.#list();
+  async #isKept(name: string) {
+    await this.#loaded();
+    return this.#kept.has(name);
+  }
+
+  /** The credential's fields as they are typed. A value left empty isn't among them, so that the one there is stays. */
+  #typedFields(): Record<string, string | boolean | null> {
+    const place = this.#input("place").value.trim();
+    const isHeader = this.#select("where").value === "header";
+    const value = this.#input("value").value;
+    return {
+      host: this.#input("host").value.trim().toLowerCase(),
+      header: isHeader ? place : null,
+      query: isHeader ? null : place,
+      posts: this.#input("posts").checked,
+      ...(value && { value }),
+    };
+  }
+
+  #openTrying({ name, host }: Kept) {
+    this.#part("tried").textContent = name;
+    const address = this.#input("try-at");
+    if (!address.value.includes(`//${host}/`)) address.value = `https://${host}/`;
+    showStatus(this.#part("trying-said"), "");
+    this.#dialog("trying").showModal();
   }
 
   async #tryKept() {
-    const said = this.#$("trying-said");
-    const name = this.#$("tried").textContent;
-    say(said, "Trying…");
-    const no = await this.#doc!.write(
-      "a-credential",
-      name,
-      { check: this.#$<HTMLInputElement>("try-at").value.trim() },
-      this,
-    );
-    if (no) return say(said, no, true);
-    this.#ask(name, said);
+    const status = this.#part("trying-said");
+    const name = this.#part("tried").textContent;
+    showStatus(status, "Trying…");
+    const check = this.#input("try-at").value.trim();
+    const refused = await this.#doc!.write("a-credential", name, { check }, this);
+    if (refused) showStatus(status, refused, true);
+    else this.#waitForCheck(name, status);
   }
 
   async #forget() {
-    this.#$<HTMLDialogElement>("forgetting").close();
-    this.#$("why").textContent = await this.#doc!.write("a-credential", this.#$("forgotten").textContent, null, this);
+    this.#dialog("forgetting").close();
+    const name = this.#part("forgotten").textContent;
+    this.#part("why").textContent = await this.#doc!.write("a-credential", name, null, this);
   }
+
+  #onSubmit(form: string, submit: () => Promise<void>) {
+    this.#part(form).addEventListener("submit", (e) => {
+      e.preventDefault();
+      void submit();
+    });
+  }
+
+  #part<T extends HTMLElement = HTMLElement>(id: string) {
+    return findPart<T>(this.#root, id);
+  }
+  #dialog = (id: string) => this.#part<HTMLDialogElement>(id);
+  #input = (id: string) => this.#part<HTMLInputElement>(id);
+  #select = (id: string) => this.#part<HTMLSelectElement>(id);
+}
+
+function readCredential(element: HTMLElement): Kept {
+  const { host = "", header, query, posts, checked } = element.dataset;
+  return {
+    name: element.getAttribute("key")!,
+    host,
+    header,
+    query,
+    posts: posts === "true",
+    checked: checked == null ? undefined : (JSON.parse(checked) as Kept["checked"]),
+  };
+}
+
+/** A credential in the list: "finnhub to finnhub.io, in the header X-Finnhub-Token", and what can be done with it. */
+function listItem({ name, host, header, query, posts }: Kept) {
+  const item = document.createElement("li");
+  item.innerHTML = `<span><b></b> to <code></code>, ${header == null ? "as the parameter" : "in the header"} <code></code></span><span></span>`;
+  const [description, buttons] = item.children as unknown as [HTMLElement, HTMLElement];
+  const [called, to, place] = description.children as unknown as [HTMLElement, HTMLElement, HTMLElement];
+  called.textContent = name;
+  to.textContent = host;
+  place.textContent = header ?? query ?? "";
+  if (posts) description.append(", and may post");
+  buttons.append(
+    listButton("try", "Try it", `Try ${name}`, name),
+    listButton("edit", "Edit", `Edit ${name}`, name),
+    listButton("forget", "Forget", `Forget ${name}`, name),
+  );
+  return item;
+}
+
+function listButton(does: string, words: string, label: string, name: string) {
+  const button = Object.assign(document.createElement("button"), { type: "button", textContent: words });
+  Object.assign(button.dataset, { does, name });
+  button.setAttribute("aria-label", label);
+  return button;
 }
 define("the-credentials", TheCredentials);

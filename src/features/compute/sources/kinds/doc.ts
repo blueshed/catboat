@@ -1,32 +1,34 @@
-// A source that keeps a doc's things in a cell (`doc`).
-import type { Doc } from "../source-entry.ts";
-import type { On, Run } from "./source-run.ts";
+// A source that keeps a doc's things in a cell (`doc`), and reads them again each time something is committed.
+import type { DocSource } from "../source-entry.ts";
+import type { SourceContext, SourceRun } from "./source-run.ts";
 
-/** A doc: its things, again each time a commit changes how they read. */
-export function reads({ cells, reach }: On, run: Run, source: Doc) {
-  /** What it has written, and is writing: one refused is written again at the next commit. */
+export function runDoc({ cells, services }: SourceContext, run: SourceRun, source: DocSource) {
+  /** What was last written, and what is being written, as JSON text. One refused is written again at the next commit. */
   let written: string | undefined;
   let writing: string | undefined;
-  // read again while it is still being read, only the last is heard, as deep as the deepest of them
-  let looks = 0;
-  let deep = 0;
-  const look = async () => {
-    const mine = ++looks;
-    deep = Math.max(deep, cells.depth(run.id));
-    const read = await reach.doc(source.doc).catch((e: Error) => e);
-    if (mine !== looks) return;
-    if (read instanceof Error) return run.fails(read);
-    // no set of a source's changes a doc that reads no cell
-    const depth = read.cells ? deep : 0;
-    deep = 0;
-    const now = JSON.stringify(read.things);
-    if (now === written || now === writing) return;
-    writing = now;
+  /** How many reads have begun: where one begins before another ends, only the last is used. */
+  let reads = 0;
+  /** The longest chain of sources behind any of those reads. */
+  let depth = 0;
+
+  async function read() {
+    const thisRead = ++reads;
+    depth = Math.max(depth, cells.chainDepth(run.id));
+    const doc = await services.readDoc(source.doc).catch((e: Error) => e);
+    if (thisRead !== reads) return;
+    if (doc instanceof Error) return run.fail(doc);
+    // no source could have changed a doc that reads no cell
+    const chain = doc.cells ? depth : 0;
+    depth = 0;
+    const things = JSON.stringify(doc.things);
+    if (things === written || things === writing) return;
+    writing = things;
     void run
-      .set(read.things, depth)
-      .then(() => (written = now), run.fails)
-      .finally(() => writing === now && (writing = undefined));
-  };
-  void look();
-  run.stops.push(cells.heard(() => void look()));
+      .set(doc.things, chain)
+      .then(() => (written = things), run.fail)
+      .finally(() => writing === things && (writing = undefined));
+  }
+
+  void read();
+  run.onStop.push(cells.onChange(() => void read()));
 }

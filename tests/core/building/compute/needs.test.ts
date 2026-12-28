@@ -8,7 +8,10 @@ import { assemblies } from "catboat/assemblies";
 import { members } from "catboat/members";
 
 import { MAX_VALUE } from "../../../../src/features/compute/cells/cells.ts";
-import { heldNeeds, needed, toSetUp, workedOut } from "../../../../src/features/compute/needs/needs.ts";
+import { checkNeeds } from "../../../../src/features/compute/needs/check-needs.ts";
+import { readNeeds } from "../../../../src/features/compute/needs/needs.ts";
+import { needsToSetUp } from "../../../../src/features/compute/needs/preview-needs.ts";
+import { tryFormulas } from "../../../../src/features/compute/needs/try-formulas.ts";
 import { approve, assembly, edit, makeAssemblyStore } from "../assemblies-harness.ts";
 
 const WEATHER = { kind: "fetch", url: "https://api.example.com/wind", every: 600_000, into: "~/harbour/weather" };
@@ -27,7 +30,7 @@ const HARBOUR = {
 /** Why a needs file can't be, as its trial says it. */
 const why = (said: unknown) => {
   try {
-    needed(typeof said === "string" ? said : JSON.stringify(said));
+    readNeeds(typeof said === "string" ? said : JSON.stringify(said));
     return "";
   } catch (e) {
     return (e as Error).message;
@@ -35,8 +38,8 @@ const why = (said: unknown) => {
 };
 
 test("a needs file says cells, sources and credentials, each held to what a member's own write of it is", () => {
-  expect(needed(JSON.stringify(HARBOUR))).toEqual(HARBOUR);
-  expect(needed("{}")).toEqual({ cells: {}, credentials: {} });
+  expect(readNeeds(JSON.stringify(HARBOUR))).toEqual(HARBOUR);
+  expect(readNeeds("{}")).toEqual({ cells: {}, credentials: {} });
   const cell = (need: unknown, name = "harbour/x") => why({ cells: { [name]: need } });
   const credential = (need: unknown, name = "weather") => why({ credentials: { [name]: need } });
   const source = (entry: object) => cell({ json: entry }, "sources/s");
@@ -72,7 +75,7 @@ test("a needs file says cells, sources and credentials, each held to what a memb
   expect(cell({ formula: "process.exit(" })).toStartWith("harbour/x: its formula: ");
   // a formula reads the member's own cells as theirs, as one they write does
   for (const formula of ["{~/guests} * 2", "((cost, rate) => cost * rate)({~/cost}, {~/rate})"])
-    expect(needed(JSON.stringify({ cells: { total: { formula } } })).cells.total).toEqual({ formula });
+    expect(readNeeds(JSON.stringify({ cells: { total: { formula } } })).cells.total).toEqual({ formula });
   expect(cell({ json: "x".repeat(MAX_VALUE) })).toBe("harbour/x: a value is at most 5 MiB, as JSON");
   expect(cell({ json: 1, type: "" })).toBe("harbour/x: type is a media type, as text/plain");
   for (const shared of [[2], ["*", "*"], "*"])
@@ -133,7 +136,7 @@ test("the sources that every needs file says are ones a member can run together"
   const file = (name: string, cells: object) => ({ name: `${name}.needs.json`, code: JSON.stringify({ cells }) });
   const held = (drafts: ReturnType<typeof file>[], live: ReturnType<typeof file>[] = []) => {
     try {
-      heldNeeds(drafts, live);
+      checkNeeds(drafts, live);
       return "";
     } catch (e) {
       return (e as Error).message;
@@ -240,8 +243,8 @@ test("the formulas an assembly needs are worked out from its values and its sour
     const code = files.map((cells, i) => [`${"abc"[i]}.needs.json`, JSON.stringify({ cells })] as const);
     // the same in whatever order the files come: each cell is what the first of them by name says
     const [is, back] = [code, code.toReversed()].map((of) => {
-      const { fails, unsaid } = workedOut(new Map(of));
-      return [fails.map((f) => f.why), [...new Set(unsaid.map((u) => u.what))]];
+      const { failed, unknown } = tryFormulas(new Map(of));
+      return [failed.map((f) => f.why), [...new Set(unknown.map((u) => u.what))]];
     });
     expect(back).toEqual(is);
     return is!;
@@ -359,7 +362,7 @@ test("a store from before needs is brought forward: its code kept, and a needs f
 test("a source's need may say an example of what it brings, and no other's may", () => {
   const bag = { kind: "bag", from: "~/a", keep: 5, into: "~/b" };
   const said = { cells: { "sources/b": { json: bag, example: [1, 2] } } };
-  expect(needed(JSON.stringify(said))).toEqual({ ...said, credentials: {} } as never);
+  expect(readNeeds(JSON.stringify(said))).toEqual({ ...said, credentials: {} } as never);
   expect(why({ cells: { b: { json: 1, example: 2 } } })).toBe(
     "b: an example is a source's: what it brings, for Preview to show",
   );
@@ -380,8 +383,8 @@ test("an agent member is shown no needs, and Preview sets up only what its assem
   expect(await s.read(bot, "needs")).toEqual([]);
   // Preview of an optional need skips it even if another file requires the same cell
   const things = [{ key: "x", fields: { met: false, optional: false } }];
-  expect(toSetUp(things, [JSON.stringify({ cells: { x: { json: 1, optional: true } } })])).toEqual([]);
-  expect(toSetUp(things, [JSON.stringify({ cells: { x: { json: 1 } } })])).toEqual(["x"]);
+  expect(needsToSetUp(things, [JSON.stringify({ cells: { x: { json: 1, optional: true } } })])).toEqual([]);
+  expect(needsToSetUp(things, [JSON.stringify({ cells: { x: { json: 1 } } })])).toEqual(["x"]);
   // taking the need away leaves a `left` row for a member who kept it, and still nothing for an agent member
   await s.write(1, { doc: "needs", kind: "a-need", key: "x", fields: { use: "mine" } });
   await s.write(1, assembly({ "a.needs.json": "" }));
