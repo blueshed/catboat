@@ -26,9 +26,6 @@ function start(answers: (typeof ANSWERS)[number]) {
         const me = await Promise.resolve(says.who);
         return { me, token: says.token, kept: says.token, isGuest: false };
       },
-      async current() {
-        return await Promise.resolve(says.who);
-      },
       shut: SHUT,
       uninvited: "You need a link.",
     }),
@@ -46,6 +43,7 @@ function start(answers: (typeof ANSWERS)[number]) {
     pages: {
       add: () => true,
       remove: () => true,
+      whoIs: async () => says.who,
       closeToRetry: (_ws, e) => void did.push(["lost", (e as Error).message]),
     },
     publisher: { setServer: () => {} },
@@ -178,3 +176,20 @@ test("a socket is let in from this site alone, and one nobody's is told so", asy
   sockets.websocket.open(page(1).ws);
   expect(did).toEqual([["changed"]]);
 });
+
+test.each(ANSWERS)(
+  "what a page wrote before it went is made, and nothing else it asked, answered %s",
+  async (answers) => {
+    const { sockets, did, one } = start(answers);
+    const write = { doc: "list", kind: "an-item", fields: { text: "bread" } };
+    const heard = [write, { open: "list" }, write].map(async (m) =>
+      sockets.websocket.message(one.ws, JSON.stringify(m)),
+    );
+    one.ws.close(1001, "");
+    await Promise.all(heard);
+    expect(did).toEqual([
+      ["write", 1, write],
+      ["write", 1, write],
+    ]);
+  },
+);

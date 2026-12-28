@@ -18,7 +18,7 @@ import type { PostgresDocStore } from "../../../store/postgres/postgres.ts";
 import { PG_SQL } from "../../../store/postgres/sql.ts";
 import { reading } from "../../../store/postgres/transaction.ts";
 import { viewsLeft } from "../../../store/sqlite/sql.ts";
-import { hooksOf } from "../../../store/store.ts";
+import { hooksOf, madeAround } from "../../../store/store.ts";
 import { mayStart } from "../compute.ts";
 import { placeExamples } from "../needs/preview-needs.ts";
 import { type Asking, credentialWritten } from "../sources/credentials/credential-write.ts";
@@ -47,7 +47,10 @@ const liveNeeds = (store: PostgresDocStore) =>
  * files, whose examples are put in the cells that the sources would feed. */
 export async function attachComputePg(s: Catboat, store: PostgresDocStore, secret: string, previewNeeds?: NeedsFile[]) {
   const copy = liveCopy(store, secret);
-  await copy.caughtUp();
+  await copy.caughtUp().catch(async (e: unknown) => {
+    await copy.close();
+    throw e;
+  });
   if (previewNeeds) addNeedsFiles(copy, previewNeeds);
   const { links } = hooksOf(store)!;
   store.recorded(async (me, write, tx) => {
@@ -78,18 +81,18 @@ function addNeedsFiles({ db }: LiveCopy, files: NeedsFile[]) {
 export function postgresCompute(appSql: PgAppSql, secret: string, options: ComputeOptions = {}) {
   let isOn: boolean | undefined;
   return {
-    sql: async (tx: TransactionSQL) => {
+    sql: madeAround(appSql, async (tx: TransactionSQL) => {
       const own = await evalAppSql(appSql, tx);
       // the app's views: those its migrations have made already, and those that this SQL is about to make
       isOn ??= mayStart((await viewsPg(tx)).union(viewsLeft([own], PG_SQL)), await holdsAssemblies(tx));
       return isOn ? `${own}\n;\n${await computeSqlPg(tx)}` : own;
-    },
+    }),
     on: () => !!isOn,
     async serve(s: Catboat, store: PostgresDocStore) {
       if (!isOn) return;
       const copy = await attachComputePg(s, store, secret);
-      await runSourcesOnOneServer(s, store, copy, options);
-      s.onStop(copy.close);
+      // the copy is closed once the sources, which work on it, have stopped, and if they can't be started too
+      await runSourcesOnOneServer(s, store, copy, options).finally(() => s.onStop(copy.close));
       // here, where `attachComputePg` is told a copy's needs: a copy has those of the assembly that is previewed
       onCopy(s, async (preview) => {
         const itsStore = preview.store as PostgresDocStore;

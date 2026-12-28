@@ -28,7 +28,8 @@ import { createPages } from "./who/pages.ts";
 export type LoopOptions = {
   /** Who is asking (default: everybody is let in, as one person). */
   auth?: AuthOn;
-  /** Is sent every change, in place of the pages. */
+  /** Is sent every change, in place of the pages. The write that made the change waits for it, and the writes after wait for that
+   * one, so a relay never waits for a write of its own app. */
   relay?: (change: Told) => void | Promise<void>;
   /** Whether the server can't answer just now. Its routes answer `503`, and its sockets close and come back. */
   unavailable?: () => boolean;
@@ -61,7 +62,7 @@ export function loop(
   const publisher = createPublisher(openDocs, relay);
   const teller = createTeller(on, openDocs, pages, publisher);
   const subscriber = createSubscriber(on, reader, openDocs, publisher, teller);
-  const write = createDocWriter(on, auth, teller);
+  const { write, done: writesDone } = createDocWriter(on, auth, teller);
   const sockets = createSockets(on, { auth, pages, publisher, subscriber, teller, write });
   const http = createRoutes(on, { auth, cameBy: pages.cameBy, fill: subscriber.fill, live: sockets.live, linkHost });
 
@@ -74,8 +75,10 @@ export function loop(
   const s = {
     /** The things in a doc now, as this person sees them. */
     read: async (me: Who, doc: string) => (await reader.readDoc(me, doc)).top as Thing[],
-    /** The same, and they are told of its changes until it is closed. */
-    open: async (me: Who, doc: string) => (await subscriber.open(me, doc))!.top,
+    /** The same, and they are told of its changes until it is closed. `onOpened` is given the things before any change is told:
+     * what is awaited comes a moment later, and a change may come first. */
+    open: async (me: Who, doc: string, onOpened?: (things: Thing[]) => void) =>
+      (await subscriber.open(me, doc, undefined, ({ top }) => onOpened?.(top)))!.top,
     close: subscriber.close,
     /** Write to a doc as somebody. Answers what was told of it, or throws the app's reason for refusing. */
     write,
@@ -96,7 +99,7 @@ export function loop(
     /** Who sent a request, or null. With `guest`, a link in its address counts too. */
     whoOf: async (req: BunRequest, guest = false) => (await auth.visitor(req, guest)).me,
     /** Whose page a socket is, or null if its link or session no longer opens anything. */
-    whoIs: async (ws: Socket) => auth.current(ws),
+    whoIs: (ws: Socket) => pages.whoIs(ws),
     /** Whether any page takes a guest's link in its address. */
     guest: () => http.takesGuests() && auth.guests,
     publicFiles: () => publicFiles,
@@ -122,11 +125,16 @@ export function loop(
     closeAll: pages.closeAll,
     /** Do something when the server stops. */
     onStop: (f: () => void | Promise<void>) => void atStop.push(f),
-    /** Stop: finish telling pages, then do what `onStop` was given, once. */
+    /** Stop: answer what pages have said already, make the writes asked for, finish telling pages, then do what `onStop` was given, once. */
     drain: async () => {
+      await sockets.done();
+      await writesDone();
       await teller.stop();
-      for (const f of atStop.splice(0)) await f();
-      await store.close?.();
+      // one that fails keeps none of the others from stopping, nor the store from being let go
+      const failed: unknown[] = [];
+      for (const stop of [...atStop.splice(0), () => store.close?.()])
+        await Promise.try(stop).catch((e: unknown) => failed.push(e));
+      if (failed.length) throw failed[0];
     },
 
     page: http.page,

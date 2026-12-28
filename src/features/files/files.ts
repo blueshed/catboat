@@ -54,8 +54,13 @@ export function fileRoutes(s: Catboat, store: Store, options: FilesOptions, data
       const { who, copy } = await whoAsks(req, query.get("pass"));
 
       if (req.method === "GET" || req.method === "HEAD") {
-        const file = await files.give(who, query.get("doc") ?? "", name, copy);
-        if (file) return sendFile(req, file);
+        try {
+          const file = await files.give(who, query.get("doc") ?? "", name, copy);
+          if (file) return sendFile(req, file);
+        } catch (e) {
+          if (copy && !(await whoAsks(req, query.get("pass"))).copy) return noLink(); // the Preview ended as its copy was read
+          throw e;
+        }
         // the same answer for a file that isn't there and one they may not read, so neither tells them which it is
         return who == null ? noLink() : refuse(404, "there is no such file");
       }

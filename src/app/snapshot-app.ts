@@ -70,6 +70,7 @@ export async function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
     started = await start();
   } catch (e) {
     isReady = false;
+    await Promise.allSettled([server?.drain()]); // whatever else fails, the lease is given up
     await snapshot.release();
     throw e;
   }
@@ -81,8 +82,7 @@ export async function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
     stopHearing();
     isReady = false;
     s.closeAll(1001, "Server shutting down: reconnect.");
-    await s.drain();
-    await snapshot.release();
+    await s.drain().finally(() => snapshot.release());
   }
   const stopHearing = signals ? onStopSignal(stop) : () => {};
 

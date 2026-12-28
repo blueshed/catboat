@@ -38,13 +38,31 @@ test.each(ANSWERS)(
   "each doc's news goes to the pages that have it as that who, and says nothing of whose it is, answered %s",
   async (answers) => {
     const { publisher, sent, all } = start(answers, (its) => its.map((o) => told(o.who as number, o.doc)));
-    expect(await publisher.deliver(all)).toHaveLength(2);
+    await publisher.deliver(all);
     const news = { doc: "list", kind: "a-thing", key: 1, fields: { n: 1 } };
     expect(sent).toEqual([
       ['["1","list"]', news],
       ['["2","list"]', news],
     ]);
-    expect(await publisher.deliver([])).toEqual([]);
+    await publisher.deliver([]);
+    expect(sent).toHaveLength(2);
+  },
+);
+
+test.each(ANSWERS)(
+  "what is told once a write is kept is its answer, whichever telling told it, answered %s",
+  async (answers) => {
+    const { publisher, all } = start(answers, (its) => its.map((o) => told(o.who as number, o.doc)));
+    const [one, two] = all as [OpenDoc, OpenDoc];
+    await publisher.deliver([one]);
+    expect(publisher.takeTold()).toEqual([]);
+    publisher.kept();
+    await publisher.deliver([two]);
+    await publisher.deliver([one]);
+    expect(publisher.takeTold().map(({ who }) => who)).toEqual([2, 1]);
+    // it is answered, and what is told after is another's
+    await publisher.deliver([one]);
+    expect(publisher.takeTold()).toEqual([]);
   },
 );
 

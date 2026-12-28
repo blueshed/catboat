@@ -128,6 +128,23 @@ test("HTTP routes: /_catboat/:name, /code/v/:version/:name, /code/p/:pass/v/:ver
   expect((await fetch(`${base}/code/p/bogus/v/1/a.js`)).status).toBe(401);
   const byPass = await fetch(`${base}/code/p/${codePass}/v/1/a.js`);
   expect([byPass.status, await byPass.text()]).toEqual([200, "export const v = 1;"]);
+  // one whose link was taken away has a pass that opens nothing, though their page hasn't gone yet
+  on.run(`insert into member (id, name, inviter) values (77, 'Kit', 1);
+    insert into catboat_link (token, member) values (encrypt('kit'), 77)`);
+  const kits: Record<string, unknown>[] = [];
+  const kitWs = {
+    ...liveWs,
+    data: { link: "kit", who: 77, docs: [] },
+    send: (m: string) => void kits.push(JSON.parse(m)),
+  };
+  t.websocket.open(kitWs as never);
+  await t.websocket.message(kitWs as never, JSON.stringify({ open: "code" }));
+  const kitsCode = `${base}/code/p/${kits.find((m) => m.codePass)!.codePass as string}/v/1/a.js`;
+  expect((await fetch(kitsCode)).status).toBe(200);
+  on.run(`delete from catboat_link where member = 77`);
+  expect((await fetch(kitsCode)).status).toBe(401);
+  t.websocket.close(kitWs as never);
+  on.run(`delete from member where id = 77`);
   // codePass is rejected on /file/:name (PUT & GET) and /code/try/:pass/:name
   expect((await fetch(`${base}/file/anything.txt?pass=${codePass}`, { method: "PUT", body: "x" })).status).toBe(401);
   expect((await fetch(`${base}/code/try/${codePass}/c.js`)).status).toBe(401);

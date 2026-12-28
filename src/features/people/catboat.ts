@@ -53,7 +53,8 @@ export function refuseLinkModeOnAccountStore(db: Database, hasProvider: boolean)
 /** The server's side of an app: `routes`, `page` and `websocket` for `Bun.serve`, and calls to read and write docs from code.
  *
  * With a `secret`, links are encrypted in the store. It is the one given to `members(db, sql, { secret })`. A `provider` signs
- * people in with accounts, in place of links. `relay` is told of every change in place of the pages, as an assembly's preview is. */
+ * people in with accounts, in place of links. `relay` is told of every change in place of the pages, as an assembly's preview is
+ * (`LoopOptions` says what it may not wait for). */
 export function catboat(
   source: Database | DocStore,
   secret?: string,

@@ -16,6 +16,7 @@ import {
   executeWork,
   executeWrite,
   markPresent,
+  sayKept,
 } from "../sqlite/write/write.ts";
 import { registerHooks, type SqliteDocStore, type StoreHooks } from "../store.ts";
 import type { Outcome } from "../write.ts";
@@ -37,12 +38,12 @@ export function snapshotDocStore(snapshot: SnapshotStore, { secret }: SqliteDocS
     return snapshot.db;
   };
 
-  /** Do some work on a copy, which is then the store. */
-  const commit = <T>(work: (copy: Database, tracker: ChangeTracker) => T) =>
+  /** Do some work on a copy, which is then the store. `onKept` is called as it becomes that, before anything reads from it. */
+  const commit = <T>(work: (copy: Database, tracker: ChangeTracker) => T, onKept?: () => void) =>
     snapshot.commit((copy) => {
       if (seals(copy, secret).sealed && linkOpens(copy)) enforceEncrypted(copy);
       return work(copy, trackChanges(copy));
-    });
+    }, onKept);
   const mutate = async <T>(work: (db: Database) => T): Promise<T> => {
     const { value, wrote } = await commit((copy, tracker) => executeWork(copy, tracker, work));
     notify(wrote);
@@ -75,12 +76,15 @@ export function snapshotDocStore(snapshot: SnapshotStore, { secret }: SqliteDocS
     present: (who, isHere) => store.mutate((db) => markPresent(db, who, isHere)),
     async write(me, write, skip, writer) {
       try {
-        const wrote = await commit((copy, tracker) => {
-          checkStillAllowed(writer, me);
-          const outcome = executeWrite(copy, tracker, me, write, appHooks);
-          if ("no" in outcome || !outcome.wrote) throw new NothingToKeep(outcome);
-          return outcome.wrote;
-        });
+        const wrote = await commit(
+          (copy, tracker) => {
+            checkStillAllowed(writer, me);
+            const outcome = executeWrite(copy, tracker, me, write, appHooks);
+            if ("no" in outcome || !outcome.wrote) throw new NothingToKeep(outcome);
+            return outcome.wrote;
+          },
+          () => sayKept(writer),
+        );
         notify(wrote, skip);
         return { wrote };
       } catch (e) {

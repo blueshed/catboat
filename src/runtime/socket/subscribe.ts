@@ -83,6 +83,7 @@ export function createSubscriber(
       if (hasLeft()) return;
       const other = byKey.get(key);
       if (other) await deliverRead(other, latest, !!part?.sort);
+      if (hasLeft()) return;
       return keepOpen(latest);
     });
   }

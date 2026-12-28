@@ -4,6 +4,7 @@ import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import type { Asked } from "../../../src/runtime/page/catboat-doc.ts";
+import { hooksOf, type LocalDocStore } from "../../../src/store/store.ts";
 import { enter, leave, until } from "../../dom.ts";
 import { LISTS } from "../store/lists.ts";
 import { alone, pageOn } from "./alone.ts";
@@ -84,6 +85,14 @@ test("a doc is read, written, and told of from code as from a page", async () =>
   expect(told).toMatchObject([{ who: 1, doc: "list/1", kind: "an-item", key: 3, fields: null }]);
 });
 
+test("a write is answered with what it changed, though code wrote just before it and that isn't told yet", async () => {
+  await s.open(1, "list/1");
+  void (s.store as LocalDocStore).mutate((db) => void db.run(`insert into item values (7, 1, 'jam', 0)`));
+  const told = await s.write(1, { doc: "list/1", kind: "an-item", key: 1, fields: { text: "oat milk" } });
+  expect(told).toMatchObject([{ doc: "list/1", kind: "an-item", key: 1, fields: { text: "oat milk" } }]);
+  s.close(1, ["list/1"]);
+});
+
 test("the ways in and out, where nobody is asked who they are, are the page itself", async () => {
   for (const [path, method] of [
     ["in/anything", "GET"],
@@ -92,4 +101,16 @@ test("the ways in and out, where nobody is asked who they are, are the page itse
     const answer = await fetch(new URL(path, server.url), { method, redirect: "manual" });
     expect([answer.status, answer.headers.get("location")]).toEqual([303, "/"]);
   }
+});
+
+test("a stop that fails in one part stops the others, and lets the store go", async () => {
+  const s = alone(new Database(":memory:"), "");
+  const did: string[] = [];
+  s.onStop(() => {
+    throw new Error("the lead couldn't be given up");
+  });
+  s.onStop(async () => void did.push("the next"));
+  hooksOf(s.store)!.close = async () => void did.push("the store");
+  await expect(s.drain()).rejects.toThrow("the lead couldn't be given up");
+  expect(did).toEqual(["the next", "the store"]);
 });

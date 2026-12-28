@@ -799,6 +799,21 @@ test("a write from code is answered once the bucket has it, and not before", asy
   expect(await items()).toBe(1);
 });
 
+test("an app told to stop makes every write already asked for, and has each in the bucket", async () => {
+  const mem = memoryObjects();
+  const options = { root: "root-tok", secret: "snap-secret", signals: false, prepare: fileTables };
+  const { s, stop } = await snapshotApp(mem.objects, { lists: sql }, options);
+  const names = ["one", "two", "three", "four", "five", "six"];
+  const made = Promise.allSettled(names.map((name) => s.write(1, { doc: "lists", kind: "a-list", fields: { name } })));
+  await stop();
+  expect((await made).map((m) => m.status)).toEqual(names.map(() => "fulfilled"));
+
+  const again = await snapshotApp(mem.objects, { lists: sql }, options);
+  stops.push(again.stop);
+  const lists = (await again.s.read(1, "lists")).filter((t) => t.kind === "a-list");
+  expect(lists.map((t) => t.fields!.name).sort()).toEqual([...names].sort());
+});
+
 test("a write that waits for another isn't made where its link was replaced by it: a page's, or an agent's", async () => {
   const mem = memoryObjects();
   const put = mem.objects.put.bind(mem.objects);

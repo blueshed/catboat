@@ -16,10 +16,11 @@ import type { Preview } from "../features/door/mcp.ts";
 import { pass, whosePass } from "../features/people/links/pass.ts";
 import { type Catboat } from "../runtime/loop.ts";
 import { type Socket } from "../runtime/who/auth.ts";
+import { isGone } from "../runtime/who/pages.ts";
 import { runSync } from "../store/in-write.ts";
 import { inOne } from "../store/sqlite/migrations.ts";
 import { rowsIn } from "../store/sqlite/write/in-write.ts";
-import { type SQL, type Who } from "../store/store.ts";
+import { migrationsOn, type SQL, type Who } from "../store/store.ts";
 import { No, type Write } from "../store/write.ts";
 import { told, words } from "./agent-docs.ts";
 import { approveAssembly, isApproval } from "./approval.ts";
@@ -68,8 +69,10 @@ function createCodePasses(s: Catboat) {
     of: async (ws: Socket, me: Who) => {
       const held = passes.get(ws);
       if (held && (await whosePass(s, held, "code"))) return held;
-      const made = pass(s, me, () => passes.has(ws), 24 * 60, undefined, "code").pass;
-      passes.set(ws, made);
+      // for as long as the page is open, and its link or session is still theirs
+      const isTheirs = async () => !isGone(ws) && String(await s.whoIs(ws)) === String(me);
+      const made = pass(s, me, isTheirs, 24 * 60, undefined, "code").pass;
+      if (!isGone(ws)) passes.set(ws, made);
       return made;
     },
     end: (ws: Socket) => passes.delete(ws),
@@ -82,7 +85,7 @@ export function assemblies(db: Database, sql: SQL, { timeout = 5_000 }: { timeou
   const migrations = assemblyTables(db);
   const composed = Object.assign(
     (on: Database) => `${views}\n${typeof sql === "string" ? sql : sql(on)}\n;\n${rules}`,
-    { migrations },
+    { migrations: { ...migrations, ...migrationsOn(sql) } },
   );
   let findPreview: Preview | undefined;
 

@@ -123,11 +123,13 @@ export default (settings: Record<string, string | undefined>): SignIn => ({
 - **There is no way back to links.** A database that has used accounts refuses to start without `AUTH`.
 - Agents still come in by their links.
 
-Beneath this, `catboat(store, secret, provider)` takes a provider, `{ cookie, who, whoAsync?, touch?, out?, routes? }`, which
+Beneath this, `catboat(store, secret, provider)` takes a provider, `{ cookie, who, whoAsync?, touch?, out?, routes?, hashed? }`, which
 says whose a browser's session is in place of looking up a person's link. `sessions(store, signIn)` in `catboat/sign-in`
 makes the one above, from a store (`sqliteDocStore(db)`), and a test can give its own. `who(session)` answers at once, with a
 `Who` or `null`; if it throws, the session is refused. On PostgreSQL, `whoAsync(session, tx)` is asked instead.
-`touch(session)` is told that a session was used.
+`touch(session)` is told that a session was used. `hashed` gives a session's hash, for PostgreSQL to keep in place of the session of a page
+that reads the app's code or has a Preview open: without it that session is there as links are, encrypted if `LINK_KEY` is set and as
+it is if not.
 
 ### The store beneath
 
@@ -241,6 +243,8 @@ one may not open it again. If an update stops at the start, the way on is a late
   - `s.who`, `s.current` and `heldPass` throw, and say what to write in their place. Asked without `await`, `s.who(link) == null`
     would never be true, and would let everyone in.
   - TypeScript finds nearly every other call that lacks its `await`. In JavaScript, look for each name above.
+  - A `relay` (`catboat()`'s fourth argument) is waited for by the write it is told of. One that waits for a write of the same app
+    stops them all, so it doesn't.
   - A provider of your own (`{ cookie, who, whoAsync? }`), `s.around`, `s.recorded` and `store.mutate` are as they were, but
     that pages may be told of a `store.mutate` on SQLite just after it answers.
 

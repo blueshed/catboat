@@ -2,8 +2,7 @@
 
 What the parts of catboat's library promise each other. [The spec](spec.md) says what the two loops promise an app and a page.
 
-**Status: Peter hasn't approved this.** It says what is built. A reason marked _(inferred)_ is read from the code: nobody had written
-it down.
+**Status:** it says what is built. A reason marked _(inferred)_ is read from the code: nobody had written it down.
 
 ## The whole shape
 
@@ -113,13 +112,14 @@ being changed.
    PostgreSQL only inside the start's transaction. So compute answers `on()` beside the two. Only what is served asks it (compute itself, the
    door and assemblies), and by then both databases know.
 3. **Files make their tables as their SQL is asked for**, on both databases, inside the start's transaction, so a start that fails
-   leaves none. It can't be sooner for every store: one from 0.3 has the tables by older names, and SQLite renames none while a view reads
-   what isn't there. A store in a bucket has them made before the app's migrations as well, as it always did, and a migration may read
+   leaves none. A store from 0.3 has them by older names: they are copied into the new ones and dropped, as SQLite renames none while a
+   view reads what isn't there. A store in a bucket has them made before the app's migrations as well, as it always did, and a migration may read
    them.
 4. **Assemblies need `remake` to serve**, which members make after them. No other feature does, so the app hands it over where it makes
    assemblies, and `serve` doesn't take it.
 5. **Assemblies have SQL to run before the app's migrations**, for stores from before 0.5: `migrations` on SQLite, and `promote`
-   on PostgreSQL. It is an upgrade and not a way of joining, so members are still given it by name.
+   on PostgreSQL. It is an upgrade and not a way of joining. On SQLite it goes with the app's SQL, as the app's own migrations do
+   (`madeAround`). On PostgreSQL members are given it by name (`beforeMigrate`).
 6. **`app()` answers at once, and `postgresApp()` later.** So each has its own few lines that serve the list. One written as
    a `Step` for both was longer to read than the two.
 
@@ -136,7 +136,7 @@ images in a doc, and finds one half swept away as files do: by the store (`src/s
 | door → compute     | One document, `compute.md`, which an agent asks for by name. `briefing(…, true)` is an app's to call, and has to find it. No code is imported.                                  |
 | building → door    | Two types: what building gives the door, a Preview found and the words for agents. No code is imported.                                                                         |
 | building → compute | An assembly may hold a `.needs.json` and change cells. Compute alone knows whether a need is right, and how the cells settle after a migration. Its page modules too, as below. |
-| building → history | Page modules alone. `browser-modules.ts` names every module that a page can import, so that they are in an app compiled to one file.                                            |
+| building → history | Page modules alone. `browser-modules.ts` names every module that a page can import, so that they are in an app compiled to one file, and Preview's frame loads Undo's button.   |
 
 History knows the names of catboat's eight docs (`catboat-docs.ts`), to leave private fields out. It is one table, and a test fails if
 a doc is missing. Spread over the features, a forgotten `credentials` would be harder to see _(inferred)_.
@@ -167,3 +167,65 @@ agreed before the code, with a reason for each decision and what was rejected.
 4. Give it its layer (`tests/core/layers.ts`), and draw it above.
 5. If it has a doc, add that to `src/features/history/catboat-docs.ts`; if it has tables, to `src/building/schema/catboat-tables.ts`
    and to the move to PostgreSQL (`src/app/to-postgres/`).
+
+## 5. What may come between two steps
+
+The loop is plain async, so wherever it waits, something else may go on: another write, a telling, somebody who comes or goes, an
+approval, a stop, or a connection lost. SQLite itself answers at once, but the loop waits for it as for any store, so this is so on all
+three. These are the places where it waits between two steps that belong together. `tests/core/app/postgres/overlaps.test.ts` and
+`answered.test.ts` there make something else happen at each question the loop asks its store, on each kind of store.
+
+**A write, its answer, and what pages are told**
+
+| Between                                         | What may come                                                            | Why it is right                                                                                                                                                                                                                                                                                                          |
+| ----------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A write kept, and told                          | Another telling, which tells it first                                    | What is told from the moment the write is kept is put by for whoever wrote it (`kept` on the store's `Writer`, `takeTold` in `tell/publish.ts`), so its answer has it, whichever telling told it. A write with no change of its own to tell is answered with what others changed meanwhile, as its own telling would be. |
+| A write that replaces its page's link, and told | A telling, which checks every page, or anybody else who asks whose it is | The new link is asked for in the write itself, and is on the page before anything can see that the old one has gone (`renew`). Whoever asks first puts it in the old one's place, and one who asked by the old at that moment asks again (`whoIs` in `who/pages.ts`).                                                    |
+| A message heard, and its write made             | Another page's message                                                   | Each asks whose its page is, side by side, and they go on in the order they came (`socket/socket.ts`).                                                                                                                                                                                                                   |
+| A message heard, and its write made             | Its page goes, or the server stops                                       | The write is made. Anything else the page asked is left (`hearMessage` in `socket/socket.ts`).                                                                                                                                                                                                                           |
+| A page let in, and its write made               | Its link replaced, or its member taken away                              | The store asks again in the write (`checkStillAllowed`; on PostgreSQL the link's row, in the transaction).                                                                                                                                                                                                               |
+| Pages checked, and told                         | A page's link taken away                                                 | One telling at a time. Whoever takes a link away is answered after the telling that closes its pages. A telling already under way may tell such a page what changed before.                                                                                                                                              |
+
+**A doc opened**
+
+| Between                                   | What may come                        | Why it is right                                                                                                                                                           |
+| ----------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A doc read, and sent                      | A write that changes it              | It is told by the count of writes that it was read at (`writeCount`, `tell/open-doc.ts`): read again where one came meanwhile, and put right by the telling that follows. |
+| A doc asked for, and sent                 | Its page goes, or closes the doc     | Whether it still wants it is asked after each wait (`hasLeft` in `socket/subscribe.ts`). What was opened for it is closed.                                                |
+| The parts of a doc's view read, and asked | An approval makes the view again     | The parts are looked at again once it has answered, and asked again if they are others (`read/query.ts`).                                                                 |
+| Docs read for a page's HTML               | A write between one doc and the next | Each has the `rev` it was read at. The page says it as it opens the doc, and is sent the doc whole if that isn't what it is now.                                          |
+
+**Who is asking**
+
+| Between                                    | What may come            | Why it is right                                                                                                                               |
+| ------------------------------------------ | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| An account found, and its session made     | The member is taken away | The session is made only while the member is there, in one statement, and the browser is answered 403 where none was.                         |
+| A page let in, and its websocket open      | Its link is replaced     | It is asked again at its first message, and at each telling.                                                                                  |
+| Any question of whose a link or session is | The connection is lost   | It is thrown on, not taken for "nobody's": a route answers 503, an agent the same, and a page's socket closes to come again, still signed in. |
+
+**Starting and stopping**
+
+| Between                                        | What may come                                                   | Why it is right                                                                                                                                         |
+| ---------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One feature served, and the next               | The next can't start                                            | The start stops all that it had begun, and lets the store go, before it fails (`src/app/`).                                                             |
+| A migration and what is made after it          | A failure                                                       | On each store they are one transaction (`members.ts`). Compute's tables may stay, empty.                                                                |
+| A message being answered, and the store closed | The server is stopped                                           | `drain` waits for the messages, then for the writes, then for the tellings, and asks again until none is left (`tell/turns.ts`).                        |
+| One thing stopped, and the next                | The first fails                                                 | The others are stopped all the same, the store and its lease are let go, and then the stop fails (`drain` in `loop.ts`).                                |
+| A write kept, and told                         | The connection is lost, or another server takes the bucket over | Pages are told a second later, or by the other server as they come back. The write is kept, but whoever wrote it is answered with no changes: todo 659. |
+
+**The features**
+
+| Between                                                            | What may come                         | Why it is right                                                                                                                                                                                                           |
+| ------------------------------------------------------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A write, its trail, its undoing and its formulas                   | Another write                         | All are in the write's transaction. An undo's step is claimed in it.                                                                                                                                                      |
+| A source's answer, and the cell it sets                            | Its source or credential is changed   | The write that sets the cell asks again what the answer was for. On PostgreSQL it asks too that this server still leads.                                                                                                  |
+| Compute's copy on PostgreSQL, and a write                          | Another server's write                | The copy reads the log of changes in the write's transaction before it works anything out.                                                                                                                                |
+| A file's bytes kept, and its row; swept, and gone                  | The same file kept again              | The sweep claims the row first, and a file kept meanwhile is put back (`kept-files.ts`).                                                                                                                                  |
+| An agent's write kept, and its doc read for all the thing's fields | The connection is lost                | The agent is answered with the fields that changed, and isn't told that a kept write failed (`inFull`).                                                                                                                   |
+| A Preview made, and opened                                         | An approval, or its page goes         | The approvals since are counted (`timesEnded` in `preview.ts`), and it is dropped where there was one. A doc is sent whole before any change to it.                                                                       |
+| A Preview used, by its page, an agent or a file's address          | It ends                               | Its copy goes, and says so in the database's own words. So whoever meets a fault in a copy asks whether the Preview is still open, and answers that it has ended if not. On PostgreSQL its row goes before its copy does. |
+| A pass given, and used                                             | Its holder is taken away              | Whose it is is asked at each use.                                                                                                                                                                                         |
+| A trial begun, and written down                                    | The draft is edited; the server stops | The trial is kept only for the draft and version it tried. A server that is stopping writes nothing, and the next start tries again.                                                                                      |
+
+A call that waits for nothing between two of its steps isn't here. One added later that does wait belongs in this list, with its
+overlap in the tests.

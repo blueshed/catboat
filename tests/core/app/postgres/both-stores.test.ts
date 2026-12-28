@@ -1,8 +1,11 @@
 // What must answer the same on SQLite and on PostgreSQL: who may do what among members, what a page is told of a doc that
 // can't be read, and what is kept of an approval that is refused. Without `POSTGRES_URL` it runs on SQLite alone.
 import { expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 import { app, database } from "../../../../src/app/app.ts";
+import { folder } from "../../../../src/features/files/files.ts";
 import type { SignIn } from "../../../../src/features/people/sign-in/sign-in.ts";
 import type { Catboat } from "../../../../src/runtime/loop.ts";
 import type { Who } from "../../../../src/store/store.ts";
@@ -351,3 +354,27 @@ pgTest("undo keeps what a write's formulas became, on PostgreSQL", async () => {
     await stop();
   }
 });
+
+// an app's SQL can be a function with its migrations on it, and each feature puts its own SQL around that
+for (const feature of ["assemblies", "compute", "trail", "undo", "files"] as const) {
+  const options = { root: ROOT, [feature]: feature === "files" ? folder(mkdtempSync(`${tmpdir()}/catboat-`)) : true };
+  const everyStart = (doc: string) =>
+    Object.assign(() => doc, { migrations: { notes: `create table note (text text)` } });
+  const read = async (s: Catboat) => expect(await s.read(1, "notes")).toEqual([]);
+
+  test(`the migrations on an app's SQL are run with ${feature} on, on SQLite`, async () => {
+    const db = database(":memory:");
+    const doc = `create view doc_notes (who, doc, kind, key, fields) as
+      select 1, 'notes', 'a-note', rowid, json_object('text', text) from note`;
+    const { s } = app(db, everyStart(doc), options);
+    await read(s);
+    await s.drain();
+  });
+  pgTest(`the migrations on an app's SQL are run with ${feature} on, on PostgreSQL`, async () => {
+    const { postgresApp } = await loadPg();
+    const doc = `create view doc_notes (who, doc, kind, key, fields) as
+      select 1, 'notes'::text, 'a-note'::text, text, jsonb_build_object('text', text) from note`;
+    const { s, stop } = await postgresApp(sql, everyStart(doc), { ...options, schema: fresh() });
+    await read(s).finally(stop);
+  });
+}

@@ -30,6 +30,8 @@ type Uses = {
 /** One use of a tool: by whom, on which app (the live one, or a Preview's copy), and with what. */
 type Call = { tool: Tool; agent: Agent; app: Catboat; refuses: Trial["refuses"]; args: Record<string, unknown> };
 
+const TRIAL_ENDED = "This trial ended or is unavailable. Ask the member to open Preview again.";
+
 /** An app's tools, as `agentTools` makes them. */
 export type AgentTools = ReturnType<typeof agentTools>;
 
@@ -79,14 +81,20 @@ export function agentTools(s: Catboat, instructions: AppInstructions, { file, st
       args.trial === undefined ? { t: s, refuses: () => false } : await openTrial(agent, tool.name, args);
     const missing = tool.inputSchema.required.find((field) => args[field] == null);
     if (missing) throw new Error(`${tool.name} needs ${missing}`);
-    return run[tool.name]({ tool, agent, app, refuses, args });
+    try {
+      return await run[tool.name]({ tool, agent, app, refuses, args });
+    } catch (e) {
+      // a Preview that ended while it was used has lost its copy, which says so in the database's words
+      if (app !== s && !(await preview!(agent.who, args.trial as string))) throw new Error(TRIAL_ENDED, { cause: e });
+      throw e;
+    }
   }
 
   /** The Preview that a tool is to be used in. */
   async function openTrial(agent: Agent, tool: ToolName, { trial, doc }: Record<string, unknown>): Promise<Trial> {
     if (!preview) throw new Error("This app doesn't expose preview trials over MCP.");
     const found = await preview(agent.who, trial as string);
-    if (!found) throw new Error("This trial ended or is unavailable. Ask the member to open Preview again.");
+    if (!found) throw new Error(TRIAL_ENDED);
     if (tool === "file_path" || (typeof doc === "string" && found.refuses(tool, doc)))
       throw new Error("That operation is unavailable in a trial.");
     return found;

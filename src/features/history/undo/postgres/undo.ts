@@ -9,7 +9,7 @@ import type { PostgresDocStore } from "../../../../store/postgres/postgres.ts";
 import { quoteName } from "../../../../store/postgres/sql.ts";
 import { postgresInWrite, recordedByPg } from "../../../../store/postgres/write/in-write.ts";
 import type { PgAround } from "../../../../store/postgres/write/write.ts";
-import { viewOf } from "../../../../store/store.ts";
+import { madeAround, viewOf } from "../../../../store/store.ts";
 import type { Again } from "../changes/undo-or-redo.ts";
 import { undoBy, undoing, type UndoOptions, type UndoStore } from "../undo.ts";
 import undoRulesSql from "./undo.pg.rules.sql" with { type: "text" };
@@ -34,7 +34,7 @@ function undoStorePg(s: Catboat, store: PostgresDocStore): UndoStore {
     drop(ids) {
       const drop = store.mutate((tx) => tx`delete from catboat_undo where id = any(${ids}::int[])`);
       // if this fails, they are found outdated again the next time
-      dropped = Promise.allSettled([dropped, drop]);
+      dropped = Promise.allSettled([dropped, drop]).then(() => {});
     },
   };
 }
@@ -57,9 +57,9 @@ export function attachUndoPg(s: Catboat, store: PostgresDocStore, options: UndoO
 
 /** Put undo around an app's SQL. */
 export const postgresUndo = (appSql: PgAppSql = "", options: UndoOptions = {}) => ({
-  sql: async (tx: TransactionSQL) => {
+  sql: madeAround(appSql, async (tx: TransactionSQL) => {
     await tx.unsafe(undoTablesSql);
     return `${await evalAppSql(appSql, tx)}\n;\n${undoRulesSql}`;
-  },
+  }),
   serve: (s: Catboat, store: PostgresDocStore) => attachUndoPg(s, store, options),
 });

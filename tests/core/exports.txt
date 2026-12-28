@@ -43,6 +43,7 @@ Provider: type Provider = {
     out?(session: string): void | Promise<void>;
     touch?(session: string): void | Promise<void>;
     routes?: Record<string, (req: BunRequest) => Response | Promise<Response>>;
+    hashed?: Hashed;
 };
 
 Recorded: type Recorded = (me: Who, write: Write, db: Database) => void | (() => void);
@@ -81,7 +82,7 @@ both: const both: (v: string | number) => [string | number, string];
 
 catboat: function catboat(source: Database | DocStore, secret?: string, provider?: Provider, relay?: (change: Told) => void | Promise<void>, options?: CatboatOptions): {
     read: (me: Who, doc: string) => Promise<Held[]>;
-    open: (me: Who, doc: string) => Promise<Held[]>;
+    open: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
     close: (who: Who, docs: string[]) => void;
     write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
     changed: () => Promise<void>;
@@ -136,7 +137,7 @@ catboat: function catboat(source: Database | DocStore, secret?: string, provider
     };
 } & {
     readAsync: (me: Who, doc: string) => Promise<Held[]>;
-    openAsync: (me: Who, doc: string) => Promise<Held[]>;
+    openAsync: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
     writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
     changedAsync: () => Promise<void>;
     listAsync: (who: Who) => Promise<string[]>;
@@ -189,11 +190,15 @@ SnapshotAppOptions: type SnapshotAppOptions = AppOptions & {
 app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
     compute: boolean;
     trail?: {
-        sql: (on: Database) => string;
+        sql: ((on: Database) => string) & {
+            migrations: Migrations;
+        };
         serve(s: Catboat): void;
     } | undefined;
     undo?: {
-        sql: (on: Database) => string;
+        sql: ((on: Database) => string) & {
+            migrations: Migrations;
+        };
         serve: (s: Catboat) => void;
     } | undefined;
     remake: ((on: Database) => void) & {
@@ -204,7 +209,7 @@ app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
     door?: string | undefined;
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
-        open: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         close: (who: Who, docs: string[]) => void;
         write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changed: () => Promise<void>;
@@ -259,7 +264,7 @@ app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
         };
     } & {
         readAsync: (me: Who, doc: string) => Promise<Held[]>;
-        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        openAsync: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changedAsync: () => Promise<void>;
         listAsync: (who: Who) => Promise<string[]>;
@@ -283,11 +288,15 @@ dev: const dev: boolean;
 snapshotApp: function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, options?: SnapshotAppOptions): Promise<{
     compute: boolean;
     trail?: {
-        sql: (on: Database) => string;
+        sql: ((on: Database) => string) & {
+            migrations: Migrations;
+        };
         serve(s: Catboat): void;
     } | undefined;
     undo?: {
-        sql: (on: Database) => string;
+        sql: ((on: Database) => string) & {
+            migrations: Migrations;
+        };
         serve: (s: Catboat) => void;
     } | undefined;
     remake: ((on: Database) => void) & {
@@ -298,7 +307,7 @@ snapshotApp: function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
     door?: string | undefined;
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
-        open: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         close: (who: Who, docs: string[]) => void;
         write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changed: () => Promise<void>;
@@ -353,7 +362,7 @@ snapshotApp: function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
         };
     } & {
         readAsync: (me: Who, doc: string) => Promise<Held[]>;
-        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        openAsync: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changedAsync: () => Promise<void>;
         listAsync: (who: Who) => Promise<string[]>;
@@ -420,7 +429,9 @@ besides: function besides(db: Database, sql: SQL, once: Migrations, asked: boole
     sql: SQL;
     compute: undefined;
 } | {
-    sql: (db: Database) => string;
+    sql: ((db: Database) => string) & {
+        migrations: Migrations;
+    };
     compute: ComputeOptions;
 };
 
@@ -428,7 +439,9 @@ compute: function compute(s: Catboat, options?: ComputeOptions): {
     stop: () => void;
 };
 
-computeSql: const computeSql: (sql: SQL) => (db: Database) => string;
+computeSql: const computeSql: (sql: SQL) => ((db: Database) => string) & {
+    migrations: Migrations;
+};
 
 computeTables: function computeTables(db: Database): void;
 
@@ -600,7 +613,7 @@ SnapshotOptions: type SnapshotOptions = {
 SnapshotStore: type SnapshotStore = {
     readonly db: Database;
     readonly fenced: boolean;
-    commit<T>(mutate: (db: Database) => T): Promise<T>;
+    commit<T>(mutate: (db: Database) => T, onKept?: () => void): Promise<T>;
     release(): Promise<void>;
 };
 
@@ -708,16 +721,20 @@ openPostgresDocStore: function openPostgresDocStore(sql: SQL, { schema, secret, 
 postgresApp: function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, options: PostgresAppOptions): Promise<{
     compute: boolean;
     trail?: {
-        sql: (tx: TransactionSQL) => Promise<string>;
+        sql: ((tx: TransactionSQL) => Promise<string>) & {
+            migrations: Migrations;
+        };
         serve(s: Catboat, store: PostgresDocStore): void;
     } | undefined;
     undo?: {
-        sql: (tx: TransactionSQL) => Promise<string>;
+        sql: ((tx: TransactionSQL) => Promise<string>) & {
+            migrations: Migrations;
+        };
         serve: (s: Catboat, store: PostgresDocStore) => void;
     } | undefined;
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
-        open: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         close: (who: Who, docs: string[]) => void;
         write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changed: () => Promise<void>;
@@ -772,7 +789,7 @@ postgresApp: function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, optio
         };
     } & {
         readAsync: (me: Who, doc: string) => Promise<Held[]>;
-        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        openAsync: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changedAsync: () => Promise<void>;
         listAsync: (who: Who) => Promise<string[]>;
@@ -796,7 +813,9 @@ postgresAssemblies: function postgresAssemblies(sql: SQL, appSql: PgAppSql, { sc
     secret: string;
 }): {
     preview: Preview;
-    sql: (tx: TransactionSQL) => Promise<string>;
+    sql: ((tx: TransactionSQL) => Promise<string>) & {
+        migrations: Migrations;
+    };
     promote: (tx: TransactionSQL) => Promise<void>;
     words: {
         instructions: string;
@@ -821,12 +840,16 @@ postgresFiles: function postgresFiles(s: Catboat, store: PostgresDocStore, blobS
 postgresMembers: function postgresMembers(sql: SQL, appSql: PgAppSql, { schema, root, secret, owner, channel, migrations, beforeMigrate, accounts, }: PostgresMembersOptions): Promise<PostgresRemake>;
 
 postgresTrail: function postgresTrail(appSql?: PgAppSql, options?: TrailOptions): {
-    sql: (tx: TransactionSQL) => Promise<string>;
+    sql: ((tx: TransactionSQL) => Promise<string>) & {
+        migrations: Migrations;
+    };
     serve(s: Catboat, store: PostgresDocStore): void;
 };
 
 postgresUndo: const postgresUndo: (appSql?: PgAppSql, options?: UndoOptions) => {
-    sql: (tx: TransactionSQL) => Promise<string>;
+    sql: ((tx: TransactionSQL) => Promise<string>) & {
+        migrations: Migrations;
+    };
     serve: (s: Catboat, store: PostgresDocStore) => void;
 };
 
@@ -897,6 +920,8 @@ making: function making(on: Database, work: () => void): void;
 migrations: function migrations(db: Database): (name: string, how: string | (() => void)) => void;
 
 record: const record: (db: Database, name: string) => undefined;
+
+waiting: function waiting(db: Database, migrations: Migrations): string[];
 
 withoutViews: function withoutViews(on: Database, work: () => void): void;
 
@@ -1220,7 +1245,9 @@ assemblies: function assemblies(db: Database, sql: SQL, { timeout }?: {
         refuses: (name: string, doc: string) => boolean;
     } | undefined;
     sql: ((on: Database) => string) & {
-        migrations: Migrations;
+        migrations: {
+            [x: string]: string;
+        };
     };
     migrations: Migrations;
     words: {
@@ -1295,7 +1322,9 @@ doing: const doing: (w: Write) => "add" | "edit" | "remove";
 limitOf: function limitOf({ limit }: TrailOptions): number;
 
 trail: function trail(db: Database, sql?: SQL, options?: TrailOptions): {
-    sql: (on: Database) => string;
+    sql: ((on: Database) => string) & {
+        migrations: Migrations;
+    };
     serve(s: Catboat): void;
 };
 
@@ -1325,7 +1354,9 @@ UndoStore: type UndoStore = {
 attachUndo: function attachUndo(s: Catboat, options?: UndoOptions): void;
 
 undo: function undo(db: Database, sql?: SQL, options?: UndoOptions): {
-    sql: (on: Database) => string;
+    sql: ((on: Database) => string) & {
+        migrations: Migrations;
+    };
     serve: (s: Catboat) => void;
 };
 
@@ -1456,7 +1487,7 @@ blank: function blank(file?: string, options?: BlankOptions): {
     }>;
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
-        open: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         close: (who: Who, docs: string[]) => void;
         write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changed: () => Promise<void>;
@@ -1511,7 +1542,7 @@ blank: function blank(file?: string, options?: BlankOptions): {
         };
     } & {
         readAsync: (me: Who, doc: string) => Promise<Held[]>;
-        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        openAsync: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changedAsync: () => Promise<void>;
         listAsync: (who: Who) => Promise<string[]>;
@@ -1538,7 +1569,7 @@ blankSnapshot: function blankSnapshot(objects: ObjectStore, options?: BlankSnaps
     }>;
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
-        open: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         close: (who: Who, docs: string[]) => void;
         write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changed: () => Promise<void>;
@@ -1593,7 +1624,7 @@ blankSnapshot: function blankSnapshot(objects: ObjectStore, options?: BlankSnaps
         };
     } & {
         readAsync: (me: Who, doc: string) => Promise<Held[]>;
-        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        openAsync: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changedAsync: () => Promise<void>;
         listAsync: (who: Who) => Promise<string[]>;
@@ -1663,16 +1694,20 @@ BlankPostgresOptions: type BlankPostgresOptions = BlankOptions & Omit<PostgresAp
 blankPostgres: function blankPostgres(sql: SQL, options?: BlankPostgresOptions): Promise<{
     compute: boolean;
     trail?: {
-        sql: (tx: TransactionSQL) => Promise<string>;
+        sql: ((tx: TransactionSQL) => Promise<string>) & {
+            migrations: Migrations;
+        };
         serve(s: Catboat, store: PostgresDocStore): void;
     } | undefined;
     undo?: {
-        sql: (tx: TransactionSQL) => Promise<string>;
+        sql: ((tx: TransactionSQL) => Promise<string>) & {
+            migrations: Migrations;
+        };
         serve: (s: Catboat, store: PostgresDocStore) => void;
     } | undefined;
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
-        open: (me: Who, doc: string) => Promise<Held[]>;
+        open: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         close: (who: Who, docs: string[]) => void;
         write: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changed: () => Promise<void>;
@@ -1727,7 +1762,7 @@ blankPostgres: function blankPostgres(sql: SQL, options?: BlankPostgresOptions):
         };
     } & {
         readAsync: (me: Who, doc: string) => Promise<Held[]>;
-        openAsync: (me: Who, doc: string) => Promise<Held[]>;
+        openAsync: (me: Who, doc: string, onOpened?: (things: Thing[]) => void) => Promise<Held[]>;
         writeAsync: (who: Who, msg: Write, page?: Socket, link?: string) => Promise<Told[]>;
         changedAsync: () => Promise<void>;
         listAsync: (who: Who) => Promise<string[]>;

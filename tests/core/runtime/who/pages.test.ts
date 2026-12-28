@@ -22,7 +22,6 @@ function start(answers: (typeof ANSWERS)[number], links: Record<string, Who>, mo
   const on = fake(answers, says, { db: { run: () => {} } as never });
   const its = auth({
     current: (ws) => links[ws.data.link] ?? null,
-    renewed: (who) => Object.keys(links).find((l) => links[l] === who) ?? null,
     mayChange: () => true,
     shut: SHUT,
     ...more,
@@ -52,7 +51,8 @@ test.each(ANSWERS)(
     for (const p of [ann, other, ben]) pages.add(p.ws);
     delete links.a;
     links["a new one"] = 1;
-    await pages.closeShutOut(undefined, ann.ws);
+    ann.ws.data.next = "a new one"; // its own write gave it that, as it was kept
+    await pages.closeShutOut();
     expect([ann.closed, other.closed, ben.closed]).toEqual([[], [[...SHUT]], []]);
     expect(ann.ws.data.link).toBe("a new one");
   },
@@ -119,3 +119,18 @@ test("the pages that came by one way in are shut together, and not a guest's; an
   pages.closeAll();
   expect(guest.closed).toEqual([[1001, "Store lease lost: reconnect."]]);
 });
+
+test.each(ANSWERS)(
+  "several who ask at once whose a page is, as its link is replaced, are all told, asked %s",
+  async (answers) => {
+    const links: Record<string, Who> = { "a new one": 1 };
+    const { pages } = start(answers, links);
+    const ann = page(1, { link: "a", next: "a new one" });
+    pages.add(ann.ws);
+    const asked = [pages.whoIs(ann.ws), pages.whoIs(ann.ws), pages.closeShutOut(), pages.whoIs(ann.ws)];
+    expect(await Promise.all(asked)).toEqual([1, 1, false, 1]);
+    expect(ann.closed).toEqual([]);
+    delete links["a new one"];
+    expect(await Promise.all([pages.whoIs(ann.ws), pages.whoIs(ann.ws)])).toEqual([null, null]);
+  },
+);

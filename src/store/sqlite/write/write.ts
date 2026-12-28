@@ -2,9 +2,10 @@
 // run around it.
 import type { Database } from "bun:sqlite";
 
+import { runSync } from "../../in-write.ts";
 import { applyPatch, deepEqual } from "../../patch.ts";
 import { type Around, both, type Recorded, type SqliteDocStore, type Who, type Writer } from "../../store.ts";
-import { isAppRefusal, type Outcome, refusal, RevokedError, type Write } from "../../write.ts";
+import { isAppRefusal, logged, type Outcome, refusal, RevokedError, type Write } from "../../write.ts";
 import { viewIn } from "../read/view.ts";
 import type { ChangeTracker } from "./touched.ts";
 
@@ -85,10 +86,20 @@ export function applyWithHooks(
 
 /** Refuse a write if its sender's link was taken away, or given to somebody else, since it was sent. */
 export function checkStillAllowed(writer: Writer | undefined, me: Who) {
-  if (!writer) return;
+  if (!writer?.who) return;
   const now = writer.who();
   // an answer that has to be waited for can't be had in time, and so allows nothing
   if (now instanceof Promise || String(now) !== String(me)) throw new RevokedError();
+}
+
+/** Say to whoever is writing that the write is kept. It is, so what fails here isn't a failure of the write. */
+export function sayKept(writer: Writer | undefined) {
+  writer?.kept?.();
+  try {
+    if (writer?.renew) runSync(writer.renew());
+  } catch (e) {
+    logged("a page couldn't be given its new link:", e);
+  }
 }
 
 /** Do one write to a doc. A refusal in the app's own words is an answer. Anything else that goes wrong is thrown. */

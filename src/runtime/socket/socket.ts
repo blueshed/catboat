@@ -19,12 +19,12 @@ import type { DocWriter } from "./write.ts";
 export const OPEN = 64;
 
 type Parts = {
-  auth: Pick<Auth, "visitor" | "current" | "shut" | "uninvited">;
-  pages: Pick<Pages, "add" | "remove" | "closeToRetry">;
+  auth: Pick<Auth, "visitor" | "shut" | "uninvited">;
+  pages: Pick<Pages, "add" | "remove" | "closeToRetry" | "whoIs">;
   publisher: Pick<Publisher, "setServer">;
   subscriber: Pick<Subscriber, "open" | "close">;
   teller: Pick<Teller, "changed">;
-  write: DocWriter;
+  write: DocWriter["write"];
 };
 
 /** Hears each page's messages before catboat does. If `message` answers true, the message was for it alone. */
@@ -51,15 +51,29 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
       if (!server.upgrade(req, { data })) return new Response(null, { status: 400 });
     });
 
+  /** Settles once everyone who has asked so far is known. */
+  let lastKnown: Promise<void> = Promise.resolve();
+  /** Who a page is now. Each is answered in the order they asked, though a store may answer one before another: so writes that
+   * pages send at once are made in the order they came. */
+  function whoAsks(ws: Socket): Promise<Who | null> {
+    const before = lastKnown;
+    const who = pages.whoIs(ws);
+    // it holds nothing of who they were, or each would keep the one before it for as long as the server runs
+    lastKnown = Promise.allSettled([before, who]).then(() => {});
+    return before.then(() => who);
+  }
+
   async function hearMessage(ws: Socket, text: string | Buffer): Promise<void> {
-    if (isGone(ws)) return;
-    const who = await auth.current(ws);
-    if (isGone(ws)) return;
-    if (who == null) return ws.close(...auth.shut);
     const message = parseMessage(text);
+    // a page that has gone wants nothing more, but what it wrote before it went is still made
+    const isTooLate = () => isGone(ws) && !(message && isWrite(message));
+    if (isTooLate()) return;
+    const who = await whoAsks(ws);
+    if (isTooLate()) return;
+    if (who == null) return ws.close(...auth.shut);
     if (!message) return send(ws, { no: "that isn't a message" });
     for (const hearer of hearers) if (await hearer.message(ws, message, who)) return;
-    if (isGone(ws)) return;
+    if (isTooLate()) return;
     if (typeof message.close === "string") closeDoc(ws, who, message.close);
     else if (typeof message.open === "string") await openDoc(ws, who, message.open, message.rev);
     else await writeDoc(ws, who, message);
@@ -110,9 +124,13 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
 
   /** The last message of each page, for the next to wait for. */
   const lastMessage = new WeakMap<Socket, Promise<void>>();
+  /** The messages that are being answered. */
+  const answering = new Set<Promise<void>>();
 
   return {
     live,
+    /** Settles once every message heard so far is answered. */
+    done: () => Promise.all(answering),
     /** Hear each page's messages before catboat does, and hear when each page goes. */
     hear: (hearer: Hearer) => void hearers.push(hearer),
     /** What `Bun.serve` needs to answer websockets. */
@@ -127,6 +145,8 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
         const before = lastMessage.get(ws) ?? Promise.resolve();
         const heard = before.then(() => hearMessage(ws, text)).catch((e: unknown) => pages.closeToRetry(ws, e));
         lastMessage.set(ws, heard);
+        answering.add(heard);
+        void heard.finally(() => answering.delete(heard));
         return heard;
       },
       close(ws: Socket) {

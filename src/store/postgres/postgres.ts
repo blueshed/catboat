@@ -112,7 +112,7 @@ export async function openPostgresDocStore(
   const views = createViews(on);
   const queries = createQueries(on, views, seal);
   const listener = await createListener(sql, { channel, instance, listen }, views.invalidate);
-  const writer = createPgWriter(on, views, listener, seal, channel);
+  const writer = createPgWriter(on, views, listener, seal, channel, has.hasCatboatLink);
   const presence = createPresence(on, writer, { instance, heartbeatMs });
 
   let isClosed = false;

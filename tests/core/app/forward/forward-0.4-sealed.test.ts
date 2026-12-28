@@ -4,7 +4,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import { app } from "catboat/app";
+import { app, database } from "catboat/app";
 import { folder } from "catboat/files";
 import { has } from "catboat/migrations";
 import { seals } from "catboat/seal";
@@ -304,6 +304,24 @@ button[disabled] { opacity: 0.4; }
     await again.server.stop(true);
     again.db.close();
   }
+});
+
+test("a v0.3.16 store with files starts where a view of the app's own reads `link`", async () => {
+  const db = database(restoreDump("multi-0316-link", MULTI_DUMP));
+  db.run(`insert into kept_file values ('milk.txt', 1, 4, 5, null), ('file:eggs.txt', 1, 4, 6, 7)`);
+  db.run(`insert into sweeping_file values ('milk.txt')`);
+  const mine = `create view doc_mine (who, doc, kind, key, fields) as
+    select who, 'mine', 'a-link', 1, '{}' from link where not agent;`;
+  const { s } = app(db, { mine }, { root: "foo", assemblies: true, files: folder(`${dir}/multi-link`) });
+  sound(db);
+  expect(db.query(`select name, who, size, at from catboat_file order by at`).values()).toEqual([
+    ["file:milk.txt", 1, 4, 5],
+    ["file:eggs.txt", 1, 4, 6],
+  ]);
+  expect(db.query(`select name from catboat_sweeping`).values()).toEqual([["file:milk.txt"]]);
+  expect(await s.read(1, "mine")).toMatchObject([{ kind: "a-link", key: 1 }]);
+  await s.drain();
+  db.close();
 });
 
 test("checkSealed skips ended member links and unexposed app rows while still refusing live mismatched tokens", () => {
