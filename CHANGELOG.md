@@ -64,6 +64,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
   takes a second, called as the commit is kept; and `waiting` is exported beside `migrations`. An app needs none of them.
 - Todos 660 and 661 are what else review 134 found: a bucket handed over as an upload fails, and compute's sources on PostgreSQL as they
   stop or move.
+- What writes that arrive together cost on PostgreSQL, and why each is told alone, is in [what is deferred](docs/deferred.md) (A).
 - The browser suite (`bun run test:browser`) uses every example and every assembly. Each example is started by its own `main.ts` on a
   new store, and a change made on one page is seen on a second. Each folder of `examples/assemblies/` is written in through
   Blank's door, seen in Preview, approved there and used, on SQLite; and on PostgreSQL, those with no SQL that is SQLite's alone
