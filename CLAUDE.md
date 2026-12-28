@@ -150,7 +150,8 @@ code. The test knows the few kinds of line that those docs use (`tests/core/uml/
 phase changes; the tests fail while it is behind. `bun run test:browser` runs the real-browser smoke suite
 (`tests/browser/smoke.ts`) in `Bun.WebView` (WKWebView on macOS, Chrome on Linux; `WEBVIEW_BACKEND=chrome|webkit`
 overrides) across Blank Preview and all six examples at desk and phone widths, and Preview on PostgreSQL where
-`POSTGRES_URL` says one. `bun run lighthouse` checks lists'
+`POSTGRES_URL` says one. Then one table there uses each example, started by its `main.ts`, and each assembly in
+`examples/assemblies/`: a new one is given its line. `bun run lighthouse` checks lists'
 page in Chrome (100 on all four is the bar).
 
 To see before a push whether the gate passes on Linux, run it in Docker, in Bun's own image at `package.json`'s

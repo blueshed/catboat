@@ -6,18 +6,25 @@
 // apps at desktop (1280×800) and phone (375×812) viewports; and on blank, one of each module (the import map's), and
 // Compute, Credentials and Needs, each loaded when first opened, within the page, a cell's line drawn in sight. In Chrome
 // each app is also a phone touched by a finger: its bar and fields, and an event held and dragged in Japan and Calendar.
-import { mkdtempSync, rmSync } from "node:fs";
+// Then every example is started by its own `main.ts`, and every assembly brought into Blank through its door, and each is used
+// as `EXAMPLES` and `ASSEMBLIES` say.
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { dirname } from "node:path";
 
 import { SQL } from "bun";
 import { folder } from "catboat/files";
 
+import { write as writeFolder } from "../../examples/assemblies/carry.ts";
+import { propose } from "../../examples/assemblies/door.ts";
+import { write as writeLists } from "../../examples/assemblies/lists.ts";
 import { blank } from "../../examples/blank/server.ts";
 import { cafe } from "../../examples/cafe/server.ts";
 import { calendar } from "../../examples/calendar/server.ts";
 import { japan } from "../../examples/japan/server.ts";
 import { lists } from "../../examples/lists/server.ts";
 import { northwind } from "../../examples/northwind/server.ts";
+import { shown } from "../core/building/assemblies-harness.ts";
 
 /** Chrome alone can be made a phone here, touched by a finger. */
 const CHROME =
@@ -43,13 +50,20 @@ async function waitFor<T>(fn: () => Promise<T>, label: string, timeoutMs = 10_00
   throw new Error(`Timed out waiting for ${label}${detail ? ` (${detail})` : ""}`);
 }
 
-/** Install page-side error & unhandled-rejection collectors so every uncaught error is caught on both WebKit & Chrome. */
-async function installPageErrorHooks(view: Bun.WebView) {
-  await view.evaluate(`(() => {
-    window.__smokeErrors = [];
-    window.addEventListener("error", (e) => window.__smokeErrors.push("error: " + (e.message || e.error)));
-    window.addEventListener("unhandledrejection", (e) => window.__smokeErrors.push("rejection: " + e.reason));
-  })()`);
+/** Collects a page's uncaught errors and unhandled rejections, in WebKit and Chrome. */
+const ERROR_HOOKS = `(() => {
+  if (window.__smokeErrors) return;
+  window.__smokeErrors = [];
+  window.addEventListener("error", (e) => window.__smokeErrors.push("error: " + (e.message || e.error)));
+  window.addEventListener("unhandledrejection", (e) => window.__smokeErrors.push("rejection: " + e.reason));
+})()`;
+const installPageErrorHooks = (view: Bun.WebView) => view.evaluate(ERROR_HOOKS);
+/** In Chrome, before any script of a page runs, so that one that fails as it loads is heard. */
+async function hearFromTheStart(view: Bun.WebView) {
+  if (!CHROME) return;
+  await view.navigate("about:blank");
+  await view.cdp("Page.enable");
+  await view.cdp("Page.addScriptToEvaluateOnNewDocument", { source: ERROR_HOOKS });
 }
 
 async function collectFailures(view: Bun.WebView, origin: string, consoleErrors: string[], allowCsp = false) {
@@ -355,16 +369,35 @@ async function testPreviewGoesNowhere(view: Bun.WebView, dir: string) {
   }
 }
 
-/** The same on PostgreSQL, where there is one (`POSTGRES_URL`): a draft's own table, doc and element are drawn in Preview, and
- * live once it is approved. In a schema of its own, and with a role of its own to try it as. */
-async function testPreviewOnPostgres(view: Bun.WebView, consoleErrors: string[], dir: string, url: string) {
-  const { blankPostgres } = await import("catboat/blank/postgres");
+/** Do something with a schema of its own in PostgreSQL, and a role of its own to try drafts as: both are gone after. */
+async function inSchema(url: string, use: (name: string, trialUrl: string) => Promise<void>) {
   const name = `cb_smoke_${crypto.randomUUID().slice(0, 8)}`;
-  const sql = new SQL(url);
+  await using sql = new SQL(url);
   await sql.unsafe(`create role "${name}" login password 'trial'`);
   const as = new URL(url);
   [as.username, as.password] = [name, "trial"];
-  const trialSql = new SQL(as.href);
+  try {
+    await use(name, as.href);
+  } finally {
+    await sql.unsafe(`drop schema if exists "${name}" cascade`);
+    await sql.unsafe(`drop owned by "${name}" cascade`);
+    await sql.unsafe(`drop role "${name}"`);
+  }
+}
+
+/** The same on PostgreSQL, where there is one (`POSTGRES_URL`): a draft's own table, doc and element are drawn in Preview, and
+ * live once it is approved. In a schema of its own, and with a role of its own to try it as. */
+async function testPreviewOnPostgres(
+  view: Bun.WebView,
+  consoleErrors: string[],
+  dir: string,
+  url: string,
+  name: string,
+  trialUrl: string,
+) {
+  const { blankPostgres } = await import("catboat/blank/postgres");
+  const sql = new SQL(url);
+  const trialSql = new SQL(trialUrl);
   const started = await blankPostgres(sql, {
     port: 0,
     root: "foo",
@@ -442,9 +475,6 @@ async function testPreviewOnPostgres(view: Bun.WebView, consoleErrors: string[],
   } finally {
     await started.stop();
     await trialSql.close();
-    await sql.unsafe(`drop schema if exists "${name}" cascade`);
-    await sql.unsafe(`drop owned by "${name}" cascade`);
-    await sql.unsafe(`drop role "${name}"`);
     await sql.close();
   }
 }
@@ -722,6 +752,281 @@ async function smokeApp(
   }
 }
 
+/** What a person does with a page, and how it is known to be done, on their page and on another that is open. */
+type Use = {
+  /** The page it is done on. */
+  at: string;
+  uses?: (view: Bun.WebView) => Promise<unknown>;
+  /** What each page then has: an expression, true once it does. */
+  sees: string;
+  /** What is done is the page's own, and isn't kept. */
+  alone?: true;
+};
+
+const has = (selector: string) => `Boolean(document.querySelector(${JSON.stringify(selector)}))`;
+const thing = (name: string) => `document.querySelector(${JSON.stringify(name)})`;
+const inside = (name: string, part: string) =>
+  `${thing(name)}?.shadowRoot?.querySelector('[part~="${part}"], #${part}')`;
+
+/** Press what an expression finds, in its middle, as a pointer does, once it is there, enabled and still. */
+async function presses(view: Bun.WebView, element: string) {
+  let was = "";
+  const at = await waitFor(async () => {
+    const now = await view.evaluate<[number, number] | null>(`(() => {
+      const el = ${element};
+      if (!el?.checkVisibility() || el.disabled) return null;
+      el.scrollIntoView({ block: "center" });
+      const box = el.getBoundingClientRect();
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    })()`);
+    const still = String(now) === was;
+    was = String(now);
+    return still ? now : null;
+  }, `${element} to press`);
+  await view.click(...at);
+}
+
+/** Type in a field, and press Enter. */
+const types = (selector: string, words: string) => async (view: Bun.WebView) => {
+  await presses(view, thing(selector));
+  await view.type(words);
+  await view.press("Enter");
+};
+
+/** Fill a form's fields and send it: a date is typed differently in each browser. */
+const sends = (view: Bun.WebView, form: string, fields: Record<string, string>) =>
+  view.evaluate(`(() => {
+    const form = ${form};
+    for (const [name, value] of Object.entries(${JSON.stringify(fields)}))
+      form.querySelector('[name="' + name + '"], [part~="' + name + '"]').value = value;
+    form.requestSubmit();
+  })()`);
+
+/** Each example, started by its own `main.ts`. */
+const EXAMPLES: Record<string, Use> = {
+  lists: { at: "/", uses: types("#new-list input", "Milk"), sees: has('a-list[data-name="Milk"]') },
+  cafe: { at: "/", uses: types("#open-order input", "Table 1"), sees: has('an-order[data-label="Table 1"]') },
+  northwind: {
+    at: "/#/suppliers",
+    uses: (v) => addsInDialog(v, "#new", "#new-supplier", "Blueshed", 'a-supplier[data-name="Blueshed"]'),
+    sees: has('a-supplier[data-name="Blueshed"]'),
+  },
+  japan: {
+    at: "/",
+    uses: (v) => addsInDialog(v, "#new-deck", "#new-deck-dialog", "Day in Nara", 'a-deck[data-name="Day in Nara"]'),
+    sees: has('a-deck[data-name="Day in Nara"]'),
+  },
+  calendar: {
+    at: "/",
+    uses: (v) => addsInDialog(v, "#new-event-btn", "#new-event-dialog", "Tea", 'an-event[data-title="Tea"]'),
+    sees: has('an-event[data-title="Tea"]'),
+  },
+};
+
+/** Each assembly in `examples/assemblies/`. */
+const ASSEMBLIES: Record<string, Use> = {
+  tasks: { at: "/", uses: types("#new-task", "Supper"), sees: has('a-task[data-name="Supper"]') },
+  board: { at: "/board", uses: (v) => presses(v, inside("my-score", "more")), sees: has('a-player[data-points="1"]') },
+  poll: { at: "/poll", uses: types("#new-poll", "Soup?"), sees: has('a-poll[data-question="Soup?"]') },
+  chat: { at: "/chat", uses: types("#new-room", "Kitchen"), sees: has('a-room[data-name="Kitchen"]') },
+  inbox: {
+    at: "/inbox",
+    uses: async (v) => {
+      const me = await v.evaluate<string>(`document.querySelector('a-member[data-me="1"]').dataset.name`);
+      await presses(v, thing("#to"));
+      await v.type(me);
+      await types("#text", "Supper is at eight")(v);
+    },
+    sees: has('a-letter[data-text="Supper is at eight"]'),
+  },
+  bookings: {
+    at: "/bookings",
+    uses: async (v) => {
+      await types("#new-space", "Hall")(v);
+      await presses(v, inside("a-space", "open"));
+      await waitFor(() => v.evaluate(has("#here > the-space")), "the space opened");
+      await sends(v, thing("#book"), { starts: "2027-01-04T09:00", ends: "2027-01-04T10:00" });
+    },
+    sees: has('a-space[data-name="Hall"][data-bookings="1"]'),
+  },
+  reminders: {
+    at: "/reminders",
+    uses: (v) => sends(v, thing("#remind"), { text: "Bread", due: "2027-01-04T09:00" }),
+    sees: has('a-reminder[data-text="Bread"]'),
+  },
+  search: { at: "/search", uses: types("#new-note", "Buy bread"), sees: has('the-search[data-notes="1"]') },
+  clock: { at: "/clock", sees: `Boolean(document.querySelector("a-clock")?.shadowRoot.querySelector("svg"))` },
+  headcount: {
+    at: "/headcount",
+    uses: async (v) => {
+      await presses(v, thing("#set-up"));
+      await presses(v, inside("the-needs", "add"));
+      await waitFor(() => v.evaluate(`!${thing("#bring")}.hidden && !${thing("#total")}.hidden`), "both cells set up");
+      await presses(v, inside("the-needs", "close"));
+      await presses(v, thing("#more"));
+    },
+    sees: `${thing("#sum")}?.textContent === "1"`,
+  },
+  // its wind is asked of a public address once its needs are set up, so here they aren't
+  harbour: { at: "/harbour", uses: (v) => presses(v, thing("#aboard")), sees: has('a-sailor[data-aboard="1"]') },
+  dungeon: {
+    at: "/dungeon",
+    uses: (v) => presses(v, inside("my-hero", "calling")),
+    sees: has('a-piece[data-mine="1"]'),
+  },
+  desktop: {
+    at: "/",
+    uses: async (v) => {
+      await presses(v, thing("home-page textarea"));
+      await v.type("one two three");
+    },
+    sees: `${thing("home-page textarea")}?.value === "one two three"`,
+    alone: true,
+  },
+  words: {
+    at: "/",
+    uses: async (v) => {
+      await presses(v, thing("home-page textarea"));
+      await v.type("one two three");
+      await presses(v, thing("home-page button"));
+    },
+    sees: `${thing("home-page output")}?.value === "3"`,
+    alone: true,
+  },
+  due: {
+    at: "/",
+    uses: async (v) => {
+      await types('home-page [name="words"]', "Sweep the yard")(v);
+      await waitFor(() => v.evaluate(`Boolean(${inside("a-job", "day")})`), "a job");
+      await sends(v, inside("a-job", "day"), { due: "2027-01-04" });
+    },
+    sees: has('a-job[data-due="2027-01-04"]'),
+  },
+};
+/** An app has one page at `/`, so those go into a Blank of their own: what is there first, and each that then goes in. */
+const BLANKS = [
+  { first: "lists", then: Object.keys(ASSEMBLIES).filter((name) => !["desktop", "words", "due"].includes(name)) },
+  { first: "", then: ["desktop", "words"] },
+  { first: "jobs", then: ["due"] },
+];
+
+/** The Jobs app that `due` goes into, as an agent is given it. */
+const JOBS = `${import.meta.dir}/../../src/building/assemblies.md`;
+
+/** An app run by its `main.ts` as a person runs it, `use`d, and stopped. It says where it is, and nothing else. */
+async function run(name: string, env: Record<string, string>, use: (link: string, door: string) => Promise<void>) {
+  const app = Bun.spawn([process.execPath, `${import.meta.dir}/../../examples/${name}/main.ts`], {
+    env: { ...process.env, PORT: "0", ROOT_TOKEN: "foo", ...env },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const log = new Response(app.stderr).text();
+  let said = "";
+  const told = (async () => {
+    for await (const words of app.stdout.pipeThrough(new TextDecoderStream())) said += words;
+  })();
+  try {
+    const lines = name === "blank" ? 2 : 1;
+    const at = await waitFor(
+      async () => (said.split("\n").length > lines ? said.split("\n") : null),
+      `${name}'s start`,
+    );
+    await use(at[0]!, at[1]!);
+  } finally {
+    app.kill();
+    await Promise.all([app.exited, told]);
+  }
+  const more =
+    (await log) +
+    said
+      .split("\n")
+      .slice(name === "blank" ? 2 : 1)
+      .join("\n");
+  assert(more === "", `${name}'s server said:\n${more}`);
+}
+
+/** A second page open beside the first, and what each says is wrong. */
+type Pages = { view: Bun.WebView; errors: string[] }[];
+
+/** Used on one page, and seen there and on the other. */
+async function used(pages: Pages, link: string, name: string, { at, uses, sees, alone }: Use) {
+  const [mine] = pages;
+  const open = alone ? [mine!] : pages;
+  const { origin } = new URL(link);
+  for (const { view, errors } of open) {
+    await view.navigate(link);
+    errors.length = 0;
+    // a link signs in, and goes to `/`: then to the page, loaded afresh
+    await view.navigate("about:blank");
+    await view.navigate(origin + at);
+    await installPageErrorHooks(view);
+    await waitFor(() => view.evaluate(has("catboat-doc:state(in)")), `${name}'s page open`);
+  }
+  await uses?.(mine!.view);
+  for (const [n, { view, errors }] of open.entries()) {
+    await waitFor(() => view.evaluate(sees), `${name} used, on page ${n + 1}`);
+    const wrong = await collectFailures(view, origin, errors);
+    assert(!wrong.errors.length && !wrong.badHttp.length, `${name}, on page ${n + 1}: ${Bun.inspect(wrong)}`);
+  }
+}
+
+/** An assembly brought in as a person does: seen in Preview, where it runs, and approved there. */
+async function approved({ view, errors }: Pages[number], link: string, name: string, at = "/") {
+  await view.navigate(link);
+  errors.length = 0;
+  await installPageErrorHooks(view);
+  const row = "#assemblies > an-assembly";
+  await waitFor(() => view.evaluate(`${thing(row)}?.dataset.fails === "0"`), `${name} tried`);
+  await presses(view, thing("#assemblies-btn"));
+  await presses(view, inside(row, "try"));
+  await waitFor(async () => {
+    const said = await view.evaluate<string>(`${inside(row, "ran")}?.textContent ?? ""`);
+    assert(said.startsWith("It runs on the page"), `it says "${said}"`);
+    return true;
+  }, `${name} in Preview`);
+  const wrong = await collectFailures(view, new URL(link).origin, errors);
+  assert(!wrong.errors.length && !wrong.badHttp.length, `${name}, in Preview: ${Bun.inspect(wrong)}`);
+  await presses(view, `${thing(row)}?.shadowRoot.querySelector('[part="trying"] [part~="approve"]')`);
+  // approved, Preview goes to the page it showed
+  const there = `location.pathname === "${at}" && document.readyState === "complete" && ${has("catboat-doc:state(in)")}`;
+  await waitFor(() => view.evaluate(`${there} && !${has(row)}`), `${name} approved`);
+}
+
+/** Every example, and every assembly on SQLite and on PostgreSQL: all but those whose SQL is SQLite's alone. */
+async function testEveryExampleAndAssembly(pages: Pages, dir: string, postgres?: string) {
+  const folders = `${import.meta.dir}/../../examples/assemblies`;
+  const names = [...new Bun.Glob("*/*.md").scanSync(folders)].map((file) => dirname(file));
+  assert(names.sort().join() === Object.keys(ASSEMBLIES).sort().join(), `each assembly is used: ${names.join()}`);
+  for (const [name, use] of Object.entries(EXAMPLES)) {
+    const env = { [name.toUpperCase()]: `${dir}/every-${name}.sqlite`, FILES: `${dir}/every-${name}` };
+    await run(name, env, (link) => used(pages, link, name, use));
+  }
+  console.log(`  ✓ each example by its main.ts, a change seen on a second page (${Object.keys(EXAMPLES).join(", ")})`);
+
+  const bringIn = (env: Record<string, string>, first: string, then: string[]) =>
+    run("blank", { FILES: `${dir}/every-blank`, ...env }, async (link, door) => {
+      if (first === "lists") await writeLists(door);
+      if (first === "jobs") await propose(door, { says: "Jobs.", code: shown(await Bun.file(JOBS).text()) });
+      if (first) await approved(pages[0]!, link, first);
+      for (const name of then) {
+        await writeFolder(door, `${folders}/${name}`);
+        await approved(pages[0]!, link, name, ASSEMBLIES[name]!.at);
+        await used(pages, link, name, ASSEMBLIES[name]!);
+      }
+    });
+  for (const [n, { first, then }] of BLANKS.entries())
+    await bringIn({ BLANK: `${dir}/every-blank-${n}.sqlite` }, first, then);
+  console.log(`  ✓ each assembly approved in Preview, and used (${names.join(", ")})`);
+  if (!postgres) return;
+  const sqlite = (name: string) =>
+    !existsSync(`${folders}/${name}/postgres`) && [...new Bun.Glob("*.sql").scanSync(`${folders}/${name}`)].length > 0;
+  const both = names.filter((name) => !sqlite(name));
+  await inSchema(postgres, (POSTGRES_SCHEMA, POSTGRES_TRIAL_URL) =>
+    bringIn({ BLANK: "", POSTGRES_URL: postgres, POSTGRES_SCHEMA, POSTGRES_TRIAL_URL }, "", both),
+  );
+  console.log(`  ✓ each assembly that runs on PostgreSQL, approved and used there (${both.join(", ")})`);
+}
+
 async function main() {
   const t0 = performance.now();
   const dir = mkdtempSync(`${tmpdir()}/catboat-browser-smoke-`);
@@ -736,29 +1041,35 @@ async function main() {
             ...(process.platform === "linux" ? { argv: ["--no-sandbox", "--disable-dev-shm-usage"] } : {}),
           }
         : undefined;
+  const opened = (errors: string[]) =>
+    new Bun.WebView({
+      width: 1280,
+      height: 800,
+      dataStore: "ephemeral",
+      ...(backend ? { backend } : {}),
+      console: (type, ...args) => {
+        if (type !== "error") return;
+        const text = args
+          .map((a) => (typeof a === "string" ? a : ((a as { description?: string })?.description ?? JSON.stringify(a))))
+          .join(" ");
+        errors.push(`console.error: ${text}`);
+      },
+    });
   const consoleErrors: string[] = [];
-  const view = new Bun.WebView({
-    width: 1280,
-    height: 800,
-    dataStore: "ephemeral",
-    ...(backend ? { backend } : {}),
-    console: (type, ...args) => {
-      if (type !== "error") return;
-      const text = args
-        .map((a) => (typeof a === "string" ? a : ((a as { description?: string })?.description ?? JSON.stringify(a))))
-        .join(" ");
-      consoleErrors.push(`console.error: ${text}`);
-    },
-  });
+  const view = opened(consoleErrors);
   try {
     const label = backend ? (typeof backend === "string" ? backend : "chrome") : "webkit (macOS WKWebView)";
     console.log(`Running Bun.WebView smoke suite [${label}]...`);
+    await hearFromTheStart(view);
 
     await testBlankPreviewAndPopover(view, consoleErrors, dir);
     await testPreviewGoesNowhere(view, dir);
     await testPreviewAgainAndMoved(view, dir);
     const postgres = process.env.POSTGRES_URL?.trim();
-    if (postgres) await testPreviewOnPostgres(view, consoleErrors, dir, postgres);
+    if (postgres)
+      await inSchema(postgres, (name, trialUrl) =>
+        testPreviewOnPostgres(view, consoleErrors, dir, postgres, name, trialUrl),
+      );
     else console.log("  - blank preview on PostgreSQL not tried: no POSTGRES_URL");
 
     await smokeApp(
@@ -1301,8 +1612,17 @@ async function main() {
       },
     );
 
+    const others: string[] = [];
+    const other = opened(others);
+    await hearFromTheStart(other);
+    const pages = [
+      { view, errors: consoleErrors },
+      { view: other, errors: others },
+    ];
+    await testEveryExampleAndAssembly(pages, dir, postgres);
+
     const secs = ((performance.now() - t0) / 1000).toFixed(2);
-    console.log(`All ${postgres ? 10 : 9} Bun.WebView smoke checks passed in ${secs}s.`);
+    console.log(`All ${postgres ? 13 : 11} Bun.WebView smoke checks passed in ${secs}s.`);
   } finally {
     view.close();
     Bun.WebView.closeAll();
