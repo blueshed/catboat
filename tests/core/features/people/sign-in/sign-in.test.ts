@@ -90,11 +90,11 @@ test("the store keeps no session's value, and one altered, or past its days, ope
   expect(provider.who(`${session}x`)).toBeNull();
   expect(provider.who("nothing")).toBeNull();
   // whoever has only its hash is told whose it is, while it lasts
-  const { hash, who } = provider.hashed!;
-  expect(await who(hash(session))).toBe(2);
+  const hashed = provider.hashed!;
+  expect(await hashed.who(hashed.hash(session))).toBe(2);
   setSystemTime(new Date(Date.now() + 31 * 86_400_000));
   expect(provider.who(session)).toBeNull();
-  expect(await who(hash(session))).toBeNull();
+  expect(await hashed.who(hashed.hash(session))).toBeNull();
 });
 
 test("a phone and a desk are two sessions: signing out on one voids its cookie, and a copy of it, and not the other", async () => {
