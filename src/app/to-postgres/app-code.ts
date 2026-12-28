@@ -1,4 +1,5 @@
-// The app's live code, read from the store and put in a folder; and its kept files, copied.
+// Moves the app's code and its files: the code that is live is read from the store and written in a folder, for a person or an
+// agent to send to the new app, and each kept file is copied.
 import type { Database } from "bun:sqlite";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -6,27 +7,27 @@ import { join } from "node:path";
 import type { Store } from "../../features/files/files.ts";
 import { has } from "../../store/sqlite/migrations.ts";
 
-/** Copy the kept files the other store hasn't, and answer how many. */
+/** Copy each kept file that isn't there already, and answer how many were copied. */
 export async function copyFiles(names: string[], from: Store, to: Store, warnings: string[]) {
   let copied = 0;
   for (const name of names) {
     const key = name.slice("file:".length);
     if (await to.file(key).exists()) continue;
-    const kept = from.file(key);
-    if (!(await kept.exists())) {
+    const source = from.file(key);
+    if (!(await source.exists())) {
       warnings.push(`file ${name} missing from source store`);
       continue;
     }
-    await to.file(key).write(await new Response(kept.stream()).bytes(), { type: Bun.file(key).type });
+    await to.file(key).write(await new Response(source.stream()).bytes(), { type: Bun.file(key).type });
     copied++;
   }
   return copied;
 }
 
-/** The app's live code, in the order it runs, and the version it is. A draft that waits isn't moved. Migrated views and
- * triggers (which live in `sqlite_master`, not `catboat_assembly_live`) are exported as `views.sql` when no legacy live
- * `*.sql` rows exist in `catboat_assembly_live`. */
-export function liveCode(db: Database, warnings: string[]) {
+/** The app's live code, in the order it runs, and its version. A draft that waits for approval isn't moved. In a store that
+ * has no live `*.sql` files, what the assemblies' migrations made is in the database alone, so the app's views and triggers are
+ * read from there, as `views.sql`. */
+export function readLiveCode(db: Database, warnings: string[]) {
   const code = has(db, "catboat_assembly_live")
     ? db
         .query<{ name: string; code: string }, []>(
@@ -63,8 +64,8 @@ export function liveCode(db: Database, warnings: string[]) {
   return { code, version };
 }
 
-/** Put the app's code in a folder, as `bun run blank:in` takes it, with its SQL beside it to be written again, and what to
- * do next. */
+/** Write the app's code in a folder, laid out as `bun run blank:in` reads it. The SQL goes in a folder of its own, because it
+ * must be written again for PostgreSQL. `MIGRATE.md` says what was moved and what to do next. */
 export async function exportCode(
   outDir: string,
   code: { name: string; code: string }[],
@@ -76,8 +77,8 @@ export async function exportCode(
   for (const file of code) await Bun.write(join(outDir, isSql(file) ? "sqlite-sql" : "", file.name), file.code);
   const names = code.map(({ name }) => name);
   const sql = names.filter((name) => isSql({ name }));
-  const rest = names.filter((name) => !isSql({ name }));
-  if (rest.length) await Bun.write(join(outDir, "places.json"), `${JSON.stringify(rest, null, 2)}\n`);
+  const pageCode = names.filter((name) => !isSql({ name }));
+  if (pageCode.length) await Bun.write(join(outDir, "places.json"), `${JSON.stringify(pageCode, null, 2)}\n`);
   if (tables) await Bun.write(join(outDir, "sqlite-sql", "tables.sql"), `${tables}\n`);
   const start =
     "Unset `BLANK`, and start Blank with `DATABASE_URL`, and `ROOT_TOKEN`, `WRITER_TOKEN` and `LINK_KEY` as they were.";
@@ -89,7 +90,7 @@ export async function exportCode(
     join(outDir, "MIGRATE.md"),
     [
       ...moved,
-      `- JS, CSS, words and needs: ${rest.join(", ") || "none"}`,
+      `- JS, CSS, words and needs: ${pageCode.join(", ") || "none"}`,
       `- SQL to be written again, in \`sqlite-sql/\`: ${sql.join(", ") || "none"}`,
       "",
       "## Next steps",
@@ -98,5 +99,5 @@ export async function exportCode(
       "",
     ].join("\n"),
   );
-  return { code: rest, sql, outDir };
+  return { code: pageCode, sql, outDir };
 }

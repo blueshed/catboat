@@ -1,14 +1,14 @@
-// Catboat's own tables, moved as they are.
+// Moves catboat's own tables, which have the same names and columns in both databases, so their rows are copied as they are.
 import type { Database } from "bun:sqlite";
 
 import type { TransactionSQL } from "bun";
 
 import { COPIED_TABLES, setWorkedOut } from "../../features/compute/postgres/tables.ts";
-import { put, type Row, syncIdentity } from "./rows.ts";
+import { continueNumbering, insertRows, type Row } from "./rows.ts";
 
-/** Catboat's own tables beside `member`, moved as they are, in the order their rows point at each other. A sealed link or
- * credential stays sealed, and opens with the same `LINK_KEY`. */
-export const OWN = [
+/** The tables that are moved after `member`, in this order, as rows of one may point at rows of one before it. An encrypted link
+ * or credential is copied encrypted, and the same `LINK_KEY` reads it. */
+export const MOVED = [
   "catboat_link",
   "catboat_account",
   "catboat_auth",
@@ -20,7 +20,7 @@ export const OWN = [
   "catboat_cell_dirty",
 ];
 
-/** Those that aren't: an assembly's are put in a folder, and the rest are made again as a server runs. */
+/** The tables that aren't moved. The assemblies' code is written in a folder instead, and the rest a server fills again. */
 export const NOT_MOVED = new Set([
   "catboat_assembly",
   "catboat_assembly_code",
@@ -32,13 +32,13 @@ export const NOT_MOVED = new Set([
   "catboat_sweeping",
 ]);
 
-/** Put catboat's own tables' rows in, each column that is in both: a store from an older version may have fewer, or more. */
-export async function moveOwn(
+/** Insert the rows of catboat's tables, with the columns that both databases have: an older store may lack some, or have others. */
+export async function insertCatboatRows(
   db: Database,
   tx: TransactionSQL,
   schema: string,
-  own: Map<string, Row[]>,
-  given: Map<string, number>,
+  rowsByTable: Map<string, Row[]>,
+  lastIds: Map<string, number>,
   warnings: string[],
 ) {
   const columns = (await tx`
@@ -46,19 +46,19 @@ export async function moveOwn(
     from pg_attribute a join pg_class c on c.oid = a.attrelid
     where c.relnamespace = ${schema}::regnamespace and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
   `) as { tbl: string; col: string; type: string; numbered: boolean }[];
-  // what the cells work out is moved too, so nothing is marked to be worked out again
+  // the cells' results are moved with them, so the triggers needn't mark any to be worked out again
   await setWorkedOut(tx, true);
-  for (const [table, rows] of own) {
-    const mine = columns.filter(({ tbl, col }) => tbl === table && rows[0] && col in rows[0]);
-    await put(
+  for (const [table, rows] of rowsByTable) {
+    const shared = columns.filter(({ tbl, col }) => tbl === table && rows[0] && col in rows[0]);
+    await insertRows(
       db,
       tx,
       table,
-      mine.map(({ col, type }) => [col, type]),
+      shared.map(({ col, type }) => [col, type]),
       rows,
       warnings,
     );
-    for (const { col } of mine.filter((c) => c.numbered)) await syncIdentity(tx, table, col, given.get(table));
+    for (const { col } of shared.filter((c) => c.numbered)) await continueNumbering(tx, table, col, lastIds.get(table));
   }
   await setWorkedOut(tx, false);
 }

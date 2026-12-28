@@ -186,6 +186,21 @@ SnapshotAppOptions: type SnapshotAppOptions = AppOptions & {
 };
 
 app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
+    remake: ((on: Database) => void) & {
+        ready: (on: Database) => undefined;
+        parts: (on: Database) => string[];
+        seal: `${string}-${string}-${string}-${string}-${string}` | undefined;
+    };
+    compute: boolean;
+    door?: string | undefined;
+    trail?: {
+        sql: (on: Database) => string;
+        serve(s: Catboat): void;
+    } | undefined;
+    undo?: {
+        sql: (on: Database) => string;
+        serve: (s: Catboat) => void;
+    } | undefined;
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
         open: (me: Who, doc: string) => Promise<Held[]>;
@@ -256,21 +271,6 @@ app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
         who: (link: string | null | undefined, agent?: boolean) => never;
         current: (ws: unknown) => never;
     };
-    remake: ((on: Database) => void) & {
-        ready: (on: Database) => undefined;
-        parts: (on: Database) => string[];
-        seal: `${string}-${string}-${string}-${string}-${string}` | undefined;
-    };
-    compute: boolean;
-    door?: string | undefined;
-    trail?: {
-        sql: (on: Database) => string;
-        serve(s: Catboat): void;
-    } | undefined;
-    undo?: {
-        sql: (on: Database) => string;
-        serve: (s: Catboat) => void;
-    } | undefined;
 };
 
 chosen: function chosen(name?: string, settings?: Record<string, string | undefined>): SignIn | undefined;
@@ -713,7 +713,7 @@ SqliteToPostgresResult: type SqliteToPostgresResult = {
 
 openPostgresDocStore: function openPostgresDocStore(sql: SQL, { schema, secret, channel, instance, heartbeatMs, listen, timeoutMs, joins, }?: PostgresDocStoreOptions): Promise<PostgresDocStore>;
 
-postgresApp: function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, { schema, root, secret, owner, channel, instance, heartbeatMs, signIn, session, trail: trailOpt, undo: undoOpt, files: filesOpt, mcp, compute: computeOpt, assemblies: grows, agent, guestLinks, publicFiles, }: PostgresAppOptions): Promise<{
+postgresApp: function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, options: PostgresAppOptions): Promise<{
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
         open: (me: Who, doc: string) => Promise<Held[]>;

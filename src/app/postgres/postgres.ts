@@ -1,5 +1,5 @@
-// An app on PostgreSQL (`src/app/app.ts` is SQLite's): one database, and as many servers on it as are wanted
-// (`docs/guide.md`, PostgreSQL).
+// Starts an app on PostgreSQL, as `src/app/app.ts` starts one on SQLite: one database, with as many servers on it as are wanted
+// (`docs/guide.md`, PostgreSQL). It also exports, for an app that puts itself together, PostgreSQL's half of each part.
 import type { SQL, TransactionSQL } from "bun";
 
 import { postgresAssemblies, type PostgresAssembliesOptions } from "../../building/postgres/assemblies.ts";
@@ -12,7 +12,7 @@ import { postgresTrail } from "../../features/history/trail/postgres/trail.ts";
 import type { TrailOptions } from "../../features/history/trail/trail.ts";
 import { postgresUndo } from "../../features/history/undo/postgres/undo.ts";
 import type { UndoOptions } from "../../features/history/undo/undo.ts";
-import { catboat, type CatboatOptions } from "../../features/people/catboat.ts";
+import { catboat } from "../../features/people/catboat.ts";
 import type { Agent } from "../../features/people/members/members.ts";
 import {
   agentDoorPg,
@@ -22,12 +22,9 @@ import {
 import { sessionLimits, type SessionOptions, signedInBy, type SignIn } from "../../features/people/sign-in/sign-in.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { type PgAppSql } from "../../store/postgres/migrations.ts";
-export { postgresFiles, postgresFileTables } from "../../features/files/postgres/files.ts";
-export { postgresTrail } from "../../features/history/trail/postgres/trail.ts";
-export { postgresUndo } from "../../features/history/undo/postgres/undo.ts";
-import { openPostgresDocStore } from "../../store/postgres/postgres.ts";
-import type { DocStore, Migrations } from "../../store/store.ts";
-import { chosen, ROOT, SECRET } from "../app.ts";
+import { openPostgresDocStore, type PostgresDocStore } from "../../store/postgres/postgres.ts";
+import type { Migrations } from "../../store/store.ts";
+import { chosen, ROOT, SECRET } from "../settings.ts";
 
 export type PostgresAppOptions = Partial<Omit<PostgresMembersOptions, "migrations">> & {
   channel?: string;
@@ -52,96 +49,59 @@ export type PostgresAppOptions = Partial<Omit<PostgresMembersOptions, "migration
   publicFiles?: boolean;
 };
 
-/** Start a CatBoat app backed by Postgres (`Bun.SQL`), given its migrations, each run once, as `app()` is, or SQL run at
- * every start: runs `postgresMembers()`, opens `PostgresDocStore` with
- * session-mode `LISTEN`/`NOTIFY`, wires a sign-in, optional `assemblies`, `trail`, `compute`, `undo`, `files`, and
- * `/mcp/:token`, and returns `{ s, store, remake, stop, compute, door?, trail?, undo? }`. */
-export async function postgresApp(
-  sql: SQL,
-  appSql: PgAppSql | Migrations,
-  {
-    schema = "public",
-    root = ROOT,
-    secret = SECRET,
-    owner,
-    channel = `catboat_${schema}`,
-    instance,
-    heartbeatMs,
-    signIn = chosen(),
-    session,
-    trail: trailOpt,
-    undo: undoOpt,
-    files: filesOpt,
-    mcp,
-    compute: computeOpt,
-    assemblies: grows,
-    agent,
-    guestLinks,
-    publicFiles,
-  }: PostgresAppOptions,
-) {
-  // validate and build sign-in routes once before anything in the store is changed
-  const storeAuth: { auth?: DocStore["auth"] } = {};
-  const provider =
-    signIn &&
-    signedInBy(
-      {
-        get auth() {
-          return storeAuth.auth!;
-        },
-      },
-      signIn,
-      session,
-    );
-  const [every, migrations] = typeof appSql === "object" ? ["", appSql] : [appSql, {}];
-  const grown = grows
-    ? postgresAssemblies(sql, every, { ...(grows === true ? {} : grows), schema, secret })
-    : undefined;
-  let sqlChain = grown?.sql ?? every;
-  const computeMod = computeOpt ? postgresCompute(sqlChain, secret, computeOpt === true ? {} : computeOpt) : undefined;
-  if (computeMod) sqlChain = computeMod.sql;
-  const trailMod = trailOpt ? postgresTrail(sqlChain, trailOpt === true ? {} : trailOpt) : undefined;
-  if (trailMod) sqlChain = trailMod.sql;
-  const undoMod = undoOpt ? postgresUndo(sqlChain, undoOpt === true ? {} : undoOpt) : undefined;
-  if (undoMod) sqlChain = undoMod.sql;
-  const finalSql = filesOpt
-    ? async (tx: TransactionSQL) => {
-        await postgresFileTables(tx);
-        return typeof sqlChain === "function" ? await sqlChain(tx) : sqlChain;
-      }
-    : sqlChain;
+const optionsOf = <T>(asked: true | T) => (asked === true ? ({} as T) : asked);
 
-  const remake = await postgresMembers(sql, finalSql, {
+/** Start an app on PostgreSQL. Its SQL is given as `app()` takes it: migrations, each run once, or SQL run at every start. The
+ * answer is `app()`'s too, with the `store`, and `stop`, which closes the pages and waits for what they wrote. */
+export async function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, options: PostgresAppOptions) {
+  const { schema = "public", root = ROOT, secret = SECRET, signIn = chosen(), session, owner, agent } = options;
+  const { channel = `catboat_${schema}`, instance, heartbeatMs, guestLinks, publicFiles } = options;
+
+  // the sign-in is made first, so that one that can't be stops the start before the store is changed. It asks nothing of the
+  // store until somebody signs in, and the store is open by then
+  const accounts = {
+    get auth() {
+      return store.auth;
+    },
+  };
+  const provider = signIn && signedInBy(accounts, signIn, session);
+
+  const [everyStart, migrations] = typeof appSql === "object" ? ["", appSql] : [appSql, {}];
+  const parts = prepareParts(sql, everyStart, { ...options, schema, secret });
+  const remake = await postgresMembers(sql, parts.sql, {
     schema,
     root,
     secret,
     owner,
     channel,
     migrations,
-    beforeMigrate: grown?.promote,
+    beforeMigrate: parts.assemblies?.promote,
     accounts: !!signIn,
   });
-  const store = await openPostgresDocStore(sql, { schema, secret, channel, instance, heartbeatMs });
-  storeAuth.auth = store.auth;
+  const store: PostgresDocStore = await openPostgresDocStore(sql, { schema, secret, channel, instance, heartbeatMs });
   if (signIn) {
     const { maxAgeMs, idleMs } = sessionLimits(session);
     await store.auth.markAccounts(Date.now(), maxAgeMs, idleMs);
   }
-  const catOpts: CatboatOptions = { guestLinks, publicFiles };
-  const s: Catboat = catboat(store, secret, provider, undefined, catOpts);
-  trailMod?.serve(s, store);
-  const compute = !!computeMod?.on();
-  if (compute) await computeMod!.serve(s, store);
-  undoMod?.serve(s, store);
-  if (filesOpt) Object.assign(s.routes, postgresFiles(s, store, filesOpt.store, filesOpt));
+
+  const s: Catboat = catboat(store, secret, provider, undefined, { guestLinks, publicFiles });
+  const { trail, undo } = parts;
+  const compute = !!parts.compute?.on();
+  trail?.serve(s, store);
+  // before undo, which is then to keep what a write's formulas became, too
+  if (compute) await parts.compute!.serve(s, store);
+  undo?.serve(s, store);
+  const { files, mcp } = options;
+  if (files) Object.assign(s.routes, postgresFiles(s, store, files.store, files));
   if (mcp) {
-    const filePaths = filesOpt ? postgresFilePaths(store) : undefined;
-    const told = briefing(mcp === true && grown ? postgresAssemblies.told : mcp, compute);
+    const told = briefing(mcp === true && parts.assemblies ? postgresAssemblies.told : mcp, compute);
+    const filePaths = files ? postgresFilePaths(store) : undefined;
     Object.assign(s.routes, {
-      "/mcp/:token": makeMcp(s, told, filePaths, filesOpt?.store, grown?.preview, compute),
+      "/mcp/:token": makeMcp(s, told, filePaths, files?.store, parts.assemblies?.preview, compute),
     });
   }
-  if (grown) Object.assign(s.routes, grown.serve(s, store, remake, compute));
+  if (parts.assemblies) Object.assign(s.routes, parts.assemblies.serve(s, store, remake, compute));
+
   const door = agent && (await store.mutate((tx) => agentDoorPg(tx, secret, agent)));
   const stop = async () => {
     s.closeAll(1001, "Server shutting down: reconnect.");
@@ -152,23 +112,51 @@ export async function postgresApp(
     store,
     remake,
     stop,
-    /** Whether compute is on: where it was asked for, but beside an assembly with a doc of compute's name. */
+    /** Whether compute is on. It may be off though the app asked for it, where an assembly has a doc by one of its names. */
     compute,
     ...(door && { door }),
-    ...(trailMod ? { trail: trailMod } : {}),
-    ...(undoMod ? { undo: undoMod } : {}),
+    ...(trail && { trail }),
+    ...(undo && { undo }),
   };
 }
 
+/** What an app asks for, and all its SQL. Each part takes the SQL there is so far, and gives it back with its own around it. */
+function prepareParts(
+  sql: SQL,
+  appSql: PgAppSql,
+  { schema, secret, ...asked }: PostgresAppOptions & { schema: string; secret: string },
+) {
+  const assemblies = asked.assemblies
+    ? postgresAssemblies(sql, appSql, { ...optionsOf(asked.assemblies), schema, secret })
+    : undefined;
+  const compute = asked.compute
+    ? postgresCompute(assemblies?.sql ?? appSql, secret, optionsOf(asked.compute))
+    : undefined;
+  const trail = asked.trail
+    ? postgresTrail(compute?.sql ?? assemblies?.sql ?? appSql, optionsOf(asked.trail))
+    : undefined;
+  const beforeUndo = trail?.sql ?? compute?.sql ?? assemblies?.sql ?? appSql;
+  const undo = asked.undo ? postgresUndo(beforeUndo, optionsOf(asked.undo)) : undefined;
+  const all = undo?.sql ?? beforeUndo;
+  const withFiles = async (tx: TransactionSQL) => {
+    await postgresFileTables(tx);
+    return typeof all === "function" ? await all(tx) : all;
+  };
+  return { assemblies, compute, trail, undo, sql: asked.files ? withFiles : all };
+}
+
 export { postgresAssemblies, type PostgresAssembliesOptions } from "../../building/postgres/assemblies.ts";
+export { postgresFiles, postgresFileTables } from "../../features/files/postgres/files.ts";
+export { postgresTrail } from "../../features/history/trail/postgres/trail.ts";
+export { postgresUndo } from "../../features/history/undo/postgres/undo.ts";
 export { postgresMembers, type PostgresMembersOptions } from "../../features/people/members/postgres/members.ts";
-export {
-  sqliteToPostgres,
-  type SqliteToPostgresOptions,
-  type SqliteToPostgresResult,
-} from "../to-postgres/to-postgres.ts";
 export {
   openPostgresDocStore,
   type PostgresDocStore,
   type PostgresDocStoreOptions,
 } from "../../store/postgres/postgres.ts";
+export {
+  sqliteToPostgres,
+  type SqliteToPostgresOptions,
+  type SqliteToPostgresResult,
+} from "../to-postgres/to-postgres.ts";

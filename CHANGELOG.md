@@ -6,6 +6,11 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- What puts an app together is written for somebody reading the code for the first time (`src/app/`). Opening a store and its lock,
+  the settings taken from the process, the features in the order that they need each other, and an app whose store is in a bucket
+  are each a file (`database.ts`, `settings.ts`, `parts.ts`, `snapshot-app.ts`), and `app.ts` is the start that uses them. The start on PostgreSQL
+  goes in the same order. The move to PostgreSQL has its four steps at the top of `to-postgres.ts`. An app starts, stops and moves as it
+  did, and imports the same names; `postgresApp`'s third argument is shown as `options`.
 - The building loop is written for somebody reading the code for the first time (`src/building/`). What approving does, in
   order, is one file for both databases (`approval.ts`). A trial is parted into the process it runs in, the check of an assembly's
   scripts and needs, and the words it answers (`trial/`). Previews are parted from what each database does for them

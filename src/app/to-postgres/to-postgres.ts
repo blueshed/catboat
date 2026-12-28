@@ -1,8 +1,12 @@
-// A SQLite store moved to PostgreSQL: catboat's own tables as they are, ids, sealed links and all; each of the app's made again
-// as PostgreSQL says it, its rows put in; the kept files copied, where a store to put them in is said; and the app's live
-// code put in a folder, its SQL apart, as SQL is written another way there. What can't be moved is said, or stops it.
-// It goes in four steps, each a function here: the store is read, the files are copied, all of it is written in one
-// transaction, and what was moved is told. The parts are in `src/app/to-postgres/`.
+// Moves an app from SQLite to PostgreSQL. `sqliteToPostgres` does it in four steps:
+//
+//   readStore     read everything that is moved, and stop at what can't be
+//   copyFiles     copy the kept files, where it is told which file store to put them in
+//   writeStore    write it all in one transaction, so that a move which fails leaves nothing behind
+//   exportCode    write the app's live code in a folder, with a page on what was moved and what to do next
+//
+// Members, links and ids stay as they are, so people's links go on working. The app's SQL isn't moved, as PostgreSQL's is
+// written differently: it is put in the folder to be written again. What is left behind is a warning in the answer.
 import { Database } from "bun:sqlite";
 
 import type { SQL } from "bun";
@@ -15,10 +19,10 @@ import trailTablesSql from "../../features/history/trail/postgres/trail.pg.sql" 
 import membersTablesSql from "../../features/people/members/postgres/members.pg.tables.sql" with { type: "text" };
 import { checkIdent, quoteName } from "../../store/postgres/sql.ts";
 import { has } from "../../store/sqlite/migrations.ts";
-import { copyFiles, exportCode, liveCode } from "./app-code.ts";
-import { appTables, holdTable, indexesOf, makeTable } from "./app-tables.ts";
-import { moveOwn, NOT_MOVED, OWN } from "./catboat-tables.ts";
-import { type Row, rowsOf, syncIdentity } from "./rows.ts";
+import { copyFiles, exportCode, readLiveCode } from "./app-code.ts";
+import { addConstraints, createTable, readAppTables, readIndexes } from "./app-tables.ts";
+import { insertCatboatRows, MOVED, NOT_MOVED } from "./catboat-tables.ts";
+import { continueNumbering, readRows, type Row } from "./rows.ts";
 
 export type SqliteToPostgresOptions = {
   /** Target PostgreSQL schema (default: `"public"`). */
@@ -50,22 +54,22 @@ export type SqliteToPostgresResult = {
 const CODE_NAME = /^[a-z][a-z0-9.-]*\.(?:css|js|sql|md|needs\.json)$/;
 const FILE_NAME = /^file:[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
 
-/** Catboat's own tables that the store has, each with its rows. */
-function ownTables(db: Database, warnings: string[]) {
-  const own = new Map(OWN.filter((name) => has(db, name)).map((name) => [name, rowsOf(db, name)]));
-  // a key is a number or words, which JSON tells apart
-  for (const row of own.get("catboat_trail") ?? [])
+/** The rows of each of catboat's own tables that the store has. */
+function readCatboatTables(db: Database, warnings: string[]) {
+  const catboat = new Map(MOVED.filter((name) => has(db, name)).map((name) => [name, readRows(db, name)]));
+  // the trail's key is JSON in PostgreSQL, which tells the number 1 from the words "1"
+  for (const row of catboat.get("catboat_trail") ?? [])
     if (row.key != null) row.key = typeof row.key === "bigint" ? row.key.toString() : JSON.stringify(row.key);
   for (const { name } of db
     .query<{ name: string }, []>(`select name from sqlite_master where type = 'table' and name glob 'catboat_*'`)
     .all())
-    if (!own.has(name) && !NOT_MOVED.has(name) && rowsOf(db, name).length)
-      warnings.push(`left behind ${rowsOf(db, name).length} row(s) of ${name}, which isn't moved`);
-  return own;
+    if (!catboat.has(name) && !NOT_MOVED.has(name) && readRows(db, name).length)
+      warnings.push(`left behind ${readRows(db, name).length} row(s) of ${name}, which isn't moved`);
+  return catboat;
 }
 
-/** The last number each `autoincrement` table gave: none is given again. */
-const numbersGiven = (db: Database) =>
+/** The last id that each `autoincrement` table gave. */
+const readLastIds = (db: Database) =>
   new Map(
     has(db, "sqlite_sequence")
       ? db
@@ -75,57 +79,57 @@ const numbersGiven = (db: Database) =>
       : [],
   );
 
-/** All that is moved, read from the store. */
+/** Read everything that is moved. */
 function readStore(db: Database, outDir: string | undefined, warnings: string[]) {
   if (!has(db, "member")) throw new Error("source SQLite database has no member table");
-  const members = rowsOf(db, "member");
+  const members = readRows(db, "member");
   if (!members.some(({ id }) => Number(id) === 1))
     throw new Error("source SQLite database has no member 1, who owns it");
 
-  const own = ownTables(db, warnings);
-  const { tables, pointed } = appTables(db, warnings);
-  const indexes = new Map(tables.map(({ name }) => [name, indexesOf(db, name, warnings)]));
-  const { code, version } = liveCode(db, warnings);
+  const catboat = readCatboatTables(db, warnings);
+  const { tables, targets } = readAppTables(db, warnings);
+  const indexes = new Map(tables.map(({ name }) => [name, readIndexes(db, name, warnings)]));
+  const { code, version } = readLiveCode(db, warnings);
   const names = code.map(({ name }) => name);
   if (!outDir && names.length)
     warnings.push(`left behind ${names.join(", ")}: say a folder to have the app's code put there`);
 
-  // each is written in a folder by its name
-  const files = (own.get("catboat_file") ?? []).map(({ name }) => String(name));
-  const strange = names.find((name) => !CODE_NAME.test(name)) ?? files.find((name) => !FILE_NAME.test(name));
-  if (strange != null)
-    throw new Error(`source SQLite database holds a file with a name catboat gives none: ${strange}`);
-  return { members, own, tables, pointed, indexes, code, version, files, given: numbersGiven(db) };
+  // each of these is written in a folder by its name, so a name with a path in it is refused
+  const files = (catboat.get("catboat_file") ?? []).map(({ name }) => String(name));
+  const badName = names.find((name) => !CODE_NAME.test(name)) ?? files.find((name) => !FILE_NAME.test(name));
+  if (badName != null)
+    throw new Error(`source SQLite database holds a file with a name catboat gives none: ${badName}`);
+  return { members, catboat, tables, targets, indexes, code, version, files, lastIds: readLastIds(db) };
 }
-type Read = ReturnType<typeof readStore>;
+type StoreContents = ReturnType<typeof readStore>;
 
-/** Stops where a schema has members: a store is moved into one that is new. */
-async function refuseUsed(sql: SQL, schema: string) {
-  const [at] = (await sql`select to_regclass(${`${quoteName(schema)}.member`}) is not null as made`) as {
+/** Refuse a schema that has members already, as an app is moved into an empty one. */
+async function requireEmptySchema(sql: SQL, schema: string) {
+  const [table] = (await sql`select to_regclass(${`${quoteName(schema)}.member`}) is not null as made`) as {
     made: boolean;
   }[];
-  if (!at!.made) return;
-  const [has] = (await sql.unsafe(`select count(*)::int as n from ${quoteName(schema)}.member`)) as { n: number }[];
-  if (has!.n > 0)
-    throw new Error(`target schema "${schema}" already has ${has!.n} member(s); migrate into an empty schema`);
+  if (!table!.made) return;
+  const [members] = (await sql.unsafe(`select count(*)::int as n from ${quoteName(schema)}.member`)) as { n: number }[];
+  if (members!.n > 0)
+    throw new Error(`target schema "${schema}" already has ${members!.n} member(s); migrate into an empty schema`);
 }
 
-/** Write what was read into a schema, all of it or none. */
-const writeStore = (db: Database, sql: SQL, schema: string, read: Read, warnings: string[]) =>
+/** Write what was read into the schema, all of it or none. */
+const writeStore = (db: Database, sql: SQL, schema: string, read: StoreContents, warnings: string[]) =>
   sql.begin(async (tx) => {
-    const { members, own, tables, pointed, indexes, version, given } = read;
+    const { members, catboat, tables, targets, indexes, version, lastIds } = read;
     await tx.unsafe(`create schema if not exists ${quoteName(schema)}; set local search_path to ${quoteName(schema)}`);
     for (const made of [membersTablesSql, assembliesTablesSql, filesTablesSql, trailTablesSql]) await tx.unsafe(made);
-    if (own.has("catboat_cell")) await computeTablesPg(tx);
-    await refuseUsed(tx, schema);
+    if (catboat.has("catboat_cell")) await computeTablesPg(tx);
+    await requireEmptySchema(tx, schema);
 
-    // each member, and then who invited them, who may come after
+    // members go in without who invited them, and then with, as that member's row may come later
     const invited = members.filter(({ inviter }) => inviter != null);
     const alone = members.map((m): Row => ({ ...m, inviter: null, agent: m.agent ?? 0, said: m.said ?? "{}" }));
-    await moveOwn(db, tx, schema, new Map([["member", alone], ...own]), given, warnings);
+    await insertCatboatRows(db, tx, schema, new Map([["member", alone], ...catboat]), lastIds, warnings);
     for (const { id, inviter } of invited)
       await tx`update member set inviter = ${Number(inviter)} where id = ${Number(id)}`;
-    // a page keeps an app's code for a year by the app's version, so the next is one no page has had
+    // browsers keep an app's code for a year by its version number, so the numbers go on from the old app's
     if (version)
       await tx`
         insert into catboat_assembly (says, by, approved, approver, version, against, tested, fails)
@@ -133,15 +137,15 @@ const writeStore = (db: Database, sql: SQL, schema: string, read: Read, warnings
           0, 'Migrated from SQLite.', 0)`;
 
     for (const table of tables) {
-      await makeTable(db, tx, table, indexes.get(table.name)!.unique, warnings);
-      if (table.serial) await syncIdentity(tx, table.name, table.serial, given.get(table.name));
+      await createTable(db, tx, table, indexes.get(table.name)!.unique, warnings);
+      if (table.serial) await continueNumbering(tx, table.name, table.serial, lastIds.get(table.name));
     }
-    for (const table of tables) await holdTable(tx, table, pointed, indexes.get(table.name)!.made, warnings);
+    for (const table of tables) await addConstraints(tx, table, targets, indexes.get(table.name)!.made, warnings);
   });
 
-/** How many of each were moved. */
-function counted(schema: string, { members, own, tables, files }: Read, filesCopied: number) {
-  const count = (table: string) => own.get(table)?.length ?? 0;
+/** How many of each thing were moved. */
+function countMoved(schema: string, { members, catboat, tables, files }: StoreContents, filesCopied: number) {
+  const count = (table: string) => catboat.get(table)?.length ?? 0;
   return {
     schema,
     members: members.length,
@@ -157,8 +161,8 @@ function counted(schema: string, { members, own, tables, files }: Read, filesCop
   };
 }
 
-/** What was moved, in words, as `MIGRATE.md` begins. */
-const movedSaid = (done: ReturnType<typeof counted>, warnings: string[]) => [
+/** What was moved, as `MIGRATE.md` begins. */
+const summaryLines = (done: ReturnType<typeof countMoved>, warnings: string[]) => [
   `# Moved to PostgreSQL (schema \`${done.schema}\`)`,
   "",
   `- Members: ${done.members}, links: ${done.links}, accounts: ${done.accounts}, sessions: ${done.sessions}`,
@@ -168,8 +172,8 @@ const movedSaid = (done: ReturnType<typeof counted>, warnings: string[]) => [
   ...warnings.map((said) => `- **${said}**`),
 ];
 
-/** The SQL that made the app's tables, as the store has it. */
-const tablesSaid = (db: Database) =>
+/** The `create table` of each of the app's tables. */
+const tableStatements = (db: Database) =>
   db
     .query<{ sql: string }, []>(
       `select sql from sqlite_master where type = 'table' and name not glob 'sqlite_*' and name not glob 'catboat_*'
@@ -189,15 +193,15 @@ export async function sqliteToPostgres(
   const warnings: string[] = [];
   const db = new Database(sqlitePath, { readonly: true });
   try {
-    db.run("begin"); // read as it is now, whatever is written in it meanwhile
+    db.run("begin"); // so that all of it is read as it is now, whatever a server writes meanwhile
     const read = readStore(db, outDir, warnings);
-    await refuseUsed(sql, schema);
-    // the files first: where one can't be copied, the database is as it was, and the move is made again
+    await requireEmptySchema(sql, schema);
+    // the files go first: if one can't be copied, nothing is in the database yet and the move can be tried again
     const filesCopied = filesFrom && filesTo ? await copyFiles(read.files, filesFrom, filesTo, warnings) : 0;
     await writeStore(db, sql, schema, read, warnings);
-    const done = counted(schema, read, filesCopied);
+    const done = countMoved(schema, read, filesCopied);
     const exported = outDir
-      ? await exportCode(outDir, read.code, tablesSaid(db), movedSaid(done, warnings))
+      ? await exportCode(outDir, read.code, tableStatements(db), summaryLines(done, warnings))
       : { code: [], sql: [] };
     return { ...done, exported, warnings };
   } finally {

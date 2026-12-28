@@ -1,4 +1,4 @@
-// What SQLite says of a table, as PostgreSQL says it: a column's type, its default, and its checks.
+// Turns SQLite's words for a table into PostgreSQL's: a column's type, its default, and its checks.
 import { uncommented } from "../../store/sqlite/sql.ts";
 
 /** Convert a SQLite `GLOB` pattern into an anchored PostgreSQL regular expression. */
@@ -26,48 +26,44 @@ export function globToRegex(pattern: string): string {
   return `${out}$`;
 }
 
-/** Extract `constraint "<name>" check (<expr>)` clauses from a SQLite `CREATE TABLE` statement and translate
- * SQLite's `glob '...'` and `trim(...)` to PostgreSQL syntax. */
+/** Each `constraint "<name>" check (<expr>)` in a SQLite `create table`, with `glob '…'` and `trim(…)` written as PostgreSQL
+ * writes them. */
 export function extractNamedChecks(tableSql: string): { name: string; expr: string }[] {
   const checks: { name: string; expr: string }[] = [];
-  tableSql = uncommented(tableSql);
+  const sql = uncommented(tableSql);
   const re = /\bconstraint\s+"([^"]+)"\s+check\s*\(/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(tableSql)) !== null) {
-    const name = m[1]!;
-    const start = m.index + m[0].length;
-    let depth = 1;
-    let inSingle = false;
-    let i = start;
-    while (i < tableSql.length && depth > 0) {
-      const ch = tableSql[i]!;
-      if (inSingle) {
-        if (ch === "'" && tableSql[i + 1] === "'") i++;
-        else if (ch === "'") inSingle = false;
-      } else if (ch === "'") {
-        inSingle = true;
-      } else if (ch === "(") {
-        depth++;
-      } else if (ch === ")") {
-        depth--;
-      }
-      i++;
-    }
-    const raw = tableSql.slice(start, i - 1).trim();
-    // a string that isn't a pattern is matched whole, so what it says of `trim(` or `glob` is left as it is
-    const expr = raw.replace(
-      /\bglob\s+'((?:''|[^'])*)'|'(?:''|[^'])*'|\btrim\s*\(/gi,
-      (found, pattern: string | undefined) => {
-        if (pattern !== undefined) return `~ '${globToRegex(pattern.replaceAll("''", "'")).replaceAll("'", "''")}'`;
-        return found.startsWith("'") ? found : "btrim(";
-      },
-    );
-    checks.push({ name, expr });
+  let found: RegExpExecArray | null;
+  while ((found = re.exec(sql)) !== null) {
+    const start = found.index + found[0].length;
+    checks.push({ name: found[1]!, expr: translateCheck(sql.slice(start, closingParen(sql, start)).trim()) });
   }
   return checks;
 }
 
-/** Count unnamed `check (...)` constraints in a SQLite `CREATE TABLE` DDL (excluding quoted string literals). */
+/** Where the parenthesis opened just before `start` closes. One inside a quoted string isn't counted. */
+function closingParen(sql: string, start: number) {
+  let depth = 1;
+  let isQuoted = false;
+  let i = start;
+  for (; i < sql.length; i++) {
+    const ch = sql[i]!;
+    // a quote in a string is written twice, so it closes the string and opens it again
+    if (ch === "'") isQuoted = !isQuoted;
+    else if (!isQuoted && ch === "(") depth++;
+    else if (!isQuoted && ch === ")" && --depth === 0) break;
+  }
+  return i;
+}
+
+/** A check's `glob '…'` becomes a match by a regular expression, and `trim(` becomes `btrim(`. Any other quoted string is
+ * matched whole, so that those words inside one are left as they are. */
+const translateCheck = (expr: string) =>
+  expr.replace(/\bglob\s+'((?:''|[^'])*)'|'(?:''|[^'])*'|\btrim\s*\(/gi, (found, pattern: string | undefined) => {
+    if (pattern !== undefined) return `~ '${globToRegex(pattern.replaceAll("''", "'")).replaceAll("'", "''")}'`;
+    return found.startsWith("'") ? found : "btrim(";
+  });
+
+/** How many checks in a SQLite `create table` have no name. The word in a quoted string isn't one. */
 export function countUnnamedChecks(tableSql: string, namedCount: number): number {
   const stripped = uncommented(tableSql).replace(/'(?:''|[^'])*'/g, "''");
   const total = (stripped.match(/\bcheck\s*\(/gi) ?? []).length;
@@ -76,6 +72,8 @@ export function countUnnamedChecks(tableSql: string, namedCount: number): number
 
 const UTC_DEFAULT = `to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
 
+/** A column's default in PostgreSQL. SQLite's ways to say now become the same words of the time, in UTC. One that isn't a plain
+ * number, word or time is left out with a warning. */
 export function translateDefault(raw: string | null, pgType: string): { sql?: string; warning?: string } {
   if (raw == null) return {};
   const trimmed = raw.trim();
@@ -91,6 +89,7 @@ export function translateDefault(raw: string | null, pgType: string): { sql?: st
   return { warning: `skipped default (${trimmed})` };
 }
 
+/** The PostgreSQL type for the type that a SQLite column declares, which SQLite itself reads by what is in its name. */
 export function pgBaseType(declared: string): string {
   const up = declared.trim().toUpperCase();
   if (!up) return "text";

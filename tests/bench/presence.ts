@@ -211,7 +211,7 @@ for (const n of people ?? [16, 64, 256]) {
     for (let i = 0; i < 5; i++) runs.push(await run(c, n));
     const { closed, received, immediate } = runs[0]!;
     if (runs.some((r) => r.immediate !== immediate)) throw new Error("provider counts varied");
-    // later, the pages are checked once a turn of delayed delivery, and a turn gives way after 10 ms (TURN in
+    // later, the pages are checked once a turn of delayed delivery, and a turn gives way after 10 ms (TELL_FOR in
     // src/runtime/tell/tell.ts): how many turns it takes is the machine's, so the fewest and most are said where they differ
     const spread = (k: "delayed" | "checks") => {
       const [least, most] = [Math.min(...runs.map((r) => r[k])), Math.max(...runs.map((r) => r[k]))];
