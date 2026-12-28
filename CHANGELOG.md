@@ -60,13 +60,15 @@ What each version of catboat changes, newest first; how a line is written is [CL
     themselves. 0.5.1 let them go on, and so it is again.
   - On PostgreSQL, a page whose session had ended by its time alone, with nothing written, was still sent what others changed, and so
     was a customer's whose link the app's view `link` ends by the clock. Each is shut before the next change now, as on SQLite. It was
-    so in 0.5.1. Every page that is open is asked after before each change, in one query for links and for catboat's own sessions.
-    A `provider` of an app's own is asked once for each page (`whoAsync`).
+    so in 0.5.1. For catboat's own sign-in this costs a write nothing: the server knows when the first session ends, and asks again
+    then, or once one is written. Where the view `link` reads the clock, each write asks one query more, for all the pages that are open.
+    A `provider` of an app's own is asked for each page (`whoAsync`), and spares its writes that by the new `mayHaveEnded`.
   - A Preview that settled as its draft was written again could count as one of the newer draft, which could then be approved unseen. A page
     says which draft it shows now, and an older one is told to preview it again. A page from before this version can't say, so once
     its Preview has run it is told to load again. It was so in 0.5.1.
   - On PostgreSQL, a member who was signing in as they were removed could make the removal fail, or their sign-in answer 500. The two wait
-    for each other now, and the sign-in is answered 403.
+    for each other now, and the sign-in is answered 403. A row deleted from `member` by the app's own SQL failed too, if the member had
+    an account: their account and sessions go first now, as on SQLite.
 - On PostgreSQL, a page that signed in with an account left its session, as its cookie has it, in the database while it read the app's
   code or had a Preview open, unless `LINK_KEY` was set. So a copy of the database could let somebody in, though the guide said that it
   opens nothing. It was so in 0.5.1. A hash of the session is there now (`catboat_pass`, `catboat_preview`), and of each pass. No table

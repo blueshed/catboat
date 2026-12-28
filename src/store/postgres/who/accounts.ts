@@ -70,8 +70,7 @@ export function postgresAuth(
     findSession: (tokenHash, madeAfter, usedAfter, tx) =>
       runRead(async (tx) => {
         const found = await sessionBy(tx, tokenHash);
-        if (!found || found.made <= madeAfter || found.used <= usedAfter) return null;
-        return { member: found.member, sid: found.sid };
+        return found && found.made > madeAfter && found.used > usedAfter ? found : null;
       }, tx),
     async touchSession(tokenHash, now, staleBefore = now) {
       const isStale = await runRead(async (tx) => {

@@ -55,14 +55,15 @@ type Options = { signIn?: SignIn; session?: SessionOptions };
 type Running = { s: Catboat; url: URL; run: (text: string) => Promise<unknown>; schema: string };
 
 function served(s: Catboat, run: Running["run"], stop: () => Promise<void>, schema = "") {
-  const server = Bun.serve({ port: 0, routes: s.routes, websocket: s.websocket });
+  const guest = s.page("/guest", () => new Response("<catboat-doc doc=me></catboat-doc>"), { guest: true });
+  const server = Bun.serve({ port: 0, routes: { ...s.routes, ...guest }, websocket: s.websocket });
   const close = () => server.stop(true).then(stop);
   return { s, url: server.url, run, schema, close };
 }
-async function onPg(walk: (on: Running) => Promise<void>, options: Options = {}) {
+async function onPg(walk: (on: Running) => Promise<void>, options: Options = {}, shop = PG) {
   const { postgresApp } = await loadPg();
   const schema = fresh();
-  const { s, store, stop } = await postgresApp(sql, { shop: PG }, { schema, root: ROOT, ...options });
+  const { s, store, stop } = await postgresApp(sql, { shop }, { schema, root: ROOT, ...options });
   const on = served(s, (text) => store.mutate((tx) => tx.unsafe(text)), stop, schema);
   await walk(on).finally(on.close);
 }
@@ -83,9 +84,9 @@ function onEach(name: string, walk: (on: Running) => Promise<void>, options: Opt
 }
 
 /** A page that came by a cookie, with a doc open, and what it has heard since. */
-async function pageOn({ url }: Running, cookie: string, doc: string) {
+async function pageOn({ url }: Running, cookie: string, doc: string, path = "/live") {
   // @ts-expect-error Bun's WebSocket takes headers
-  const ws = new WebSocket(new URL("/live", url), { headers: { cookie } });
+  const ws = new WebSocket(new URL(path, url), { headers: { cookie } });
   const heard: Record<string, any>[] = [];
   ws.onmessage = (e) => heard.push(JSON.parse(e.data));
   ws.onclose = (e) => heard.push({ closed: e.code });
@@ -194,6 +195,94 @@ for (const [limit, session, lasts] of [
     },
     { signIn, session },
   );
+
+/** Count the times a store is asked for a session. */
+function countAsked({ s }: Running) {
+  const { auth } = s.store;
+  const findSession = auth.findSession.bind(auth);
+  const counted = { asked: 0 };
+  auth.findSession = (...of) => {
+    counted.asked++;
+    return findSession(...of);
+  };
+  return counted;
+}
+
+pgTest("sessions are asked for again only once one may have ended, on PostgreSQL", () =>
+  onPg(
+    async (on) => {
+      const start = Date.now();
+      const first = await pageOn(on, (await signedIn(on, "peter", `/in/${ROOT}`)).cookie, "notes");
+      const second = await pageOn(on, (await signedIn(on, "peter")).cookie, "notes");
+      const third = await pageOn(on, (await signedIn(on, "peter")).cookie, "notes");
+      const counted = countAsked(on);
+      for (const text of ["one", "two"]) {
+        await on.s.write(1, add(text));
+        for (const page of [first, second, third]) expect(await page.next()).toMatchObject([{ fields: { text } }]);
+      }
+      expect(counted.asked).toBe(0);
+
+      // one is ended by another program, which says only that the table was written
+      const sessions = `${on.schema}.catboat_session`;
+      await sql.unsafe(`delete from ${sessions} where token = (select token from ${sessions} order by made limit 1)`);
+      expect(await first.next()).toEqual([{ closed: 4401 }]);
+      // another was used on another server, and so outlasts the time that was known for it
+      await sql.unsafe(`update ${sessions} set used = ${start + 20 * MINUTE}
+        where token = (select token from ${sessions} order by made limit 1)`);
+      setSystemTime(start + 31 * MINUTE);
+      await on.s.write(1, add("three"));
+      expect(await second.next()).toMatchObject([{ fields: { text: "three" } }]);
+      expect(await third.next()).toEqual([{ closed: 4401 }]);
+      setSystemTime(start + 51 * MINUTE);
+      await on.s.write(1, add("four"));
+      expect(await second.next()).toEqual([{ closed: 4401 }]);
+    },
+    { signIn },
+    // a guest's link that may end by the clock has every page asked after
+    PG.replace(" where ends is null or ends > now()", ""),
+  ),
+);
+
+pgTest("a guest's page is shut once their link is changed, where people sign in with accounts, on PostgreSQL", () =>
+  onPg(
+    async (on) => {
+      const { links } = hooksOf(on.s.store)!;
+      expect(await links.guestWhose("ann")).toBe("customer/1");
+      const page = await pageOn(on, "", "me", "/_live/guest?link=ann");
+      await on.run(`update customer set token = 'other' where id = 1`);
+      expect(await page.next()).toEqual([{ closed: 4401 }]);
+    },
+    { signIn },
+  ),
+);
+
+pgTest("a member with an account can be deleted from `member` itself, on PostgreSQL, and on a store from before", () =>
+  onPg(
+    async (on) => {
+      const { s, schema } = on;
+      const { postgresApp } = await loadPg();
+      const remove = async (name: string) => {
+        await s.write(1, { doc: "members", kind: "a-member", fields: { name } });
+        const its = (await s.read(1, "members")).find((t) => t.fields?.name === name)!;
+        const { cookie } = await signedIn(on, name, String(its.fields!.path));
+        const page = await pageOn(on, cookie, "notes");
+        // a link is taken away by whoever removes its member, on every store
+        await on.run(`delete from catboat_link where member = ${its.key}; delete from member where id = ${its.key}`);
+        expect(await page.next()).toEqual([{ closed: 4401 }]);
+      };
+      await remove("Sam");
+      // as 0.5.1 made it
+      await sql.unsafe(`drop trigger catboat_member_gone on ${schema}.member;
+        create trigger catboat_member_gone after delete on ${schema}.member
+          for each row execute function ${schema}.catboat_member_gone_fn()`);
+      await expect(remove("Ann")).rejects.toThrow("violates foreign key");
+      const again = await postgresApp(sql, { shop: PG }, { schema, root: ROOT, signIn });
+      await again.stop();
+      await remove("Bob");
+    },
+    { signIn },
+  ),
+);
 
 for (const [when, table] of [
   ["before the member's row goes", "catboat_account"],

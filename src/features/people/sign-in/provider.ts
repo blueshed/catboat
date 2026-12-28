@@ -17,6 +17,9 @@ export type Provider = {
   who(session: string): Who | null;
   /** The same, for a store on PostgreSQL. `tx` is a transaction that is already open. */
   whoAsync?(session: string, tx?: unknown): Promise<Who | null>;
+  /** Whether a session that `whoAsync` found may be over, or somebody else's, after a write that changed these tables (`whole`, if
+   * they aren't known), or as its time is up. Without this, `whoAsync` is asked for every open page before each change. */
+  mayHaveEnded?(what: { whole: boolean; tables: string[] }): boolean;
   /** End a session. Its pages are closed even if this fails. */
   out?(session: string): void | Promise<void>;
   /** Called when a session is used: a page was loaded, or something was written. */
@@ -111,8 +114,9 @@ export const byProvider =
       visitor,
       current,
       whoHas: (link, agent, tx) => (agent ? lookup.whoHas(link, true, tx) : whoHasSession(link ?? "", tx)),
-      // a session ends when its time is up, too, with nothing written
-      mayChange: () => true,
+      // a session ends when its time is up, too, with nothing written. SQLite is in this process, and is asked every time
+      mayChange: (what) =>
+        !!sqlite || (provider.mayHaveEnded?.(what) ?? true) || (guests && links.mayChangeLinks(what)),
       renewed: () => null,
       loaded: (session) => provider.touch?.(session),
       wrote,

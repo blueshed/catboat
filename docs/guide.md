@@ -119,10 +119,13 @@ export default (settings: Record<string, string | undefined>): SignIn => ({
 - **There is no way back to links.** A database that has used accounts refuses to start without `AUTH`.
 - Agents still come in by their links.
 
-Beneath this, `catboat(store, secret, provider)` takes a provider, `{ cookie, who, whoAsync?, touch?, out?, routes?, hashed? }`, which
+Beneath this, `catboat(store, secret, provider)` takes a provider, `{ cookie, who, whoAsync?, mayHaveEnded?, touch?, out?, routes?, hashed? }`, which
 says whose a browser's session is in place of looking up a person's link. `sessions(store, signIn)` in `catboat/sign-in`
 makes the one above, from a store (`sqliteDocStore(db)`), and a test can give its own. `who(session)` answers at once, with a
 `Who` or `null`; if it throws, the session is refused. On PostgreSQL, `whoAsync(session, tx)` is asked instead.
+A session can end by its time, with nothing written, so on PostgreSQL `whoAsync` is asked for every open page before each change is
+told. `mayHaveEnded({ whole, tables })` spares that: it is given the tables a write changed, and answers `false` where no session has ended
+since, by them or by time.
 `touch(session)` is told that a session was used. `hashed` gives a session's hash, for PostgreSQL to keep in place of the session of a page
 that reads the app's code or has a Preview open: without it that session is there as links are, encrypted if `LINK_KEY` is set and as
 it is if not.

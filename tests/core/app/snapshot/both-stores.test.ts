@@ -498,18 +498,18 @@ test("snapshotDocStore.auth persists all AuthStore operations durably and enforc
     expect(store.auth.findAccount("iss", "sub")).toBe(1);
     expect(store.auth.checkInvite(ROOT)).toBe(false);
     await store.auth.createSession("h1", "s1", 1, 1000, 0, 0);
-    expect(store.auth.findSession("h1", 500, 500)).toEqual({ member: 1, sid: "s1" });
+    expect(store.auth.findSession("h1", 500, 500)).toMatchObject({ member: 1, sid: "s1" });
     // Fresh session skips upload; stale session updates `used`.
     const beforeFreshTouch = uploads();
     await store.auth.touchSession("h1", 1500, 900);
     expect(uploads()).toBe(beforeFreshTouch);
     await store.auth.touchSession("h1", 2000, 1500);
     expect(uploads()).toBe(beforeFreshTouch + 1);
-    expect(store.auth.findSession("h1", 500, 1500)).toEqual({ member: 1, sid: "s1" });
+    expect(store.auth.findSession("h1", 500, 1500)).toMatchObject({ member: 1, sid: "s1" });
     // Replacing a session atomically removes the earlier token hash.
     await store.auth.createSession("h1b", "s1b", 1, 2100, 0, 0, "h1");
     expect(store.auth.findSession("h1", 0, 0)).toBeNull();
-    expect(store.auth.findSession("h1b", 0, 0)).toEqual({ member: 1, sid: "s1b" });
+    expect(store.auth.findSession("h1b", 0, 0)).toMatchObject({ member: 1, sid: "s1b" });
     // Plaintext tokens are refused inside staging copies when `secret` is configured (`enforceEncrypted`).
     await expect(
       store.mutate((db) => db.run("insert into catboat_link (token, member, label) values ('plaintext-bad', 1, 'x')")),
@@ -525,7 +525,7 @@ test("snapshotDocStore.auth persists all AuthStore operations durably and enforc
   try {
     const store2 = snapshotDocStore(reopened, { secret: SECRET });
     expect(store2.auth.findAccount("iss", "sub")).toBe(1);
-    expect(store2.auth.findSession("h2", 0, 0)).toEqual({ member: 1, sid: "s2" });
+    expect(store2.auth.findSession("h2", 0, 0)).toMatchObject({ member: 1, sid: "s2" });
   } finally {
     await reopened.release();
   }

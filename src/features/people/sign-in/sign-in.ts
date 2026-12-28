@@ -61,7 +61,16 @@ export function signedInBy(store: Pick<DocStore, "auth">, signIn: SignIn, opts: 
   const touchEveryMs = idleMs ? Math.min(MINUTE, idleMs / 2) : MINUTE;
   /** A session has ended if it was made, or last used, no later than these. */
   const endedBy = (now: number) => [now - maxAgeMs, idleMs ? now - idleMs : -1] as const;
-  const findHashed = (hashed: string, tx?: unknown) => store.auth.findSession(hashed, ...endedBy(Date.now()), tx);
+  /** When the first of the sessions found since it was last reached is over, unless it is used meanwhile. */
+  let firstEnds = Infinity;
+  const findHashed = (hashed: string, tx?: unknown) => {
+    const found = store.auth.findSession(hashed, ...endedBy(Date.now()), tx);
+    return found instanceof Promise ? found.then(noteEnd) : noteEnd(found);
+  };
+  function noteEnd<T extends { made: number; used: number } | null>(found: T): T {
+    if (found) firstEnds = Math.min(firstEnds, found.made + maxAgeMs, idleMs ? found.used + idleMs : Infinity);
+    return found;
+  }
   const findSession = (session: string, tx?: unknown) => findHashed(hash(session), tx);
 
   const setCookie = (req: BunRequest, name: string, value: string, ms: number) =>
@@ -122,6 +131,12 @@ export function signedInBy(store: Pick<DocStore, "auth">, signIn: SignIn, opts: 
       return found?.member ?? null;
     },
     whoAsync: async (session, tx) => (await findSession(session, tx))?.member ?? null,
+    mayHaveEnded({ whole, tables }) {
+      const isTime = Date.now() >= firstEnds;
+      // every page is asked about now, and each session that goes on says again when it ends
+      if (isTime) firstEnds = Infinity;
+      return isTime || whole || tables.includes("catboat_session");
+    },
     touch(session) {
       const now = Date.now();
       return store.auth.touchSession(hash(session), now, now - touchEveryMs);

@@ -55,8 +55,8 @@ export function sqliteAuth(
     },
     findSession: (tokenHash, madeAfter, usedAfter) =>
       database()
-        .query<{ member: number; sid: string }, [string, number, number]>(
-          `select member, sid from catboat_session where token = ? and made > ? and used > ?`,
+        .query<{ member: number; sid: string; made: number; used: number }, [string, number, number]>(
+          `select member, sid, made, used from catboat_session where token = ? and made > ? and used > ?`,
         )
         .get(tokenHash, madeAfter, usedAfter),
     async touchSession(tokenHash, now, staleBefore = now) {

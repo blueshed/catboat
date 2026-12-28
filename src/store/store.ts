@@ -80,12 +80,13 @@ export const DEFAULT_IDLE_MS = 30 * 60_000;
 export interface AuthStore {
   /** Have people sign in with accounts, with sessions of this length. */
   markAccounts(now: number, maxAgeMs?: number, idleMs?: number): Promise<void>;
+  /** The session with this token, if it was made after `madeAfter` and last used after `usedAfter`. */
   findSession(
     tokenHash: string,
     madeAfter: number,
     usedAfter: number,
     tx?: unknown,
-  ): MaybePromise<{ member: number; sid: string } | null>;
+  ): MaybePromise<{ member: number; sid: string; made: number; used: number } | null>;
   /** Note that a session is in use, unless that was noted since `staleBefore`. */
   touchSession(tokenHash: string, now: number, staleBefore?: number): Promise<void>;
   /** Make a session, if the member is still there, and delete those that are over and the one it replaces. */

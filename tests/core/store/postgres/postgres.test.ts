@@ -1143,7 +1143,7 @@ test.if(!!PG_URL)(
         await store.auth.createSession("tokh", "sid1", 1, 1000, 0, 0);
         await store.auth.touchSession("tokh", 1500, 900); // fresh -> skip
         await store.auth.touchSession("tokh", 2000, 1500); // stale -> update
-        expect(await store.auth.findSession("tokh", 500, 1500)).toEqual({ member: 1, sid: "sid1" });
+        expect(await store.auth.findSession("tokh", 500, 1500)).toMatchObject({ member: 1, sid: "sid1" });
         await store.auth.deleteSession("tokh");
 
         // Guest link under provider (guest/42 allowed; numeric 999, member token r2, and empty refused).

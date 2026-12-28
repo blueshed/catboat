@@ -36,7 +36,9 @@ begin
 end;
 $$;
 
--- When a member is removed, their account and their sessions go too.
+-- When a member is removed, their account and their sessions go too. They go before the member does: each says whose it is
+-- (`references member`), and PostgreSQL would refuse a member who still has one. A store from before 0.6.0 has this trigger as
+-- `after delete`, which that refusal came before, so it is made again. (2, in `tgtype`, is `before`.)
 create or replace function catboat_member_gone_fn() returns trigger language plpgsql as $$
 begin
   delete from catboat_account where member = old.id;
@@ -50,8 +52,10 @@ begin
   if not exists (
     select 1 from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = current_schema() and c.relname = 'member' and t.tgname = 'catboat_member_gone'
+      and (t.tgtype & 2) <> 0
   ) then
-    execute 'create trigger catboat_member_gone after delete on member for each row execute function catboat_member_gone_fn()';
+    execute 'drop trigger if exists catboat_member_gone on member';
+    execute 'create trigger catboat_member_gone before delete on member for each row execute function catboat_member_gone_fn()';
   end if;
 end;
 $$;

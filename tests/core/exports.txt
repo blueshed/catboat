@@ -39,6 +39,10 @@ Provider: type Provider = {
     cookie: string;
     who(session: string): Who | null;
     whoAsync?(session: string, tx?: unknown): Promise<Who | null>;
+    mayHaveEnded?(what: {
+        whole: boolean;
+        tables: string[];
+    }): boolean;
     out?(session: string): void | Promise<void>;
     touch?(session: string): void | Promise<void>;
     routes?: Record<string, (req: BunRequest) => Response | Promise<Response>>;

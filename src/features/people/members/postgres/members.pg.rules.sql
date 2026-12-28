@@ -234,9 +234,6 @@ begin
     target_id := (old.key #>> '{}')::integer;
     update member set inviter = (select inviter from member where id = target_id) where inviter = target_id;
     delete from catboat_link where member = target_id;
-    -- before the member, as the trigger that takes these away runs after PostgreSQL has checked that nothing refers to them
-    delete from catboat_session where member = target_id;
-    delete from catboat_account where member = target_id;
     delete from member where id = target_id;
     return old;
   end if;
