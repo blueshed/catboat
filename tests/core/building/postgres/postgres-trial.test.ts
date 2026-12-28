@@ -1,11 +1,12 @@
 // How a draft is tried on PostgreSQL, in the background and in Preview: who may run its SQL, what is said of a failure,
 // how long it is given, and what is left behind of it. Needs `POSTGRES_URL`.
-import { expect, setSystemTime, spyOn } from "bun:test";
+import { expect, setSystemTime, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { folder } from "../../../../src/features/files/files.ts";
+import type { PostgresDocStore } from "../../../../src/store/postgres/postgres.ts";
 import { loadPg, NOTES, onPostgres, pgTest, slowed } from "../../../pg.ts";
 import { until } from "../../../until.ts";
 import { shown } from "../assemblies-harness.ts";
@@ -545,3 +546,49 @@ pgTest(
     }
   },
 );
+
+test("a copy that somebody is reading still is dropped at the second try, and no other fault is tried again", async () => {
+  const { dropTrialSchema } = await import("../../../../src/building/postgres/copy.ts");
+  const drop = async (errno: string, times: number) => {
+    let tries = 0;
+    const unsafe = async () => {
+      if (++tries <= times) throw Object.assign(new Error("no"), { errno });
+    };
+    await dropTrialSchema({ unsafe } as never, "trial_pv_1").catch(() => tries--);
+    return tries;
+  };
+  expect([await drop("40P01", 1), await drop("42501", 1)]).toEqual([2, 0]);
+});
+
+pgTest("a Preview that ends as another server opens its copy is refused there as one that has ended", async () => {
+  const { blankPostgres } = await loadPg();
+  const { onCopy } = await import("../../../../src/runtime/feature.ts");
+  const schema = fresh();
+  const [a, b] = [
+    await blankPostgres(sql, { port: 0, schema, root: ROOT }),
+    await blankPostgres(sql, { port: 0, schema, root: ROOT }),
+  ];
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await a.s.write(1, draft({ "a-one.js": JS }));
+    expect(await tested(schema, 1)).toMatchObject({ fails: 0 });
+    const p = await owner(a);
+    p.send({ try: 1, open: "code" });
+    const { pass } = await until(() => p.told.find((m) => m.pass), "the page has its Preview");
+    let hasEnded = false;
+    onCopy(b.s, async () => {
+      if (hasEnded) await sql.unsafe(`delete from "${schema}".catboat_preview`);
+      throw new Error("its copy couldn't be opened");
+    });
+    const { verifyPgPass } = await import("../../../../src/features/people/links/postgres/pass.ts");
+    const opened = () => verifyPgPass(b.s.store as PostgresDocStore, b.s, String(pass), "file");
+    await expect(opened()).rejects.toThrow("its copy couldn't be opened");
+    hasEnded = true;
+    expect(await opened()).toBeUndefined();
+    p.ws.close();
+  } finally {
+    await a.stop();
+    await b.stop();
+    error.mockRestore();
+  }
+});

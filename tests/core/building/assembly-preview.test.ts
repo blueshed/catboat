@@ -2,7 +2,9 @@
 // `assemblies-page.test.ts` and `postgres-assemblies.test.ts`.
 import { expect, spyOn, test } from "bun:test";
 
+import { moduleRoutes } from "../../../src/building/browser/serve.ts";
 import { createPreviews, type Preview } from "../../../src/building/preview.ts";
+import type { Catboat } from "../../../src/runtime/loop.ts";
 import type { Rows } from "../../../src/store/in-write.ts";
 
 test("a page that goes as its Preview is made is told so, and its copy is taken away", async () => {
@@ -132,4 +134,15 @@ test("a Preview that is ended as it is used says so, and not what its closed cop
   expect(told).toEqual([
     { try: 1, doc: "lists", no: "another assembly has been approved since: try it again", mark: 7 },
   ]);
+});
+
+test("a file of a Preview that ends as its copy is read is refused as one that has ended", async () => {
+  const failed = new Error('relation "catboat_assembly_live" does not exist');
+  let reads = 0;
+  const previewFiles = async () => (reads < 2 ? () => (reads++, Promise.reject(failed)) : undefined);
+  const s = { unavailable: () => false } as Catboat;
+  const routes = moduleRoutes(s, { isCodePass: async () => false, fileAt: async () => undefined, previewFiles });
+  const ask = async () => routes["/code/try/:pass/:name"]({ params: { pass: "p", name: "a.js" } } as never);
+  await expect(ask()).rejects.toThrow(failed); // it is open still, so this is a fault to be seen
+  expect((await ask()).status).toBe(401);
 });

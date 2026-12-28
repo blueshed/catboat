@@ -20,9 +20,18 @@ export function createReader({ store }: OnStore) {
   /** Read a doc whole. A text already in `textsRead` isn't parsed again. */
   async function readDoc(who: Who, doc: string, textsRead: TextsRead = new Map()): Promise<Whole> {
     const view = viewOf(doc);
-    const parts = await partsOf(view);
-    const texts = parts.length ? await store.ask(view, [...parts.keys()], [{ who, doc }]) : undefined;
-    return readWhole(doc, parts.length, !!parts[0]?.sort, texts?.get(docKey(who, doc)), textsRead);
+    let parts = await partsOf(view);
+    for (;;) {
+      const asked = parts.length ? store.ask(view, [...parts.keys()], [{ who, doc }]) : Promise.resolve(undefined);
+      const [answer] = await Promise.allSettled([asked]);
+      // an approval may have made the view again meanwhile, and those were then the parts of another
+      const now = await partsOf(view);
+      const isSame = Bun.deepEquals(parts, now);
+      parts = now;
+      if (!isSame) continue;
+      if (answer.status === "rejected") throw answer.reason;
+      return readWhole(doc, parts.length, !!parts[0]?.sort, answer.value?.get(docKey(who, doc)), textsRead);
+    }
   }
 
   return { partsOf, readDoc, rememberCount, knownCount: (view: string) => counts.get(view) };

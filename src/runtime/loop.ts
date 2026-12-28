@@ -122,8 +122,11 @@ export function loop(
       await sockets.done();
       await writesDone();
       await teller.stop();
-      for (const f of atStop.splice(0)) await f();
-      await store.close?.();
+      // one that fails keeps none of the others from stopping, nor the store from being let go
+      const failed: unknown[] = [];
+      for (const stop of [...atStop.splice(0), () => store.close?.()])
+        await Promise.try(stop).catch((e: unknown) => failed.push(e));
+      if (failed.length) throw failed[0];
     },
 
     page: http.page,

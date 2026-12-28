@@ -5,7 +5,6 @@
 // triggers let its member do. How each tool is described to an agent is in `described.ts`.
 import type { Catboat } from "../../../runtime/loop.ts";
 import type { Store, Who } from "../../../store/store.ts";
-import { isStoreGone } from "../../../store/write.ts";
 import type { AppInstructions } from "../instructions.ts";
 import { describeTools, type Tool, type ToolName } from "./described.ts";
 import { imagesIn } from "./images.ts";
@@ -85,8 +84,8 @@ export function agentTools(s: Catboat, instructions: AppInstructions, { file, st
     try {
       return await run[tool.name]({ tool, agent, app, refuses, args });
     } catch (e) {
-      // the Preview was ended while it was used, and its copy closed
-      if (app !== s && (isStoreGone(e) || isStoreGone((e as Error).cause))) throw new Error(TRIAL_ENDED, { cause: e });
+      // a Preview that ended while it was used has lost its copy, which says so in the database's words
+      if (app !== s && !(await preview!(agent.who, args.trial as string))) throw new Error(TRIAL_ENDED, { cause: e });
       throw e;
     }
   }

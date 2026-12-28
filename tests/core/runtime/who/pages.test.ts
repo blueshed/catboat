@@ -119,3 +119,18 @@ test("the pages that came by one way in are shut together, and not a guest's; an
   pages.closeAll();
   expect(guest.closed).toEqual([[1001, "Store lease lost: reconnect."]]);
 });
+
+test.each(ANSWERS)(
+  "several who ask at once whose a page is, as its link is replaced, are all told, asked %s",
+  async (answers) => {
+    const links: Record<string, Who> = { "a new one": 1 };
+    const { pages } = start(answers, links);
+    const ann = page(1, { link: "a", next: "a new one" });
+    pages.add(ann.ws);
+    const asked = [pages.whoIs(ann.ws), pages.whoIs(ann.ws), pages.closeShutOut(), pages.whoIs(ann.ws)];
+    expect(await Promise.all(asked)).toEqual([1, 1, false, 1]);
+    expect(ann.closed).toEqual([]);
+    delete links["a new one"];
+    expect(await Promise.all([pages.whoIs(ann.ws), pages.whoIs(ann.ws)])).toEqual([null, null]);
+  },
+);

@@ -35,7 +35,7 @@ export function app(db: Database, sql: SQL | Migrations, options: AppOptions = {
   try {
     serveParts(s, parts);
   } catch (e) {
-    void s.drain(); // or what was served before it, such as compute's sources, would go on
+    void Promise.allSettled([s.drain()]); // or what was served before it, such as compute's sources, would go on
     throw e;
   }
   return { s, ...partsGiven(parts) };

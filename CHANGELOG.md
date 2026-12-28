@@ -35,6 +35,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
     kept, whichever telling comes first, on every kind of store (134, finding 1).
   - A Preview could still open on the app as it was, where another assembly was approved as it was made (134, finding 5). A page could
     be told a change to a doc of its Preview before the doc.
+  - A doc that was opened just as an approval made its view again, on SQLite or in a bucket, could be refused or lack a part.
   - An app whose SQL is a function that reads a table its own migration makes didn't start on SQLite with compute on (134, finding 4).
 - Mended with those, most of it in 0.5.1 too:
   - On PostgreSQL, writes that several pages send at once are made in the order they came (657), and a write is answered with what it
@@ -49,7 +50,11 @@ What each version of catboat changes, newest first; how a line is written is [CL
     "that couldn't be written". A member taken away in the middle of signing in has no session.
   - The pass a page reads the app's code by ends as its holder is removed, on SQLite too, and not as their socket closes. On
     SQLite no trial begins on a server that is stopping.
-  - An agent in a Preview that ends as they use it is told that it has ended, as its page is.
+  - What a page wrote just before it went, or before the server stopped, is made on PostgreSQL and in a bucket as on SQLite. Somebody
+    who wrote and closed the tab at once lost it.
+  - A Preview that ends while an agent uses it, or a file or a script of it is asked for, says that it has ended, and not what
+    PostgreSQL says of a copy that has gone. A copy that is still being read as it is dropped is dropped at a second try.
+  - One part of a stop that fails keeps none of the others from stopping, nor a bucket's lease from being given up.
 - `s.open` takes a third argument, `onOpened`, which has the doc's things before any change to them is told; `SnapshotStore`'s `commit`
   takes a second, called as the commit is kept; and `waiting` is exported beside `migrations`. An app needs none of them.
 - Todos 660 and 661 are what else review 134 found: a bucket handed over as an upload fails, and compute's sources on PostgreSQL as they

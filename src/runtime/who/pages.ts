@@ -50,14 +50,17 @@ export function createPages({ store, local, unavailable }: OnStore, { current, m
   }
 
   /** Whose page a socket is, or null if its link or session no longer opens anything. A page whose own write replaced its link
-   * goes on with the new one (`next`), whoever asks first. */
+   * goes on with the new one (`next`), which whoever asks first puts in its place, for the others too. */
   async function whoIs(ws: Socket, tx?: unknown): Promise<Who | null> {
+    const { link } = ws.data;
     const who = await current(ws, tx);
+    if (who != null) return who;
     const { next } = ws.data;
-    if (who != null || !next) return who;
-    ws.data.next = undefined;
-    ws.data.link = next;
-    return current(ws, tx);
+    if (next) {
+      ws.data.next = undefined;
+      ws.data.link = next;
+    }
+    return ws.data.link === link ? null : current(ws, tx);
   }
 
   async function check(ws: Socket, tx: unknown): Promise<void> {

@@ -63,10 +63,15 @@ test("a write that is kept is answered with what is known, where its doc can't b
 test("a Preview that ends as an agent uses it says so", async () => {
   const { agent, s } = await hired();
   const copy = household({ notes: NOTES });
-  const preview = async () => ({ t: copy.s, refuses: () => false });
+  let isOpen = true;
+  const preview = async () => (isOpen ? { t: copy.s, refuses: () => false } : undefined);
   const tools = agentTools(s, appInstructions("", {}), { openWorld: false, preview });
-  copy.db.close();
-  await expect(tools.use(agent, "read_doc", { doc: "notes", trial: "one" })).rejects.toThrow("This trial ended");
+  const readIn = (doc: string) => tools.use(agent, "read_doc", { doc, trial: "one" });
   // what the app itself refuses in one is said as it is
-  await expect(tools.use(agent, "read_doc", { doc: "nowhere" })).rejects.toThrow("no doc called nowhere");
+  await expect(readIn("nowhere")).rejects.toThrow("no doc called nowhere");
+  copy.s.open = copy.s.read = async () => {
+    isOpen = false;
+    throw new Error('relation "asks" does not exist');
+  };
+  await expect(readIn("notes")).rejects.toThrow("This trial ended");
 });

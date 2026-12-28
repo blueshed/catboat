@@ -157,11 +157,11 @@ export function createPostgresPreviews(serving: Serving) {
   const joined = createJoinedCopies(serving);
 
   function drop({ id, copy }: PreviewHere) {
-    background.begin(
-      TAKING_AWAY,
-      store.mutate(async (tx) => void (await tx`delete from catboat_preview where id = ${id}`), { lock: false }),
-    );
-    background.begin(TAKING_AWAY, copy.close());
+    // its row first, so that whoever is using the copy as it goes finds that the Preview has ended
+    const forgotten = store.mutate(async (tx) => void (await tx`delete from catboat_preview where id = ${id}`), {
+      lock: false,
+    });
+    background.begin(TAKING_AWAY, forgotten.finally(copy.close));
   }
 
   /** Record a Preview where every server finds it, and take away those whose time is up. */
@@ -236,15 +236,26 @@ export function createPostgresPreviews(serving: Serving) {
 
   const appOf = (row: CopyRow) => [...open.values()].find(({ id }) => id === row.id)?.app ?? joined.join(row);
 
-  copiesByPass.set(s, async (pass) => {
-    const row = await findRow("pass", pass);
-    return row && { who: row.who, copy: await appOf(row) };
-  });
+  /** That row, and the Preview's copy of the app. */
+  async function findCopy(by: "id" | "pass", value: string) {
+    const row = await findRow(by, value);
+    if (!row) return undefined;
+    try {
+      return { who: row.who, copy: await appOf(row) };
+    } catch (e) {
+      if (await findRow(by, value)) throw e;
+      return undefined; // it ended as its copy was opened here
+    }
+  }
+
+  copiesByPass.set(s, (pass) => findCopy("pass", pass));
 
   /** The Preview an agent asks to join by its id, if it is one of their own member's. */
   const find: FindPreview = async (agent, id) => {
     const row = await findRow("id", id);
-    if (row && (await mayJoin(rows, agent, row.who))) return { t: await appOf(row), refuses: isRefusedInPreview };
+    if (!row || !(await mayJoin(rows, agent, row.who))) return undefined;
+    const found = await findCopy("id", id);
+    return found && { t: found.copy, refuses: isRefusedInPreview };
   };
 
   return {

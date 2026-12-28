@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import type { Asked } from "../../../src/runtime/page/catboat-doc.ts";
-import type { LocalDocStore } from "../../../src/store/store.ts";
+import { hooksOf, type LocalDocStore } from "../../../src/store/store.ts";
 import { enter, leave, until } from "../../dom.ts";
 import { LISTS } from "../store/lists.ts";
 import { alone, pageOn } from "./alone.ts";
@@ -101,4 +101,16 @@ test("the ways in and out, where nobody is asked who they are, are the page itse
     const answer = await fetch(new URL(path, server.url), { method, redirect: "manual" });
     expect([answer.status, answer.headers.get("location")]).toEqual([303, "/"]);
   }
+});
+
+test("a stop that fails in one part stops the others, and lets the store go", async () => {
+  const s = alone(new Database(":memory:"), "");
+  const did: string[] = [];
+  s.onStop(() => {
+    throw new Error("the lead couldn't be given up");
+  });
+  s.onStop(async () => void did.push("the next"));
+  hooksOf(s.store)!.close = async () => void did.push("the store");
+  await expect(s.drain()).rejects.toThrow("the lead couldn't be given up");
+  expect(did).toEqual(["the next", "the store"]);
 });
