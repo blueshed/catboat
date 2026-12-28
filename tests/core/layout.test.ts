@@ -33,6 +33,21 @@ test("no layer asks anything of one that stands on it, nor do its tests", async 
   expect(wrong).toEqual([]);
 });
 
+test("a part of the library imports another only where docs/contracts.md draws it", async () => {
+  const [drawing] = /```mermaid\n[\s\S]*?```/.exec(await Bun.file(join(ROOT, "docs/contracts.md")).text())!;
+  const parts = ["app", "building", "door", "files", "compute", "history", "people"];
+  const partOf = (path: string) => parts.find((part) => new RegExp(`^src/(features/)?${part}/`).test(path));
+  const between = (from?: string, to?: string) => (from && to && from !== to ? [`${from} --> ${to}`] : []);
+  const drawn = [...drawing.matchAll(/^ *(\w+) --> (\w+)$/gm)].flatMap(([, from, to]) =>
+    between(...([from, to].map((part) => parts.find((one) => one === part)) as [string?, string?])),
+  );
+  const imported = new Set<string>();
+  for (const path of code)
+    for (const asked of await importsOf(path))
+      for (const arrow of between(partOf(path), partOf(asked))) imported.add(arrow);
+  expect([...imported].sort()).toEqual(drawn.sort());
+});
+
 test("a folder of src/ holds a few files and a few folders", () => {
   const holds = new Map<string, Set<string>>();
   for (const path of code.filter((path) => path.startsWith("src/")))

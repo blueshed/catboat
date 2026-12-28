@@ -86,6 +86,7 @@ export function postgresCompute(appSql: PgAppSql, secret: string, options: Compu
     },
     on: () => !!isOn,
     async serve(s: Catboat, store: PostgresDocStore) {
+      if (!isOn) return;
       const copy = await attachComputePg(s, store, secret);
       await runSourcesOnOneServer(s, store, copy, options);
       s.onStop(copy.close);

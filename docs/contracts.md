@@ -2,8 +2,8 @@
 
 What the parts of catboat's library promise each other. [The spec](spec.md) says what the two loops promise an app and a page.
 
-**Status: Peter hasn't approved this.** Section 1 is built. Section 2 is worked out on paper against every feature, and section 4 says how much of it is built. A
-reason marked _(inferred)_ is read from the code: nobody had written it down.
+**Status: Peter hasn't approved this.** It is built, in the order that section 4 says. A reason marked _(inferred)_ is read from the
+code: nobody had written it down.
 
 ## The whole shape
 
@@ -23,6 +23,7 @@ flowchart TB
   app --> files
   app --> compute
   app --> history
+  app --> people
   building --> door
   building --> compute
   building --> history
@@ -33,9 +34,9 @@ flowchart TB
   runtime --> store
 ```
 
-People, the runtime and the store are the ground: any part may stand on them, and only the first arrows down are drawn. Between
-the others, each arrow is one feature's code importing another's, and section 2 says why it is there. A feature with no arrow to another
-doesn't know of it.
+An arrow is one part's code importing another's. People, the runtime and the store are the ground that features stand on. Every part
+uses the last two, so only people's arrow is drawn to them. The arrows between the rest are all there are: a test compares them with the
+imports (`tests/core/layout.test.ts`), and section 2 says why each is there. A feature with no arrow to another doesn't know of it.
 
 ## 1. The boundaries already there
 
@@ -50,19 +51,20 @@ doesn't know of it.
 
 ## 2. The contract a feature answers
 
-A feature is made from the SQL there is so far, and answers two things:
+A feature is made from the SQL there is so far, and answers two things (`src/runtime/feature.ts`):
 
 ```ts
-type Feature = {
-  /** The SQL so far, with the feature's own around it. It is run at each start, at each approval, and on each copy. */
-  sql?;
-  /** Join the live app, and answer the feature's routes, if it has any. */
-  serve?(s, …): Routes | void;
+type Feature<Sql, Store> = {
+  /** That SQL with the feature's own around it. It is run at each start, at each approval, and on each copy. */
+  sql?: Sql;
+  /** Join the live app, by the loop's hooks, and answer the feature's routes if it has any. `store` is the app's. */
+  serve?(s: Catboat, store: Store): MaybePromise<object | void>;
 };
 ```
 
 It isn't new. `trail()`, `undo()`, `assemblies()` and their PostgreSQL halves answered it already, and an app can call them by
-hand. What changes is that every feature is joined by it, so the app can treat them alike:
+hand. What is new is that every feature is joined by it. `src/app/features.ts` makes and orders them for both databases, and is given
+how each is made on one (`src/app/parts.ts`, `src/app/postgres/postgres.ts`):
 
 ```mermaid
 flowchart LR
@@ -76,7 +78,7 @@ flowchart LR
 - **Compute** is before the trail and undo, as they keep what is written to its docs. It is served before undo, so that undo
   keeps what a write's formulas became.
 - **The trail and undo** are after every doc there is.
-- **Files and the door** wrap no view, and have only routes. The door is last, as it is given what the others have.
+- **Files and the door** have routes, and no view. The door is last, as it is given what the others have.
 - **Members** aren't in the list. They run it: their own views, then the list's SQL, then their rules.
 
 Once served, a feature joins the loop by `s.around` (do something in place of a write, or about it), `s.recorded` (keep something in the
@@ -91,14 +93,14 @@ without building being changed.
 
 ### Each feature against it
 
-| Feature    | `sql`                                                  | `serve`                                                    | On a copy                                                |
-| ---------- | ------------------------------------------------------ | ---------------------------------------------------------- | -------------------------------------------------------- |
-| Assemblies | their views and rules                                  | tries, previews, approves; the routes a page reads code by | nothing: a Preview doesn't build                         |
-| Compute    | its docs and rules, if it may start                    | formulas in each write; sources                            | formulas; examples in place of sources                   |
-| Trail      | its doc                                                | records each write; trims hourly                           | nothing                                                  |
-| Undo       | its doc                                                | keeps each write's undoing; does an undo                   | the same, with the same options                          |
-| Files      | on PostgreSQL, makes its tables first; on SQLite, none | `/file/:name`; sweeps                                      | nothing. A file is read through the copy a pass opens    |
-| Door       | none                                                   | `/mcp/:token`                                              | nothing. An agent joins a Preview through the app's door |
+| Feature    | `sql`                                                | `serve`                                                    | On a copy                                                |
+| ---------- | ---------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------- |
+| Assemblies | their views and rules                                | tries, previews, approves; the routes a page reads code by | nothing: a Preview doesn't build                         |
+| Compute    | its docs and rules, if it may start                  | formulas in each write; sources                            | formulas; examples in place of sources                   |
+| Trail      | its doc                                              | records each write; trims hourly                           | nothing                                                  |
+| Undo       | its doc                                              | keeps each write's undoing; does an undo                   | the same, with the same options                          |
+| Files      | none of its own; makes its tables as it is asked for | `/file/:name`; sweeps                                      | nothing. A file is read through the copy a pass opens    |
+| Door       | none                                                 | `/mcp/:token`                                              | nothing. An agent joins a Preview through the app's door |
 
 ### Where it is hard
 
@@ -108,10 +110,11 @@ without building being changed.
 2. **Whether compute is on depends on the app**, as an app may have a doc of its own called `cells`. SQLite knows as compute is made, and
    PostgreSQL only inside the start's transaction. So compute answers `on()` beside the two. Only what is served asks it (compute itself, the
    door and assemblies), and by then both databases know.
-3. **Files make their tables at different times.** On SQLite a feature makes its tables as it is made. On PostgreSQL
-   nothing is open yet, so it makes them as its SQL is asked for, inside the start's transaction. That holds for every feature,
-   so files need no case of their own, and nor does a snapshot.
-4. **Assemblies need `remake` to serve**, and members make it after them. So `serve` is given it. The others leave it.
+3. **Files make their tables as their SQL is asked for**, on both databases, inside the start's transaction. They made them as
+   they were served, or before the start's SQL where the store is in a bucket, or on PostgreSQL. A start that fails now leaves none. It can't be
+   sooner on SQLite: a store from 0.3 has the tables by older names, and SQLite renames none while a view reads what isn't there.
+4. **Assemblies need `remake` to serve**, which members make after them. No other feature does, so the app hands it over where it makes
+   assemblies, and `serve` doesn't take it.
 5. **Assemblies have SQL to run before the app's migrations**, for stores from before 0.5: `migrations` on SQLite, and `promote`
    on PostgreSQL. It is an upgrade and not a way of joining, so members are still given it by name.
 6. **`app()` answers at once, and `postgresApp()` later.** So each has its own few lines that serve the list. One written as
@@ -150,12 +153,11 @@ what); `DocProvider` (a view and its triggers are that boundary); `StorageBacken
 join them to the app's); attributes that tell a page which features are on (no page has asked). **Taken from it:** this document,
 agreed before the code, with a reason for each decision and what was rejected.
 
-## 4. What is built of it
+## 4. How it was built
 
-In order, each a commit with every test passing on both databases:
+Each was a change of its own, with every test passing on both databases:
 
-1. **Built.** A test that undo keeps what a formula became. No test held it.
-2. **Built.** `onCopy`, and Previews that name no feature.
-3. **Built.** A Preview's copy opened by its pass on PostgreSQL too, and the door's import of files gone.
-4. One list, in one order, on both databases.
-5. A test that the arrows above are the imports there are.
+1. A test that undo keeps what a formula became. No test held it: undo served before compute failed none.
+2. `onCopy`, and Previews that name no feature.
+3. A Preview's copy opened by its pass on PostgreSQL too, and the door's import of files gone.
+4. One list, in one order, on both databases, and a test that the arrows above are the imports there are.

@@ -1,8 +1,16 @@
-// What a feature uses of the loop beside the loop's own hooks: work done every hour while the app is up, and how a feature joins
-// a copy of its app too. `docs/contracts.md` says what a feature is.
+// What a feature is (`docs/contracts.md`), and what it uses beside the loop's own hooks: work done every hour while the app is up,
+// and a way to join each copy of the app too.
 import type { MaybePromise } from "../store/store.ts";
 import { logged } from "../store/write.ts";
 import type { Catboat } from "./loop.ts";
+
+/** What a feature answers, made from the app's SQL and that of the features before it. */
+export type Feature<Sql, Store> = {
+  /** That SQL with the feature's own around it. It is run at each start, at each approval, and on each copy. */
+  sql?: Sql;
+  /** Join the live app, by the loop's hooks, and answer the feature's routes if it has any. `store` is the app's. */
+  serve?(s: Catboat, store: Store): MaybePromise<object | void>;
+};
 
 const HOUR = 60 * 60_000;
 

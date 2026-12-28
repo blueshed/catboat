@@ -1,23 +1,24 @@
-// Puts together what an app on SQLite asks for: people always, and any of files, the trail, undo, compute, assemblies, and a
-// door for agents. Both `app()` and `snapshotApp()` do it in these three steps:
+// Puts together what an app on SQLite asks for: people always, and any of the features in `features.ts`. Both `app()` and
+// `snapshotApp()` do it in these three steps:
 //
 //   checkStart   refuse a start that can't be, before the store is changed
-//   prepareParts make each part's tables, and the SQL that a start runs, in the order that they need each other
-//   serveParts   put each part's routes on the server, and have it told of writes
+//   prepareParts make each feature's tables, and run all the SQL of a start
+//   serveParts   put each feature's routes on the server, and have it told of writes
 import type { Database } from "bun:sqlite";
 
-import { assemblies as makeAssemblies } from "../building/assemblies.ts";
-import { besides, compute as serveCompute, type ComputeOptions } from "../features/compute/compute.ts";
-import { type Briefing, briefing, mcp as makeMcp } from "../features/door/mcp.ts";
-import { files as makeFiles, type FilesOptions, paths, type Store } from "../features/files/files.ts";
-import { trail as makeTrail, type TrailOptions } from "../features/history/trail/trail.ts";
-import { undo as makeUndo, type UndoOptions } from "../features/history/undo/undo.ts";
+import { assemblies } from "../building/assemblies.ts";
+import { besides, compute, type ComputeOptions } from "../features/compute/compute.ts";
+import type { Briefing } from "../features/door/mcp.ts";
+import { files, type FilesOptions, fileTables, paths, type Store } from "../features/files/files.ts";
+import { trail, type TrailOptions } from "../features/history/trail/trail.ts";
+import { undo, type UndoOptions } from "../features/history/undo/undo.ts";
 import { refuseLinkModeOnAccountStore } from "../features/people/catboat.ts";
 import { type Agent, agentDoor, checkKeys, members, type Options } from "../features/people/members/members.ts";
 import { sessionLimits, type SessionOptions, type SignIn } from "../features/people/sign-in/sign-in.ts";
 import { type Catboat } from "../runtime/loop.ts";
 import { markAccountsIn } from "../store/sqlite/who/accounts.ts";
 import { type Migrations, type SQL } from "../store/store.ts";
+import { makeFeatures } from "./features.ts";
 import { ROOT } from "./settings.ts";
 
 export type AppOptions = Partial<Options> & {
@@ -55,56 +56,57 @@ export function checkStart(db: Database, { root = ROOT, secret, signIn }: AppOpt
   checkKeys(db, { root, secret });
 }
 
-const optionsOf = <T>(asked: true | T) => (asked === true ? ({} as T) : asked);
-
 export type Parts = ReturnType<typeof prepareParts>;
 
-/** Make each part's tables, and put its SQL around the app's. Each takes the SQL there is so far, and gives it back with its own:
- *
- *   assemblies   first, as what is live of them is the app's own SQL, and all the rest is to work on their docs too
- *   compute      next, as the trail and undo keep what is written to its docs
- *   trail, undo  then, as they come after every doc there is
- *   members      last, as they run it all, between their own views, which it may read, and their rules */
+/** Make each feature's tables, put its SQL around the app's, and have members run it all. */
 export function prepareParts(db: Database, appSql: SQL | Migrations, options: AppOptions) {
   const { root = ROOT, secret, owner, agent, signIn, session } = options;
   const [everyStart, appMigrations] = typeof appSql === "object" ? ["", appSql] : [appSql, {}];
+  let migrations = appMigrations;
 
-  const assemblies = options.assemblies ? makeAssemblies(db, everyStart) : undefined;
-  const migrations = { ...assemblies?.migrations, ...appMigrations };
-  const { sql, compute } = besides(db, assemblies?.sql ?? everyStart, migrations, options.compute);
-  const trail = options.trail ? makeTrail(db, sql, optionsOf(options.trail)) : undefined;
-  const undo = options.undo ? makeUndo(db, trail?.sql ?? sql, optionsOf(options.undo)) : undefined;
-  const remake = members(db, undo?.sql ?? trail?.sql ?? sql, { root, secret, owner, migrations });
+  const features = makeFeatures(everyStart, options, {
+    assemblies(sql) {
+      const made = assemblies(db, sql);
+      migrations = { ...made.migrations, ...appMigrations };
+      return { ...made, serve: (s: Catboat) => made.serve(s, remake) };
+    },
+    told: assemblies.told,
+    compute(sql, asked) {
+      const beside = besides(db, sql, migrations, asked);
+      return {
+        sql: beside.sql,
+        on: () => !!beside.compute,
+        serve: (s: Catboat) => void (beside.compute && compute(s, beside.compute)),
+      };
+    },
+    trail: (sql, asked) => trail(db, sql, asked),
+    undo: (sql, asked) => undo(db, sql, asked),
+    files: (sql, store, asked) => ({
+      sql(on) {
+        fileTables(on);
+        return typeof sql === "string" ? sql : sql(on);
+      },
+      serve: (s) => files(s, store, asked),
+    }),
+    paths,
+  });
+  const remake = members(db, features.sql, { root, secret, owner, migrations });
 
   if (signIn) {
     const { maxAgeMs, idleMs } = sessionLimits(session);
     markAccountsIn(db, Date.now(), maxAgeMs, idleMs);
   }
-  return { assemblies, compute, trail, undo, remake, door: agent && agentDoor(db, agent) };
+  return { features, remake, door: agent && agentDoor(db, agent) };
 }
 
-export function serveParts(s: Catboat, { assemblies, compute, trail, undo, remake }: Parts, options: AppOptions) {
-  trail?.serve(s);
-  // before undo, which is then to keep what a write's formulas became, too
-  if (compute) serveCompute(s, compute);
-  undo?.serve(s);
-  const files = options.files && ("file" in options.files ? { store: options.files } : options.files);
-  if (files) Object.assign(s.routes, makeFiles(s, files.store, files));
-  if (options.mcp) {
-    const told = briefing(options.mcp === true && assemblies ? makeAssemblies.told : options.mcp, !!compute);
-    const filePaths = files ? paths(s) : undefined;
-    Object.assign(s.routes, {
-      "/mcp/:token": makeMcp(s, told, filePaths, files ? files.store : undefined, assemblies?.preview, !!compute),
-    });
-  }
-  if (assemblies) Object.assign(s.routes, assemblies.serve(s, remake));
+export function serveParts(s: Catboat, { features }: Parts) {
+  // on SQLite each answers at once
+  for (const feature of features.all) Object.assign(s.routes, feature.serve?.(s, s.store) as object | undefined);
 }
 
 /** What a start gives an app of its parts, beside the server. */
-export const partsGiven = ({ remake, compute, trail, undo, door }: Parts) => ({
+export const partsGiven = ({ features, remake, door }: Parts) => ({
   remake,
-  compute: !!compute,
+  ...features.given(),
   ...(door && { door }),
-  ...(trail && { trail }),
-  ...(undo && { undo }),
 });

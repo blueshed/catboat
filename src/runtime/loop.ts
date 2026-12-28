@@ -5,8 +5,8 @@
 // insert, update or delete on the same view, whose triggers decide what that does. After a write, everybody who has a doc
 // open that reads a changed table is sent what is new in it. `docs/spec.md` numbers the steps.
 //
-// `loop()` makes each part and gives it the ones it needs. What an app adds joins it by `auth`, `around`, `recorded`, `hear` and
-// `onStop`, and nowhere else.
+// `loop()` makes each part and gives it the ones it needs. Who is asking is `auth`. A feature that an app adds joins by `around`,
+// `recorded`, `hear` and `onStop`, by the store's `watch`, and by the `routes` it answers (`feature.ts`, and `docs/contracts.md`).
 import type { BunRequest } from "bun";
 
 import type { Around, DocStore, Recorded, Who } from "../store/store.ts";

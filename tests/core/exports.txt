@@ -186,13 +186,7 @@ SnapshotAppOptions: type SnapshotAppOptions = AppOptions & {
 };
 
 app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
-    remake: ((on: Database) => void) & {
-        ready: (on: Database) => undefined;
-        parts: (on: Database) => string[];
-        seal: `${string}-${string}-${string}-${string}-${string}` | undefined;
-    };
     compute: boolean;
-    door?: string | undefined;
     trail?: {
         sql: (on: Database) => string;
         serve(s: Catboat): void;
@@ -201,6 +195,12 @@ app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
         sql: (on: Database) => string;
         serve: (s: Catboat) => void;
     } | undefined;
+    remake: ((on: Database) => void) & {
+        ready: (on: Database) => undefined;
+        parts: (on: Database) => string[];
+        seal: `${string}-${string}-${string}-${string}-${string}` | undefined;
+    };
+    door?: string | undefined;
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
         open: (me: Who, doc: string) => Promise<Held[]>;
@@ -280,13 +280,7 @@ database: function database(file: string): Database;
 dev: const dev: boolean;
 
 snapshotApp: function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, options?: SnapshotAppOptions): Promise<{
-    remake: ((on: Database) => void) & {
-        ready: (on: Database) => undefined;
-        parts: (on: Database) => string[];
-        seal: `${string}-${string}-${string}-${string}-${string}` | undefined;
-    };
     compute: boolean;
-    door?: string | undefined;
     trail?: {
         sql: (on: Database) => string;
         serve(s: Catboat): void;
@@ -295,6 +289,12 @@ snapshotApp: function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
         sql: (on: Database) => string;
         serve: (s: Catboat) => void;
     } | undefined;
+    remake: ((on: Database) => void) & {
+        ready: (on: Database) => undefined;
+        parts: (on: Database) => string[];
+        seal: `${string}-${string}-${string}-${string}-${string}` | undefined;
+    };
+    door?: string | undefined;
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
         open: (me: Who, doc: string) => Promise<Held[]>;
@@ -613,23 +613,14 @@ openSnapshotStore: function openSnapshotStore(objects: ObjectStore, opts?: Snaps
 
 # catboat/postgres
 
-PostgresAppOptions: type PostgresAppOptions = Partial<Omit<PostgresMembersOptions, "migrations">> & {
+PostgresAppOptions: type PostgresAppOptions = Partial<Omit<PostgresMembersOptions, "migrations">> & Omit<AppOptions, keyof Options | "files" | "assemblies"> & {
     channel?: string;
     instance?: string;
     heartbeatMs?: number;
-    signIn?: SignIn;
-    session?: SessionOptions;
-    trail?: boolean | TrailOptions;
-    undo?: boolean | UndoOptions;
     files?: {
         store: Store;
     } & FilesOptions;
-    mcp?: false | Briefing;
-    compute?: boolean | ComputeOptions;
     assemblies?: boolean | PostgresAssembliesOptions;
-    agent?: Agent;
-    guestLinks?: boolean;
-    publicFiles?: boolean;
 };
 
 PostgresAssembliesOptions: type PostgresAssembliesOptions = {
@@ -714,6 +705,15 @@ SqliteToPostgresResult: type SqliteToPostgresResult = {
 openPostgresDocStore: function openPostgresDocStore(sql: SQL, { schema, secret, channel, instance, heartbeatMs, listen, timeoutMs, joins, }?: PostgresDocStoreOptions): Promise<PostgresDocStore>;
 
 postgresApp: function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, options: PostgresAppOptions): Promise<{
+    compute: boolean;
+    trail?: {
+        sql: (tx: TransactionSQL) => Promise<string>;
+        serve(s: Catboat, store: PostgresDocStore): void;
+    } | undefined;
+    undo?: {
+        sql: (tx: TransactionSQL) => Promise<string>;
+        serve: (s: Catboat, store: PostgresDocStore) => void;
+    } | undefined;
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
         open: (me: Who, doc: string) => Promise<Held[]>;
@@ -787,16 +787,7 @@ postgresApp: function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, optio
     store: PostgresDocStore;
     remake: PostgresRemake;
     stop: () => Promise<void>;
-    compute: boolean;
     door?: string | undefined;
-    trail?: {
-        sql: (tx: TransactionSQL) => Promise<string>;
-        serve(s: Catboat, store: PostgresDocStore): void;
-    } | undefined;
-    undo?: {
-        sql: (tx: TransactionSQL) => Promise<string>;
-        serve: (s: Catboat, store: PostgresDocStore) => void;
-    } | undefined;
 }>;
 
 postgresAssemblies: function postgresAssemblies(sql: SQL, appSql: PgAppSql, { schema, secret, timeout, previewMinutes, trialSql, }: PostgresAssembliesOptions & {
@@ -1665,6 +1656,15 @@ settled: function settled({ port, root, secret, store, writer, trail, undo, max,
 BlankPostgresOptions: type BlankPostgresOptions = BlankOptions & Omit<PostgresAppOptions, keyof BlankOptions | "agent" | "assemblies" | "files" | "mcp"> & PostgresAssembliesOptions;
 
 blankPostgres: function blankPostgres(sql: SQL, options?: BlankPostgresOptions): Promise<{
+    compute: boolean;
+    trail?: {
+        sql: (tx: TransactionSQL) => Promise<string>;
+        serve(s: Catboat, store: PostgresDocStore): void;
+    } | undefined;
+    undo?: {
+        sql: (tx: TransactionSQL) => Promise<string>;
+        serve: (s: Catboat, store: PostgresDocStore) => void;
+    } | undefined;
     s: {
         read: (me: Who, doc: string) => Promise<Held[]>;
         open: (me: Who, doc: string) => Promise<Held[]>;
@@ -1738,15 +1738,6 @@ blankPostgres: function blankPostgres(sql: SQL, options?: BlankPostgresOptions):
     store: PostgresDocStore;
     remake: PostgresRemake;
     stop: () => Promise<void>;
-    compute: boolean;
-    trail?: {
-        sql: (tx: TransactionSQL) => Promise<string>;
-        serve(s: Catboat, store: PostgresDocStore): void;
-    } | undefined;
-    undo?: {
-        sql: (tx: TransactionSQL) => Promise<string>;
-        serve: (s: Catboat, store: PostgresDocStore) => void;
-    } | undefined;
     server: Server<{
         link: string;
         who: Who;
