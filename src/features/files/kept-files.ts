@@ -1,6 +1,7 @@
-// The files of an app: made once, with the docs that hold them, the store they are kept in and the record of them, and then
-// asked to keep a file or to give one. It is told who asks, and settles what they may have. It knows no request: the
-// route (`files.ts`) asks it for a browser, and for an agent.
+// An app's files: keep one, give one back to somebody who may read it, and clear away those nothing refers to any more.
+//
+// This is the part that knows the rules. It is told who is asking and never sees a request, so the route (`files.ts`) uses it
+// for a browser and for an agent alike, and a test can use it with no server.
 import { readBounded } from "../../runtime/bounded-body.ts";
 import { hourly } from "../../runtime/hourly.ts";
 import type { Catboat } from "../../runtime/loop.ts";
@@ -11,138 +12,69 @@ import { type FileStore, recordIn } from "./record.ts";
 const MiB = 1024 * 1024;
 const DAY = 24 * 60 * 60_000;
 
-/** A file's name: `file:`, its content's sha256, and how the name it came with ended. */
+/** A file's name is `file:`, the sha256 of its content, and the extension it was sent with. Its key in the store is the same
+ * without `file:`. */
 const NAME = /^file:[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
-/** What the store calls it. */
-const keyOf = (name: string) => name.slice(5);
-/** Where the store has its copy, while it is swept. */
-const copyOf = (key: string) => `${key}.sweeping`;
+const keyOf = (name: string) => name.slice("file:".length);
 const typeOf = (key: string) => Bun.file(key).type;
-
-/** A file in the store, or its copy where a sweep was stopped before it put the file back. */
-export async function openKept(store: Store, key: string): Promise<Kept | null> {
-  for (const file of [store.file(key), store.file(copyOf(key))]) if (await file.exists()) return file;
-  return null;
-}
-
-/** Do something at the store of files. What goes wrong there is known from anything else that does. What it gives is read as it
- * is sent, so one that fails partway through a file ends that answer there. */
-const atStore = <T>(work: () => Promise<T>) =>
-  Promise.try(work).catch((cause: unknown) => {
-    throw new OutOfReach("the store of files didn't answer", { cause });
-  });
+/** Where a sweep puts its copy of a file while it takes the file away. */
+const copyOf = (key: string) => `${key}.sweeping`;
 
 /** Options for `files()`. */
 export type FilesOptions = {
-  /** The most bytes one file may be (default: 8 MiB). */
+  /** The most bytes one file may have (default: 8 MiB). */
   max?: number;
-  /** Whether a link in the address (`?link=…`) is taken (default: where any page is a guest's, `s.guest()`). */
+  /** Whether a link in the address (`?link=…`) is taken (default: where the app has a guest page, `s.guest()`). */
   guest?: boolean;
-  /** Whether a file said to `anyone` is given to whoever asks (default: `s.publicFiles()`). */
+  /** Whether anyone may read a file that a public doc refers to (default: `s.publicFiles()`). */
   publicFiles?: boolean;
-  /** The most bytes one person may have kept that no doc holds yet (default: 64 MiB). */
+  /** The most bytes one person may have kept that no doc refers to yet (default: 64 MiB). */
   unheld?: number;
-  /** How long (ms) a file no doc holds is kept before it is swept, at a start and every hour after (default: as
-   * SWEEP_FILES says). */
+  /** How long (ms) a file that no doc refers to is kept. Files are swept at the start and every hour after (default: the days
+   * that SWEEP_FILES says, or for good). */
   after?: number;
 };
 
-/** How long a file no doc holds is kept before it is swept: the days SWEEP_FILES says, or for good, unsaid. */
-function wait(days = process.env.SWEEP_FILES) {
-  if (!days) return Infinity;
-  if (!(Number(days) > 0 && Number.isFinite(Number(days))))
-    throw new Error(`SWEEP_FILES is a number of days, more than none: it says "${days}"`);
-  return Number(days) * DAY;
-}
+/** A file somebody may read: its bytes, its key and type, its title in the doc that refers to it, and whether they may read it
+ * only because that doc is public. */
+export type FoundFile = { kept: Kept; key: string; type: string; title: string | null; isPublic: boolean };
 
-/** Why a file isn't kept: it is bigger than one may be; there is nothing in it; or they have kept all they may that no doc
- * holds. */
-type NotKept = "big" | "empty" | "full";
+/** What `keep` answers: the file's name, or why it wasn't kept. `noRoom` is too much kept that no doc refers to yet. */
+type KeepResult = { name: string } | { refused: "tooBig" | "empty" | "noRoom" };
 
-/** A file given: what it is, what its doc calls it, and whether that is a doc of theirs, or one said to anyone. */
-export type Given = { kept: Kept; key: string; type: string; called: string | null; theirs: boolean };
-
-/** The files of an app, as `keptFiles` answers them. */
+/** An app's files, as `keptFiles` makes them. */
 export type Files = ReturnType<typeof keptFiles>;
 
-/** The files of `s`, kept in `store`, and swept there. */
+/** The files of the app `s`: their bytes in `store`, and the record of who kept each in `database`. */
 export function keptFiles(
   s: Catboat,
   store: Store,
-  its: FileStore,
-  { max = 8 * MiB, publicFiles = s.publicFiles(), unheld = 64 * MiB, after = wait() }: FilesOptions,
+  database: FileStore,
+  { max = 8 * MiB, publicFiles = s.publicFiles(), unheld = 64 * MiB, after = sweepAfter() }: FilesOptions,
 ) {
-  const records = recordIn(its);
+  const records = recordIn(database);
+  const busy = oneAtATime();
+  hourly(s, "sweeping the files", () => database.alone(sweep));
 
-  /** What is being done to a file at the store, by its name: kept, or swept. Answers whether it is kept after. */
-  const underWay = new Map<string, Promise<boolean>>();
-  async function during(name: string, work: () => Promise<boolean>) {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    underWay.set(name, promise);
-    let kept = false;
-    try {
-      return (kept = await work());
-    } finally {
-      underWay.delete(name);
-      resolve(kept);
-    }
-  }
-
-  /** Take away a file nothing needs. It is copied beside first, and that recorded, so if a doc comes to hold it
-   * meanwhile it is put back, by this sweep or, where this one fails or stops, by the next. */
-  async function sweepOne(name: string, before: number) {
-    const key = keyOf(name);
-    const copy = (from: string, to: string) =>
-      new Response(store.file(from).stream()).bytes().then((b) => store.file(to).write(b, { type: typeOf(key) }));
-    // a file is asked for anew each time: one of Bun's remembers whether it was there
-    const has = (at: string) => store.file(at).exists();
-    if (!(await records.isCopied(name))) {
-      if (!(await has(key))) return void (await records.forget(name, before));
-      if (await records.needed(name, before)) return;
-      await copy(key, copyOf(key));
-      await records.copied(name);
-    }
-    if (!(await records.needed(name, before)) && (await has(key))) await store.file(key).delete();
-    const gone = await records.forget(name, before);
-    if (await has(copyOf(key))) {
-      if (!gone) await copy(copyOf(key), key);
-      await store.file(copyOf(key)).delete();
-    }
-    await records.swept(name);
-  }
-  async function sweep() {
-    // for good (`Infinity`) is before any file was kept
-    const before = Math.max(Math.floor(Date.now() - after), -1);
-    for (const name of await records.due(before)) {
-      if (underWay.has(name)) continue;
-      await during(name, async () => {
-        await sweepOne(name, before).catch((e) => logged(`sweeping ${name} failed, to be tried again:`, e));
-        return false;
-      });
-    }
-  }
-  hourly(s, "sweeping the files", () => its.alone(sweep));
-
-  /** Keep what is sent, and answer its name, for a page to write into a thing. It ends as what it was `called` did. Its name is
-   * its content's, so the same file sent twice is kept once. */
-  async function keep(
-    me: Who,
-    called: string,
-    sent: ReadableStream<Uint8Array>,
-  ): Promise<{ name: string } | { no: NotKept }> {
-    const bytes = await readBounded(sent, max);
-    if (!bytes) return { no: "big" };
-    if (!bytes.length) return { no: "empty" };
-    const ext = /\.([a-z0-9]{1,8})$/i.exec(called)?.[1]?.toLowerCase() ?? "bin";
-    const key = `${Bun.SHA256.hash(bytes, "hex")}.${ext}`;
+  /** Keep a file, and answer the name for a thing to refer to it by. The name comes from the content, so the same file sent
+   * twice is kept once. */
+  async function keep(who: Who, filename: string, body: ReadableStream<Uint8Array>): Promise<KeepResult> {
+    const bytes = await readBounded(body, max);
+    if (!bytes) return { refused: "tooBig" };
+    if (!bytes.length) return { refused: "empty" };
+    const extension = /\.([a-z0-9]{1,8})$/i.exec(filename)?.[1]?.toLowerCase() ?? "bin";
+    const key = `${Bun.SHA256.hash(bytes, "hex")}.${extension}`;
     const name = `file:${key}`;
-    // the same file on its way does for this one too, unless it fails; and one being swept is kept again after
-    while (underWay.has(name)) if (await underWay.get(name)) return { name };
-    const done = await during(name, async () => {
-      const claim = await records.claim(name, me, bytes.length, unheld);
+
+    // if somebody else is sending this same file, theirs will do. If it fails, or was being swept, this one is kept after it
+    while (busy.has(name)) if (await busy.keptBy(name)) return { name };
+
+    const kept = await busy.during(name, async () => {
+      // recorded before its bytes are stored, so that several sent at once all count towards what one person may keep
+      const claim = await records.claim(name, who, bytes.length, unheld);
       if (!claim) return false;
       try {
-        await atStore(async () => {
+        await inStore(async () => {
           const file = store.file(key);
           if (!(await file.exists())) await file.write(bytes, { type: typeOf(key) });
         });
@@ -152,22 +84,103 @@ export function keptFiles(
       }
       return true;
     });
-    return done ? { name } : { no: "full" };
+    return kept ? { name } : { refused: "noRoom" };
   }
 
-  /** A file, through a doc that holds it, as the store (or its copy, `on`) says the doc: to them (`me`), or to anyone. None,
-   * where it isn't there or isn't theirs. */
-  async function give(me: Who | null, doc: string, name: string, on = s): Promise<Given | null> {
+  /** The file `name`, if `doc` refers to it and they may read that doc, or anyone may. `app` is what to read the doc from: the
+   * app itself, or a Preview's copy of it. */
+  async function give(who: Who | null, doc: string, name: string, app = s): Promise<FoundFile | null> {
     if (!NAME.test(name)) return null;
-    const theirs = me != null && (await on.holds(me, doc, name));
-    if (!theirs && !(publicFiles && (await on.holds(ANYONE, doc, name)))) return null;
-    // called what the doc says to whom it is let out: a member's own words, or anyone's. Asked before the store is, as
-    // a copy may be closed while it answers
-    const called = await on.called(theirs ? me : ANYONE, doc, name);
+    const isTheirs = who != null && (await app.holds(who, doc, name));
+    if (!isTheirs && !(publicFiles && (await app.holds(ANYONE, doc, name)))) return null;
+    // read before the store is asked, as a Preview may close while the store answers
+    const title = await app.called(isTheirs ? who : ANYONE, doc, name);
     const key = keyOf(name);
-    const kept = await atStore(() => openKept(store, key));
-    return kept && { kept, key, type: typeOf(key), called, theirs };
+    const kept = await inStore(() => openKept(store, key));
+    return kept && { kept, key, type: typeOf(key), title, isPublic: !isTheirs };
+  }
+
+  /** Take away every file that no doc has referred to for `after`. */
+  async function sweep() {
+    // where files are kept for good (`Infinity`), a time before any file was kept
+    const before = Math.max(Math.floor(Date.now() - after), -1);
+    for (const name of await records.due(before)) {
+      if (busy.has(name)) continue;
+      await busy.during(name, async () => {
+        await sweepOne(name, before).catch((e) => logged(`sweeping ${name} failed, to be tried again:`, e));
+        return false;
+      });
+    }
+  }
+
+  /** Take one file away. A doc may come to refer to it at any moment until its record is gone, and the store and the database
+   * can't be changed in one step. So the file is copied first, and the copy recorded: if the file turns out to be needed it is
+   * put back from the copy, by this sweep, or by the next if this one stops partway. */
+  async function sweepOne(name: string, before: number) {
+    const key = keyOf(name);
+    // asked for afresh each time, as one of Bun's files remembers whether it was there
+    const exists = (at: string) => store.file(at).exists();
+    const copy = async (from: string, to: string) => {
+      const bytes = await new Response(store.file(from).stream()).bytes();
+      await store.file(to).write(bytes, { type: typeOf(key) });
+    };
+
+    if (!(await records.isCopied(name))) {
+      if (!(await exists(key))) return void (await records.forget(name, before));
+      if (await records.needed(name, before)) return;
+      await copy(key, copyOf(key));
+      await records.copied(name);
+    }
+    if (!(await records.needed(name, before)) && (await exists(key))) await store.file(key).delete();
+    const gone = await records.forget(name, before);
+    if (await exists(copyOf(key))) {
+      if (!gone) await copy(copyOf(key), key);
+      await store.file(copyOf(key)).delete();
+    }
+    await records.swept(name);
   }
 
   return { keep, give };
+}
+
+/** A file in the store; or its copy, where a sweep stopped before it put the file back. */
+export async function openKept(store: Store, key: string): Promise<Kept | null> {
+  for (const file of [store.file(key), store.file(copyOf(key))]) if (await file.exists()) return file;
+  return null;
+}
+
+/** Ask the store of files for something. If it fails, the error says that the store is out of reach, which the route answers
+ * with a 503. */
+const inStore = <T>(work: () => Promise<T>) =>
+  Promise.try(work).catch((cause: unknown) => {
+    throw new OutOfReach("the store of files didn't answer", { cause });
+  });
+
+/** How long a file that no doc refers to is kept: the days SWEEP_FILES says, or for good where it says none. */
+function sweepAfter(days = process.env.SWEEP_FILES) {
+  if (!days) return Infinity;
+  if (!(Number(days) > 0 && Number.isFinite(Number(days))))
+    throw new Error(`SWEEP_FILES is a number of days, more than none: it says "${days}"`);
+  return Number(days) * DAY;
+}
+
+/** Work on files, one piece of work at a time for each name. Each piece answers whether its file is kept when it is done. */
+function oneAtATime() {
+  const working = new Map<string, Promise<boolean>>();
+  return {
+    has: (name: string) => working.has(name),
+    /** Wait for the work on this file, and answer whether it left the file kept. */
+    keptBy: (name: string) => working.get(name),
+    async during(name: string, work: () => Promise<boolean>) {
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      working.set(name, promise);
+      let kept = false;
+      try {
+        return (kept = await work());
+      } finally {
+        working.delete(name);
+        resolve(kept);
+      }
+    },
+  };
 }

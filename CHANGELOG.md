@@ -6,6 +6,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- The code of files is written for somebody reading it for the first time: names are whole words, a function does one thing,
+  and a comment says why in plain sentences (`src/features/files/`). What it does is as it was.
 - Files are parts where one file held them all (`src/features/files/`): the files themselves, asked to keep one or give one, with
   no request in sight (`kept-files.ts`); the record of them (`record.ts`); what both ask of a database, SQLite's and PostgreSQL's
   each in its own folder; and the route, which finds who asks and answers over HTTP (`files.ts`). An agent's address for a file

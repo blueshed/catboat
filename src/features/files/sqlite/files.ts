@@ -1,4 +1,4 @@
-// Files on SQLite: what they do is said in `src/features/files/files.ts`; here is what they ask of the store.
+// What files need of SQLite: their tables, and its `FileStore` (`record.ts`).
 import type { Database } from "bun:sqlite";
 
 import type { Catboat } from "../../../runtime/loop.ts";
@@ -34,7 +34,8 @@ export function fileTables(db: Database) {
   });
 }
 
-/** What files ask of a store on SQLite, which is one server's. */
+/** What files need of a database, on SQLite. One server has it open, so a pass is kept in memory and a sweep has no other to
+ * wait for. */
 export const sqliteFileStore = (s: Catboat): FileStore => ({
   write: (work) => (s.store as SqliteDocStore).mutate((db) => stepIn(db, work)),
   read: async (work) => stepIn(s.db, work),

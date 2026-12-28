@@ -1,10 +1,11 @@
-// The UML in `docs/uml/` is what the code does: each part is where its diagram says, files are kept, given and swept for real
-// on each database, and who asked whom for what is heard, and is the diagram's: no more, no less, and in its order. (What a
-// part has is held by its type, in `docs/uml/files.ts`.)
 import { afterAll, expect, mock, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
+// The UML in `docs/uml/` is what the code does: each part is where its diagram says, files are kept, given and swept for real
+// on each database, and who asked whom for what is heard, and is the diagram's: no more, no less, and in its order. (What a
+// part has is held by its type, in `docs/uml/files.ts`.)
+import type { TransactionSQL } from "bun";
 import { type Catboat } from "catboat";
 import { folder, type Store } from "catboat/files";
 
@@ -170,7 +171,8 @@ test("files ask what their diagrams say, in that order, on SQLite", async () => 
 pgTest("and on PostgreSQL", async () => {
   heard = [];
   const { postgresApp } = await loadPg();
-  const { postgresFilePaths, postgresFileStore } = await import("../../src/features/files/postgres/files.ts");
+  const { postgresFilePaths, postgresFileStore, postgresFileTables } =
+    await import("../../src/features/files/postgres/files.ts");
   const NOTES = `create table if not exists note (id serial primary key, text text, file text);
     create or replace view doc_notes (who, doc, kind, key, fields) as
       select a.who, 'notes', 'a-note', n.id, jsonb_build_object('text', n.text, 'file', n.file) from note n, asks a;
@@ -178,8 +180,13 @@ pgTest("and on PostgreSQL", async () => {
       insert into note (text, file) values (new.fields ->> 'text', new.fields ->> 'file'); return new;
     end $$;
     create or replace trigger add_note instead of insert on doc_notes for each row execute function add_note();`;
+  const withFiles = async (tx: TransactionSQL) => {
+    await postgresFileTables(tx);
+    return NOTES;
+  };
   const options = { schema: fresh(), root: ROOT_LINK, secret: "a key", agent: { name: "claude", token: "agents" } };
-  const app = await postgresApp(sql, NOTES, { ...options, files: { store: folder(`${dir}/its-own`) } });
+  // with files of its own it would sweep them, and that would be heard with the rest
+  const app = await postgresApp(sql, withFiles, options);
   try {
     const its = postgresFileStore(app.s, app.store);
     await held({ s: app.s, its, at: postgresFilePaths(app.store), link: "agents", doc: "notes", kind: "a-note" });

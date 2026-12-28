@@ -1,5 +1,5 @@
-// Files on PostgreSQL (`catboat/postgres`): what they do is said in `src/features/files/files.ts`; here is what they ask of
-// the store.
+// What files need of PostgreSQL (`FileStore`, in `record.ts`), and how an app on PostgreSQL (`catboat/postgres`) makes its
+// route for them.
 import type { TransactionSQL } from "bun";
 
 import type { Catboat } from "../../../runtime/loop.ts";
@@ -18,17 +18,17 @@ export async function postgresFileTables(tx: TransactionSQL) {
   await tx.unsafe(filesTablesSql);
 }
 
-/** For the door: where an agent keeps a file and reads one, as `paths` (`files.ts`) has it, by a pass every server knows.
- * It is good while the agent's link opens the door. */
+/** What an app gives its MCP endpoint so that an agent can keep and read files, as `paths` does on SQLite (`files.ts`). Every
+ * server knows the pass. */
 export const postgresFilePaths =
   (store: PostgresDocStore, minutes = 10) =>
   async (me: Who, at: string, link: string) =>
     addresses(at, await issuePgPass(store, me, hooksOf(store)!.links.seal(link)!, "file", minutes));
 
-/** For an app that tries assemblies: whose Preview a pass is, and its copy. */
+/** For an app with a Preview: whose Preview a pass is for, and that copy of the app. */
 export const previewCopies = new WeakMap<Catboat, (pass: string) => Promise<{ who: Who; t: Catboat } | undefined>>();
 
-/** What files ask of a store on PostgreSQL, its record shared by every server. */
+/** What files need of a database, on PostgreSQL, which several servers may share. */
 export function postgresFileStore(s: Catboat, store: PostgresDocStore): FileStore {
   const read = reading(store.sql, store.schema);
   return {
@@ -36,15 +36,15 @@ export function postgresFileStore(s: Catboat, store: PostgresDocStore): FileStor
     read: (work) => read((tx) => stepIn(tx, store, work)),
     held: `${valuesIn("docs d where d.fields is not null")}
       select distinct v #>> '{}' as name from tree where jsonb_typeof(v) = 'string' and v #>> '{}' like 'file:%'`,
-    // one server sweeps at a time: another, whose turn comes meanwhile, leaves it to the one that is. A server that stops
-    // lets go as its connection closes
+    // one server sweeps at a time. One that finds another sweeping leaves it to that one. If the server stops, its connection
+    // closes and PostgreSQL lets the lock go
     async alone(sweep) {
       const conn = await store.sql.reserve();
       try {
-        const [mine] = (await conn`
-          select pg_try_advisory_lock(hashtextextended(${`catboat sweeps ${store.schema}`}, 0)) as yes
-        `) as { yes: boolean }[];
-        if (mine!.yes) await sweep();
+        const [lock] = (await conn`
+          select pg_try_advisory_lock(hashtextextended(${`catboat sweeps ${store.schema}`}, 0)) as ours
+        `) as { ours: boolean }[];
+        if (lock!.ours) await sweep();
       } finally {
         await Promise.allSettled([conn`select pg_advisory_unlock_all()`]);
         await Promise.allSettled([conn.release()]);

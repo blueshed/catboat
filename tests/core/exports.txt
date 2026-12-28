@@ -940,7 +940,7 @@ Store: type Store = {
     file(name: string): Kept;
 };
 
-addresses: const addresses: (at: string, { pass, until }: {
+addresses: const addresses: (origin: string, { pass, until }: {
     pass: string;
     until: number;
 }) => {
@@ -949,7 +949,7 @@ addresses: const addresses: (at: string, { pass, until }: {
     until: string;
 };
 
-fileRoutes: function fileRoutes(s: Catboat, store: Store, options: FilesOptions, its: FileStore): {
+fileRoutes: function fileRoutes(s: Catboat, store: Store, options: FilesOptions, database: FileStore): {
     "/file/:name": (req: BunRequest<"/file/:name">) => Promise<Response>;
 };
 

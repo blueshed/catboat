@@ -48,7 +48,7 @@ test("a file is kept, and given through a doc that holds it to whoever has that 
   expect(await files.give(1, "list/1", kept.name)).toBeNull();
   put(kept.name);
   const given = await files.give(1, "list/1", kept.name);
-  expect(given).toMatchObject({ type: "image/png", theirs: true });
+  expect(given).toMatchObject({ type: "image/png", isPublic: false });
   expect(await new Response(given!.kept.stream()).text()).toBe("a loaf");
   // not through another doc, nor to someone nobody knows, nor by a name no file has
   expect(await files.give(1, "list/2", kept.name)).toBeNull();
@@ -58,11 +58,11 @@ test("a file is kept, and given through a doc that holds it to whoever has that 
 
 test("why a file isn't kept is said, and it leaves nothing", async () => {
   const { files, shelved } = filed({ max: 10, unheld: 12 });
-  expect(await files.keep(1, "a.txt", sent("more than ten"))).toEqual({ no: "big" });
-  expect(await files.keep(1, "a.txt", sent(""))).toEqual({ no: "empty" });
+  expect(await files.keep(1, "a.txt", sent("more than ten"))).toEqual({ refused: "tooBig" });
+  expect(await files.keep(1, "a.txt", sent(""))).toEqual({ refused: "empty" });
   expect(shelved.kept.size).toBe(0);
   expect(await files.keep(1, "a.txt", sent("ten or so"))).toHaveProperty("name");
-  expect(await files.keep(1, "b.txt", sent("and more"))).toEqual({ no: "full" });
+  expect(await files.keep(1, "b.txt", sent("and more"))).toEqual({ refused: "noRoom" });
   expect(shelved.kept.size).toBe(1);
 });
 
