@@ -1,5 +1,6 @@
--- Per-member undo/redo ledger: one row per reversible write, kept in the same transaction.
--- `undo(db, sql)` runs this before the app's own SQL, and undo.rules.sql after it.
+-- The changes that can be undone (`undone = 0`), and those that were and can be redone (`undone = 1`), each made in the same transaction
+-- as the write. `changes/rules.ts` says what is in `undo_data` and `redo_data`. This is run before the app's own SQL, and
+-- `undo.rules.sql` after it.
 create table if not exists catboat_undo (
   id integer primary key autoincrement,
   at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
@@ -11,7 +12,7 @@ create table if not exists catboat_undo (
   undo_data text,
   redo_data text,
   undone integer not null default 0 check (undone in (0, 1)),
-  -- whose it was, by name, where it was an agent's and is now its member's to step back through alone
+  -- the name of the agent who made it, if only their member can undo it now
   by text
 );
 create index if not exists catboat_undo_who on catboat_undo (who, undone, id);

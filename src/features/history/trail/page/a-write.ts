@@ -1,5 +1,5 @@
-// One entry of the audit trail (`catboat/trail`), drawn: who wrote, by which hand (person or agent), what changed,
-// when, and (expandable) the fields sent.
+// `<a-write>`: one entry of the trail (`catboat/trail`), as a row. It says who wrote, by which agent if it was one, what they changed
+// and when, and opens to show the fields that were sent.
 import { AGENT, define, icon, PERSON, template, Thing } from "../../../../runtime/page/thing.ts";
 import type { PatchOp } from "../../../../store/patch.ts";
 
@@ -12,8 +12,6 @@ const display = template(
     `<details part="fields" hidden><summary part="preview"></summary><pre part="lines"></pre></details>`,
 );
 
-/** One audit trail row: person or agent icon in the member's colour, who and by which agent, op and target thing in
- * its doc, timestamp, and expandable JSON fields. */
 export class AWrite extends Thing {
   constructor() {
     super(display);
@@ -26,9 +24,9 @@ export class AWrite extends Thing {
     kind.setAttribute("aria-label", via ? "Agent" : "Person");
     const by = this.field("by") ?? this.field("who");
     this.$("who").textContent = by;
-    const hand = this.$("via");
-    hand.hidden = !via;
-    hand.textContent = via === by ? "agent" : `via ${via}`;
+    const agent = this.$("via");
+    agent.hidden = !via;
+    agent.textContent = via === by ? "agent" : `via ${via}`;
     const time = this.$<HTMLTimeElement>("at");
     const at = this.field("at")!;
     time.dateTime = time.title = at;
@@ -40,7 +38,7 @@ export class AWrite extends Thing {
     const fields = this.field("fields");
     this.$("fields").hidden = !fields;
     if (!fields) return;
-    // the fields it wrote, or a patch: the place each step of it changed
+    // a write sends fields, or a patch, whose steps each name the field they change
     const wrote = JSON.parse(fields) as Record<string, unknown> | PatchOp[];
     const names = Array.isArray(wrote) ? wrote.map((step) => step.path.slice(1)) : Object.keys(wrote);
     this.$("preview").textContent = names.join(", ") || "{}";

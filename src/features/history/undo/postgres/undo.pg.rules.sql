@@ -1,4 +1,4 @@
--- Undo's views and triggers for Postgres (`catboat/postgres`): what each says is undo.rules.sql's, in PostgreSQL.
+-- Undo's views and triggers on PostgreSQL. `undo.rules.sql` is SQLite's, and says what each one is for.
 create or replace view catboat_undo_next (who, undo, redo, last, next, lastBy, nextBy, lastId, nextId) as
 select
   who,
@@ -67,7 +67,7 @@ drop trigger if exists catboat_undo_up on doc_undo;
 create trigger catboat_undo_up instead of update on doc_undo
 for each row execute function catboat_undo_step_fn();
 
--- each finds undo's table by the schema it was made in, so a row taken away by hand is the same as one through `members`
+-- `set search_path from current` so that these find undo's table when a row is deleted by somebody whose own path is another
 create or replace function catboat_undo_link_gone_fn() returns trigger language plpgsql set search_path from current as $$
 begin
   update catboat_undo set who = old.member::text, by = old.label where who = 'agent/' || old.id;

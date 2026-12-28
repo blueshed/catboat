@@ -1,5 +1,4 @@
-// The trail on PostgreSQL (`catboat/postgres`): what it keeps is said in `src/features/history/trail/trail.ts`; here is what
-// it asks of the store.
+// The trail on PostgreSQL: what `src/features/history/trail/trail.ts` has for SQLite.
 import type { TransactionSQL } from "bun";
 
 import type { Catboat } from "../../../../runtime/loop.ts";
@@ -10,7 +9,7 @@ import { limitOf, trailing, type TrailOptions, trimming } from "../trail.ts";
 import trailRulesSql from "./trail.pg.rules.sql" with { type: "text" };
 import trailTablesSql from "./trail.pg.sql" with { type: "text" };
 
-/** The audit trail (`trail`, on PostgreSQL). */
+/** Put the trail around an app's SQL. */
 export function postgresTrail(appSql: PgAppSql = "", options: TrailOptions = {}) {
   const limit = limitOf(options);
   return {

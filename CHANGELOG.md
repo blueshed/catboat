@@ -6,6 +6,9 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- History is written for somebody reading the code for the first time (`src/features/history/`). What undo keeps is called a change,
+  and is a table of what each kind of one has; its rules, its rows, how one is kept and how one is undone are each a file
+  (`undo/changes/`). What the trail keeps and what undo does are as they were, and so is what an app calls.
 - People are written for somebody reading the code for the first time (`src/features/people/`). `members.ts` begins with what a
   start makes, and in what order. What it held besides is in files of its own, for each database: the first member and their
   agent (`first-member.ts`), the secret links are encrypted with (`keys.ts`), and the tables and their upgrades (`tables.ts`).

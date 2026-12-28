@@ -1,6 +1,5 @@
--- What each who asks for would step back or forward through: how many steps, and the next each way, with its doc and, where
--- it is an agent's, by which name. A member's are their own and those of the agents whose links they made (`writers`); an
--- agent has its own alone. Each is looked up by its writer, so what is asked of one is no slower for how many there are.
+-- For each person: how many changes they can undo and redo, and which comes next each way, with its doc and, if it is an agent's, the
+-- agent's name. A member can undo their own changes and those of the agents they made links for (`writers`), and an agent only its own.
 create view catboat_undo_next (who, undo, redo, last, next, lastBy, nextBy, lastId, nextId) as
 select s.who, s.undo, s.redo, l.doc, n.doc,
   coalesce(l.by, iif(l.who <> cast(s.who as text), (select label from catboat_link where 'agent/' || id = +l.who and label is not null), null)),
@@ -20,11 +19,9 @@ select s.who, s.undo, s.redo, l.doc, n.doc,
       )
   ) s left join catboat_undo l on l.id = s.lastId left join catboat_undo n on n.id = s.nextId;
 
--- Per-member undo/redo summary doc: empty until a member has undoable or redoable history, so `s.list()` omits `undo`
--- when unused; `lastBy` and `nextBy` name the agent whose step is next, and are null for one's own; `lastId` and
--- `nextId` are those steps, which a write may name so that no step written since is taken in their place. Writing
--- `{"step": "undo"}` or `{"step": "redo"}` replays the top step through `catboat/undo`'s `around` hook and flips
--- `undone` here atomically.
+-- The doc `undo`, which has one thing in it, and none until there is something to undo. A write of `{"step": "undo"}` or
+-- `{"step": "redo"}` undoes the change `lastId` or redoes `nextId` (`changes/undo-or-redo.ts`), and these triggers mark it. A write may
+-- also say which `id` it means, and is refused if another change comes first by then.
 create view if not exists doc_undo (who, doc, kind, key, fields) as
 select who, 'undo', 'the-undo', cast(who as text), json_object('undo', undo, 'redo', redo, 'last', last, 'next', next,
   'lastBy', lastBy, 'nextBy', nextBy, 'lastId', lastId, 'nextId', nextId)
@@ -44,8 +41,7 @@ when old.doc = 'undo' and old.kind = 'the-undo' and new.fields ->> 'step' in ('u
       where who in (old.who, cast(old.who as integer)));
 end;
 
--- A member taken away takes their steps, and an agent's link taken away gives its steps to its member, under its name,
--- however they go: through `members`, or by SQL.
+-- When a member is removed, so are their changes. When an agent's link is, its changes become its member's to undo.
 create trigger catboat_undo_link_gone before delete on catboat_link when old.label is not null begin
   update catboat_undo set who = cast(old.member as text), by = old.label where who = 'agent/' || old.id;
 end;

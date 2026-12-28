@@ -1322,7 +1322,7 @@ UndoOptions: type UndoOptions = {
 };
 
 UndoStore: type UndoStore = {
-    gone: (t: InWrite, doc: string, steps: UndoStep[]) => MaybePromise<UndoStep[]>;
+    gone: (t: InWrite, doc: string, changes: Change[]) => MaybePromise<Change[]>;
     drop: (ids: number[]) => void;
 };
 
@@ -1333,17 +1333,11 @@ undo: function undo(db: Database, sql?: SQL, options?: UndoOptions): {
     serve: (s: Catboat) => void;
 };
 
-undoBy: function undoBy(s: Catboat, { max, skip }: UndoOptions): {
-    max: number;
-    skip: Set<string>;
-};
+undoBy: function undoBy(s: Catboat, { max, skip }: UndoOptions): UndoLimits;
 
-undoOptionsOf: const undoOptionsOf: (s: Catboat) => {
-    max: number;
-    skip: Set<string>;
-} | undefined;
+undoOptionsOf: const undoOptionsOf: (s: Catboat) => UndoLimits | undefined;
 
-undoing: function undoing(store: UndoStore, { max, skip }: ReturnType<typeof undoBy>): {
+undoing: const undoing: (store: UndoStore, limits: UndoLimits) => {
     around: (t: InWrite, me: Who, w: Write, run: () => MaybePromise<void>, again: Again) => Step<void>;
     keeping: (t: InWrite, me: Who, w: Write) => Step<void | (() => Step<void>)>;
 };

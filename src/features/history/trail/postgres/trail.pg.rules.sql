@@ -1,4 +1,5 @@
--- Default `auditors`, `trail`, and `doc_trail` views for Postgres (`catboat/postgres`), run after the app's SQL.
+-- The trail's views on PostgreSQL. `trail.rules.sql` is SQLite's, and says what each one is for. `auditors` and `doc_trail` are made only
+-- if the app has none of its own.
 do $$
 begin
   if not exists (

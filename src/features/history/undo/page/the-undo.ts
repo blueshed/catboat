@@ -1,6 +1,6 @@
-// Per-member Undo / Redo controls (`catboat/undo`): binds Undo/Redo buttons and Cmd/Ctrl+Z (and Cmd/Ctrl+Shift+Z /
-// Ctrl+Y) outside editable inputs to write `{"step": "undo" | "redo"}` on the `undo` doc. Where the change next to be
-// undone or redone is an agent's, its button says whose.
+// `<the-undo>`: the buttons Undo and Redo, for a member's doc `undo` (`catboat/undo`). Cmd+Z or Ctrl+Z does the same as Undo, and with
+// Shift, or by Ctrl+Y, the same as Redo. In a text field the keys are left to the browser, which undoes what was typed. If the change is
+// an agent's, the button says so.
 import { define, template, Thing } from "../../../../runtime/page/thing.ts";
 
 const display = template(
@@ -8,15 +8,15 @@ const display = template(
     `<button part="redo" type="button" disabled>Redo</button>`,
 );
 
+/** Types of `<input>` that nothing is typed in. */
 const NON_TEXT_INPUTS = new Set(["checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image"]);
-const isEditable = (el: EventTarget | null) =>
-  el instanceof HTMLElement &&
-  (el.localName === "textarea" ||
-    el.isContentEditable ||
-    (el.localName === "input" && !NON_TEXT_INPUTS.has((el as HTMLInputElement).type)));
+const isTypedIn = (el: EventTarget) => {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el instanceof HTMLInputElement) return !NON_TEXT_INPUTS.has(el.type);
+  return el.localName === "textarea" || el.isContentEditable;
+};
 
 type Step = "undo" | "redo";
-/** The step these keys ask for: Cmd/Ctrl+Z, and Cmd/Ctrl+Shift+Z or Ctrl+Y. */
 function stepOf(e: KeyboardEvent): Step | undefined {
   if (e.altKey || !(e.metaKey || e.ctrlKey)) return;
   const key = e.key.toLowerCase();
@@ -24,15 +24,14 @@ function stepOf(e: KeyboardEvent): Step | undefined {
   if (key === "y" && !e.metaKey) return "redo";
 }
 
-/** Undo/Redo buttons for a member's `undo` doc (`<the-undo>`). Rendered only while the undo doc holds a row. */
 export class TheUndo extends Thing {
   readonly #onKey = (e: KeyboardEvent) => {
     const step = stepOf(e);
     if (!step || e.defaultPrevented || this.#button(step).disabled || this.closest("[inert]")) return;
-    // a dialog open over it, or one the keys are in (it may be in a component, where the page doesn't find it)
+    // not while a dialog is open over the buttons. One inside another component isn't found by `querySelector`, but the keys pass it
     const path = e.composedPath();
     const dialogs = [document.querySelector("dialog:modal"), ...path.filter((n) => n instanceof HTMLDialogElement)];
-    if (dialogs.some((d) => d?.matches(":modal") && !d.contains(this)) || path.some(isEditable)) return;
+    if (dialogs.some((d) => d?.matches(":modal") && !d.contains(this)) || path.some(isTypedIn)) return;
     e.preventDefault();
     void this.#step(step);
   };
@@ -57,7 +56,7 @@ export class TheUndo extends Thing {
     return this.$<HTMLButtonElement>(step);
   }
 
-  /** One step, asked for as the button says it: one written since, by anyone, isn't taken in its place. */
+  /** Undo or redo the change that the button shows. It is named by its id, so that one made since isn't undone in its place. */
   #step(step: Step) {
     return this.write({ step, id: this.number(step === "undo" ? "lastId" : "nextId") });
   }
