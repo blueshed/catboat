@@ -2,7 +2,8 @@
 // it also looks every second for what another program wrote to the database, and every minute at docs that show the time.
 // (`docs/spec.md`, runtime 8 to 10.)
 //
-//   tellWrite      a write through the loop: its writer is waiting for the answer
+//   tellWrite      a write through the loop, by an agent or by code, which is waiting to hear what it changed
+//   tellWrites     writes that pages sent, told together: a page hears only that its write is done
 //   tell           what else was written, by whoever waits until it is told
 //   tellSoon       a write that nobody here waits for: another server's, or one by code. Those of one moment are told together
 //   catchUp        what code or another program wrote straight to the database, looked for every second
@@ -40,7 +41,7 @@ export function createTeller(
   const takeWritten = () => local?.touched.takeChanges() ?? NOTHING;
 
   /** Tell every page what was written, in turn. */
-  const tell = (what: Invalidation, writer?: Who) => inTurn(() => tellOrLater(what, writer));
+  const tell = (what: Invalidation, writer?: Who) => inTurn(() => tellOrLater(what, writer == null ? [] : [writer]));
 
   /** Make a write, and tell every page of it. Answers what was told from the moment it was kept, whichever telling told it, as one
    * that was asked for before may read what it changed, and tell that first. On a store of this process's own no other can, as
@@ -49,7 +50,7 @@ export function createTeller(
     try {
       const what = local ? undefined : await make(kept);
       return await inTurn(async () => {
-        await tellOrLater(what ?? (await make(kept)), writer);
+        await tellOrLater(what ?? (await make(kept)), [writer]);
         return takeTold();
       });
     } catch (e) {
@@ -58,13 +59,24 @@ export function createTeller(
     }
   }
 
-  /** It never fails: the write is already kept, so what can't be told now is told a second later. */
-  const tellOrLater = (what: Invalidation, writer?: Who) => tellNow(what, writer).catch((e) => tellLater(e, what));
+  /** Make some writes, and tell every page of them once. `make` answers what they changed, and who wrote those that were kept. As
+   * `tellWrite` does, it makes them in the turn they are told in where no other process writes, and before it elsewhere. */
+  async function tellWrites(make: () => Promise<{ what: Invalidation; writers: Who[] }>): Promise<void> {
+    const made = local ? undefined : await make();
+    await inTurn(async () => {
+      const { what, writers } = made ?? (await make());
+      if (writers.length) await tellOrLater(what, writers);
+    });
+  }
 
-  async function tellNow(what: Invalidation, writer?: Who) {
+  /** It never fails: the write is already kept, so what can't be told now is told a second later. */
+  const tellOrLater = (what: Invalidation, writers: Who[]) => tellNow(what, writers).catch((e) => tellLater(e, what));
+
+  async function tellNow(what: Invalidation, writers: Who[]) {
     const anyLeft = await closeShutOut(what);
     await openDocs.markStale(anyLeft ? merge(what, takeWritten()) : what);
-    const isWriters = (o: OpenDoc) => writer != null && String(o.who) === String(writer);
+    const wrote = new Set(writers.map(String));
+    const isWriters = (o: OpenDoc) => wrote.has(String(o.who));
     const behind = openDocs.behind();
     const others = behind.filter((o) => !isWriters(o));
     await deliver(behind.filter(isWriters));
@@ -159,13 +171,14 @@ export function createTeller(
   return {
     tell,
     tellWrite,
+    tellWrites,
     catchUp,
     closeShutOutPages,
     inTurn,
     isBusy,
     /** Tell what code wrote straight to the database, which no watcher hears of. Settles once it is told. */
     changed: () => safely(async () => tell(local ? takeWritten() : EVERYTHING)),
-    /** Hears from the store of every write but those made through a doc, which `tellWrite` makes. */
+    /** Hears from the store of every write but those made through a doc, which `tellWrite` and `tellWrites` make. */
     watcher,
     /** Look every second for what else was written, until no doc is open. */
     startTicking() {

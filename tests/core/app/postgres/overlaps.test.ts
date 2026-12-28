@@ -6,7 +6,7 @@ import { expect, spyOn, test } from "bun:test";
 import { app, database, snapshotApp } from "../../../../src/app/app.ts";
 import type { SignIn } from "../../../../src/features/people/sign-in/sign-in.ts";
 import type { Catboat } from "../../../../src/runtime/loop.ts";
-import { hooksOf, type LocalDocStore } from "../../../../src/store/store.ts";
+import { hooksOf, isSqliteDocStore, type LocalDocStore } from "../../../../src/store/store.ts";
 import { loadPg, onPostgres, pgTest } from "../../../pg.ts";
 import { until } from "../../../until.ts";
 import { memoryObjects } from "../../store/snapshot/memory-objects.ts";
@@ -295,6 +295,44 @@ onEach(
     await stop();
   },
 );
+
+onEach("pages that write at once are told together, and an agent among them hears of its own alone", async (start) => {
+  const { s, stop } = await start();
+  const server = serving(s);
+  const pages = await Promise.all(Array.from({ length: 8 }, () => pageOn(server, `link=${ROOT}`)));
+  for (const page of pages) await page.open();
+  const hooks = hooksOf(s.store)!;
+  const { askAgain } = hooks;
+  let tellings = 0;
+  hooks.askAgain = (views) => (tellings++, askAgain(views));
+  const rounds = 5;
+  for (let round = 0; round < rounds; round++) {
+    const agents = ["before", "between"].map((when) => `${when} ${round}`);
+    const first = s.write(1, add(agents[0]!));
+    const writing = pages.map(async (page, i) => {
+      const text = `${round} ${i}`;
+      expect(await page.write(add(text))).toHaveProperty("done");
+      // it was told of its own before it heard that it was done
+      const before = page.heard.slice(
+        0,
+        page.heard.findLastIndex((said) => said.done),
+      );
+      expect(before.some(({ fields }) => fields?.text === text)).toBe(true);
+    });
+    const second = s.write(1, add(agents[1]!));
+    expect((await Promise.all([first, second])).map((told) => told.map(({ fields }) => fields?.text))).toEqual(
+      agents.map((text) => [text]),
+    );
+    await Promise.all(writing);
+  }
+  // SQLite has made and told one before the next is heard, so there none waits for another
+  if (!isSqliteDocStore(s.store)) expect(tellings).toBeLessThan(rounds * (pages.length + 2));
+  const there = new Map((await s.read(1, "notes")).map((t) => [t.key, t.fields]));
+  expect(there.size).toBe(rounds * (pages.length + 2));
+  for (const { docs } of pages) await until(() => Bun.deepEquals(docs.get("notes")!.things, there), "each has it all");
+  await server.stop(true);
+  await stop();
+});
 
 const standIn: SignIn = {
   routes: (signedIn) => ({

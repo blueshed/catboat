@@ -28,8 +28,8 @@ import { createPages } from "./who/pages.ts";
 export type LoopOptions = {
   /** Who is asking (default: everybody is let in, as one person). */
   auth?: AuthOn;
-  /** Is sent every change, in place of the pages. The write that made the change waits for it, and the writes after wait for that
-   * one, so a relay never waits for a write of its own app. */
+  /** Is sent every change, in place of the pages. The writes that made the change wait for it, and the writes after wait for those,
+   * so a relay never waits for a write of its own app. */
   relay?: (change: Told) => void | Promise<void>;
   /** Whether the server can't answer just now. Its routes answer `503`, and its sockets close and come back. */
   unavailable?: () => boolean;
@@ -54,8 +54,8 @@ export function loop(
   const publisher = createPublisher(openDocs, relay);
   const teller = createTeller(on, openDocs, pages, publisher);
   const subscriber = createSubscriber(on, reader, openDocs, publisher, teller);
-  const { write, done: writesDone } = createDocWriter(on, auth, teller);
-  const sockets = createSockets(on, { auth, pages, publisher, subscriber, teller, write });
+  const { write, writeFromPage, done: writesDone } = createDocWriter(on, auth, teller);
+  const sockets = createSockets(on, { auth, pages, publisher, subscriber, teller, writeFromPage });
   const http = createRoutes(on, { auth, cameBy: pages.cameBy, fill: subscriber.fill, live: sockets.live });
 
   const onSqlite = (what: string) => {

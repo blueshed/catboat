@@ -111,6 +111,18 @@ test.each(ANSWERS)(
   },
 );
 
+test.each(ANSWERS)("writes made together are told once, whoever wrote them first, answered %s", async (answers) => {
+  const { teller, told, marked } = start(answers, 4);
+  await teller.tellWrites(async () => ({ what: wrote("a", "b"), writers: ["2", 4] }));
+  expect(told).toEqual([
+    [2, 4],
+    [1, 3],
+  ]);
+  expect(marked).toEqual([wrote("a", "b")]);
+  await teller.tellWrites(async () => ({ what: NOTHING, writers: [] })); // none of them was kept
+  expect(marked).toHaveLength(1);
+});
+
 test("a write that isn't kept is told to nobody, and says why", async () => {
   const { teller, marked } = start("at once", 1);
   const no = new Error("only its maker names a list");

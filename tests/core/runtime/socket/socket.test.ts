@@ -48,11 +48,10 @@ function start(answers: (typeof ANSWERS)[number]) {
     },
     publisher: { setServer: () => {} },
     teller: { changed: async () => void did.push(["changed"]) },
-    async write(me, msg) {
+    async writeFromPage(me, msg) {
       await Promise.resolve();
       if (says.writes) throw says.writes;
       did.push(["write", me, msg]);
-      return [];
     },
   });
   const one = page(1);

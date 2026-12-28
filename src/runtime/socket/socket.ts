@@ -24,7 +24,7 @@ type Parts = {
   publisher: Pick<Publisher, "setServer">;
   subscriber: Pick<Subscriber, "open" | "close">;
   teller: Pick<Teller, "changed">;
-  write: DocWriter["write"];
+  writeFromPage: DocWriter["writeFromPage"];
 };
 
 /** Hears each page's messages before catboat does. If `message` answers true, the message was for it alone. */
@@ -35,7 +35,7 @@ export type Hearer = {
 
 type Message = Record<string, unknown>;
 
-export function createSockets(on: OnStore, { auth, pages, publisher, subscriber, teller, write }: Parts) {
+export function createSockets(on: OnStore, { auth, pages, publisher, subscriber, teller, writeFromPage }: Parts) {
   const { store, unavailable } = on;
   const hearers: Hearer[] = [];
 
@@ -113,7 +113,7 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
     try {
       if (!isWrite(message))
         throw new No("a write names doc, kind and fields or patch (and key when editing or deleting)");
-      await write(who, message, ws);
+      await writeFromPage(who, message, ws);
       if (mark !== undefined) send(ws, { doc: message.doc, done: mark });
     } catch (e) {
       if (e instanceof FencedError) throw e;

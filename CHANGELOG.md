@@ -26,6 +26,10 @@ What each version of catboat changes, newest first; how a line is written is [CL
     PostgreSQL too, which ran none: `PgAppSql` can have them, as `SQL` can. What `trail`, `undo` and `assemblies` answer as `sql` says that
     it has them (655).
   - A Preview that is still being made as another assembly is approved isn't opened, as the app it shows is no longer (656).
+- **Writes that pages send at the same moment are told together.** They are made one at a time, in the order they came, and a page
+  hears `done` only once everybody has been told, but the open docs are asked once for all of them. With 40 writes at once on
+  PostgreSQL and a doc of 100 things that 58 people have open, each takes about 3 ms, where 0.5.1 took 15 to 16. A write by
+  an agent or by code is made and told alone, so that it is answered with what it changed itself, and costs what it did.
 - **What may come between two steps of the core is looked at in every place where it waits, on all three kinds of store.** The list is in
   [the contracts](docs/contracts.md) (5), each place with why it is right. Tests make another write, a telling, a page that comes or
   goes, a stop or a lost connection happen at each question the core asks its store (`tests/core/app/postgres/overlaps.test.ts` and
