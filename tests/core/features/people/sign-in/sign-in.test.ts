@@ -281,6 +281,24 @@ test("sessions enforce overall hours and idle minutes refreshed only by page loa
   expect(long.who(session)).toBeNull();
 });
 
+test("a session may have ended once the first of those found is past its time, or one is written", async () => {
+  const base = Date.now();
+  setSystemTime(new Date(base));
+  const { provider, browser } = start();
+  const mayHaveEnded = (tables: string[] = [], whole = false) => provider.mayHaveEnded!({ whole, tables });
+  const desk = browser();
+  await samSignsIn(desk);
+  expect([mayHaveEnded(["list"]), mayHaveEnded(["catboat_session"]), mayHaveEnded([], true)]).toEqual([
+    false,
+    true,
+    true,
+  ]);
+  setSystemTime(new Date(base + 30 * 60_000));
+  expect([mayHaveEnded(), provider.who(desk.jar.get("session")!)]).toEqual([true, null]);
+  // none that goes on was found since
+  expect(mayHaveEnded()).toBe(false);
+});
+
 test("members lists own sessions, /session identifies current browser, and deleting one ends only it", async () => {
   const { browser } = start();
   const desk = browser();
