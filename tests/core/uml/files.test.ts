@@ -1,15 +1,13 @@
+// The UML of files (`docs/uml/files.md`) is what the code does: files are kept, given and swept for real on each database, and
+// which part asks which is compared with the diagrams.
 import { afterAll, expect, mock, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-// The UML of files (`docs/uml/files.ts`) is what the code does: files are kept, given and swept for real on each database, and
-// who asks whom for what is compared with the diagrams.
 import type { TransactionSQL } from "bun";
 import { type Catboat } from "catboat";
 import { folder, type Store } from "catboat/files";
 
-import type { Step } from "../../../docs/uml/draw.ts";
-import { classes, pictures, upload } from "../../../docs/uml/files.ts";
 import { mcp } from "../../../src/features/door/mcp.ts";
 import { fileRoutes, paths } from "../../../src/features/files/files.ts";
 import * as keptFiles from "../../../src/features/files/kept-files.ts";
@@ -18,8 +16,10 @@ import { sqliteFileStore } from "../../../src/features/files/sqlite/files.ts";
 import { loadPg, onPostgres, pgTest } from "../../pg.ts";
 import { until } from "../../until.ts";
 import { holding } from "../features/files/held.ts";
-import { ask, drawnFrom, heard, onlyAsks } from "./heard.ts";
+import { ask, has, hearAfresh, heard, matchesClasses } from "./heard.ts";
+import { readUml } from "./mermaid.ts";
 
+const uml = await readUml(new URL("../../../docs/uml/files.md", import.meta.url));
 const dir = mkdtempSync(`${tmpdir()}/catboat-uml-`);
 const { sql, fresh } = onPostgres();
 
@@ -77,15 +77,17 @@ type App = {
   kind: string;
 };
 
-/** Hold both diagrams to what an app does. */
+/** Compare both diagrams with what an app does. */
 async function held({ s, its, at, link, doc, kind }: App) {
   const files = shelf();
   const routes = (after?: number) =>
     fileRoutes(ask("fileRoutes", "Catboat", s), files.store, { after }, ask("fileRoutes", "FileStore", its));
   const door = { paths: at };
+  const served = routes();
+  has("fileRoutes", served);
   using server = Bun.serve({
     port: 0,
-    routes: { ...routes(), "/mcp/:token": mcp(s, "", (...asked) => ask("mcp", "paths", door).paths(...asked)) },
+    routes: { ...served, "/mcp/:token": mcp(s, "", (...asked) => ask("mcp", "paths", door).paths(...asked)) },
   });
   const agent = async (name: string, args: object = {}) => {
     heard.push(["Agent", "mcp", name]);
@@ -109,12 +111,12 @@ async function held({ s, its, at, link, doc, kind }: App) {
   }
 
   await until(() => heard.some(([, , what]) => what === "due"), "the first sweep");
-  const [answers, away] = Object.values(upload.when) as [Step[], Step[]];
+  const [answers, away] = uml.cases;
   const kept = await sent("a letter");
-  expect(kept.order).toEqual([...upload.first, ...answers] as Step[]);
+  expect(kept.order).toEqual(answers!);
   files.down = true;
   const log = spyOn(console, "error").mockImplementation(() => {});
-  expect((await sent("another")).order).toEqual([...upload.first, ...away] as Step[]);
+  expect((await sent("another")).order).toEqual(away!);
   log.mockRestore();
   files.down = false;
 
@@ -126,22 +128,19 @@ async function held({ s, its, at, link, doc, kind }: App) {
   routes(1);
   await until(() => heard.some(([, , what]) => what === "swept"), "a file swept");
 
-  onlyAsks(classes);
+  await matchesClasses(uml);
 }
 const ROOT_LINK = "foo";
 
-test("each part of the diagram is in the file it says, by its name there, and the pictures are drawn from it (bun run uml)", () =>
-  drawnFrom(classes, pictures));
-
 test("files ask what their diagrams say, in that order, on SQLite", async () => {
-  heard.length = 0;
+  hearAfresh();
   const { db, s } = holding({ root: ROOT_LINK });
   db.run(`insert into catboat_link (token, member, label) values ('agents', 1, 'claude')`);
   await held({ s, its: sqliteFileStore(s), at: paths(s), link: "agents", doc: "list/1", kind: "an-item" });
 });
 
 pgTest("and on PostgreSQL", async () => {
-  heard.length = 0;
+  hearAfresh();
   const { postgresApp } = await loadPg();
   const { postgresFilePaths, postgresFileStore, postgresFileTables } =
     await import("../../../src/features/files/postgres/files.ts");

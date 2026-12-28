@@ -1,5 +1,5 @@
-// The UML of the agent's door (`docs/uml/door.ts`) is what the code does: an agent reads and writes for real on each database, and
-// who asks whom for what is compared with the diagrams.
+// The UML of the agent's door (`docs/uml/door.md`) is what the code does: an agent reads and writes for real on each database, and
+// which part asks which is compared with the diagrams.
 import { afterAll, expect, mock, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,19 +7,18 @@ import { tmpdir } from "node:os";
 import type { Catboat } from "catboat";
 import { folder, type Store } from "catboat/files";
 
-import { classes, edit } from "../../../docs/uml/door.ts";
-import type { Step } from "../../../docs/uml/draw.ts";
-import { pictures } from "../../../docs/uml/pictures.ts";
 import * as instructions from "../../../src/features/door/instructions.ts";
 import { mcp } from "../../../src/features/door/mcp.ts";
 import * as tools from "../../../src/features/door/tools/tools.ts";
 import { every } from "../../../src/runtime/page/attrs.ts";
 import { loadPg, onPostgres, pgTest } from "../../pg.ts";
 import { household } from "../features/people/household.ts";
-import { ask, drawnFrom, heard, onlyAsks } from "./heard.ts";
+import { ask, has, hearAfresh, heard, matchesClasses } from "./heard.ts";
+import { readUml } from "./mermaid.ts";
 
 const TOOLS = "../../../src/features/door/tools/tools.ts";
 const INSTRUCTIONS = "../../../src/features/door/instructions.ts";
+const uml = await readUml(new URL("../../../docs/uml/door.md", import.meta.url));
 const dir = mkdtempSync(`${tmpdir()}/catboat-uml-`);
 const { sql, fresh } = onPostgres();
 
@@ -50,7 +49,7 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** Hold both diagrams to what an app does: `s`, whose doc `notes` anyone in it can write. */
+/** Compare both diagrams with what an app does: `s`, whose doc `notes` anyone in it can write. */
 async function held(s: Catboat) {
   const store: Store = folder(dir);
   const picture = `${"a".repeat(64)}.png`;
@@ -58,10 +57,9 @@ async function held(s: Catboat) {
 
   // a Preview is a copy of the app, and this one is the app itself by another name
   const preview = () => ({ t: Object.create(s) as Catboat, refuses: () => false });
-  using server = Bun.serve({
-    port: 0,
-    routes: { "/mcp/:token": mcp(ask("mcp", "Catboat", s), "", undefined, store, preview) },
-  });
+  const routes = { "/mcp/:token": mcp(ask("mcp", "Catboat", s), "", undefined, store, preview) };
+  has("mcp", routes);
+  using server = Bun.serve({ port: 0, routes });
   /** What is heard as an agent uses a tool, and what it is answered. */
   async function use(link: string, name: string, args: object = {}) {
     const from = heard.length;
@@ -77,7 +75,7 @@ async function held(s: Catboat) {
   const [link] = every(await s.read(1, "members")).flatMap(([thing]) => (thing.kind === "a-link" ? [thing] : []));
   const { path } = link!.fields as { path: string };
 
-  const [stands, replaced] = Object.values(edit.when) as [Step[], Step[]];
+  const [stands, replaced] = uml.cases;
   const added = await use(path, "add_thing", {
     doc: "notes",
     kind: "a-note",
@@ -86,7 +84,7 @@ async function held(s: Catboat) {
   expect(added.result?.isError).toBeUndefined();
   const change = { doc: "notes", kind: "a-note", key: 1, fields: { text: "hello again" } };
   const edited = await use(path, "edit_thing", change);
-  expect(edited.asked).toEqual([...edit.first, ...stands] as Step[]);
+  expect(edited.asked).toEqual(stands!);
   expect(edited.result?.isError).toBeUndefined();
 
   // the other tools, a write in a Preview, and one that changes nothing, whose agent is told why
@@ -102,15 +100,12 @@ async function held(s: Catboat) {
     await s.write(1, { doc: "members", kind: "a-link", key: link!.key, fields: { replace: 1 } });
     return opened;
   });
-  expect((await use(path, "edit_thing", change)).asked).toEqual([...edit.first, ...replaced] as Step[]);
-  onlyAsks(classes);
+  expect((await use(path, "edit_thing", change)).asked).toEqual(replaced!);
+  await matchesClasses(uml);
 }
 
-test("each part of the diagram is in the file it says, by its name there, and the pictures are drawn from it (bun run uml)", () =>
-  drawnFrom(classes, pictures));
-
 test("the door asks what its diagrams say, in that order, on SQLite", async () => {
-  heard.length = 0;
+  hearAfresh();
   const NOTES = `create table note (id integer primary key, text, file);
     create view doc_notes (who, doc, kind, key, fields) as
       select a.who, 'notes', 'a-note', n.id, json_object('text', n.text, 'file', n.file) from note n, asks a;
@@ -125,7 +120,7 @@ test("the door asks what its diagrams say, in that order, on SQLite", async () =
 });
 
 pgTest("and on PostgreSQL", async () => {
-  heard.length = 0;
+  hearAfresh();
   const { postgresApp } = await loadPg();
   const NOTES = `create table if not exists note (id serial primary key, text text, file text);
     create or replace view doc_notes (who, doc, kind, key, fields) as

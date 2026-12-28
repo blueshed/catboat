@@ -17,16 +17,16 @@ What each version of catboat changes, newest first; how a line is written is [CL
   (`mcp.ts`); the tools do the work, with no request in sight (`tools/tools.ts`), each one's words to an agent apart from what it
   does (`tools/described.ts`); and what MCP itself asks, version by version, is on its own (`protocol.ts`). An agent is
   answered as it was, and `mcp()` is called as it was.
-- The door is drawn in UML beside files (`docs/uml/door.ts`): its parts and which asks which, and an agent's edit in order, with
-  what happens if its link is replaced meanwhile. `tests/core/uml/` holds the code to both on each database.
 - The code of files is written for somebody reading it for the first time: names are whole words, a function does one thing,
   and a comment says why in plain sentences (`src/features/files/`). What it does is as it was.
 - Files are parts where one file held them all (`src/features/files/`): the files themselves, asked to keep one or give one, with
   no request in sight (`kept-files.ts`); the record of them (`record.ts`); what both ask of a database, SQLite's and PostgreSQL's
   each in its own folder; and the route, which finds who asks and answers over HTTP (`files.ts`). An agent's address for a file
   is made beside the route that takes it. What an app imports is as it was.
-- Files are drawn in UML (`docs/uml/`, `bun run uml`): the parts and which asks which, and an agent's upload in order. A test keeps,
-  gives and sweeps files on each database, hears each part asked, and fails where the diagrams say otherwise.
+- Files and the agent's door are drawn in UML (`docs/uml/files.md`, `docs/uml/door.md`): the parts and which asks which, an agent's
+  upload in order, and its edit in order. The diagrams are Mermaid text in the doc, which GitHub draws. `tests/core/uml/` reads the
+  same text, runs the code on each database, hears each part asked, and fails where a diagram says otherwise. catboat has no part of
+  Mermaid in it.
 - A file kept or read while the bucket or the database can't be reached is answered `503`, to be asked again, and the log says
   why. It was `500`, as if the app were wrong. Every route is so where PostgreSQL's connection is lost.
 - A file of `src/` is named for what is in it, where its name said nothing until it was opened: `shows.ts`, `edits.ts` and

@@ -141,9 +141,9 @@ alone, run `bun run bench presence`, optionally with `--people 16,64,256`.
 changes. `bun run exports` writes it again, after a change that is meant, and the file's difference is said in the
 CHANGELOG.
 
-`docs/uml/` says files and the agent's door in UML, which part asks which and what happens in order, and `tests/core/uml/` holds the
-code to it:
-change the diagram with the code, and `bun run uml` draws it again.
+`docs/uml/` says files and the agent's door in UML: which part asks which, and what happens in order. Each diagram is Mermaid text,
+which GitHub draws. `tests/core/uml/` reads that text and compares it with the code as it runs, so a diagram is changed with the
+code. The test knows the few kinds of line that those docs use (`tests/core/uml/mermaid.ts`), and refuses another.
 
 `bun run phases` draws the spec's picture again after a todo or a
 phase changes; the tests fail while it is behind. `bun run test:browser` runs the real-browser smoke suite
