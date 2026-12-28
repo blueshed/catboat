@@ -1,8 +1,9 @@
 # Working on catboat
 
-For an agent working on the library. Read two documents first: `docs/spec.md`, what each phase of catboat's two loops (runtime
-and building) takes and gives, and `docs/guide.md`, how catboat behaves, its limits and its upgrades. What it gives people is
-the README. A change holds to the spec's rule: it keeps what its phase gives, and asks nothing new of an earlier phase or of
+For an agent working on the library. Read three documents first: `docs/spec.md`, what each phase of catboat's two loops
+(runtime and building) takes and gives; `docs/guide.md`, how catboat behaves, its limits and its upgrades; and
+`docs/contracts.md`, what the parts of the library promise each other, why, and what was rejected. What it gives people is the
+README. A change holds to the spec's rule: it keeps what its phase gives, and asks nothing new of an earlier phase or of
 the app.
 
 Asked for an app, start it from blank, by the `starting-on-catboat` skill. To build one in code instead, load the `catboat`
