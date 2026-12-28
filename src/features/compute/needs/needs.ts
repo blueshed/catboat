@@ -35,7 +35,7 @@ export type CellNeed = {
 export type CredentialNeed = { host: string; header?: string; query?: string; posts?: boolean; optional?: boolean };
 export type Needs = { cells: Record<string, CellNeed>; credentials: Record<string, CredentialNeed> };
 
-export const isSource = (name: string) => name.startsWith("sources/");
+export const isUnderSources = (name: string) => name.startsWith("sources/");
 
 /** The cell that a needed source feeds. */
 export const fedBySource = ({ json }: CellNeed) => (json as { into: string }).into;
@@ -93,14 +93,14 @@ function readCellNeed(name: string, need: Json, credentials: Needs["credentials"
   for (const value of [json, example])
     if (value !== undefined && Buffer.byteLength(JSON.stringify(value)) > MAX_VALUE)
       throw new Error("a value is at most 5 MiB, as JSON");
-  if (example !== undefined && !isSource(name))
+  if (example !== undefined && !isUnderSources(name))
     throw new Error("an example is a source's: what it brings, for Preview to show");
   if (type !== undefined && (typeof type !== "string" || !type)) throw new Error("type is a media type, as text/plain");
   // members are numbered by the store they are in, so a file can name none of them
   if (shared !== undefined && !(Array.isArray(shared) && shared.length < 2 && shared.every((s) => s === "*")))
     throw new Error('shared is ["*"], everyone, or left out: a member is numbered by the store they are in');
   if (!isOptionalFlag(optional)) throw new Error("optional is true or false");
-  if (isSource(name)) requireSource(name, json, formula, credentials);
+  if (isUnderSources(name)) requireSource(name, json, formula, credentials);
   return need as CellNeed;
 }
 

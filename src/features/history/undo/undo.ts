@@ -53,7 +53,8 @@ export function undoBy(s: Catboat, { max = 50, skip = [] }: UndoOptions) {
   return limits;
 }
 
-/** The two parts of undo, for whichever database: `around` runs around each write, and `keeping` with it. */
+/** The two parts of undo, on either database. `around` runs around each write, and does what one to the doc `undo` asks. `keeping` keeps
+ * what undoes any other write, and is a `WriteHook`: it runs before the write, and answers what runs after. */
 export const undoing = (store: UndoStore, limits: UndoLimits) => ({
   around: (t: InWrite, me: Who, w: Write, run: () => MaybePromise<void>, again: Again) =>
     aroundWrite(store, t, me, w, run, again),

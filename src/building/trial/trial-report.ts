@@ -1,7 +1,8 @@
 // What a trial says of an assembly, in words, on either database: for the person who approves it, and for whoever wrote it.
 import { columns } from "../../store/sqlite/sql.ts";
 
-/** `words` is what the trial says, and is kept in the assembly's row with `fails`. */
+/** `words` is what the trial says, and is kept in the assembly's row with `fails`. Where only files were checked, and they are sound, it
+ * is what wasn't tried of them, for PostgreSQL's trial to put in its own. */
 export type Outcome = { words: string; fails: 0 | 1 };
 
 /** How every failure begins. */

@@ -1,5 +1,7 @@
-/* What every example's page shares: the page, its line of words, a document and the things in it by their
-   parts, a thing's main action, a question's dialog, a member's row, and a colour for each member. */
+/* What every app's page shares. An app imports it as one file, so the look of each feature's elements is here
+   too. In order: the page and its line of words, a colour for each member, a document and the things in it by
+   their parts, a question's dialog, a member's row and a link's, an assembly that waits and its Preview, sizes
+   for touch, and the panel of members. */
 /* The page. */
 :root {
   color-scheme: light dark;

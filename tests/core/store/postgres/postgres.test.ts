@@ -594,7 +594,7 @@ test.if(!!PG_URL)(
   "PostgresDocStore: isolated trial_<id> schemas, Preview, and transactional DDL approval across replicas",
   async () => {
     const { rebuildPgDocsView } = await import("../../../../src/features/people/members/postgres/members.ts");
-    const { ownPg } = await import("../../../../src/store/postgres/sql.ts");
+    const { checkAssemblySql } = await import("../../../../src/store/postgres/sql.ts");
     const pg = await loadPg();
     await withSchema(async (sqlA, schema) => {
       const sqlB = new SQL(PG_URL, { connection: { idle_session_timeout: 0 }, max: 6 });
@@ -622,25 +622,29 @@ test.if(!!PG_URL)(
         alter table item add column aisle text not null default 'Bakery';
       `;
 
-      // 1. Hardened `ownPg()` blocks DO blocks, set_config, role/search_path changes, cross-schema qualifiers, server I/O, and security definer!
-      expect(() => ownPg("do $$ begin perform 1; end $$;")).toThrow("doesn't say `do`");
-      expect(() => ownPg("set search_path to public;")).toThrow("doesn't say `set`");
+      // 1. Hardened `checkAssemblySql()` blocks DO blocks, set_config, role/search_path changes, cross-schema qualifiers, server I/O, and security definer!
+      expect(() => checkAssemblySql("do $$ begin perform 1; end $$;")).toThrow("doesn't say `do`");
+      expect(() => checkAssemblySql("set search_path to public;")).toThrow("doesn't say `set`");
       expect(() =>
-        ownPg(
+        checkAssemblySql(
           "create function f() returns int language sql as $$ -- comment\n select set_config('search_path','public',true); select 1; $$;",
         ),
       ).toThrow("set_config");
-      expect(() => ownPg("create function f() returns void language plpgsql as $$ begin reset role; end $$;")).toThrow(
-        "change roles",
-      );
       expect(() =>
-        ownPg("create function f() returns void language plpgsql as $$ begin set local search_path to public; end $$;"),
+        checkAssemblySql("create function f() returns void language plpgsql as $$ begin reset role; end $$;"),
+      ).toThrow("change roles");
+      expect(() =>
+        checkAssemblySql(
+          "create function f() returns void language plpgsql as $$ begin set local search_path to public; end $$;",
+        ),
       ).toThrow("change `search_path`");
-      expect(() => ownPg("select pg_read_file('/etc/passwd');")).toThrow("doesn't name `pg_read_file`");
-      expect(() => ownPg(`delete from "${schema}".member;`, [schema])).toThrow("doesn't name another schema");
-      expect(() => ownPg("select * from public.member;")).toThrow("doesn't name another schema");
+      expect(() => checkAssemblySql("select pg_read_file('/etc/passwd');")).toThrow("doesn't name `pg_read_file`");
+      expect(() => checkAssemblySql(`delete from "${schema}".member;`, [schema])).toThrow(
+        "doesn't name another schema",
+      );
+      expect(() => checkAssemblySql("select * from public.member;")).toThrow("doesn't name another schema");
       expect(() =>
-        ownPg("create function evil() returns int security definer language sql as $$ select 1 $$;"),
+        checkAssemblySql("create function evil() returns int security definer language sql as $$ select 1 $$;"),
       ).toThrow("security definer");
 
       // 2. Concurrent writes serialize via advisory lock with zero lost updates & zero pool deadlock on a tiny pool (`max: 3`)!
@@ -802,7 +806,7 @@ test.if(!!PG_URL)(
   "PostgresDocStore: hooks (around/recorded), int/jsonb/text typed views, UNNEST batching, guest links, SERIAL+trialRole, and guards",
   async () => {
     const { rebuildPgDocsView } = await import("../../../../src/features/people/members/postgres/members.ts");
-    const { ownPg } = await import("../../../../src/store/postgres/sql.ts");
+    const { checkAssemblySql } = await import("../../../../src/store/postgres/sql.ts");
     const { analyzePgPlan } = await import("../../../../src/store/postgres/read/plan.ts");
     const { pgRefusal } = await import("../../../../src/store/postgres/write/write.ts");
     const { cloneTrialSchema, dropTrialSchema, makeTrialSchemaName, sweepTrialSchemas } =
@@ -810,78 +814,92 @@ test.if(!!PG_URL)(
     const pg = await loadPg();
     const { catboat } = await import("../../../../src/features/people/catboat.ts");
 
-    // Pure helper guards: checkIdent, ownPg (comments, nested comments, E-strings, dollar-quotes, barred pairs/bodies, schema qualifiers), pgRefusal, analyzePgPlan.
-    expect(() => ownPg("select 'unclosed")).toThrow("unclosed quote");
-    expect(() => ownPg("select /* unclosed")).toThrow("unclosed comment");
-    expect(() => ownPg("select /* outer /* inner */ still open")).toThrow("unclosed comment");
-    expect(() => ownPg("select $tag$ unclosed")).toThrow("unclosed dollar-quoted");
-    expect(() => ownPg("create role attacker;")).toThrow("doesn't say `create role`");
-    expect(() => ownPg("insert into item (text) values ('x'); end; select 1;")).toThrow("doesn't say `end`");
-    expect(() => ownPg("abort;")).toThrow("doesn't say `abort`");
-    expect(() => ownPg("start transaction;")).toThrow("doesn't say `start`");
-    expect(() => ownPg("select * from ts_stat('select to_tsvector(name) from public.member');")).toThrow(
+    // Pure helper guards: checkIdent, checkAssemblySql (comments, nested comments, E-strings, dollar-quotes, barred pairs/bodies, schema qualifiers), pgRefusal, analyzePgPlan.
+    expect(() => checkAssemblySql("select 'unclosed")).toThrow("unclosed quote");
+    expect(() => checkAssemblySql("select /* unclosed")).toThrow("unclosed comment");
+    expect(() => checkAssemblySql("select /* outer /* inner */ still open")).toThrow("unclosed comment");
+    expect(() => checkAssemblySql("select $tag$ unclosed")).toThrow("unclosed dollar-quoted");
+    expect(() => checkAssemblySql("create role attacker;")).toThrow("doesn't say `create role`");
+    expect(() => checkAssemblySql("insert into item (text) values ('x'); end; select 1;")).toThrow("doesn't say `end`");
+    expect(() => checkAssemblySql("abort;")).toThrow("doesn't say `abort`");
+    expect(() => checkAssemblySql("start transaction;")).toThrow("doesn't say `start`");
+    expect(() => checkAssemblySql("select * from ts_stat('select to_tsvector(name) from public.member');")).toThrow(
       "SQL written in a string",
     );
-    expect(() => ownPg("select E'ok\\''; delete from public.member; --'")).toThrow("another schema");
+    expect(() => checkAssemblySql("select E'ok\\''; delete from public.member; --'")).toThrow("another schema");
     expect(() =>
-      ownPg("create function f() returns void language plpgsql as $$ begin execute 'select 1'; end; $$;"),
+      checkAssemblySql("create function f() returns void language plpgsql as $$ begin execute 'select 1'; end; $$;"),
     ).toThrow("dynamic `execute`");
     expect(() =>
-      ownPg("create function g() returns void language plpgsql as 'begin perform pg_advisory_lock(1); end';"),
+      checkAssemblySql(
+        "create function g() returns void language plpgsql as 'begin perform pg_advisory_lock(1); end';",
+      ),
     ).toThrow("not single quotes");
     expect(() =>
-      ownPg("create function g() returns void language plpgsql as E'begin perform pg_advisory_lock(1); end';"),
+      checkAssemblySql(
+        "create function g() returns void language plpgsql as E'begin perform pg_advisory_lock(1); end';",
+      ),
     ).toThrow("not single quotes");
-    expect(() => ownPg("create table t (a$x$ int); delete from public.member; select a$x$ from t;")).toThrow(
+    expect(() => checkAssemblySql("create table t (a$x$ int); delete from public.member; select a$x$ from t;")).toThrow(
       "another schema",
     );
     expect(() =>
-      ownPg(
+      checkAssemblySql(
         "create function f() returns void language plpgsql as $o$ declare a$x$ int; begin perform pg_advisory_lock(1); a$x$ := 1; end; $o$;",
       ),
     ).toThrow("`pg_advisory_lock`");
     expect(() =>
-      ownPg(
+      checkAssemblySql(
         "create function f() returns void language plpgsql as $o$ begin create function g() returns void language plpgsql as $i$ begin end; $i$; end; $o$;",
       ),
     ).toThrow("functions don't say `create`");
-    expect(() => ownPg("select 1 as é$$; grant all on member to public; -- $$")).toThrow("doesn't say `grant`");
-    expect(() =>
-      ownPg("create function f() returns void language plpgsql as $é$ begin perform pg_advisory_lock(1); end; $é$;"),
-    ).toThrow("`pg_advisory_lock`");
-    expect(() => ownPg("select $é$'$; delete from public.member; --'")).toThrow("unclosed dollar-quoted");
-    expect(() => ownPg("select éE'foo\\'; delete from public.member; --")).toThrow("another schema");
-    expect(() =>
-      ownPg("create function f() returns void language plpgsql as $$ begin grant select on member to public; end; $$;"),
-    ).toThrow("doesn't say `grant`");
-    expect(() => ownPg("create function f() returns void language sql as $$ lock table member; $$;")).toThrow(
-      "doesn't say `lock`",
+    expect(() => checkAssemblySql("select 1 as é$$; grant all on member to public; -- $$")).toThrow(
+      "doesn't say `grant`",
     );
-    expect(() => ownPg(`select * from U&"\\0070ublic".member;`)).toThrow("unicode-escaped");
-    expect(() => ownPg(`select U&'\\0070';`)).toThrow("unicode-escaped");
-    expect(() => ownPg("alter table item set schema public;")).toThrow("move objects between schemas");
-    expect(() => ownPg("create function f() returns void language internal as $$pg_terminate_backend$$;")).toThrow(
+    expect(() =>
+      checkAssemblySql(
+        "create function f() returns void language plpgsql as $é$ begin perform pg_advisory_lock(1); end; $é$;",
+      ),
+    ).toThrow("`pg_advisory_lock`");
+    expect(() => checkAssemblySql("select $é$'$; delete from public.member; --'")).toThrow("unclosed dollar-quoted");
+    expect(() => checkAssemblySql("select éE'foo\\'; delete from public.member; --")).toThrow("another schema");
+    expect(() =>
+      checkAssemblySql(
+        "create function f() returns void language plpgsql as $$ begin grant select on member to public; end; $$;",
+      ),
+    ).toThrow("doesn't say `grant`");
+    expect(() =>
+      checkAssemblySql("create function f() returns void language sql as $$ lock table member; $$;"),
+    ).toThrow("doesn't say `lock`");
+    expect(() => checkAssemblySql(`select * from U&"\\0070ublic".member;`)).toThrow("unicode-escaped");
+    expect(() => checkAssemblySql(`select U&'\\0070';`)).toThrow("unicode-escaped");
+    expect(() => checkAssemblySql("alter table item set schema public;")).toThrow("move objects between schemas");
+    expect(() =>
+      checkAssemblySql("create function f() returns void language internal as $$pg_terminate_backend$$;"),
+    ).toThrow("`sql` or `plpgsql` alone");
+    expect(() => checkAssemblySql("create function f() returns void language 'c' as $$x$$;")).toThrow(
       "`sql` or `plpgsql` alone",
     );
-    expect(() => ownPg("create function f() returns void language 'c' as $$x$$;")).toThrow("`sql` or `plpgsql` alone");
-    expect(() => ownPg("select pg_advisory_lock(1);")).toThrow("`pg_advisory_lock`");
-    expect(() => ownPg("select pg_terminate_backend(1);")).toThrow("`pg_terminate_backend`");
-    expect(() => ownPg("select pg_notify('catboat_public', '*');")).toThrow("`pg_notify`");
-    expect(() => ownPg("select query_to_xml('select 1', true, true, '');")).toThrow("written in a string");
-    expect(() => ownPg("create function f() returns void language plpgsql as $$ begin notify ch; end; $$;")).toThrow(
-      "notifications",
-    );
-    expect(() => ownPg("select * from other.member;", ["other"])).toThrow("another schema");
-    expect(() => ownPg("select * from a, other.b;", ["other"])).toThrow("another schema");
+    expect(() => checkAssemblySql("select pg_advisory_lock(1);")).toThrow("`pg_advisory_lock`");
+    expect(() => checkAssemblySql("select pg_terminate_backend(1);")).toThrow("`pg_terminate_backend`");
+    expect(() => checkAssemblySql("select pg_notify('catboat_public', '*');")).toThrow("`pg_notify`");
+    expect(() => checkAssemblySql("select query_to_xml('select 1', true, true, '');")).toThrow("written in a string");
     expect(() =>
-      ownPg("create trigger t instead of insert on other.doc_x for each row execute function f();", ["other"]),
+      checkAssemblySql("create function f() returns void language plpgsql as $$ begin notify ch; end; $$;"),
+    ).toThrow("notifications");
+    expect(() => checkAssemblySql("select * from other.member;", ["other"])).toThrow("another schema");
+    expect(() => checkAssemblySql("select * from a, other.b;", ["other"])).toThrow("another schema");
+    expect(() =>
+      checkAssemblySql("create trigger t instead of insert on other.doc_x for each row execute function f();", [
+        "other",
+      ]),
     ).toThrow("another schema");
-    expect(() => ownPg("create index idx on other.item (id);", ["other"])).toThrow("another schema");
-    expect(() => ownPg("select other.fn(1);", ["other"])).toThrow("another schema");
-    expect(() => ownPg("select * from information_schema.tables;")).toThrow("another schema");
-    expect(() => ownPg("select * from trial_bg_123.member;")).toThrow("another schema");
+    expect(() => checkAssemblySql("create index idx on other.item (id);", ["other"])).toThrow("another schema");
+    expect(() => checkAssemblySql("select other.fn(1);", ["other"])).toThrow("another schema");
+    expect(() => checkAssemblySql("select * from information_schema.tables;")).toThrow("another schema");
+    expect(() => checkAssemblySql("select * from trial_bg_123.member;")).toThrow("another schema");
     expect(
-      ownPg(
+      checkAssemblySql(
         "-- line comment\n/* nested /* block */ comment */ create function f(a int) returns text language plpgsql as $$ begin return $x$ok$x$ || $1::text; end; $$; create trigger t instead of insert on doc_x for each row execute function f();",
       ),
     ).toContain("execute function");

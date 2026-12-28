@@ -72,13 +72,13 @@ export function readMediaType(type = "") {
 }
 
 /** Whether a cell of this name is a source: one straight under `sources/`. */
-export const isSource = (name: string) => /^sources\/[^/]+$/.test(name);
+export const isSourceEntry = (name: string) => /^sources\/[^/]+$/.test(name);
 
 /** What a cell is. A formula or a source is one whatever its media type says, and an entry under `sources/` that is no
  * source is JSON, so that it can be put right. */
 export function kindOf({ name, formula, type, value }: Cell): CellKind {
   if (formula != null) return "formula";
-  if (isSource(name) && describeSource(value, "your")) return "source";
+  if (isSourceEntry(name) && describeSource(value, "your")) return "source";
   const { media } = readMediaType(type);
   if (media === "text/markdown") return "markdown";
   if (media === "text/javascript") return "code";

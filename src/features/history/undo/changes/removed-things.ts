@@ -20,6 +20,7 @@ export type UndoStore = {
 export function* dropGone(store: UndoStore, t: InWrite, who: string, removed: Thing): Step<void> {
   const { member, all } = yield* memberAndAgents(t, who);
   const otherAgents = all.filter((one) => one !== member && one !== who);
+  // `thingValues` gives $1 to $5
   yield* waitFor(
     t.rows(
       `update catboat_undo set who = $6, by = (select label from catboat_link where 'agent/' || id = catboat_undo.who)
@@ -28,13 +29,14 @@ export function* dropGone(store: UndoStore, t: InWrite, who: string, removed: Th
       member,
     ),
   );
-  const needing = yield* waitFor(
+  // the changes of the doc's other things. One whose thing was added and is there no more has nothing left to change
+  const mayBeGone = yield* waitFor(
     t.rows<Change>(
       `select id, who, doc, kind, key from catboat_undo
        where doc = $2 and (op <> 'remove' or undone = 1) and not (${isThing(t)})`,
       ...thingValues(t, all, removed),
     ),
   );
-  for (const change of yield* waitFor(store.gone(t, removed.doc, needing)))
+  for (const change of yield* waitFor(store.gone(t, removed.doc, mayBeGone)))
     if (!(yield* canComeBack(t, change))) yield* dropChange(t, change);
 }

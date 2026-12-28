@@ -14,20 +14,21 @@ import {
   fieldsNotTaken,
   fieldsToAdd,
   isOutdated,
-  namedBy,
   needsThing,
   NO_FIELDS,
   nothingLeft,
   Outdated,
   patchFor,
+  pickNamedFields,
   readAsked,
 } from "./rules.ts";
 
 /** Makes a write with all that the app does around one, except to keep it for undo. It answers whether anything changed. */
 export type Again = (me: Who, w: Write) => MaybePromise<boolean>;
 
-/** Runs around every write. One to the doc `undo` undoes a change or redoes one, and then `run` marks it as undone or not. Any other is
- * just run. */
+/** Runs around every write. Any but one to the doc `undo` is just run. One to `undo` is done in two halves: here the change is undone or
+ * redone, in the app's docs, and then `run` makes the write itself, by which the triggers of `doc_undo` mark that change as undone or
+ * not (`undo.rules.sql`). */
 export function* aroundWrite(
   store: UndoStore,
   t: InWrite,
@@ -88,7 +89,7 @@ function* undoOrRedo(store: UndoStore, t: InWrite, me: Who, change: Change, isUn
     const edit = { doc, kind, key, patch: patchFor(change, isUndo, before) };
     yield* write(edit);
     const after = yield* waitFor(t.thing(me, change));
-    if (after) yield* updateFields(t, String(me), change, before, after.fields, namedBy(edit));
+    if (after) yield* updateFields(t, String(me), change, before, after.fields, pickNamedFields(edit));
   } else {
     checkIsAsLeft(change, before);
     yield* write({ doc, kind, key, fields: null });

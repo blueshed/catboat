@@ -1,4 +1,10 @@
-// How long a chain of sources is, each setting what the next one reads, so that one fed by what it sets is found.
+// How long a chain of sources is, each setting what the next one reads. A source that is fed by what it sets, by way of others,
+// would otherwise run for ever. The rule, and where each part of it is:
+//
+//   1. a source that sets a cell is one further along the chain than what led to it (`setBy`, `../kinds/source-run.ts`)
+//   2. here it is remembered how far along each cell was set, and so what the next source to read it is led by
+//   3. each kind of source asks that as it hears of a change (`takeChainDepth`), and sets its own cell with it
+//   4. past `LONGEST_CHAIN` a source stops, until it is changed. A post stops before it is sent (`../kinds/post.ts`)
 import { overlaps, type resolve } from "../../cells/cells.ts";
 
 /** Remembers, for each cell, the last source that changed it, whether by setting it or by way of the formulas that read what

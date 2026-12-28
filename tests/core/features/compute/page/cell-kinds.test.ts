@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import {
   type Cell,
   cellFingerprint,
-  isSource,
+  isSourceEntry,
   kindOf,
   readMediaType,
   wayOf,
@@ -44,7 +44,7 @@ test("a media type is read as its value's, the way it shows, and that way's opti
 });
 
 test("a source is straight under sources/", () => {
-  expect(["sources/a", "sources/a/b", "a", "my/sources/a"].map(isSource)).toEqual([true, false, false, false]);
+  expect(["sources/a", "sources/a/b", "a", "my/sources/a"].map(isSourceEntry)).toEqual([true, false, false, false]);
 });
 
 test("a cell is changed by its formula, its value, its type or who it is shared with, and not by what a formula comes to", () => {

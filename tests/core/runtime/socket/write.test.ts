@@ -1,7 +1,7 @@
 // The write, alone: refused in the app's words, answered with what was told, and only while the writer still may.
 import { afterAll, expect, spyOn, test } from "bun:test";
 
-import { createWriter } from "../../../../src/runtime/socket/write.ts";
+import { createDocWriter } from "../../../../src/runtime/socket/write.ts";
 import { NOTHING } from "../../../../src/store/invalidation.ts";
 import { FencedError, No, type Outcome, RevokedError, Unchanged, type Write } from "../../../../src/store/write.ts";
 import { ANSWERS, auth, fake, page } from "../fake.ts";
@@ -39,7 +39,7 @@ function start(
     renewed: () => next,
     wrote: (ws) => void used.push(ws),
   });
-  return { links, told, used, write: createWriter(on, asked, teller) };
+  return { links, told, used, write: createDocWriter(on, asked, teller) };
 }
 
 test.each(ANSWERS)("a write kept is told, whose it is with it, and answers what was told, kept %s", async (answers) => {

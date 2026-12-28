@@ -1,7 +1,7 @@
 // Holds an assembly's needs files to those of the others that are live. A member has one set of cells for every app, so two
 // files may need the same thing, but not different things by one name.
 import { MAX_SOURCES } from "../sources/source-entry.ts";
-import { type CellNeed, type CredentialNeed, fedBySource, isSource, type Needs, readNeeds } from "./needs.ts";
+import { type CellNeed, type CredentialNeed, fedBySource, isUnderSources, type Needs, readNeeds } from "./needs.ts";
 
 type NeedsFile = { name: string; code: string };
 
@@ -53,13 +53,15 @@ export function conflictingNeed(needs: Needs, others: Needs): string | undefined
 
 /** What has to be the same for two files to need the same cell: its formula, or a source's entry. A plain value is each
  * member's to change, so two files may give it different first values. */
-const substance = (name: string, { formula, json }: CellNeed) => formula ?? (isSource(name) ? json : "a value");
+const substance = (name: string, { formula, json }: CellNeed) => formula ?? (isUnderSources(name) ? json : "a value");
 const place = ({ host, header, query }: CredentialNeed) => [host, header?.toLowerCase(), query];
 
 /** Why the sources that `needs` asks for can't run for a member who sets up all that `everyFile` needs: another source feeds
  * the same cell, or those that aren't optional come to more than a member may run. */
 function whySourcesCantRun(needs: Needs, everyFile: (Needs | undefined)[]): string | undefined {
-  const sources = everyFile.flatMap((file) => Object.entries(file?.cells ?? {}).filter(([name]) => isSource(name)));
+  const sources = everyFile.flatMap((file) =>
+    Object.entries(file?.cells ?? {}).filter(([name]) => isUnderSources(name)),
+  );
   const feeds = new Map<string, string>();
   for (const [name, need] of sources) {
     const into = fedBySource(need);

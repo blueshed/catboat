@@ -10,7 +10,7 @@ import {
   CELL_KINDS,
   cellFingerprint,
   type CellKind,
-  isSource,
+  isSourceEntry,
   kindOf,
   readMediaType,
   wayOf,
@@ -61,7 +61,7 @@ export class CellForm {
     name.value = cell?.name ?? named;
     name.readOnly = cell !== undefined || named !== "";
 
-    const kind = cell ? kindOf(cell) : isSource(named) ? "source" : "text";
+    const kind = cell ? kindOf(cell) : isSourceEntry(named) ? "source" : "text";
     // a cell is a source by its name: one that has such a name is nothing else, and one with another can't become one
     this.#part("as").hidden = this.#part("as-is").hidden = kind === "source";
     this.#root.querySelector<HTMLElement>('#as [data-as="source"]')!.hidden = name.readOnly;

@@ -4,11 +4,11 @@ import { type Who } from "../../store.ts";
 import { logged } from "../../write.ts";
 import { quoteName } from "../sql.ts";
 import type { Schema } from "../transaction.ts";
-import type { createWriter } from "../write/write.ts";
+import type { createPgWriter } from "../write/write.ts";
 
 export function createPresence(
   { sql, schema, setup }: Schema,
-  { mutate }: Pick<ReturnType<typeof createWriter>, "mutate">,
+  { mutate }: Pick<ReturnType<typeof createPgWriter>, "mutate">,
   { instance, heartbeatMs }: { instance: string; heartbeatMs: number },
 ) {
   /** Those who have a page open on this server. */

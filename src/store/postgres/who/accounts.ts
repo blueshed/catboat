@@ -4,7 +4,7 @@ import type { TransactionSQL } from "bun";
 import type { sealer } from "../../sqlite/who/seal.ts";
 import { type AuthStore, DEFAULT_IDLE_MS, DEFAULT_MAX_AGE_MS } from "../../store.ts";
 import type { Schema } from "../transaction.ts";
-import type { createWriter } from "../write/write.ts";
+import type { createPgWriter } from "../write/write.ts";
 
 /** A person's sign-in link that has no last day, where they have no account yet. The owner's is left out. */
 const OPEN_INVITE = `label is null and until is null and member <> 1
@@ -42,7 +42,7 @@ async function isMarked(tx: TransactionSQL, maxAgeMs: number, idleMs: number) {
 
 export function postgresAuth(
   { runRead }: Schema,
-  { mutate }: Pick<ReturnType<typeof createWriter>, "mutate">,
+  { mutate }: Pick<ReturnType<typeof createPgWriter>, "mutate">,
   { seal }: Pick<ReturnType<typeof sealer>, "seal">,
 ): AuthStore {
   return {

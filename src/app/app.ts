@@ -30,6 +30,7 @@ export function app(db: Database, sql: SQL | Migrations, options: AppOptions = {
   const store = sqliteDocStore(db, { secret });
   const provider = signIn && signedInBy(store, signIn, session);
   const parts = prepareParts(db, sql, settled);
+  // `undefined`, as its changes go to its pages. A Preview has a function there, to take them
   const s = catboat(store, secret, provider, undefined, { guestLinks, publicFiles });
   serveParts(s, parts, settled);
   return { s, ...partsGiven(parts) };

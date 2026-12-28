@@ -49,12 +49,14 @@ export async function verifyPgPass(
         select who, link from catboat_pass where pass = ${pass} and scope = ${scope} and until > ${Date.now()}
       `) as Holder[],
   );
-  const who = holder && (await whoStill(store, s, holder, scope === "file"));
+  // a pass to the files is given to an agent, and one to the app's code to a page
+  const isAgents = scope === "file";
+  const who = holder && (await whoHolds(store, s, holder, isAgents));
   return who == null ? undefined : { who };
 }
 
 /** Who has a pass, if the link they had then still lets them in, as an `agent` or to a page. */
-export async function whoStill(
+export async function whoHolds(
   store: PostgresDocStore,
   s: Catboat,
   { who, link }: Holder,

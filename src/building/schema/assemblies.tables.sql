@@ -32,7 +32,8 @@ create table if not exists catboat_assembly_code (
   since integer,
   primary key (assembly, name)
 );
--- The files that are live, each with the assembly it is from, and its place among them (`since`).
+-- The files that are live, each with the assembly it is from, and its place among them (`since`, which is a number and not a time: they
+-- are loaded in the order of it).
 create table if not exists catboat_assembly_live (
   name primary key,
   assembly integer not null references catboat_assembly,

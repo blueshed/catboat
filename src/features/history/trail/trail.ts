@@ -36,7 +36,7 @@ const DAY = 86_400_000;
 /** A guest is no member, and has no name. */
 const GUEST: Hand = { by: null, by_name: null, via: null };
 
-/** What a write does. */
+/** What a write does, as the trail says it: `add`, `edit` or `remove`. */
 export const doing = (w: Write) => {
   if (w.key == null) return "add";
   return w.fields == null && w.patch == null ? "remove" : "edit";
@@ -48,7 +48,7 @@ export function limitOf({ limit = 200 }: TrailOptions) {
   return limit;
 }
 
-/** Records each write, on whichever database. */
+/** What records each write, on either database. It is a `WriteHook`: it runs before the write, and answers what runs after. */
 export const trailing = (options: TrailOptions) =>
   function* (t: InWrite, me: Who, w: Write): Step<void | (() => Step<void>)> {
     // an undo makes a write of its own, and that one is recorded

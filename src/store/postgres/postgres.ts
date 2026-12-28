@@ -16,7 +16,7 @@ import { createLinksPg, type Features, linkOpensPg } from "./who/links.ts";
 import { createPresence } from "./who/presence.ts";
 import { createListener } from "./write/listen.ts";
 import { installPgTriggers } from "./write/touched.ts";
-import { createWriter, type PgAround, type PgRecorded } from "./write/write.ts";
+import { createPgWriter, type PgAround, type PgRecorded } from "./write/write.ts";
 
 export type PostgresDocStoreOptions = {
   /** The app's schema (default: `"public"`). */
@@ -112,7 +112,7 @@ export async function openPostgresDocStore(
   const views = createViews(on);
   const queries = createQueries(on, views, seal);
   const listener = await createListener(sql, { channel, instance, listen }, views.invalidate);
-  const writer = createWriter(on, views, listener, seal, channel);
+  const writer = createPgWriter(on, views, listener, seal, channel);
   const presence = createPresence(on, writer, { instance, heartbeatMs });
 
   let isClosed = false;

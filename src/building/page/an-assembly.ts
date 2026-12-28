@@ -4,6 +4,16 @@
 // Preview opens the page as it would be with the assembly, in a frame that can reach nothing (`preview-page.ts`). What the frame
 // would send to the server, it sends to this page (`frame.ts`), which passes it on, marked with this assembly's key, and
 // passes back what is answered. The server answers from a copy of the store (`src/building/preview.ts`).
+//
+// While the dialog is open, Preview is in one of these states, and each says so in its bar:
+//
+//   waiting       the draft's trial hasn't ended (`#isWaiting`). It is drawn once it has
+//   starting      a frame is drawn (`#shown`) and the page in it hasn't run yet (`hasStarted`)
+//   running       the page settled with no fault. Only now can it be approved here
+//   failed        the page failed, or didn't start, or went somewhere else
+//   out of date   another assembly was approved meanwhile, or its time is up
+//
+// From the last two, Preview again draws a new frame (`draw`), and closing the dialog ends any of them (`hide`).
 import type { CatboatDoc } from "../../runtime/page/catboat-doc.ts";
 import { COPY, define, drop, icon, template, Thing } from "../../runtime/page/thing.ts";
 import { accountOf } from "./assembly-says.ts";

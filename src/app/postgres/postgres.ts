@@ -27,13 +27,17 @@ import type { Migrations } from "../../store/store.ts";
 import { chosen, ROOT, SECRET } from "../settings.ts";
 
 export type PostgresAppOptions = Partial<Omit<PostgresMembersOptions, "migrations">> & {
+  /** The channel that servers hear each other's writes on (default: `catboat_<schema>`). */
   channel?: string;
+  /** This server's name, by which its presence and its turns at work are told from the others' (default: one made at the start). */
   instance?: string;
+  /** How often it says that it is still here. */
   heartbeatMs?: number;
   signIn?: SignIn;
   session?: SessionOptions;
   trail?: boolean | TrailOptions;
   undo?: boolean | UndoOptions;
+  /** File storage: `{ store, max, guest, unheld, after }`. */
   files?: { store: Store } & FilesOptions;
   /** What an agent is told, or a function that gives it, told whether the app has compute; or `true` for the default, with
    * assemblies how one is written. */

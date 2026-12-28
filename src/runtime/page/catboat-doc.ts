@@ -18,7 +18,8 @@ type Message = Said & {
   mark?: number;
   /** Why the write with this `mark` was refused; or, with no `mark`, why the doc can't be opened. */
   no?: string;
-  /** For the frame that is trying an assembly, not for a doc (`catboat/an-assembly`). */
+  /** For a Preview, which is an assembly shown in a frame before it is approved, and not for a doc. It is the assembly's key
+   * (`catboat/an-assembly`). */
   try?: string | number;
   /** What a guest's page loads the app's code with. It goes in the path, so that a module's own imports have it too. */
   codePass?: string;
@@ -248,14 +249,13 @@ export class CatboatDoc extends HTMLElement {
     return no;
   }
 
-  /** Send something else on the page's websocket, and answer whether it was sent. A frame trying an assembly uses it
-   * (`catboat/an-assembly`). */
+  /** Send something else on the page's websocket, and answer whether it was sent. A Preview uses it (`catboat/an-assembly`). */
   async say(m: object) {
     return send(await connect(), m);
   }
 
-  /** What a file's address needs to say who is asking, where no cookie does: a guest's link, or, in a frame trying an assembly,
-   * its pass. */
+  /** What a file's address needs to say who is asking, where no cookie does: a guest's link, or, in a Preview's
+   * frame, its pass. */
   get #credentials() {
     const pass = document.documentElement.dataset.pass;
     if (pass) return `pass=${encodeURIComponent(pass)}`;

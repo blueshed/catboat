@@ -5,7 +5,7 @@ import { type Write } from "../../../../store/write.ts";
 import { doing } from "../../trail/trail.ts";
 import { dropGone, type UndoStore } from "./removed-things.ts";
 import { isThing, memberAndAgents, setAside, thingValues, updateFields } from "./rows.ts";
-import { type Change, namedBy, parseFields, patchesOf } from "./rules.ts";
+import { type Change, parseFields, patchesOf, pickNamedFields } from "./rules.ts";
 
 /** The most that is kept for a member and their agents together, in bytes. A change of a cell of 5 MiB is about 20, as it has the cell
  * before and after, for undo and for redo. */
@@ -71,7 +71,7 @@ function* keepRemove(
 function* keepEdit(t: InWrite, me: Who, w: Write, thing: Thing, before: string | null, max: number): Step<void> {
   const after = yield* waitFor(t.thing(me, thing));
   if (!after) return;
-  const named = namedBy(w);
+  const named = pickNamedFields(w);
   yield* updateFields(t, String(me), thing, before, after.fields, named);
   const patches = patchesOf(named, before, after.fields);
   if (patches)

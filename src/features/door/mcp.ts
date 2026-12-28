@@ -12,7 +12,16 @@ import { type Who } from "../../store/store.ts";
 import { FencedError, RevokedError } from "../../store/write.ts";
 import type { Store } from "../files/files.ts";
 import { appInstructions, type Instructions } from "./instructions.ts";
-import { aboutServer, faultIn, initialized, isModern, KEEP_A_WHILE, type Message, WHOLE_ANSWER } from "./protocol.ts";
+import {
+  aboutServer,
+  ERRORS,
+  faultIn,
+  initialized,
+  isModern,
+  KEEP_A_WHILE,
+  type Message,
+  WHOLE_ANSWER,
+} from "./protocol.ts";
 import { type Agent, agentTools, type Preview } from "./tools/tools.ts";
 
 export { type Briefing, briefing, type Instructions } from "./instructions.ts";
@@ -47,13 +56,14 @@ export function mcp(
     if (who == null) return noLink();
     const origin = `${secure(req) ? "https" : "http"}://${new URL(req.url).host}`;
     // a page of another site can't use an agent's link
-    if (![null, "", origin].includes(req.headers.get("origin"))) return failed(null, -32001, "not from here", 403);
+    if (![null, "", origin].includes(req.headers.get("origin")))
+      return failed(null, ERRORS.REFUSED, "not from here", 403);
 
     const message = (await req.json().catch(() => null)) as Message | null;
     // the link may have been replaced while the message was arriving
     if (String(await s.whoHas(link, true)) !== String(who)) return noLink();
     if (!message || typeof message !== "object" || Array.isArray(message))
-      return failed(null, -32700, "one JSON-RPC message at a time", 400);
+      return failed(null, ERRORS.NOT_JSON, "one JSON-RPC message at a time", 400);
     const fault = faultIn(req.headers, message);
     if (fault) return reply(message.id ?? null, { error: fault }, 400);
     // with no id it is a notification, which has no answer
@@ -79,7 +89,7 @@ export function mcp(
     }
     if (!modern && method === "initialize") return result(initialized(agent.who, params?.protocolVersion));
     if (!modern && method === "ping") return result({});
-    return failed(id, -32601, `no method called ${method}`, modern ? 404 : 200);
+    return failed(id, ERRORS.NO_METHOD, `no method called ${method}`, modern ? 404 : 200);
   }
 
   return whileUp(s, async (req: BunRequest<"/mcp/:token">) =>
@@ -94,4 +104,4 @@ const reply = (id: unknown, answer: { result: object } | { error: object }, stat
   Response.json({ jsonrpc: "2.0", id, ...answer }, { status });
 const failed = (id: unknown, code: number, message: string, status: number) =>
   reply(id, { error: { code, message } }, status);
-const noLink = () => failed(null, -32001, "That link opens nothing.", 404);
+const noLink = () => failed(null, ERRORS.REFUSED, "That link opens nothing.", 404);

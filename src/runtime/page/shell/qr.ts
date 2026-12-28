@@ -1,5 +1,5 @@
 // A QR code as SVG, with no dependency: ISO/IEC 18004 byte mode, error correction level L, versions 1 to 10 (up to
-// 271 UTF-8 bytes; a carried link is about 74). One `<path>` draws all dark modules, with a four-module
+// 271 UTF-8 bytes; a sign-in link is about 74). One `<path>` draws all dark modules, with a four-module
 // quiet zone so a phone camera reads it cleanly on screen or printed.
 
 /** Versions 1 to 10 at level L: the bytes of error correction each block has, the bytes of data in each block, and where

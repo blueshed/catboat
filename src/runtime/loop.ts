@@ -16,7 +16,7 @@ import { createReader } from "./read/query.ts";
 import { createRoutes } from "./routes.ts";
 import { createSockets } from "./socket/socket.ts";
 import { createSubscriber } from "./socket/subscribe.ts";
-import { createWriter } from "./socket/write.ts";
+import { createDocWriter } from "./socket/write.ts";
 import { onStore } from "./store-kind.ts";
 import type { Told } from "./tell/compare.ts";
 import { createOpenDocs } from "./tell/delta.ts";
@@ -53,7 +53,7 @@ export function loop(
   const publisher = createPublisher(openDocs, relay);
   const teller = createTeller(on, openDocs, pages, publisher);
   const subscriber = createSubscriber(on, reader, openDocs, publisher, teller);
-  const write = createWriter(on, auth, teller);
+  const write = createDocWriter(on, auth, teller);
   const sockets = createSockets(on, { auth, pages, publisher, subscriber, teller, write });
   const http = createRoutes(on, { auth, cameBy: pages.cameBy, fill: subscriber.fill, live: sockets.live });
 

@@ -118,7 +118,9 @@ export function assemblies(db: Database, sql: SQL, { timeout = 5_000 }: { timeou
       let version = appVersion(s.db);
       s.store.watch((tables) => {
         if (s.unavailable() || !tables.some((table) => table === "*" || table === "catboat_assembly")) return;
-        if (version !== (version = appVersion(s.db))) previews.endAll();
+        const versionNow = appVersion(s.db);
+        if (version !== versionNow) previews.endAll();
+        version = versionNow;
         tryWaiting();
       });
       tryWaiting();

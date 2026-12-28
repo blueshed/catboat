@@ -14,7 +14,7 @@ export function runBag({ cells }: SourceContext, run: SourceRun, { from, into, k
   let depth = 0;
 
   const takeValues = () => {
-    const chain = cells.chainDepth(run.id, from);
+    const chain = cells.takeChainDepth(run.id, from);
     for (const value of cells.valuesSince(run.id, from)) {
       const text = JSON.stringify(value);
       if (text === lastTaken) continue;

@@ -641,7 +641,7 @@ pgTest(
     expect(badJsTested.fails).toBe(1);
     expect(badJsTested.tested).toContain("imports from missing.js");
 
-    // 2. Failing migration SQL: (a) barred `DO` block rejected by `ownPg`, and (b) cast error redaction for unwritten value (`"Root"`).
+    // 2. Failing migration SQL: (a) barred `DO` block rejected by `checkAssemblySql`, and (b) cast error redaction for unwritten value (`"Root"`).
     const badDo = await mcpCall(door, "add_thing", {
       doc: "assemblies",
       kind: "an-assembly",
@@ -1288,7 +1288,7 @@ pgTest(
       const okRes = await waitTested(okId);
       expect(okRes.fails).toBe(0);
 
-      // 2. Malicious draft using dynamic EXECUTE is rejected statically by `ownPg`, AND direct `trialSql` access to
+      // 2. Malicious draft using dynamic EXECUTE is rejected statically by `checkAssemblySql`, AND direct `trialSql` access to
       // live schema is refused by Postgres kernel permissions (`permission denied`)!
       const evilDraft = await mcpCall(doorA, "add_thing", {
         doc: "assemblies",

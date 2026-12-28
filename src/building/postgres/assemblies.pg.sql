@@ -49,6 +49,9 @@ from (
 
 -- An assembly that made a doc by one of these names keeps it here, and is then refused for taking the real one away
 -- (`checkGuards`, `src/building/approval.ts`).
+--
+-- Each row's `sort` begins with where its kind comes: 2 styles, 3 scripts, 3m words, 4f functions, 4t triggers, 4v views, 5 what the last
+-- assembly says it does. Styles, scripts and words then go by the place each has among the live files.
 do $$
 begin
   if not exists (

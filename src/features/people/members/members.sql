@@ -1,5 +1,10 @@
 -- The members' views, made again at every start, before the app's own SQL, which may read them (`members.ts` says the order, and has
--- the view `asks`). An app may use any view whose name doesn't begin with `catboat_`.
+-- the view `asks`). An app may use any view whose name doesn't begin with `catboat_`. How they stand on each other:
+--
+--   asks           every `who` there is, and the member each acts for. All the rest read it
+--   member_links   who each link is; and `link`, which is the same unless the app has made its own
+--   members        the rows of the doc `members`; and `doc_members`, which is the same unless the app has made its own
+--   docs           the rows of every doc, made last (`makeAgain`, in `members.ts`)
 
 -- When a member is removed, their account and their sessions go too.
 create trigger catboat_member_gone after delete on member begin

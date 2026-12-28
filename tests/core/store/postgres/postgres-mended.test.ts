@@ -129,7 +129,7 @@ pgTest("an assembly drops a doc's view, and changes the table it read", async ()
 });
 
 pgTest("SQL that reaches past its own schema is refused however it is written", async () => {
-  const { ownPg } = await import("../../../../src/store/postgres/sql.ts");
+  const { checkAssemblySql } = await import("../../../../src/store/postgres/sql.ts");
   const body = (text: string) => `create function f() returns void language plpgsql as $$ begin ${text}; end $$`;
   for (const [code, says] of [
     [body(`perform "set_config"('search_path', 'public', true)`), "set_config"],
@@ -178,7 +178,7 @@ pgTest("SQL that reaches past its own schema is refused however it is written", 
     [`drop view a, other.b`, "another schema"],
     [`select * from a as "x", other.b`, "another schema"],
   ] as const)
-    expect(() => ownPg(code, ["public", "Other", 'od"d', "a\nb"]), code).toThrow(says);
+    expect(() => checkAssemblySql(code, ["public", "Other", 'od"d', "a\nb"]), code).toThrow(says);
   // and what only looks like it isn't
   for (const code of [
     `select t.name from t join p on t.name like p.pattern`,
@@ -196,7 +196,7 @@ pgTest("SQL that reaches past its own schema is refused however it is written", 
     body(`raise exception 'create a list first'`),
     `create trigger begin before insert or update of "begin" on item for each row execute function f()`,
   ])
-    expect(ownPg(code, ["other"])).toBe(code);
+    expect(checkAssemblySql(code, ["other"])).toBe(code);
 });
 
 pgTest("a draft edited while it is tried is tried again, and one a stopped server had taken", async () => {

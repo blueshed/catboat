@@ -115,7 +115,12 @@ export function keptFiles(
 
   /** Take one file away. A doc may come to refer to it at any moment until its record is gone, and the store and the database
    * can't be changed in one step. So the file is copied first, and the copy recorded: if the file turns out to be needed it is
-   * put back from the copy, by this sweep, or by the next if this one stops partway. */
+   * put back from the copy, by this sweep, or by the next if this one stops partway. What is there if it stops:
+   *
+   *   after the copy is made       the file and its copy. The next sweep begins again
+   *   after the copy is recorded   the same, and the next sweep goes on from here, without copying
+   *   after the file is deleted    its copy alone, which is given in its place (`openKept`) until the next sweep ends this
+   *   after its record is gone     its copy alone, which nothing refers to, and the next sweep deletes */
   async function sweepOne(name: string, before: number) {
     const key = keyOf(name);
     // asked for afresh each time, as one of Bun's files remembers whether it was there

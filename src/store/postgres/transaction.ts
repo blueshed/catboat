@@ -1,4 +1,14 @@
 // Transactions on PostgreSQL. An app has a schema of its own, and every transaction is set up to work in it.
+//
+// A transaction also has settings of catboat's own, by which the server and the store's triggers tell each other things. Each lasts
+// until the transaction ends:
+//
+//   catboat.in_write       this is a write of this server's, which tells the other servers itself, so the triggers needn't
+//   catboat.touched        the tables written so far, noted by the triggers
+//   catboat.fresh_tokens   new links, already encrypted, for the triggers that give a member theirs
+//   catboat.sealed         whether links are encrypted, so that a write which has run out of those fails, and keeps none as it is
+//   catboat.computed       the cells' values are being put in as already worked out, so none is to be worked out again
+//   catboat.ddl            an assembly was approved, so any doc may have changed
 import type { SQL, TransactionSQL } from "bun";
 
 import { quoteName } from "./sql.ts";

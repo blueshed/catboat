@@ -24,6 +24,17 @@ export type Message = {
   };
 };
 
+/** The error codes used here: JSON-RPC's own, and MCP's for headers that don't agree and a version it hasn't. `REFUSED` is for a link that
+ * opens nothing, or a request from another site. */
+export const ERRORS = {
+  NOT_JSON: -32700,
+  NO_METHOD: -32601,
+  BAD_PARAMS: -32602,
+  HEADERS_DIFFER: -32020,
+  BAD_VERSION: -32022,
+  REFUSED: -32001,
+};
+
 export const isModern = (headers: Headers) => headers.get("mcp-protocol-version") === MODERN;
 
 /** What is wrong with a message, if anything. Its version, method and tool may be in the request's headers as well as in the
@@ -32,7 +43,7 @@ export function faultIn(
   headers: Headers,
   message: Message,
 ): { code: number; message: string; data?: object } | undefined {
-  const mismatch = (what: string) => ({ code: -32020, message: `HeaderMismatch: ${what}` });
+  const mismatch = (what: string) => ({ code: ERRORS.HEADERS_DIFFER, message: `HeaderMismatch: ${what}` });
 
   const versionInHeader = headers.get("mcp-protocol-version");
   const versionInMessage = message.params?._meta?.[VERSION_IN_META] as string | undefined;
@@ -40,7 +51,11 @@ export function faultIn(
     return mismatch("MCP-Protocol-Version differs from params._meta");
   const requested = versionInMessage ?? versionInHeader;
   if (requested && !VERSIONS.includes(requested))
-    return { code: -32022, message: "Unsupported protocol version", data: { supported: VERSIONS, requested } };
+    return {
+      code: ERRORS.BAD_VERSION,
+      message: "Unsupported protocol version",
+      data: { supported: VERSIONS, requested },
+    };
   if (message.id === undefined) return;
 
   const method = headers.get("mcp-method");
@@ -48,7 +63,7 @@ export function faultIn(
   const tool = callsTool ? headers.get("mcp-name") : null;
   if (requested === MODERN) {
     if (!versionInHeader) return mismatch("missing MCP-Protocol-Version header");
-    if (!versionInMessage) return { code: -32602, message: `missing params._meta["${VERSION_IN_META}"]` };
+    if (!versionInMessage) return { code: ERRORS.BAD_PARAMS, message: `missing params._meta["${VERSION_IN_META}"]` };
     if (!method) return mismatch("missing Mcp-Method header");
     if (callsTool && tool === null) return mismatch("missing Mcp-Name header");
   }

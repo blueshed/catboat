@@ -59,7 +59,7 @@ export const needsThing = ({ op }: Pick<Change, "op">, isUndo: boolean) => op ==
 
 export const parseFields = (json: string | null) => (JSON.parse(json ?? "{}") ?? {}) as Fields;
 
-/** The fields of a thing that its writer sets. Of a cell, that is its formula, or its value if it has none, its type, and who may read
+/** The fields of a thing that its writer sets. Of a cell, one of a member's values or formulas (`src/features/compute/`), that is its formula, or its value if it has none, its type, and who may read
  * it. When it was set, and what its formula gives, change by themselves. */
 function writtenFields(doc: string, json: string | null): Fields {
   const fields = parseFields(json);
@@ -96,8 +96,8 @@ export const fieldsNotTaken = (change: Change, now: string | null) =>
 export type NamedFields = (json: string | null) => Fields;
 export const NO_FIELDS: NamedFields = () => ({});
 
-/** The fields that an edit names are the ones it is undone by. */
-export function namedBy(w: Write): NamedFields {
+/** What picks the fields that an edit names, which are the ones it is undone by. */
+export function pickNamedFields(w: Write): NamedFields {
   const named = w.patch
     ? w.patch.flatMap((op) => [op.path, ...("from" in op ? [op.from] : [])].map((path) => parsePointer(path)[0]))
     : Object.keys(w.fields as Fields);
@@ -120,8 +120,8 @@ export function patchesOf(named: NamedFields, before: string | null, after: stri
 
 /** An edit may make the store set other fields too, such as a count. Nobody else changed those, so an add or a remove of the same
  * thing, which has the thing's fields in full, is to have them as they are now, or the thing would seem to have been changed since. It
- * answers what brings such a change's data up to date, or nothing if no other field was set. */
-export function otherFieldsSet(doc: string, before: string | null, after: string | null, named: NamedFields) {
+ * answers a function that brings such a change's data up to date, or nothing if no other field was set. */
+export function updaterForOtherFields(doc: string, before: string | null, after: string | null, named: NamedFields) {
   const [was, is] = [writtenFields(doc, before), writtenFields(doc, after)];
   const written = { ...named(before), ...named(after) };
   const others = Object.keys({ ...was, ...is }).filter(

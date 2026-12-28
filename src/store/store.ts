@@ -1,5 +1,19 @@
 // What a store is: the database an app runs on, as the rest of catboat uses it. `DocStore` is what an app is given, and
-// `StoreHooks` is what catboat itself asks of it. SQLite's are made in `sqlite/`, and PostgreSQL's in `postgres/`.
+// `StoreHooks` is what catboat itself asks of it. SQLite's are made in `sqlite/`, and PostgreSQL's in `postgres/`, which also uses
+// what in `sqlite/` is the same for both.
+//
+// The words used here, and everywhere after:
+//
+//   doc        what a page or an agent opens by name, such as `lists` or `order/10248`
+//   thing      one item in a doc. It has a kind, a key and fields
+//   who        somebody who reads and writes docs. Each sees a doc as it is for them
+//   view       a doc is a view in the app's SQL, `doc_lists`, whose rows are things, each with the `who` it is for. The view's
+//              triggers are what a write to the doc does
+//   `docs`     a view of every doc's rows, and `asks` a view of who there is, and the member each acts for. Both are made at
+//              each start (`src/features/people/members/members.ts`)
+//   assembly   a change to a running app, tried on a copy of the store and approved by a person (`src/building/`)
+//
+// `src/runtime/loop.ts` says how these work together, from a page that opens a doc to a page told of a change.
 import type { Database } from "bun:sqlite";
 
 import type { Invalidation } from "./invalidation.ts";
@@ -109,7 +123,8 @@ type AskedDoc = { who: Who; doc: string };
 export type Texts = Map<string, Map<number, string>>;
 
 /** A view to be asked again for some open docs, and what to do with its answers. The store asks, in one transaction, and calls
- * these as it goes. None of them can wait for anything. */
+ * these as it goes: `chooseParts`, then `onParts`, and then `onWhole` for the docs that `onParts` answered. If the view fails at
+ * any point, `onFailed` is called, and none after it. None of them can wait for anything. */
 export type AskAgain = {
   view: string;
   docs: AskedDoc[];
@@ -216,7 +231,8 @@ export type Kept = {
   stream(): ReadableStream;
   delete(): Promise<void>;
 };
-/** Where an app keeps its files (`catboat/files`), beside its database. `Bun.s3` is one. */
+/** Where an app keeps its files (`catboat/files`), beside its database: a folder, or a bucket such as `Bun.s3`. Elsewhere "the store"
+ * is the database, a `DocStore`. This has the shorter name because apps import it by that. */
 export type Store = { file(name: string): Kept };
 
 /** An app's migrations: SQL that makes or changes its tables, by name, in the order written. Each is run once on a store, and never

@@ -98,7 +98,7 @@ export function executeWrite(db: Database, tracker: ChangeTracker, me: Who, writ
   let isWritten = false;
   const apply = () => {
     const rows = view ? applyWrite(db, view, me, write) : 0;
-    isWritten = rows > 0 && tracker.tablesWritten(rows).length > 0;
+    isWritten = rows > 0 && tracker.endWrite(rows).length > 0;
     return isWritten;
   };
   try {
@@ -120,7 +120,7 @@ export function executeWork<T>(db: Database, tracker: ChangeTracker, work: (db: 
   if (value != null && typeof (value as { then?: unknown }).then === "function")
     throw new Error("mutate() must be synchronous");
   const rows = totalChanges(db) - before;
-  if (rows > 0) tracker.tablesWritten(rows);
+  if (rows > 0) tracker.endWrite(rows); // for what it notes, which `takeChanges` then answers
   return { value, wrote: tracker.takeChanges() };
 }
 

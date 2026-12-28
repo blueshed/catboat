@@ -163,6 +163,7 @@ function copyDatabase(secret: string) {
   computeTables(db);
   bagTables(db);
   db.run(rules);
+  // the rows that work on the copy changed, to be written back. The store's table of this name has the same keys, each numbered
   db.run(`create table catboat_compute_log (tbl text, owner text, name text)`);
   for (const [table, [owner, name]] of COPIED_TABLE_KEYS)
     for (const [change, row] of [

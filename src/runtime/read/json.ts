@@ -48,7 +48,9 @@ export function nest(things: string, doc = "?"): Top {
   const filled = new Map<string, Filled & { size: number }>();
   /** The rows being filled now, each inside the one before it. */
   const filling = new Set<string>();
+  /** The rows that some other thing holds, which are not at the top. */
   const held = new Set<string>();
+  /** How many things the doc has come to, and how many were left out of it. `isCut` is whether a limit left one out. */
   let size = 0;
   let leftOut = 0;
   let isCut = false;
@@ -59,7 +61,8 @@ export function nest(things: string, doc = "?"): Top {
     filling.add(n);
     const it = fillFields(row, depth);
     filling.delete(n);
-    // it is the same wherever else it is held, unless something was left out because of where it is here
+    // Another thing may hold this row too, and is then given the same one, filled already. Not if something was left out of it here,
+    // as that may be only because it is inside itself here, or too deep, and elsewhere it would be whole
     if (leftOut === leftOutBefore) filled.set(n, { ...it, size: size - sizeBefore });
     return it;
   }

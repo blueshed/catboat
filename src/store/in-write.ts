@@ -88,6 +88,7 @@ export function* trackAdded(t: InWrite, who: Who, things: ThingsOfKind): Step<()
   };
 }
 
-/** The SQL that finds a `Hand`. `whose` is the end of its condition on `who`, such as `= $1`. */
+/** The SQL that finds a `Hand`. `whose` is the end of its condition on `who`, such as `= $1`. The views it reads are the members'
+ * (`src/features/people/members/`): `asks` has the member that each `who` acts for, and `catboat_agent_name` each agent's name. */
 export const handSql = (whose: string) => `select a.member as by, m.name as by_name, n.name as via from asks a
   join member m on m.id = a.member left join catboat_agent_name n on n.who = a.who where a.who ${whose} limit 1`;

@@ -59,7 +59,12 @@ const optionsOf = <T>(asked: true | T) => (asked === true ? ({} as T) : asked);
 
 export type Parts = ReturnType<typeof prepareParts>;
 
-/** Each part takes the SQL there is so far and gives it back with its own around it. The members come last, as they run it all. */
+/** Make each part's tables, and put its SQL around the app's. Each takes the SQL there is so far, and gives it back with its own:
+ *
+ *   assemblies   first, as what is live of them is the app's own SQL, and all the rest is to work on their docs too
+ *   compute      next, as the trail and undo keep what is written to its docs
+ *   trail, undo  then, as they come after every doc there is
+ *   members      last, as they run it all, between their own views, which it may read, and their rules */
 export function prepareParts(db: Database, appSql: SQL | Migrations, options: AppOptions) {
   const { root = ROOT, secret, owner, agent, signIn, session } = options;
   const [everyStart, appMigrations] = typeof appSql === "object" ? ["", appSql] : [appSql, {}];

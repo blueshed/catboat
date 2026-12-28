@@ -33,7 +33,7 @@ type SourceStart = { id: string; entry: string; into: string; resumed: boolean; 
 
 /** Begin a source: what its kind runs it with, and what stops it. */
 export function startSourceRun(cells: SourceCells, { id, entry, into, resumed, asked }: SourceStart) {
-  cells.chainDepth(id); // counts from here: what other sources set before it started is no chain of its own
+  cells.startChain(id);
   let running = true;
   const stop = () => {
     running = false;

@@ -102,7 +102,9 @@ export function members(db: Database, sql: SQL, { secret, root, owner = {}, migr
   const remake = Object.assign((on: Database) => makeAgain(on, partsOn(on)), {
     /** Make a copy of the store ready to be made again. */
     ready: (on: Database) => void seals(on, secret && COPY_SECRET),
+    /** The SQL that it runs, in order. */
     parts: (on: Database) => [...partsOn(on)],
+    /** The secret that links are encrypted with in a copy, for a trial in another process to use too. */
     seal: secret ? COPY_SECRET : undefined,
   });
 

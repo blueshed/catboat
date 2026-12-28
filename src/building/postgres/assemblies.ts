@@ -118,9 +118,11 @@ function watchAssemblies(
         `) as { version: number; wait: number | null }[],
     );
     if (!isServerUp()) return;
-    if (version !== (version = now!.version)) onNewVersion();
+    const { version: versionNow, wait } = now!;
+    const isNew = version !== versionNow;
+    version = versionNow;
+    if (isNew) onNewVersion();
     clearTimeout(nextLook);
-    const { wait } = now!;
     if (wait == null) return;
     if (wait < 0) void background.follow(tryWaiting());
     // another server took it, and may be lost before it is done

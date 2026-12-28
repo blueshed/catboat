@@ -1,7 +1,7 @@
 // The changes that can be undone or redone, as rows of `catboat_undo`, read and written inside one write.
 import { type InWrite, type Step, type Thing, waitFor } from "../../../../store/in-write.ts";
 import { both, type Who } from "../../../../store/store.ts";
-import { type Change, type NamedFields, otherFieldsSet } from "./rules.ts";
+import { type Change, type NamedFields, updaterForOtherFields } from "./rules.ts";
 
 /** A condition that finds the changes some people made to one thing. `thingValues` gives its values, which are `$1` to `$5`. */
 export const isThing = (t: InWrite) =>
@@ -70,7 +70,7 @@ export const setAside = (t: InWrite, whos: string[], thing: Thing) =>
     ),
   );
 
-/** Bring the changes that have a thing's fields in full up to date with what the store set by itself (`otherFieldsSet`). */
+/** Bring the changes that have a thing's fields in full up to date with what the store set by itself (`updaterForOtherFields`). */
 export function* updateFields(
   t: InWrite,
   who: string,
@@ -79,7 +79,7 @@ export function* updateFields(
   after: string | null,
   named: NamedFields,
 ): Step<void> {
-  const update = otherFieldsSet(thing.doc, before, after, named);
+  const update = updaterForOtherFields(thing.doc, before, after, named);
   if (!update) return;
   const { all } = yield* memberAndAgents(t, who);
   const changes = yield* waitFor(
@@ -95,7 +95,9 @@ export function* updateFields(
 /** A thing that is added again may be given another key. Give it to the other changes of that thing too, which are those from its add
  * up to its remove. The same key may have been another thing's before that or after, and those changes are left alone. */
 export function* moveToKey(t: InWrite, whos: string[], change: Change, key: string | number): Step<void> {
+  // first out of the way: changes that have this key already, and are another thing's
   yield* setAside(t, whos, { ...change, key });
+  // then those of this thing, by where they are in the order: between its add and its remove
   const removedBefore = `select max(id) from catboat_undo where ${isThing(t)} and op = 'remove' and undone = 0 and id < $6`;
   const addedAfter = `select min(id) from catboat_undo where ${isThing(t)} and op = 'add' and id > $6`;
   const isSameThing =

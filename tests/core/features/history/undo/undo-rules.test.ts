@@ -9,13 +9,13 @@ import {
   checkIsAsLeft,
   fieldsNotTaken,
   fieldsToAdd,
-  namedBy,
   needsThing,
-  otherFieldsSet,
   Outdated,
   patchesOf,
   patchFor,
+  pickNamedFields,
   readAsked,
+  updaterForOtherFields,
 } from "../../../../../src/features/history/undo/changes/rules.ts";
 
 const change = (over: Partial<Change>): Change => ({
@@ -64,7 +64,7 @@ test("another change than the one asked for is refused, and its writer is named"
 });
 
 test("an edit is undone and redone by the fields it named, unless one has changed since", () => {
-  const named = namedBy({ doc: "notes", kind: "a-note", key: 3, fields: { text: "b" } });
+  const named = pickNamedFields({ doc: "notes", kind: "a-note", key: 3, fields: { text: "b" } });
   const [was, is] = [json({ text: "a", at: 1 }), json({ text: "b", at: 2 })];
   const { undo, redo } = patchesOf(named, was, is)!;
   expect([JSON.parse(undo), JSON.parse(redo)]).toEqual([
@@ -103,11 +103,11 @@ test("a removed thing is added again with all it had, and what its doc didn't ta
 });
 
 test("a field that the store sets by itself is nobody else's change", () => {
-  const named = namedBy({ doc: "notes", kind: "a-note", key: 3, fields: { text: "b" } });
+  const named = pickNamedFields({ doc: "notes", kind: "a-note", key: 3, fields: { text: "b" } });
   const [was, is] = [json({ text: "a", at: 1, old: 1 }), json({ text: "b", at: 2 })];
-  expect(JSON.parse(otherFieldsSet("notes", was, is, named)!(json({ text: "a", at: 1, old: 1 })))).toEqual({
+  expect(JSON.parse(updaterForOtherFields("notes", was, is, named)!(json({ text: "a", at: 1, old: 1 })))).toEqual({
     text: "a",
     at: 2,
   });
-  expect(otherFieldsSet("notes", was, json({ text: "b", at: 1, old: 1 }), named)).toBeUndefined();
+  expect(updaterForOtherFields("notes", was, json({ text: "b", at: 1, old: 1 }), named)).toBeUndefined();
 });

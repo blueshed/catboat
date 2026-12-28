@@ -4,6 +4,15 @@
 //
 // A page has one Preview at a time. It ends when the page goes or shuts it, when another draft or assembly is previewed,
 // when another assembly is approved, or when its time is up.
+//
+// The words for what is done with an assembly before it is approved:
+//
+//   trial      the server runs its SQL on a copy, by itself, as soon as it is written (`trial/`). `tested` is what that said
+//   Preview    a person opens the page with it, and uses it. A message for one has `try`, the assembly's key; and an agent joins
+//              it by its id, which people are shown as the trial ID
+//   draft      which writing of the assembly this is, from 1
+//   version    how many assemblies have been approved. `against` is the version this one was written on, and `seen` the one a
+//              person last previewed it on
 import { needsToSetUp } from "../features/compute/needs/preview-needs.ts";
 import { type Catboat } from "../runtime/loop.ts";
 import { type Told } from "../runtime/tell/compare.ts";

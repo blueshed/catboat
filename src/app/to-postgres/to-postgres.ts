@@ -6,7 +6,8 @@
 //   exportCode    write the app's live code in a folder, with a page on what was moved and what to do next
 //
 // Members, links and ids stay as they are, so people's links go on working. The app's SQL isn't moved, as PostgreSQL's is
-// written differently: it is put in the folder to be written again. What is left behind is a warning in the answer.
+// written differently: it is put in the folder to be written again. What is left behind is a warning in the answer: one list,
+// `warnings`, is given to every part of the move, and each adds to it.
 import { Database } from "bun:sqlite";
 
 import type { SQL } from "bun";
@@ -121,7 +122,7 @@ const writeStore = (db: Database, sql: SQL, schema: string, read: StoreContents,
     await tx.unsafe(`create schema if not exists ${quoteName(schema)}; set local search_path to ${quoteName(schema)}`);
     for (const made of [membersTablesSql, assembliesTablesSql, filesTablesSql, trailTablesSql]) await tx.unsafe(made);
     if (catboat.has("catboat_cell")) await computeTablesPg(tx);
-    await requireEmptySchema(tx, schema);
+    await requireEmptySchema(tx, schema); // again, as members may have been added since it was first asked
 
     // members go in without who invited them, and then with, as that member's row may come later
     const invited = members.filter(({ inviter }) => inviter != null);

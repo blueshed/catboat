@@ -8,9 +8,9 @@ import type { Teller } from "../tell/tell.ts";
 import { turns } from "../tell/turns.ts";
 import type { Auth, Socket } from "../who/auth.ts";
 
-export type DocWriter = ReturnType<typeof createWriter>;
+export type DocWriter = ReturnType<typeof createDocWriter>;
 
-export function createWriter(
+export function createDocWriter(
   { store }: OnStore,
   { whoHas, current, renewed, wrote }: Pick<Auth, "whoHas" | "current" | "renewed" | "wrote">,
   { tell, watcher }: Pick<Teller, "tell" | "watcher">,

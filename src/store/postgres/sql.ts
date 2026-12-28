@@ -1,5 +1,5 @@
 // Reads PostgreSQL's SQL as text: where its quoted words and comments end, and whether an assembly's says something that no
-// assembly may (`ownPg`). SQLite's is `src/store/sqlite/sql.ts`, whose reader of statements this uses too (`PG_SQL`).
+// assembly may (`checkAssemblySql`). SQLite's is `src/store/sqlite/sql.ts`, whose reader of statements this uses too (`PG_SQL`).
 import type { TransactionSQL } from "bun";
 
 import type { Dialect } from "../sqlite/sql.ts";
@@ -218,7 +218,7 @@ const runsAlone = (said: string) =>
  *
  * This gives an agent a reason it can read. It isn't what keeps the store safe, as a name put together while the SQL runs isn't seen
  * here (`('oth' || 'er.t')::regclass`). The rights of the role that a trial runs as do that, and a person's approval. */
-export function ownPg(code: string, schemas: string[] = []) {
+export function checkAssemblySql(code: string, schemas: string[] = []) {
   const { starts, outer, full, bodies } = outline(code);
   const refuse = (why: string): never => {
     throw new Error(why);

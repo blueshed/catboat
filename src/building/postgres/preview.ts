@@ -12,7 +12,7 @@ import { previewCopies } from "../../features/files/postgres/files.ts";
 import { attachUndoPg } from "../../features/history/undo/postgres/undo.ts";
 import { undoOptionsOf } from "../../features/history/undo/undo.ts";
 import { catboat } from "../../features/people/catboat.ts";
-import { whoStill } from "../../features/people/links/postgres/pass.ts";
+import { whoHolds } from "../../features/people/links/postgres/pass.ts";
 import { type Catboat } from "../../runtime/loop.ts";
 import { type Told } from "../../runtime/tell/compare.ts";
 import type { Rows } from "../../store/in-write.ts";
@@ -253,7 +253,7 @@ export function createPostgresPreviews(serving: Serving) {
         )) as PreviewRow[],
     );
     if (!row || !(await isStillSo(rows, row))) return undefined;
-    const who = await whoStill(store, s, row, false);
+    const who = await whoHolds(store, s, row, false);
     return who == null ? undefined : { ...row, who };
   }
 

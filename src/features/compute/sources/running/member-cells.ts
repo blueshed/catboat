@@ -17,8 +17,10 @@ export function memberCells(
   { db, bags }: Pick<Ground, "db" | "bags">,
   { batchWrite, chains, commits }: RunningOn,
 ): SourceCells {
-  /** How many times sources had set cells when each source last asked how long its chain is. */
-  const askedAt = new Map<string, number>();
+  /** From where each source's chains are counted: how many times sources had set cells by then. */
+  const countedFrom = new Map<string, number>();
+
+  const startChain = (id: string) => void countedFrom.set(id, chains.setCount());
 
   const inCommit = (on: Database): SourceCommit => ({
     ...storedCells(member, () => on),
@@ -80,9 +82,10 @@ export function memberCells(
            where s.member = ?1 and s.source = ?2`,
         )
         .get(member, id, cellFedBy(into))?.at,
-    chainDepth(id, path) {
-      const since = askedAt.get(id) ?? 0;
-      askedAt.set(id, chains.setCount());
+    startChain,
+    takeChainDepth(id, path) {
+      const since = countedFrom.get(id) ?? 0;
+      startChain(id);
       return chains.deepestSince(since, path === undefined ? undefined : resolve(member, "", path));
     },
     onChange: commits.onChange,

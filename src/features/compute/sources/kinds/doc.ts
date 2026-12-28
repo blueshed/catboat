@@ -13,7 +13,7 @@ export function runDoc({ cells, services }: SourceContext, run: SourceRun, sourc
 
   async function read() {
     const thisRead = ++reads;
-    depth = Math.max(depth, cells.chainDepth(run.id));
+    depth = Math.max(depth, cells.takeChainDepth(run.id));
     const doc = await services.readDoc(source.doc).catch((e: Error) => e);
     if (thisRead !== reads) return;
     if (doc instanceof Error) return run.fail(doc);

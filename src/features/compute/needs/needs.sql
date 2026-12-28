@@ -99,6 +99,10 @@ where nth = 1;
 --   "none"      takes away one that is `left`, and with a source the cell it fed, unless something live needs that
 -- Each is done by a write to `doc_cells`, and so is held to the same rules as a member's own. A credential isn't set up here:
 -- it is given at the member's own page.
+--
+-- The statements run in this order, each only where its own condition holds: refuse what can't be done; put right what differs, or share
+-- it, or take it away, for a cell that is there; refuse a `use` that is none of these; and last, set up the cell: add it as the
+-- need gives it, or make it read another member's.
 create trigger catboat_need_use instead of update on doc_needs when old.kind = 'a-need' begin
   select raise(abort, 'a credential is given at your own page, in Credentials')
     where old.fields ->> 'what' = 'credential';

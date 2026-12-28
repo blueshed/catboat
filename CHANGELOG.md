@@ -6,6 +6,12 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- What stopped somebody who read the library with no knowledge of it is made plain. The first file (`src/store/store.ts`) says what
+  a doc, a thing, a who and an assembly are. Two functions that were named as questions, and changed what they were asked about,
+  are named for what they do (`endWrite`, `takeChainDepth`). Told in one place now are when a page is told of a write, how a source that feeds
+  itself is stopped, what a sweep of files leaves if it stops partway, PostgreSQL's settings for a transaction, the states of a
+  Preview, and why the parts of an app go in the order they do. What the code does is as it was. What wasn't mended is
+  647 to 649.
 - What puts an app together is written for somebody reading the code for the first time (`src/app/`). Opening a store and its lock,
   the settings taken from the process, the features in the order that they need each other, and an app whose store is in a bucket
   are each a file (`database.ts`, `settings.ts`, `parts.ts`, `snapshot-app.ts`), and `app.ts` is the start that uses them. The start on PostgreSQL

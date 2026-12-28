@@ -116,7 +116,8 @@ export function pgRefusal(e: unknown): string {
   return isNamed ? constraint : "that couldn't be written";
 }
 
-export function createWriter(
+/** What writes to the store: a doc (`commitWrite`), or something that isn't in one (`mutate`). */
+export function createPgWriter(
   { sql, schema, setup }: Schema,
   { inspectView }: Pick<ReturnType<typeof createViews>, "inspectView">,
   { tellWatchers, tellServers }: Pick<Listener, "tellWatchers" | "tellServers">,
@@ -203,7 +204,7 @@ export function createWriter(
       const meta = await inspectView(viewOf(write.doc), tx);
       const tables = await runWithHooks(tx, meta, me, write, { arounds, recorders });
       if (tables.includes("catboat_link")) await writer?.renew?.(tx);
-      // an assembly that was approved may have changed any view
+      // an assembly that was approved may have changed any view. Approving it sets this (`src/building/postgres/assemblies.ts`)
       const [row] = (await tx`select coalesce(current_setting('catboat.ddl', true), '') as ddl`) as { ddl: string }[];
       return { tables: row!.ddl === "1" ? ["*"] : tables };
     };

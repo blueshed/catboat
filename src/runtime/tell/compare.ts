@@ -1,6 +1,9 @@
 // Compares what a page was last told of a doc with what the doc says now, where things may hold other things: a meal its
 // dishes, a dish its cook. (`docs/spec.md`, runtime 9.) A thing is known by its kind and key, wherever in the doc it is.
 // Nothing here asks the database, or knows whose doc it is.
+//
+// Most docs are flat, with no thing inside another. Those are compared row by row in `open-doc.ts` (`flatChanges`), which needs only
+// the parts of the view that were asked again. Here the whole doc is needed, as a thing may have moved from one holder to another.
 import type { Who } from "../../store/store.ts";
 import { element, every, split } from "../page/attrs.ts";
 import { name, type Thing, type Top } from "../read/json.ts";

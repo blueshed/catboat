@@ -4,6 +4,8 @@
 // A link has to be found by what is kept, so the same link is always encrypted the same way: what the encryption starts from (its
 // `iv`) isn't random, but a hash of the link made with the secret. That hash is kept with the link, and so also shows whether it is
 // opened with the secret it was encrypted with.
+//
+// In the code this is called `seal` and `unseal`, as an encrypted link begins with `sealed.`. In SQL it is `encrypt` and `decrypt`.
 import type { Database } from "bun:sqlite";
 import { createCipheriv, createDecipheriv, createHmac, scryptSync, timingSafeEqual } from "node:crypto";
 

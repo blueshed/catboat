@@ -105,19 +105,20 @@ export function trackChanges(db: Database, watch = true) {
     return all;
   }
 
-  /** Begin a write, so that `tablesWritten` answers for that write alone. */
+  /** Begin a write. `endWrite` then answers for that write alone. */
   function startWrite() {
     earlier = takeChanges();
     rowsCounted = 0;
   }
 
-  /** The tables that this write changed, given how many rows SQLite says it did. `["*"]` is any of them: one was written that has
-   * no trigger. */
-  function tablesWritten(rowsChanged: number): string[] {
+  /** End a write, given how many rows SQLite says it changed, and answer the tables it wrote. `["*"]` is any of them: one was
+   * written that has no trigger, which is noted for `takeChanges` too. A write that left nothing changed is forgotten. */
+  function endWrite(rowsChanged: number): string[] {
     const noted = db.query<{ name: string; op: string }, []>(`select name, op from catboat_touched`).all();
     const opsByTable = new Map<string, Set<string>>();
     for (const { name, op } of noted) opsByTable.set(name, (opsByTable.get(name) ?? new Set()).add(op));
 
+    // SQLite's count has the rows that the triggers put in `catboat_touched` as well, one for each line that is noted
     const hasUnwatched = !noted.length || (hasVirtual && rowsChanged > rowsCounted + noted.length);
     if (hasUnwatched) {
       earlier = merge(earlier, { ...NOTHING, blind: true, tables: [...opsByTable.keys()] });
@@ -134,7 +135,7 @@ export function trackChanges(db: Database, watch = true) {
   return {
     parts,
     startWrite,
-    tablesWritten,
+    endWrite,
     takeChanges,
     /** Whether nothing has been written since `takeChanges`. */
     isUnchanged: () =>

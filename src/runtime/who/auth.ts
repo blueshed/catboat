@@ -38,7 +38,9 @@ export type Auth = {
   whoHas: (link: string | null | undefined, agent?: boolean, tx?: unknown) => MaybePromise<Who | null>;
   /** Whether a write may have changed who anybody is. */
   mayChange: (what: Invalidation) => MaybePromise<boolean>;
-  /** The new link of somebody whose own write replaced the one they came with. */
+  /** The new link of somebody whose own write replaced the one they came with. The page isn't to be closed for that, so: as the write
+   * is made, the store asks for the new link and it is kept on the page (`data.next`, by `renew` in `socket/write.ts`). When the
+   * pages are next checked, the old link opens nothing, and the page goes on with that one (`check` in `pages.ts`). */
   renewed: (who: Who, tx?: unknown) => MaybePromise<string | null>;
   /** A page was loaded with this link or session. */
   loaded: (token: string) => void | Promise<void>;

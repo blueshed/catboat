@@ -46,9 +46,12 @@ export type SourceCells = StoredCells & {
   valuesSince(id: string, path: string): Json[];
   /** When source `id` last set `path`, if nothing else has set it since. */
   lastSet(id: string, path: string): string | undefined;
+  /** Count source `id`'s chains from now. What other sources set before it started is no chain of its own. */
+  startChain(id: string): void;
   /** How long the longest chain of sources is that has changed what `path` reads (or, with no path, any cell) since source
-   * `id` last asked. It is 0 where no source has: a change that a person makes begins a new chain. */
-  chainDepth(id: string, path?: string): number;
+   * `id` last took this, or started; and count from now. It is 0 where no source has: a change that a person makes begins a
+   * new chain. */
+  takeChainDepth(id: string, path?: string): number;
   /** Hear that something was committed: once for commits that come together. Gives what stops it, as `onEachCommit` does. */
   onChange(hear: () => void): () => void;
   /** Hear each commit, as it is made. */

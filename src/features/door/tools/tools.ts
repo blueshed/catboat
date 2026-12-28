@@ -14,7 +14,8 @@ import { writeAsked, writeFor } from "./write.ts";
 /** An agent: the member it works for, its link, and the address it knows this server by. */
 export type Agent = { who: Who; link: string; origin: string };
 
-/** A member's Preview: its copy of the app (`t`), and which docs a tool can't be used on there. */
+/** A Preview that a member has open: an assembly, shown on a copy of the app before it is approved (`src/building/preview.ts`). `t` is that
+ * copy, and `refuses` says which docs a tool can't be used on there. An agent names it by its id, a tool's `trial`. */
 type Trial = { t: Catboat; refuses: (name: string, doc: string) => boolean };
 /** Finds the Preview an agent's member has open by this id (a tool's `trial`). */
 export type Preview = (agent: Who, id: string) => Trial | undefined | Promise<Trial | undefined>;

@@ -142,7 +142,8 @@ function member(timers: Timers, said: Partial<SourceServices> = {}) {
     valuesSince: (_, p) => [values.get(path(p))],
     lastSet: (id, p) => (setBy.get(path(p)) === id ? at.get(path(p)) : undefined),
     set: (...of) => cells.commit((on) => on.set(...of)),
-    chainDepth: (id, p) => {
+    startChain: (id) => void asked.set(id, nth),
+    takeChainDepth: (id, p) => {
       const since = asked.get(id) ?? 0;
       asked.set(id, nth);
       const deep = [...sets].filter(([cell, set]) => set.nth > since && (p === undefined || cell === path(p)));

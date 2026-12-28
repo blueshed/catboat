@@ -75,7 +75,7 @@ export function signedInBy(store: Pick<DocStore, "auth">, signIn: SignIn, opts: 
 
   /** Begin a session for whoever has this account. If nobody has, it becomes the account of the member whose invitation this browser
    * opened. */
-  async function signedIn(req: BunRequest, { issuer, subject }: Account) {
+  async function beginSession(req: BunRequest, { issuer, subject }: Account) {
     // with an empty name, everybody whose sign-in went wrong would have the one account
     if (!isText(issuer) || !isText(subject)) return new Response("The sign-in named no account.", { status: 403 });
     const member =
@@ -109,7 +109,7 @@ export function signedInBy(store: Pick<DocStore, "auth">, signIn: SignIn, opts: 
     return Response.json({ sid: found.sid }, { headers: { "cache-control": "no-store" } });
   }
 
-  const routes = signIn.routes(signedIn);
+  const routes = signIn.routes(beginSession);
   if (typeof routes?.["/sign-in"] !== "function")
     throw new Error("A sign-in begins at /sign-in, and this one has no such route");
   return {

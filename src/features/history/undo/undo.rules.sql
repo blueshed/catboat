@@ -1,5 +1,8 @@
 -- For each person: how many changes they can undo and redo, and which comes next each way, with its doc and, if it is an agent's, the
--- agent's name. A member can undo their own changes and those of the agents they made links for (`writers`), and an agent only its own.
+-- agent's name. A member can undo their own changes and those of the agents they made links for, and an agent only its own.
+--
+-- It is worked out from the inside: `writers` is a JSON list of those whose changes this person can undo, the next query counts those
+-- people's changes and finds the ones that come next, and the outermost reads the two. (`+l.who` has SQLite look the link up by its id.)
 create view catboat_undo_next (who, undo, redo, last, next, lastBy, nextBy, lastId, nextId) as
 select s.who, s.undo, s.redo, l.doc, n.doc,
   coalesce(l.by, iif(l.who <> cast(s.who as text), (select label from catboat_link where 'agent/' || id = +l.who and label is not null), null)),

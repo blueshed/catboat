@@ -20,6 +20,8 @@ export function createPages({ store, local, unavailable }: OnStore, { current, m
   const pages = new Set<Socket>();
   const hasPageOpen = (who: Who) => pages.values().some((ws) => String(ws.data.who) === String(who));
 
+  /** Whether `closeShutOut` is at work. A page that goes while it is doesn't tell the others itself: it sets
+   * `someoneLeftMeanwhile`, and `closeShutOut` checks everyone once more and then answers that somebody left. */
   let isChecking = false;
   let someoneLeftMeanwhile = false;
 

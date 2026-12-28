@@ -87,7 +87,8 @@ export function recordIn({ write, read, held }: FileStore) {
       return (await claim([])) ?? claim(await read(heldFiles));
     },
 
-    /** Take back a claim, as the file's bytes couldn't be stored. */
+    /** Take back a claim, as the file's bytes couldn't be stored. A new file's `unheld` is when it was claimed, so if that has changed
+     * since, a doc refers to it or somebody has sent it again, and the record stays. */
     unclaim: (name: string, at: number) =>
       write((t) => waitFor(t.rows(`delete from catboat_file where name = $1 and unheld = $2`, name, at))),
 

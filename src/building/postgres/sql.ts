@@ -1,12 +1,12 @@
 // An assembly's SQL on PostgreSQL: how it is run (`migratePg`), and what may be told of a fault in it (`explainPg`). What it may
-// not do is checked by `ownPg` (`src/store/postgres/sql.ts`), and the order things are done in is `approval.ts`'s.
+// not do is checked by `checkAssemblySql` (`src/store/postgres/sql.ts`), and the order things are done in is `approval.ts`'s.
 import type { SQL, TransactionSQL } from "bun";
 
 import { settlePg } from "../../features/compute/postgres/copy.ts";
 import type { PostgresRemake } from "../../features/people/members/postgres/members.ts";
 import { runAsync } from "../../store/in-write.ts";
 import { guardAssemblyMigrationPg } from "../../store/postgres/migrations.ts";
-import { ownPg, quoteName, rowsPg } from "../../store/postgres/sql.ts";
+import { checkAssemblySql, quoteName, rowsPg } from "../../store/postgres/sql.ts";
 import { viewOf } from "../../store/store.ts";
 import { No } from "../../store/write.ts";
 import { checkGuards, firstRepeated, runMigrations, type SqlFile, whyRemade } from "../approval.ts";
@@ -76,7 +76,7 @@ export async function migratePg(tx: TransactionSQL, assembly: number, { remake, 
   const schemas = ((await tx`select nspname as name from pg_namespace`) as { name: string }[]).map(({ name }) => name);
   for (const { name, code } of files)
     try {
-      ownPg(code, schemas);
+      checkAssemblySql(code, schemas);
     } catch (e) {
       throw new FileError(name, e);
     }

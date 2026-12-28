@@ -93,6 +93,8 @@ export function postRunner({ cells, timers, services }: SourceContext) {
     if (isSameSource) on.report(id, why, source.into);
   }
 
+  /** Run a post source. It is in one of three states: nothing to ask, as `from` is what it asked last; waiting for an answer
+   * (`waiting`), when a change of `from` is left until the answer is in (`lookAgain`); or due, when it is sent at once. */
   return function runPost(run: SourceRun, source: PostSource, entry: string) {
     const { id } = run;
     const { from, credential, url } = source;
@@ -112,7 +114,7 @@ export function postRunner({ cells, timers, services }: SourceContext) {
       again = false;
     };
     const look = () => {
-      const chain = cells.chainDepth(id, from);
+      const chain = cells.takeChainDepth(id, from);
       const value = JSON.stringify(cells.get(from));
       if (value !== lastValue) {
         lastValue = value;

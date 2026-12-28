@@ -9,8 +9,8 @@ import door from "./door.md" with { type: "text" };
  * how it is listed. */
 export type Instructions = string | { instructions: string; named: Record<string, string> };
 
-/** What an app is set up to tell its agents: nothing of its own (`true`), its instructions, or a function that gives them, told
- * whether the app keeps compute. */
+/** What an app is set up with, which `briefing` makes into its `Instructions` at the start: those; or a function that gives them, told
+ * whether the app keeps compute; or `true`, for an app that has nothing of its own to say. */
 export type Briefing = true | Instructions | ((compute: boolean) => Instructions);
 
 /** The instructions an app is set up with, and the reference for compute where the app keeps it (`keeps`). */
@@ -53,6 +53,7 @@ export function appInstructions(words: string, named: Record<string, string>) {
    * assemblies, and to every agent. */
   async function overview(app: Catboat, who: Who) {
     const forMember = (await app.read(who, "instructions")).map((thing) => textIn(thing, "text"));
+    // the doc `code` has the files of the assemblies that are live, and one of words (`*.md`) is `a-word` there
     const inAssemblies = (await app.hasAssembliesFor(who))
       ? (await app.read(who, "code"))
           .filter((thing) => thing.kind === "a-word")

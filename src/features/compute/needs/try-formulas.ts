@@ -6,7 +6,7 @@ import { cellFedBy, resolve } from "../cells/cells.ts";
 import { settle } from "../cells/recalculate.ts";
 import { type Json, refs } from "../cells/shinko/formula.ts";
 import { computeTables } from "../compute.ts";
-import { type CellNeed, fedBySource, isSource, readNeeds } from "./needs.ts";
+import { type CellNeed, fedBySource, isUnderSources, readNeeds } from "./needs.ts";
 
 /** The member that the formulas are worked out for. No store has a member of this number, so a formula that names a member by
  * number reads another's cell, of which nothing here is known. */
@@ -91,7 +91,7 @@ function workOut(cells: Map<string, NeededCell>) {
     );
   for (const [name, { json, formula }] of cells) put(name, json, formula);
   for (const [name, need] of cells)
-    if (isSource(name) && need.example !== undefined) put(cellFedBy(fedBySource(need)), need.example);
+    if (isUnderSources(name) && need.example !== undefined) put(cellFedBy(fedBySource(need)), need.example);
   db.run(`insert or ignore into catboat_cell_dirty (member, path) select member, path from catboat_cell`);
   settle(db, true);
   const failed = db
@@ -105,7 +105,7 @@ function workOut(cells: Map<string, NeededCell>) {
 function cellsAndUnknowns(cells: Map<string, NeededCell>) {
   const all = new Map<string, string | undefined>([...cells.keys()].map((name) => [name, undefined]));
   for (const [name, need] of cells) {
-    if (!isSource(name)) continue;
+    if (!isUnderSources(name)) continue;
     const fed = cellFedBy(fedBySource(need));
     if (!all.has(fed)) all.set(fed, need.example === undefined ? `${name} (give it an \`example\`)` : undefined);
   }

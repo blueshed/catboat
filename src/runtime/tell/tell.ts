@@ -1,6 +1,12 @@
 // Decides when pages are told of what was written. After each write, whoever wrote it is told first. While any doc is open,
 // it also looks every second for what another program wrote to the database, and every minute at docs that show the time.
 // (`docs/spec.md`, runtime 8 to 10.)
+//
+//   tell           a write through the loop: its writer is waiting for the answer
+//   tellSoon       a write that nobody here waits for: another server's, or one by code. Those of one moment are told together
+//   catchUp        what code or another program wrote straight to the database, looked for every second
+//   tellTheRest    the docs that a write left for later, because so many were open
+//   tellLater      what couldn't be told: it is kept in `untold`, and told at the next second
 import { EVERYTHING, type Invalidation, merge, NOTHING } from "../../store/invalidation.ts";
 import { type Watcher, type Who } from "../../store/store.ts";
 import { isStoreGone } from "../../store/write.ts";
@@ -56,6 +62,7 @@ export function createTeller(
     return told;
   }
 
+  /** What was written and couldn't be told. The next tick tells it. */
   let untold: Invalidation | undefined;
   function tellLater(e: unknown, what: Invalidation) {
     if (isStoreGone(e)) return stopTicking();
@@ -71,6 +78,7 @@ export function createTeller(
     }
   };
 
+  /** What `tellSoon` has been given in this moment, to be told as one. */
   let gathered: Invalidation | undefined;
   /** Tell what was written, when nobody waits for it. What is written in one go is told together. */
   function tellSoon(what: Invalidation) {
