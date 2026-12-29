@@ -55,7 +55,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
   - A write on SQLite is answered with what it changed, though code wrote just before it (`s.store.mutate`) and that wasn't told yet.
     Since the loop became async the answer was empty, which an agent reads as nothing changed (654).
   - The migrations on an app's SQL, where that is a function with `migrations` on it, are run whichever features the app has. Files
-    lost them since the features were joined by one contract, and the trail, undo and compute had before. They are run on
+    lost them since the features were joined by one contract, and the trail, undo, compute and assemblies had before. They are run on
     PostgreSQL too, which ran none: `PgAppSql` can have them, as `SQL` can. One that was left out until now is run at the first start, so an
     app whose own SQL has since done its work is tried on a copy first: the migration may be refused, and the start stops. What `trail`, `undo` and `assemblies` answer as `sql` says that
     it has them (655).
@@ -124,6 +124,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - Todos 660 and 661 are what else review 134 found: a bucket handed over as an upload fails, and compute's sources on PostgreSQL as they
   stop or move. Todo 662 is a deadlock, on PostgreSQL, of the sweep of files with SQL that makes views again: it was so in 0.5.1.
   Todos 663, 664, 666, 668 and 669 are what else review 144 found of a page whose link or session goes as something else is under way.
+  Todos 670 to 676 are what reviews 148 to 153 found that is rare, or was so in 0.5.1.
 - On PostgreSQL, what a store's `around` hook wrote after the write it goes round wasn't told, and a page whose link it replaced went on
   (665). 0.5.1 had that fault too.
 - The browser suite (`bun run test:browser`) uses every example and every assembly. Each example is started by its own `main.ts` on a

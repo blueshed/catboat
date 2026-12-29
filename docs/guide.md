@@ -117,7 +117,8 @@ export default (settings: Record<string, string | undefined>): SignIn => ({
   account that is no member's is refused. Once ended it isn't given to anyone: `members` says `ended` in place of its `path`,
   and `{ "replace": 1 }` gives another. (In JSON its `path` is there, and is `null`.)
 - **To invite someone again**, whoever may remove them writes `{ "rebind": 1 }` on their `a-member`: their account and
-  sessions go, and they have a new invitation. A sign-in with the old account that was under way makes no session.
+  sessions go, and they have a new invitation. A sign-in with the old account that was under way makes no session, unless it is
+  SQL from outside the app that invites them, on PostgreSQL.
 - **A session is one browser's.** The database keeps a hash of its cookie, so nobody comes in with a copy of that. (Links are in the
   database as they are, unless `LINK_KEY` is set. And 0.5.1 on PostgreSQL, without `LINK_KEY`, wrote the cookie itself in the row of a
   pass or a Preview: one that was left there stays until its time is up and another is made, or you delete the rows of
@@ -256,7 +257,7 @@ one may not open it again. If an update stops at the start, the way on is a late
   - TypeScript finds nearly every other call that lacks its `await`, but not a write whose answer isn't used: Bun's type-aware lint
     does. Refused, such a write is a rejection that nothing handles, which ends a process of Bun's. In JavaScript, look for each name above.
   - A migration on an app's SQL, where that is a function with `migrations` on it, is run now whatever is on.
-    0.5 left it out with the trail, undo or compute, and always on PostgreSQL. So one whose work your SQL
+    0.5 left it out with the trail, undo, compute or assemblies, and always on PostgreSQL. So one whose work your SQL
     has since done by other means may be refused, which stops the start: try it on a copy.
   - A `relay` (`catboat()`'s fourth argument) is waited for by the write it is told of. One that waits for a write of the same app
     stops them all, so it doesn't.
