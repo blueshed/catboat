@@ -42,7 +42,7 @@ a page, a new thing comes with all its fields, a changed one with those that cha
 - **Done means stored.** The writer's own open docs have been told by then, and everyone's where 32 or fewer had changed.
   Beyond that the rest are told just after, and `s.behind()` says how many are left.
 - **A view that fails doesn't fail the write.** If a doc's query throws after a write (words read as JSON that aren't), the
-  server logs the view's name and tells the other docs. That doc is asked again once something that it reads is written, or at
+  server logs the view's name and tells the other docs. That doc is asked again once something that it reads is written, or views change, or at
   the next write if what failed may pass, such as a limit on time. (PostgreSQL's `statement_timeout`, say. Then everybody's
   waits for that, though the view was slow for one person alone.)
 - **When a doc is asked again.** After a write, a doc someone has open is asked again only where its view reads a table the

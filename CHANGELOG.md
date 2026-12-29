@@ -35,7 +35,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
   page was told of any write from then on, while one of them had such a doc open. Where it fails for one person alone, the others who
   have the doc are told. One that fails is asked again only once something that it reads is written, and not at every write, unless what failed
   may pass, such as a limit on time. Then all who have the doc wait for the next write, though it was slow for one of them alone, so that a view
-  that is always too slow holds each write up by its limit once, as in 0.5.1, and not once for each of them.
+  that is always too slow holds each write up by its limit once, as in 0.5.1, and not once for each of them. Where a view that failed
+  is then dropped, the pages that have the doc open are emptied, as they are of any other that is dropped (679).
 - **A thing that moves from one table to another stays on the pages that are open**, where the view is a `union all` that gives it the same
   key in either. A page could be told that it had gone, or go on showing what the table it left said of it, until the doc was opened again.
   It happened on PostgreSQL in 0.5.1 too. A change to a thing that two parts of a sorted view give is told once, not twice (675).
@@ -142,7 +143,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
   stop or move. Todo 662 is a deadlock, on PostgreSQL, of the sweep of files with SQL that makes views again: it was so in 0.5.1.
   Todos 663, 664, 666, 668 and 669 are what else review 144 found of a page whose link or session goes as something else is under way.
   Todos 670, 672, 676 and 677 are what reviews 148 to 153 found that is rare, or was so in 0.5.1.
-  Todos 679 to 684 are what reviews 156 to 158 did, and 685 to 688 what 159 and 160 did.
+  Todos 680 to 684 are what reviews 156 to 158 did, and 685 to 688 what 159 and 160 did.
 - On PostgreSQL, what a store's `around` hook wrote after the write it goes round wasn't told, and a page whose link it replaced went on
   (665). 0.5.1 had that fault too.
 - The browser suite (`bun run test:browser`) uses every example and every assembly. Each example is started by its own `main.ts` on a

@@ -30,7 +30,8 @@ export function createOpenDocs({ store }: OnStore, { partsOf, rememberCount, kno
   const textsRead: TextsRead = new Map();
   const workedOut = new Map<string, Said[] | null>();
   const saidToFail = new Set<string>();
-  /** The docs whose view failed. Each is asked again once something that its view reads has been written. */
+  /** The docs whose view failed. Each is asked again once something that its view reads has been written, or views may
+   * have changed. */
   const failed = new WeakSet<OpenDoc>();
 
   /** Whether a doc may have changed since it was asked: a write marked a part of it, or its view has more or fewer parts. */
@@ -45,7 +46,8 @@ export function createOpenDocs({ store }: OnStore, { partsOf, rememberCount, kno
     if (what.whole) store.invalidateParts?.();
     for (const [view, docs] of byView(byKey.values())) {
       const changed = await changedParts(view, what);
-      if (!changed || changed.length) for (const o of docs) failed.delete(o);
+      // a view that has been dropped has no parts to have changed
+      if (what.whole || !changed || changed.length) for (const o of docs) failed.delete(o);
       for (const o of docs) for (const i of changed ?? o.parts.keys()) o.stale.add(i);
     }
   }

@@ -150,8 +150,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="936" y="527">9 · The delta</text>
 <text class="xf" x="936" y="549">touched tables → re-query parts</text>
 <text class="xf" x="936" y="564">→ per-(who, doc) hash of each field</text>
-<rect class="todo-bg" x="905.95" y="582" width="60.1" height="18" rx="9"/>
-<text class="todo-t" x="936" y="591">5 todos</text>
+<rect class="todo-bg" x="842.95" y="582" width="186.1" height="18" rx="9"/>
+<text class="todo-t" x="936" y="591">todos 659 · 682 · 686 · 687</text>
 </g>
 <g class="note"><rect x="1088" y="506" width="208" height="108" rx="9"/>
 <text class="nh" x="1192" y="528">Clock &amp; other writers</text>

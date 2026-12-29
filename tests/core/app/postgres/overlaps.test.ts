@@ -1123,6 +1123,27 @@ onEach("a doc whose view reads a table that has gone keeps nobody from being tol
   error.mockRestore();
 });
 
+onEach("a page is emptied of a doc whose view failed and is then dropped", async (start) => {
+  const { s, stop } = await start();
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  await s.write(1, { doc: "numbers", kind: "a-number", fields: { is: "1" } });
+  const server = serving(s);
+  const page = await pageOn(server, `link=${ROOT}`);
+  await page.open("numbers");
+  const numbers = () => [...page.docs.get("numbers")!.things.values()];
+  expect(await page.write(add("not a number"))).toHaveProperty("done");
+  expect([numbers(), s.behind()]).toEqual([[{ is: 1 }], 1]);
+  // on PostgreSQL it is said that the views change, as a migration does
+  const { mutate } = s.store as unknown as { mutate: (work: (on: any) => unknown, how: object) => Promise<unknown> };
+  const drop = "drop view doc_numbers";
+  await mutate((on) => (on.unsafe ? on.unsafe(`${drop} cascade`) : void on.run(drop)), { ddl: true });
+  await until(() => !numbers().length, "the page is emptied");
+  expect(s.behind()).toBe(0);
+  await server.stop(true);
+  await stop();
+  error.mockRestore();
+});
+
 onEach("a member taken away as they sign in has no session", async (start) => {
   const { s, stop } = await start({ signIn: standIn });
   const server = serving(s);
