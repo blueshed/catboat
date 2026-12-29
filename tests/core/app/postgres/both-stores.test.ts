@@ -35,6 +35,45 @@ function onBoth(name: string, walk: (s: Catboat) => Promise<void>, more = { lite
   });
 }
 
+/** An invitation of Sam's that has ended, as Sam's inviter, Sam and another member are each told of it, and then replaced. */
+async function endedInvitation(s: Catboat, end: () => Promise<unknown>) {
+  const m = among(s);
+  for (const name of ["Sam", "Pat"]) expect(await m.member(1, { name })).toBe("");
+  const [sam, pat] = [await m.id("Sam"), await m.id("Pat")];
+  const told = async (who: Who) => {
+    const { path, ended } = (await m.called("Sam", who))!.fields!;
+    return [typeof path, ended ?? null];
+  };
+  expect([await told(1), await told(sam), await told(pat)]).toEqual([
+    ["string", null],
+    ["string", null],
+    ["object", null],
+  ]);
+  await end();
+  expect([await told(1), await told(sam), await told(pat)]).toEqual([
+    ["object", 1],
+    ["object", 1],
+    ["object", null],
+  ]);
+  // whoever invited them gives them another
+  expect(await m.member(1, { replace: 1 }, sam)).toBe("");
+  expect(await told(1)).toEqual(["string", null]);
+}
+const END = `update catboat_link set until = '2000-01-01T00:00:00Z' where member = (select id from member where name = 'Sam')`;
+
+test("an invitation past its end is said to have ended, and its link isn't given, on SQLite", async () => {
+  const db = database(":memory:");
+  const { s } = app(db, "", { root: ROOT });
+  await endedInvitation(s, async () => db.run(END));
+  db.close();
+});
+pgTest("an invitation past its end is said to have ended, and its link isn't given, on PostgreSQL", async () => {
+  const { postgresApp } = await loadPg();
+  const { s, store, stop } = await postgresApp(sql, "", { schema: fresh(), root: ROOT });
+  await endedInvitation(s, () => store.mutate((tx) => tx.unsafe(END)));
+  await stop();
+});
+
 /** Members as they are written to: each write answers "" or why it was refused. */
 function among(s: Catboat) {
   const all = (who: Who) => s.read(who, "members");

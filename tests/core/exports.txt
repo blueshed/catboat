@@ -1210,6 +1210,7 @@ ALink: class ALink extends Thing {
 # catboat/a-member
 
 AMember: class AMember extends Thing {
+    #private;
     constructor();
     protected changed(name: string, was: string | null, now: string | null): void;
     render(): void;

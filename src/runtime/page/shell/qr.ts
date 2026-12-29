@@ -207,9 +207,10 @@ export function qrDialog(hint = ""): string {
   );
 }
 
-/** Populate and open a `qrDialog()` inside a component's shadow root. */
+/** Populate and open a `qrDialog()` inside a component's shadow root. One that is open already shows the new code instead. */
 export function showQr(root: ParentNode, href: string, title: string, label: string): void {
   root.querySelector(`[part~="qr-title"]`)!.textContent = title;
   root.querySelector(`[part~="qr-code"]`)!.innerHTML = qr(href, label);
-  root.querySelector<HTMLDialogElement>(`[part~="qr-dialog"]`)!.showModal();
+  const dialog = root.querySelector<HTMLDialogElement>(`[part~="qr-dialog"]`)!;
+  if (!dialog.open) dialog.showModal();
 }

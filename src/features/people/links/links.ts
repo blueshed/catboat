@@ -10,6 +10,16 @@ import { NO_LINK } from "../../../store/sqlite/who/seal.ts";
 
 export const USES_ACCOUNTS = "This store uses accounts (AUTH): refusing to start in link mode";
 
+/** The host name for links to carry, or none if none is said. Anything more than a name stops the start, as a link made with it would
+ * open nothing. An app asks this before it changes its store. What was said isn't repeated, as it may be a link pasted by mistake. */
+export function hostName(said = process.env.LINK_HOST ?? "") {
+  const name = said.trim().toLowerCase();
+  // a page sets it as an address's `hostname`, which takes no port
+  if (name && !(URL.canParse(`http://${name}`) && new URL(`http://${name}`).hostname === name))
+    throw new Error("LINK_HOST isn't a host name: say the name alone, with no http:// and no port");
+  return name || undefined;
+}
+
 const YEAR_SECONDS = 365 * 24 * 3600;
 const OPENS_NOTHING = "That link opens nothing.";
 

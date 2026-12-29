@@ -119,10 +119,16 @@ select
       'yours', case when a.agent = 0 and m.id <> me.id and i.id is not null and (i.id = me.id or me.inviter is null) then 1 else 0 end,
       'path', case
         when a.agent = 0 and me.id in (m.id, m.inviter) and l.token is not null
+          and (l.until is null or l.until > to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))
         then (case when m.agent <> 0 then '/mcp/' else '/in/' end) || l.token
         else null
       end
-    )
+    ) || case
+      when a.agent = 0 and me.id in (m.id, m.inviter)
+        and l.until <= to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+      then jsonb_build_object('ended', 1)
+      else '{}'::jsonb
+    end
   end
 from asks a
 join member me on me.id = a.member

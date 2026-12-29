@@ -422,11 +422,12 @@ a-member::part(qr-dialog)::backdrop {
 catboat-doc ::part(asks),
 a-member::part(qr-title) {
   margin: 0 0 1rem;
+  overflow-wrap: anywhere;
   text-wrap: pretty;
 }
 /* the code itself: white whatever the page's colours, as a camera reads it so */
 a-member::part(qr-code) {
-  inline-size: min(14rem, 100%);
+  inline-size: min(14rem, 70vw);
   margin: 0 auto 1rem;
   border-radius: 0.5rem;
   overflow: hidden;
@@ -466,8 +467,7 @@ catboat-doc ::part(armed) {
   border-radius: 1rem;
 }
 /* offered only to who may: a list's and a share's × to the list's maker; a member's × to who may remove them,
-   ✎ to themself, ↻ where their link is mine to see and isn't the first, its QR code where it is mine to see and
-   a person's, as an agent scans nothing */
+   ✎ to themself, ↻ where their link is mine to see, or was until it ended, and isn't the first */
 /* Sign out is a button in a form, which takes no room of its own */
 a-member::part(leave) {
   display: contents;
@@ -475,10 +475,8 @@ a-member::part(leave) {
 a-member:not([data-yours="1"])::part(drop),
 a-member:not([data-me="1"])::part(rename),
 a-member:not([data-me="1"])::part(out),
-a-member:not([data-path])::part(replace),
+a-member:not([data-path], [data-ended])::part(replace),
 a-member:not([data-by])::part(replace),
-a-member:not([data-path])::part(qr),
-a-member[data-agent="1"]::part(qr),
 a-member:not([data-present="1"])::part(present) {
   display: none;
 }
@@ -572,6 +570,7 @@ a-link::part(until):focus-visible {
     font-size: 1rem;
   }
 }
+a-member[data-ended]::part(words),
 a-link[data-ended]::part(words) {
   text-decoration: line-through;
   opacity: 0.6;

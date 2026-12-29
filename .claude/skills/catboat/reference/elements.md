@@ -88,7 +88,7 @@ template(`<span part="words"></span>${drop("Take it away")}${asks("Take {name} a
 
 `asks(question, yes)` is a dialog with two buttons, Cancel and `yes`, so say "Call it off" of what is itself a cancelling.
 `{name}` is the thing's `name`. For another button that should ask first, wire it once in the constructor. Its second argument
-is what is written on a yes (`null` takes the thing away), and its third, where you give one, is what `{name}` says. A thing has one dialog and so
+is what is written on a yes (`null` takes the thing away), and its third, where you give one, is what `{name}` says. A thing has one such dialog and so
 one question: beside such a button, give the × words of its own, `drop("Take it away", "Sure?")`.
 
 ```js
@@ -144,7 +144,8 @@ Offer nothing that would be refused.
   a field, and `this.doc.href(name)` is where to read it.
 - `qr(text, label)`, from `catboat/qr`, is a QR code as an `<svg>`.
 - `address(path)`, from `catboat/thing`, is a path of the app as a whole address, for a link to copy or to show as a QR code:
-  the page's own, at the host name that `LINK_HOST` says, where it says one (`docs/guide.md`, A link is who you are).
+  the page's own, at the host name that the server's setting `LINK_HOST` says, where it says one. In a Preview there is no address
+  to give, and it throws.
 
 ## A canvas, a worker, and sound
 

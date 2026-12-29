@@ -23,23 +23,33 @@ const display = template(
     `<small part="role" hidden></small>` +
     `<button part="does rename" aria-label="Change my name" title="Change my name">✎</button>` +
     `<form part="leave" method="post" action="/out"><button part="does out" aria-label="Sign out" title="Sign out">⇥</button></form>` +
-    `<button part="does qr" aria-label="Show this link as a QR code" title="Show this link as a QR code">${icon(QR_CODE, "qr-icon")}</button>` +
+    `<button part="does qr" hidden>${icon(QR_CODE, "qr-icon")}</button>` +
     `<button part="does replace" aria-label="Replace this link" title="Replace this link">↻</button>${drop("Remove")}` +
     asks(ASKS, "Remove") +
     qrDialog(),
 );
 
 /** Their name copies their link, if I may see it, its QR code shows it for a phone to scan, and ↻ replaces it. × removes them, if I
- * may, after asking. On my own row, ✎ changes my name, and ⇥ signs this browser out. */
+ * may, after asking. On my own row, ✎ changes my name, and ⇥ signs this browser out. An invitation past its end has only its ↻. */
 export class AMember extends Thing {
+  // while the code is shown: the doc can't be used once its connection is lost, nor what is in it, so the code goes then
+  #lost = new MutationObserver(() => this.doc?.inert && this.#code.close());
+  get #code() {
+    return this.$<HTMLDialogElement>("qr-dialog");
+  }
+
   constructor() {
     super(display);
     const words = this.$("words");
     const field = this.$<HTMLInputElement>("name");
     words.addEventListener("click", () => this.copy());
     this.$("qr").addEventListener("click", () => {
-      const name = this.field("name");
-      showQr(this.root, address(this.field("path")!), `Scan to sign in as ${name}`, `QR code of ${name}’s link`);
+      this.#showCode();
+      this.#lost.observe(this.doc, { attributeFilter: ["inert"] });
+    });
+    this.#code.addEventListener("close", () => {
+      this.#lost.disconnect();
+      this.$("qr-code").replaceChildren();
     });
     this.$("replace").addEventListener("click", () => void this.write({ replace: 1 }));
     // the field is shown in place of the name while I change it
@@ -55,6 +65,16 @@ export class AMember extends Thing {
     this.setName(field);
     field.addEventListener("blur", () => showField(false));
   }
+  #showCode() {
+    const name = this.field("name");
+    try {
+      showQr(this.root, address(this.field("path")!), `Scan to sign in as ${name}`, `QR code of ${name}’s link`);
+    } catch {
+      this.#code.close();
+      const no = `${name}’s link is too long for a QR code: copy it instead`;
+      this.dispatchEvent(new CustomEvent("no", { detail: no, bubbles: true }));
+    }
+  }
   protected override changed(name: string, was: string | null, now: string | null) {
     // I replaced my own link, so this browser signs in with the new one. If somebody else replaced it, this page is closed
     if (name === "path" && was && now && this.yes("me")) location.assign(now);
@@ -67,6 +87,13 @@ export class AMember extends Thing {
     const words = this.$<HTMLButtonElement>("words");
     words.textContent = this.field("name");
     words.disabled = this.field("path") == null;
+    // an agent scans nothing, and a Preview's page has no address of its own, nor a link in it that opens anything
+    const qr = this.$("qr");
+    qr.hidden = words.disabled || agent || location.origin === "null";
+    qr.title = `Show ${words.textContent}’s link as a QR code`;
+    qr.setAttribute("aria-label", qr.title);
+    // shown as their link or their name changes, it is theirs as they are now, and it goes with the link
+    if (this.#code.open) qr.hidden ? this.#code.close() : this.#showCode();
     const role = this.$("role");
     const roles = this.doc?.dataset.roles?.split(" ") ?? [];
     role.textContent = roles.filter((field) => this.yes(field)).join(", ");

@@ -193,6 +193,75 @@ test("a member's row: their name copies their link; its QR code shows it; ✎ re
   assign.mockRestore();
 });
 
+test("a QR code that is shown is of the link as it is now, and goes with it, or with the connection", async () => {
+  document.body.innerHTML = `<catboat-doc doc="members"></catboat-doc>`;
+  const doc = document.querySelector("catboat-doc")!;
+  doc.innerHTML =
+    `<a-member key="2" data-name="Sam" data-path="/in/s"></a-member>` +
+    `<a-member key="3" data-name="Root"></a-member>` +
+    `<a-member key="4" data-name="quill" data-agent="1" data-path="/mcp/q"></a-member>`;
+  await drawn();
+  const [sam, root, quill] = [...doc.children];
+  const { qr } = await import("catboat/qr");
+  const button = part<HTMLButtonElement>(sam, "qr");
+  const dialog = part<HTMLDialogElement>(sam, "qr-dialog");
+  const code = part(sam, "qr-code");
+  const isOf = (path: string) =>
+    qr(`http://localhost${path}`).includes(`d="${code.querySelector("path")!.getAttribute("d")}"`);
+  // offered where there is a link for a phone to open, and it says whose
+  expect([sam, root, quill].map((of) => part(of, "qr").hidden)).toEqual([false, true, true]);
+  expect(button.getAttribute("aria-label")).toBe("Show Sam’s link as a QR code");
+
+  button.click();
+  expect(isOf("/in/s")).toBe(true);
+  sam!.setAttribute("data-path", "/in/another");
+  await drawn();
+  expect([dialog.open, isOf("/in/another")]).toEqual([true, true]);
+  sam!.setAttribute("data-name", "Samira");
+  await drawn();
+  expect(part(sam, "qr-title").textContent).toBe("Scan to sign in as Samira");
+  expect(code.querySelector("svg")!.getAttribute("aria-label")).toBe("QR code of Samira’s link");
+  expect(button.title).toBe("Show Samira’s link as a QR code");
+
+  // closed, it is kept nowhere on the page
+  dialog.close();
+  expect(code.childElementCount).toBe(0);
+  // they signed in with an account, so the invitation is spent
+  button.click();
+  sam!.removeAttribute("data-path");
+  await drawn();
+  expect([dialog.open, code.childElementCount, button.hidden]).toEqual([false, 0, true]);
+
+  // nothing in a doc can be used once the connection is lost, not even Close
+  sam!.setAttribute("data-path", "/in/another");
+  await drawn();
+  button.click();
+  doc.setAttribute("inert", "");
+  await until(() => !dialog.open, "closed as the connection is lost");
+  doc.removeAttribute("inert");
+
+  // a link too long for a code is said to be
+  const said: string[] = [];
+  doc.addEventListener("no", (e) => said.push((e as CustomEvent<string>).detail));
+  sam!.setAttribute("data-path", `/in/${"s".repeat(300)}`);
+  await drawn();
+  button.click();
+  expect(said).toEqual(["Samira’s link is too long for a QR code: copy it instead"]);
+  expect(dialog.open).toBe(false);
+});
+
+test("in a Preview, whose page has no address and whose links open nothing, no QR code is offered", async () => {
+  const { happyDOM } = window as unknown as { happyDOM: { setURL: (url: string) => void } };
+  happyDOM.setURL("about:srcdoc");
+  try {
+    document.body.innerHTML = `<catboat-doc doc="members"><a-member key="2" data-name="Sam" data-path="/in/copy.s"></a-member></catboat-doc>`;
+    await drawn();
+    expect(part(document.querySelector("a-member"), "qr").hidden).toBe(true);
+  } finally {
+    happyDOM.setURL("http://localhost/");
+  }
+});
+
 test("an agent invited is drawn as one, apart from a person, and its name copies its door's link", async () => {
   await import("catboat/said");
   document.body.innerHTML = `<the-members as="list" agent-invite><catboat-doc doc="members"></catboat-doc></the-members>`;

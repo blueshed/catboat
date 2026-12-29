@@ -24,7 +24,7 @@ const [things, code] = (await Promise.all([
   ...["doc", "an-assembly", "a-write", "the-members", "the-undo"].map(load),
 ])) as [typeof Things, typeof Code];
 const { notice, say } = said;
-const { CREDENTIAL, FORMULA, icon, NEEDS } = things;
+const { address, CREDENTIAL, FORMULA, icon, NEEDS } = things;
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -81,7 +81,7 @@ const start = () => {
   const made = document.querySelector(
     '#code > :is(a-component, a-style, a-word, a-table:not([key="member"]), a-view:not([key="approvers"]), a-trigger, a-function, a-plan:not([data-version="0"]))',
   );
-  $("start-add").textContent = path ? `claude mcp add --transport http blank ${location.origin}${path}` : "";
+  $("start-add").textContent = path ? `claude mcp add --transport http blank ${address(path)}` : "";
   $("start").hidden = !path || made !== null;
 };
 for (const doc of ["code", "members"]) $(doc).addEventListener("changed", start);

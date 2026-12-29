@@ -9,6 +9,7 @@ import { postgresFilePaths, postgresFiles, postgresFileTables } from "../../feat
 import { postgresTrail } from "../../features/history/trail/postgres/trail.ts";
 import { postgresUndo } from "../../features/history/undo/postgres/undo.ts";
 import { catboat } from "../../features/people/catboat.ts";
+import { hostName } from "../../features/people/links/links.ts";
 import type { Options } from "../../features/people/members/members.ts";
 import {
   agentDoorPg,
@@ -43,6 +44,7 @@ export type PostgresAppOptions = Partial<Omit<PostgresMembersOptions, "migration
 export async function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, options: PostgresAppOptions) {
   const { schema = "public", root = ROOT, secret = SECRET, signIn = chosen(), session, owner, agent } = options;
   const { channel = `catboat_${schema}`, instance, heartbeatMs, guestLinks, publicFiles } = options;
+  hostName(); // one that can't be stops the start here, before the store is changed or listened on
 
   // the sign-in is made first, so that one that can't be stops the start before the store is changed. It asks nothing of the
   // store until somebody signs in, and the store is open by then

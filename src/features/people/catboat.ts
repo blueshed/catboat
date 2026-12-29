@@ -9,7 +9,7 @@ import type { Told } from "../../runtime/tell/compare.ts";
 import { sqliteDocStore } from "../../store/sqlite/sqlite.ts";
 import { usesAccounts } from "../../store/sqlite/who/accounts.ts";
 import type { DocStore } from "../../store/store.ts";
-import { byLinks, USES_ACCOUNTS } from "./links/links.ts";
+import { byLinks, hostName, USES_ACCOUNTS } from "./links/links.ts";
 import { byProvider, type Provider } from "./sign-in/provider.ts";
 
 export { here, secure } from "../../runtime/routes.ts";
@@ -37,14 +37,6 @@ export type CatboatOptions = {
 
 const envFlag = (name: string) => !["0", "false"].includes(process.env[name]?.trim().toLowerCase() ?? "");
 
-/** A host name for links to carry, or none. Anything more than a name stops the start, as a link made with it would open nothing. */
-function hostName(said = "") {
-  const name = said.trim().toLowerCase();
-  if (name && !(URL.canParse(`http://${name}`) && new URL(`http://${name}`).host === name))
-    throw new Error(`LINK_HOST=${said} isn't a host name: say the name alone, with no http:// and no port`);
-  return name || undefined;
-}
-
 /** Refuse to start without a sign-in on a store whose people sign in with accounts, as a link alone would then let them in. */
 export function refuseLinkModeOnAccountStore(db: Database, hasProvider: boolean) {
   if (!hasProvider && usesAccounts(db)) throw new Error(USES_ACCOUNTS);
@@ -68,6 +60,6 @@ export function catboat(
     relay,
     unavailable: options.unavailable,
     publicFiles: options.publicFiles ?? envFlag("PUBLIC_FILES"),
-    linkHost: hostName(options.linkHost ?? process.env.LINK_HOST),
+    linkHost: hostName(options.linkHost),
   });
 }

@@ -10,6 +10,7 @@
 import { type Database } from "bun:sqlite";
 
 import { catboat } from "../features/people/catboat.ts";
+import { hostName } from "../features/people/links/links.ts";
 import { signedInBy } from "../features/people/sign-in/sign-in.ts";
 import { sqliteDocStore } from "../store/sqlite/sqlite.ts";
 import { type Migrations, type SQL } from "../store/store.ts";
@@ -26,6 +27,7 @@ export { snapshotApp, type SnapshotAppOptions } from "./snapshot-app.ts";
 export function app(db: Database, sql: SQL | Migrations, options: AppOptions = {}) {
   const { secret = SECRET, signIn = chosen(), session, guestLinks, publicFiles } = options;
   const settled = { ...options, secret, signIn };
+  hostName(); // one that can't be stops the start here, before the store is changed
   checkStart(db, settled);
   const store = sqliteDocStore(db, { secret });
   const provider = signIn && signedInBy(store, signIn, session);
