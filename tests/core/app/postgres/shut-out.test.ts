@@ -57,6 +57,8 @@ type Running = {
   url: URL;
   run: (text: string) => Promise<unknown>;
   stop: () => Promise<void>;
+  /** Settles once the server has heard this many messages more, from any page, and had time to ask whose they are. */
+  hears: (more: number, say: () => void) => Promise<void>;
   /** The notes that were kept, asked once it has stopped. */
   kept: () => Promise<string[]>;
   schema: string;
@@ -64,9 +66,21 @@ type Running = {
 
 function served(s: Catboat, { schema = "", ...its }: Pick<Running, "run" | "stop" | "kept"> & { schema?: string }) {
   const guest = s.page("/guest", () => new Response("<catboat-doc doc=me></catboat-doc>"), { guest: true });
-  const server = Bun.serve({ port: 0, routes: { ...s.routes, ...guest }, websocket: s.websocket });
+  let heard = 0;
+  const message: typeof s.websocket.message = (ws, text) => {
+    heard++;
+    return s.websocket.message(ws, text);
+  };
+  const websocket = { ...s.websocket, message };
+  const server = Bun.serve({ port: 0, routes: { ...s.routes, ...guest }, websocket });
+  const hears = async (more: number, say: () => void) => {
+    const all = heard + more;
+    say();
+    await until(() => heard >= all, "the server hears it");
+    await Bun.sleep(30);
+  };
   const close = () => server.stop(true).then(its.stop);
-  return { s, url: server.url, schema, ...its, close };
+  return { s, url: server.url, schema, ...its, hears, close };
 }
 async function onPg(walk: (on: Running) => Promise<void>, options: Options = {}, shop = PG) {
   const { postgresApp } = await loadPg();
@@ -239,16 +253,13 @@ pgTest("sessions are asked for again only once one may have ended, on PostgreSQL
       const second = await pageOn(on, (await signedIn(on, "peter")).cookie, "notes");
       const third = await pageOn(on, (await signedIn(on, "peter")).cookie, "notes");
       const counted = countAsked(on);
-      // PostgreSQL numbers the writes of the tests beside this one with these, and one that wasn't heard of has every page asked after
-      const asked: number[] = [];
-      while (!asked.includes(0) && asked.length < 40) {
-        counted.asked = 0;
-        const text = `${asked.length}`;
+      // a write to another database of this PostgreSQL, by a test beside this one, counts as one that wasn't heard of
+      hooksOf(on.s.store)!.moments!.isAllHeard = () => true;
+      for (const text of ["one", "two"]) {
         await on.s.write(1, add(text));
         for (const page of [first, second, third]) expect(await page.next()).toMatchObject([{ fields: { text } }]);
-        asked.push(counted.asked);
       }
-      expect(asked).toContain(0);
+      expect(counted.asked).toBe(0);
 
       // one is ended by another program, which says only that the table was written
       const sessions = `${on.schema}.catboat_session`;
@@ -378,8 +389,7 @@ for (const stops of [false, true])
       // while one is made, three more are heard, to be made together
       atNext(on.s, "write", async () => {
         for (const [mark, page] of [second, first, sams].entries()) {
-          page.say({ ...add(`by ${mark}`), mark });
-          await Bun.sleep(20);
+          await on.hears(1, () => page.say({ ...add(`by ${mark}`), mark }));
         }
         atNext(on.s, "write", () => {
           endFirst();
@@ -448,10 +458,8 @@ onEach(
       mark: key,
     });
     atNext(on.s, "write", async () => {
-      bobs.say(change(2, "bob's new"));
-      await Bun.sleep(20);
-      anns.say(change(1, "ann's new"));
-      await Bun.sleep(20);
+      await on.hears(1, () => bobs.say(change(2, "bob's new")));
+      await on.hears(1, () => anns.say(change(1, "ann's new")));
       atNext(on.s, "write", () =>
         on.run(
           `update customer set ends = ${on.schema ? "now() - interval '1 s'" : "julianday('now') - 1"} where id = 1`,
