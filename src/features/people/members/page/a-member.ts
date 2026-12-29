@@ -48,6 +48,7 @@ export class AMember extends Thing {
       this.#lost.observe(this.doc, { attributeFilter: ["inert"] });
     });
     this.#code.addEventListener("close", () => {
+      if (this.#code.open) return; // shown again before its closing was heard of
       this.#lost.disconnect();
       this.$("qr-code").replaceChildren();
     });

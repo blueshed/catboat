@@ -236,6 +236,7 @@ test("a QR code that is shown is of the link as it is now, and goes with it, or 
   sam!.setAttribute("data-path", "/in/another");
   await drawn();
   button.click();
+  dialog.dispatchEvent(new Event("close")); // a browser says so a moment after, when it may be shown again
   doc.setAttribute("inert", "");
   await until(() => !dialog.open, "closed as the connection is lost");
   doc.removeAttribute("inert");

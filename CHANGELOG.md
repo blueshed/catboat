@@ -36,7 +36,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
   it is told to stop doesn't hold the stop up, and what an `onStop` writes is told too.
 - A member's row shows their link as a QR code, in a dialog, for a phone that the link can't be pasted to: a button beside
   their name, where their link is shown and they are a person (`catboat/a-member`). A code that is shown is always of their link as
-  it is: replaced, the new one is shown, and it is closed once they have no link, or the connection is lost. A Preview offers none,
+  it is: replaced, the new one is shown, and it is closed once they have no link, or the connection is lost, though it was closed and shown again just before. A Preview offers none,
   as its links open nothing. `catboat/thing` gives its icon, `QR_CODE`, as it does the others (`tests/core/exports.txt`).
 - A link copied or shown as a QR code can carry a host name other than the page's own: `LINK_HOST`, or `catboat()`'s `linkHost`. A
   page opened at `localhost` gave links that no other machine could open, and one opened by the machine's name on plain http has
