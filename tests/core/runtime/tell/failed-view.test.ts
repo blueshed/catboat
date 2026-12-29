@@ -8,6 +8,7 @@ import { afterEach, expect, jest, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
+import { hooksOf, type LocalDocStore } from "../../../../src/store/store.ts";
 import { until } from "../../../until.ts";
 import { alone, linked, pageOn } from "../alone.ts";
 import { pass } from "../fake.ts";
@@ -15,6 +16,7 @@ import { pass } from "../fake.ts";
 // `shout` reads the note's words as JSON: words that aren't fail its query, and only its
 const TABLES = `
   create table note (text);
+  create table other (n);
   insert into note values ('{"x":1}');`;
 const SQL = `
   create view doc_note (who, doc, kind, key, fields) as
@@ -117,6 +119,22 @@ test("a turn after a write tells the other views, and asks a view that failed at
   await s.write(1, say('{"z":3}'));
   await until(() => !s.behind());
   expect([failed("doc_shout"), (await s.read(40, "shout"))[0]!.fields]).toEqual([1, { z: 3 }]);
+});
+
+test("a view that fails for everybody is asked no more until something it reads is written", async () => {
+  const { s, failed } = start(":memory:", 10);
+  for (let who = 1; who <= 10; who++) await s.open(who, "shout");
+  await s.write(1, say("not json"));
+  expect([failed("doc_shout"), s.behind()]).toEqual([1, 10]);
+  let asked = 0;
+  const hooks = hooksOf(s.store)!;
+  const { askAgain } = hooks;
+  hooks.askAgain = (views) => askAgain([...views].map((view) => (asked++, view)));
+  await (s.store as LocalDocStore).mutate((db) => void db.run("insert into other values (1)"));
+  await s.changed();
+  expect(asked).toBe(0);
+  await s.write(1, say('{"z":3}'));
+  expect(s.behind()).toBe(0);
 });
 
 test("a view mended by a write while a turn waits is asked by that turn: none is left behind", async () => {

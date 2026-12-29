@@ -2,10 +2,11 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
 
 import { createDocWriter } from "../../../../src/runtime/socket/write.ts";
+import { isUnread } from "../../../../src/runtime/tell/open-doc.ts";
 import type { Socket } from "../../../../src/runtime/who/auth.ts";
 import { runAsync } from "../../../../src/store/in-write.ts";
 import { type Invalidation, NOTHING } from "../../../../src/store/invalidation.ts";
-import type { Who } from "../../../../src/store/store.ts";
+import type { DocAcross, Who } from "../../../../src/store/store.ts";
 import { FencedError, No, type Outcome, RevokedError, Unchanged, type Write } from "../../../../src/store/write.ts";
 import { ANSWERS, auth, fake, page } from "../fake.ts";
 
@@ -14,7 +15,8 @@ afterAll(() => error.mockRestore());
 
 const add: Write = { doc: "list", kind: "an-item", fields: { text: "bread" } };
 const WROTE = { ...NOTHING, tables: ["item"] };
-const TOLD = [{ who: 1, doc: "list", kind: "an-item", key: 1, fields: { text: "bread" } }];
+const OTHERS = [{ who: 1, doc: "lists", kind: "a-list", key: 1, fields: { items: 1 } }];
+const TOLD = [{ who: 1, doc: "list", kind: "an-item", key: 1, fields: { text: "bread" } }, ...OTHERS];
 
 /** A store that answers a write as `answer` does, given whether its writer still may; and an auth of these `links`, which a
  * write may replace by `next`. */
@@ -59,10 +61,24 @@ function start(
   };
 }
 
-test.each(ANSWERS)("a write kept is told, whose it is with it, and answers what was told, kept %s", async (answers) => {
-  const { told, write } = start(answers, () => ({ wrote: WROTE }));
-  expect(await write(1, add)).toEqual(TOLD);
-  expect(told).toEqual([[{ ...WROTE, clock: undefined }, [1]]]);
+test.each(ANSWERS)(
+  "a write kept is told, whose it is with it, and answers what was told of other docs, kept %s",
+  async (answers) => {
+    const { told, write } = start(answers, () => ({ wrote: WROTE }));
+    expect(await write(1, add)).toEqual(OTHERS);
+    expect(told).toEqual([[{ ...WROTE, clock: undefined }, [1]]]);
+  },
+);
+
+test("a write kept whose doc can't be read is answered with the others alone, and says so", async () => {
+  const says = (text?: string) => text && { count: 1, sorted: false, texts: new Map([[0, text]]) };
+  for (const [before, after] of [[undefined, "[]"], ["[]"], ["[]", "not JSON"]]) {
+    const across = { who: 1, doc: "list", before: says(before), after: says(after) } as DocAcross;
+    const { write } = start("at once", () => ({ wrote: WROTE, across }));
+    const answer = await write(1, add);
+    expect([answer, isUnread(answer)]).toEqual([OTHERS, true]);
+  }
+  expect(isUnread(await start("at once", () => ({ wrote: WROTE })).write(1, add))).toBe(false);
 });
 
 test("a write refused, or that changed nothing, has nothing to tell", async () => {

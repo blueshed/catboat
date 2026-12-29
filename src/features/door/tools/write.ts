@@ -2,7 +2,7 @@
 import type { Catboat } from "../../../runtime/loop.ts";
 import { every } from "../../../runtime/page/attrs.ts";
 import type { Thing } from "../../../runtime/read/json.ts";
-import { fieldsOf } from "../../../runtime/tell/open-doc.ts";
+import { fieldsOf, isUnread } from "../../../runtime/tell/open-doc.ts";
 import type { Who } from "../../../store/store.ts";
 import { RevokedError, Unchanged, type Write } from "../../../store/write.ts";
 import type { Tool, ToolName } from "./described.ts";
@@ -22,7 +22,8 @@ export function writeAsked({ name, inputSchema }: Tool, args: Record<string, unk
   return Object.fromEntries(given.map((field) => [field, args[field]])) as unknown as Write;
 }
 
-/** Make a write for an agent, on the live app or a Preview's copy (`app`), and answer each thing it changed in that doc. */
+/** Make a write for an agent, on the live app or a Preview's copy (`app`), and answer each thing it changed in that doc, or undefined
+ * if it is kept and that couldn't be read. */
 export async function writeFor(
   { who, link }: Agent,
   { app, live }: { app: Catboat; live: Catboat },
@@ -37,6 +38,7 @@ export async function writeFor(
     // Preview's copy can't check it, so the live app is asked first
     if (app !== live && !isAgent(await live.whoHas(link, true))) throw new RevokedError();
     const told = await app.write(who, write, undefined, app === live ? link : undefined);
+    if (isUnread(told)) return;
     const changed = told.filter((change) => isAgent(change.who) && change.doc === write.doc);
     return changed.map((change) => ({ kind: change.kind, key: change.key, fields: fieldsOf(change) }));
   } catch (e) {

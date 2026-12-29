@@ -72,9 +72,28 @@ const allFields = new WeakMap<Told, Fields | null>();
 /** The fields of a changed thing, all of them where they are known: an agent has none already, as a page has. */
 export const fieldsOf = (change: Told) => allFields.get(change) ?? change.fields;
 
+/** The answers to writes that are kept, but whose doc couldn't be read to say what they changed in it. */
+const unread = new WeakSet<Told[]>();
+/** Whether a write's answer leaves out what it changed in its own doc, as that couldn't be read. */
+export const isUnread = (answer: Told[]) => unread.has(answer);
+
+/** The answer to a write: what it changed in its own doc (`across`), if that was read around it, and what was told of `others`. */
+export function answerTo(across: DocAcross | undefined, others: Told[], textsRead: TextsRead): Told[] {
+  if (!across) return others;
+  const { before, after } = across;
+  try {
+    if (before && after) return [...changesAcross({ ...across, before, after }, textsRead), ...others];
+  } catch {
+    // what its view says isn't JSON
+  }
+  const answer = [...others];
+  unread.add(answer);
+  return answer;
+}
+
 /** What one write changed in a doc, as a page that had it open would be told. Writes made one after another share `textsRead`, as what
  * one left is what the next found. */
-export function changesAcross({ who, doc, before, after }: DocAcross, textsRead: TextsRead): Told[] {
+function changesAcross({ who, doc, before, after }: Required<DocAcross>, textsRead: TextsRead): Told[] {
   const read = ({ count, texts }: DocTexts) =>
     Array.from({ length: count }, (_, i) => readPart(texts?.get(i) ?? "[]", textsRead));
   const [was, now] = [read(before), read(after)];

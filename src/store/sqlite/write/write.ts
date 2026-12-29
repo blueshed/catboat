@@ -135,13 +135,12 @@ export function executeWrite(
       return; // its view fails, which is said as it is told
     }
   };
-  // what code wrote straight to the database, and hasn't said, is told with this write and answered with it, as nothing else tells it
-  const before = reads && tracker.isUnchanged() ? read(was.db, was.tracker) : undefined;
+  const before = reads ? read(was.db, was.tracker) : undefined;
   const outcome = makeWrite(db, tracker, me, write, hooks);
-  if (!before || "no" in outcome || !outcome.wrote) return outcome;
+  if (!reads || "no" in outcome || !outcome.wrote) return outcome;
   // where the views may be others now, what the first tracker knows is of those before
   const after = read(db, outcome.wrote.whole ? tracker : was.tracker);
-  return after ? { ...outcome, across: { ...asked, before, after } } : outcome;
+  return { ...outcome, across: { ...asked, before, after } };
 }
 
 function makeWrite(db: Database, tracker: ChangeTracker, me: Who, write: Write, hooks: AppHooks): Outcome {

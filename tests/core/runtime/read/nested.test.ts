@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import type { CatboatDoc } from "catboat/doc";
 
 import { nest } from "../../../../src/runtime/read/json.ts";
+import type { Told } from "../../../../src/runtime/tell/compare.ts";
 import { enter, leave } from "../../../dom.ts";
 import { until } from "../../../until.ts";
 import { alone } from "../alone.ts";
@@ -37,15 +38,22 @@ const sql = `
 const db = new Database(":memory:");
 db.run(`create table if not exists aisle (id integer primary key, name);
   create table if not exists item (id integer primary key, text, aisle integer references aisle);`);
-const s = alone(db, sql);
+const heard: Told[] = [];
+const s = alone(db, sql, { relay: (told) => void heard.push(told) });
 db.run(`insert into aisle values (1, 'dairy'), (2, 'bakery');
   insert into item values (1, 'milk', 1), (2, 'cheese', 1), (3, 'bread', null)`);
 // Bun's own socket, kept before the page's side puts happy-dom's in its place
 const Socket = WebSocket;
+const said = (all: Told[]) => all.map(({ who: _, doc: __, rev: ___, after: ____, ...told }) => told);
 const write = async (kind: string, id: number, body: object) =>
-  (await s.write(1, { doc: "shop", kind, key: id, fields: body })).map(
-    ({ who: _, doc: __, rev: ___, after: ____, ...told }) => told,
-  );
+  said(await s.write(1, { doc: "shop", kind, key: id, fields: body }));
+/** What is told once this is done straight to the database, and then a write. */
+const toldAfter = async (sql: string, ...[kind, id, body]: Parameters<typeof write>) => {
+  db.run(sql);
+  heard.length = 0;
+  await write(kind, id, body);
+  return [...heard];
+};
 
 test("the view says things inside things, as a document does", async () => {
   expect(await s.open(1, "shop")).toEqual([
@@ -90,14 +98,14 @@ test("a thing inside another is told by itself; what holds it, only when what it
     ["an-aisle", 2, undefined],
   ]);
   // jam, new at the top, then put in the dairy and named again in one write: told once, in the dairy
-  db.run(`insert into item values (4, 'jam', null)`);
-  expect((await write("an-item", 4, { text: "jam" })).map((t) => [t.kind, t.key])).toEqual([["an-item", 4]]);
+  const jam = await toldAfter(`insert into item values (4, 'jam', null)`, "an-item", 4, { text: "jam" });
+  expect(jam.map((t) => [t.kind, t.key])).toEqual([["an-item", 4]]);
   expect((await write("an-item", 4, { text: "plum jam", aisle: 1 })).map((t) => [t.kind, t.key, t.held])).toEqual([
     ["an-aisle", 1, undefined],
   ]);
   // an aisle new at the top goes after the last aisle, before salt, new there too and last
-  db.run(`insert into aisle values (3, 'frozen'); insert into item values (5, 'salt', null)`);
-  const told = await s.write(1, { doc: "shop", kind: "an-aisle", key: 3, fields: { name: "ice" } });
+  const more = `insert into aisle values (3, 'frozen'); insert into item values (5, 'salt', null)`;
+  const told = await toldAfter(more, "an-aisle", 3, { name: "ice" });
   expect(told.map(({ kind, key, after }) => [kind, key, after])).toEqual([
     ["an-aisle", 3, ["an-aisle", 2]],
     ["an-item", 5, undefined],
@@ -132,15 +140,14 @@ test("a thing deep inside, its holder inside another: told by itself, once", asy
     ["an-aisle", 2, 1],
   ]);
   // the bakery and the rye in it changed together: each by what changed of it, once
-  db.run(`update item set text = 'spelt' where id = 3`);
-  const told = await write("an-aisle", 2, { name: "loaves" });
-  expect(told).toEqual([
+  const told = await toldAfter(`update item set text = 'spelt' where id = 3`, "an-aisle", 2, { name: "loaves" });
+  expect(said(told)).toEqual([
     { kind: "an-aisle", key: 2, fields: { name: "loaves" }, some: 1, held: 1 },
     { kind: "an-item", key: 3, fields: { text: "spelt" }, some: 1, held: 1 },
   ]);
   // and where what the bakery holds changes too, the rye is told in it, and not again
-  db.run(`update item set text = 'oat', aisle = 2 where id = 3; insert into item values (6, 'bun', 2)`);
-  const held = await write("an-aisle", 2, { name: "buns" });
+  const both = `update item set text = 'oat', aisle = 2 where id = 3; insert into item values (6, 'bun', 2)`;
+  const held = await toldAfter(both, "an-aisle", 2, { name: "buns" });
   expect(held.map((t) => [t.kind, t.key, t.holds])).toEqual([["an-aisle", 2, 1]]);
   expect(held[0]!.fields).toMatchObject({ items: [{ key: 2 }, { key: 3, fields: { text: "oat" } }, { key: 6 }] });
   db.run(`delete from item where id = 6`);

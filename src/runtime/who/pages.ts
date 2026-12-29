@@ -1,6 +1,6 @@
 // The pages open now, one for each websocket. This closes a page once its link or session no longer opens anything, before it
 // is told of another change; and it keeps, in the database, who is here (`present`), for an app's views to read.
-import { EVERYTHING, isAny, merge, NOTHING, written } from "../../store/invalidation.ts";
+import { EVERYTHING, type Invalidation, isAny, merge, NOTHING, written } from "../../store/invalidation.ts";
 import { both, type Who } from "../../store/store.ts";
 import { FencedError } from "../../store/write.ts";
 import type { OnStore } from "../store-kind.ts";
@@ -21,29 +21,34 @@ export function createPages({ docStore, store, local, unavailable }: OnStore, { 
   const hasPageOpen = (who: Who) => pages.values().some((ws) => String(ws.data.who) === String(who));
 
   /** Whether `closeShutOut` is at work. A page that goes while it is doesn't tell the others itself: it sets
-   * `someoneLeftMeanwhile`, and `closeShutOut` checks everyone once more and then answers that somebody left. */
+   * `someoneLeftMeanwhile`, and `closeShutOut` checks everyone once more and then answers with what that wrote. */
   let isChecking = false;
   let someoneLeftMeanwhile = false;
 
-  /** Close every page whose link or session no longer opens anything, and answer whether anybody left. A page that can't be
-   * checked is closed, and comes back. */
-  async function closeShutOut(what = EVERYTHING): Promise<boolean> {
-    if (!pages.size || !(await mayChange(what))) return false;
-    let anyLeft = false;
+  /** Close every page whose link or session no longer opens anything. A page that can't be checked is closed, and comes back.
+   * If any went, answers what was written to a store of this process's own since the last telling: who is here, and what code
+   * wrote straight to it by then. That is taken before those left are checked again, as it may shut out one of them. */
+  async function closeShutOut(what = EVERYTHING): Promise<Invalidation> {
+    if (!pages.size || !(await mayChange(what))) return NOTHING;
+    let taken = NOTHING;
+    const take = () => {
+      if (someoneLeftMeanwhile && local) taken = merge(taken, local.touched.takeChanges());
+      someoneLeftMeanwhile = false;
+    };
     isChecking = true;
     try {
       // an app may let somebody in only while another is here, so when one page goes the rest are checked again
       do {
-        someoneLeftMeanwhile = false;
+        take();
         await checkAll();
-        anyLeft ||= someoneLeftMeanwhile;
       } while (someoneLeftMeanwhile);
     } catch (e) {
       retryAll(e);
+      take(); // and none is left to check
     } finally {
-      isChecking = someoneLeftMeanwhile = false;
+      isChecking = false;
     }
-    return anyLeft;
+    return taken;
   }
 
   async function checkAll() {

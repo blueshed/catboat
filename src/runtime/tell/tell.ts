@@ -49,7 +49,7 @@ export function createTeller(
       inTurn(async () => {
         const what = merge(untold ?? NOTHING, takeWritten());
         untold = undefined;
-        await tellNow(what, []);
+        if (isAny(what)) await tellOrLater(what, []);
         await deliver(openDocs.askable());
       }),
     );
@@ -62,7 +62,7 @@ export function createTeller(
     const made = local ? undefined : await make();
     return inTurn(async () => {
       const { what, writers } = made ?? (await make());
-      return isAny(what) || openDocs.behind().length ? tellOrLater(what, writers) : [];
+      return isAny(what) || openDocs.askable().length ? tellOrLater(what, writers) : [];
     });
   }
 
@@ -71,11 +71,10 @@ export function createTeller(
     tellNow(what, writers).catch((e): Told[] => (tellLater(e, what), []));
 
   async function tellNow(what: Invalidation, writers: Who[]): Promise<Told[]> {
-    const anyLeft = await closeShutOut(what);
-    await openDocs.markStale(anyLeft ? merge(what, takeWritten()) : what);
+    await openDocs.markStale(merge(what, await closeShutOut(what)));
     const wrote = new Set(writers.map(String));
     const isWriters = (o: OpenDoc) => wrote.has(String(o.who));
-    const behind = openDocs.behind();
+    const behind = openDocs.askable();
     const others = behind.filter((o) => !isWriters(o));
     const theirs = behind.filter(isWriters);
     if (!sqlite || others.length <= TOLD_BEFORE_ANSWER) return deliver([...theirs, ...others]);
@@ -118,8 +117,9 @@ export function createTeller(
 
   /** Close the pages that may hear no more. An app can show who is here, so the docs that do are told. */
   async function closeShutOutPages() {
-    if (!(await closeShutOut())) return;
-    await openDocs.markStale(takeWritten());
+    const what = await closeShutOut();
+    if (!isAny(what)) return;
+    await openDocs.markStale(what);
     tellTheRest();
   }
 

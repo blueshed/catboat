@@ -72,6 +72,18 @@ export function loop(
     return on.sqlite;
   };
   const atStop: (() => void | Promise<void>)[] = [];
+  let draining: Promise<void> | undefined;
+  async function drain() {
+    await sockets.done();
+    await allFinished(docStore);
+    await writer.done();
+    await teller.tellAll();
+    // one that fails keeps none of the others from stopping, nor the store from being let go
+    const failed: unknown[] = [];
+    for (const stop of [...atStop, writer.stop, writer.done, () => teller.stop(), pages.stop, () => store.close?.()])
+      await Promise.try(stop).catch((e: unknown) => failed.push(e));
+    if (failed.length) throw failed[0];
+  }
 
   const s = {
     /** The things in a doc now, as this person sees them. */
@@ -127,26 +139,10 @@ export function loop(
     closeAll: pages.closeAll,
     /** Do something when the server stops. */
     onStop: (f: () => void | Promise<void>) => void atStop.push(f),
-    /** Stop: answer what pages and agents have said already, make the writes asked for, tell every page, then do what `onStop` was given,
-     * once. What that writes is made and told too, and any write asked for after it is refused. */
-    drain: async () => {
-      await sockets.done();
-      await allFinished(docStore);
-      await writer.done();
-      await teller.tellAll();
-      // one that fails keeps none of the others from stopping, nor the store from being let go
-      const failed: unknown[] = [];
-      for (const stop of [
-        ...atStop.splice(0),
-        writer.stop,
-        writer.done,
-        () => teller.stop(),
-        pages.stop,
-        () => store.close?.(),
-      ])
-        await Promise.try(stop).catch((e: unknown) => failed.push(e));
-      if (failed.length) throw failed[0];
-    },
+    /** Stop: answer what pages and agents have said already, make the writes asked for, tell every page, then do what `onStop` was given.
+     * What is asked for meanwhile, by that or by a page, is written and told too, and any write after it is refused. It is done once,
+     * however often it is called. */
+    drain: () => (draining ??= drain()),
 
     page: http.page,
     /** The app's other routes, to spread into `Bun.serve({ routes: { ...s.page("/", page), ...s.routes } })`. */

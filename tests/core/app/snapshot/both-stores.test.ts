@@ -649,7 +649,7 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
       write: async (me, msg, skip, writer) => {
         if (forceRevoke) throw new RevokedError();
         if (writer?.who && String(await writer.who()) !== String(me)) throw new RevokedError();
-        const out = await its.write(me, msg, skip);
+        const out = await its.write(me, msg, skip, { reads: writer?.reads });
         if (msg.doc === "members") if (writer?.renew) await runAsync(writer.renew());
         await elsewhere?.();
         return out;

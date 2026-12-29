@@ -131,7 +131,7 @@ An edit supplies either `fields` or `patch`, never both:
 - **`fields`**: merged into the existing fields; provided keys overwrite existing ones, and `null` removes a key.
 - **`patch`**: RFC 6902 (`add`, `remove`, `replace`, `move`, `copy`, `test`), applied atomically to the thing's own row (where children appear only as `{ kind, key }` references — edit a child via its own kind and key). A failed `test` refuses with `it changed since you read it`. Operation, depth, and copy-size limits are in [the guide](guide.md#json-patch-writes).
 
-Writes execute one at a time, in the order they reach a server: a page's as it is heard, code's as it is asked for, an agent's once its doc is read, and one that an app hears first (`s.hear`) once it has. Replicas on PostgreSQL take turns, each in its own order. Concurrent edits to different fields of the same thing both stand; edits to the same field are last-write-wins unless guarded by a `patch` `test` or a trigger.
+Writes execute one at a time, in the order they reach a server: a page's as it is heard, code's as it is asked for, an agent's once its doc is read. A page's write waits for what the page said before it, such as a doc to open, and for an app that hears it first (`s.hear`): others may be made meanwhile, on every store. Replicas on PostgreSQL take turns, each in its own order. Concurrent edits to different fields of the same thing both stand; edits to the same field are last-write-wins unless guarded by a `patch` `test` or a trigger.
 
 ### 9. The delta
 

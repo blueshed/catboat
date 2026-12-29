@@ -3,6 +3,7 @@ import { afterAll, expect, spyOn, test } from "bun:test";
 
 import type { Auth } from "../../../../src/runtime/who/auth.ts";
 import { createPages } from "../../../../src/runtime/who/pages.ts";
+import { NOTHING } from "../../../../src/store/invalidation.ts";
 import { type StoreHooks, type Who } from "../../../../src/store/store.ts";
 import { FencedError } from "../../../../src/store/write.ts";
 import { ANSWERS, auth, fake, page } from "../fake.ts";
@@ -10,6 +11,9 @@ import { ANSWERS, auth, fake, page } from "../fake.ts";
 const SHUT = [4401, "That link opens nothing."] as const;
 const error = spyOn(console, "error").mockImplementation(() => {});
 afterAll(() => error.mockRestore());
+
+/** What a page that goes leaves written. */
+const PRESENT = { ...NOTHING, tables: ["catboat_present"] };
 
 /** Pages that came by `links`, on a store which keeps who is here in `here`. */
 function start(
@@ -25,7 +29,8 @@ function start(
     present: async (who, isHere) => void here.push([who, isHere]),
     ...hooks,
   };
-  const on = fake(answers, says, { db: { run: () => {} } as never });
+  const touched = { takeChanges: () => PRESENT };
+  const on = fake(answers, says, { db: { run: () => {} }, touched } as never);
   const its = auth({
     current: (ws) => links[ws.data.link] ?? null,
     mayChange: () => true,
@@ -64,7 +69,7 @@ test.each(ANSWERS)(
   },
 );
 
-test("when one page goes, those whose link asked it to be there are checked again, and someone is said to have left", async () => {
+test("when one page goes, those whose link asked it to be there are checked again, and what their going wrote is answered", async () => {
   const links: Record<string, Who> = { b: 2 };
   const { pages } = start("at once", links);
   const [ann, ben] = [page(1, { link: "a" }), page(2, { link: "b" })];
@@ -76,20 +81,20 @@ test("when one page goes, those whose link asked it to be there are checked agai
     delete links.b;
     pages.remove(ann.ws);
   };
-  expect(await pages.closeShutOut()).toBe(true);
+  expect(await pages.closeShutOut()).toMatchObject(PRESENT);
   expect(ben.closed).toEqual([[...SHUT]]);
-  expect(await pages.closeShutOut()).toBe(false);
+  expect(await pages.closeShutOut()).toEqual(NOTHING);
 });
 
 test("nothing is asked where a write changed nobody's way in, or no page is here", async () => {
   let asked = 0;
   const mayChange = () => (asked++, false);
   const { pages } = start("at once", {}, { mayChange });
-  expect(await pages.closeShutOut()).toBe(false);
+  expect(await pages.closeShutOut()).toEqual(NOTHING);
   expect(asked).toBe(0);
   const ann = page(1, { link: "gone" });
   pages.add(ann.ws);
-  expect(await pages.closeShutOut()).toBe(false);
+  expect(await pages.closeShutOut()).toEqual(NOTHING);
   expect([asked, ann.closed]).toEqual([1, []]);
 });
 
@@ -134,7 +139,7 @@ test.each(ANSWERS)(
     const ann = page(1, { link: "a", next: "a new one" });
     pages.add(ann.ws);
     const asked = [pages.whoIs(ann.ws), pages.whoIs(ann.ws), pages.closeShutOut(), pages.whoIs(ann.ws)];
-    expect(await Promise.all(asked)).toEqual([1, 1, false, 1]);
+    expect(await Promise.all(asked)).toEqual([1, 1, NOTHING, 1]);
     expect(ann.closed).toEqual([]);
     delete links["a new one"];
     expect(await Promise.all([pages.whoIs(ann.ws), pages.whoIs(ann.ws)])).toEqual([null, null]);

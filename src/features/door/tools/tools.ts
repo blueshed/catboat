@@ -70,7 +70,9 @@ export function agentTools(s: Catboat, instructions: AppInstructions, { file, st
   async function write({ tool, app, agent, args }: Call) {
     await docNamed(app, args.doc);
     const things = await writeFor(agent, { app, live: s }, tool.name, writeAsked(tool, args));
-    return answer(things, { things });
+    const said =
+      things ?? `it was written, and needn't be again, but ${String(args.doc)} couldn't be read to say what changed`;
+    return answer(said, { things: things ?? [] });
   }
 
   /** Use a tool, and answer as MCP has it. Whatever stops it is thrown, in words for the agent. */

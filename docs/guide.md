@@ -148,7 +148,8 @@ it is if not.
 `snapshotDocStore(snapshot, { secret })`, or `openPostgresDocStore(sql, { schema, secret })` from `catboat/postgres`.
 `catboat()` takes any of them, or a `Database`.
 
-- `s.store.mutate((db) => …)` changes tables outside a doc's write, in turn with the writes, and tells the open pages.
+- `s.store.mutate((db) => …)` changes tables outside a doc's write, all of it or none, and tells the open pages. It isn't in the
+  order that `s.write` keeps: await one before the other where that matters.
   TypeScript has it on the store that you made or were given (`sqliteDocStore(…)`, or `postgresApp()`'s `store`), as `s.store` may be any.
 - Hooks round a write (`s.around`, `s.recorded`) are given the `db` to use. On a snapshot store that is the copy being
   written, so use it and never one kept from outside. On PostgreSQL the hooks are the store's own (`store.around`,

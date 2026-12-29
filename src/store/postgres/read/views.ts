@@ -58,14 +58,16 @@ export function createViews({ schema, runRead }: Schema) {
   let linkTables: Set<string> | null | undefined;
   /** For a transaction that sees the store as it was when it began: the version then. */
   const versionSeen = new WeakMap<object, number>();
+  /** The transactions that have changed the views themselves, which nobody else sees yet. */
+  const changing = new WeakSet<object>();
 
   /** What is known of a view, or null if there is no such view. */
   async function inspectView(view: string, tx?: unknown): Promise<ViewMeta | null> {
     if (!VIEW_NAME.test(view)) return null;
-    if (known.has(view)) return known.get(view)!;
+    if (known.has(view) && !(tx && changing.has(tx))) return known.get(view)!;
     const before = (tx ? versionSeen.get(tx) : undefined) ?? version;
     const meta = await runRead((tx) => readView(tx, schema, view), tx);
-    if (before === version) known.set(view, meta);
+    if (before === version && !(tx && changing.has(tx))) known.set(view, meta);
     return meta;
   }
 
@@ -114,6 +116,8 @@ export function createViews({ schema, runRead }: Schema) {
       known.clear();
       linkTables = undefined;
     },
+    /** Note that a transaction has changed the views, so that what it asks of one is looked at afresh, and not kept. */
+    changedIn: (tx: object) => void changing.add(tx),
     /** Note that the transactions given to the function it answers see the views as they are now, whatever changes meanwhile. */
     snapshot: () => {
       const now = version;

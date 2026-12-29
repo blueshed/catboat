@@ -14,7 +14,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
   handles it, which ends the process. So run Bun's type-aware lint (`typeAware = true` under `[lint]` in `bunfig.toml`), whose `no-floating-promises` finds it,
   and the app's tests. An app that only starts and serves changes nothing.
 - **Writes that come at the same moment are told together.** Each server makes all writes one at a time: a page's in its place as it is
-  heard, code's as it is asked for, and an agent's once its doc is read. Those that wait together are told once, so the open docs
+  heard, code's as it is asked for, and an agent's once its doc is read. A page's write waits for what the page said before it, such as a
+  doc to open, and others may be made before it then, on SQLite too, where it went first in 0.5.1. Those that wait together are told once, so the open docs
   are asked once for all of them, and each is answered only after that. (With more than 32 docs open on SQLite, the rest are told
   just after, as before.) Over real websockets, with 58 pages open on a doc of 100 things and 40 of them writing at once, all are
   done on PostgreSQL in about 0.12 s, where 0.5.1 took about 0.9 s; 40 at once by code take about 0.25 s there, where it took about
@@ -24,16 +25,19 @@ What each version of catboat changes, newest first; how a line is written is [CL
   its place once it has been heard. A write that the app waits for goes before it, by whatever part of the app it is made.
 - **`s.write` answers what the write itself changed** in the doc it was written to, where whoever wrote has it open: the doc is read
   before and after, as part of the write. It answered what was told next, which on PostgreSQL could be another server's
-  change, or one change told in two steps. What it answers of other docs is still what they were told, which may be of a write told
+  change, or one change told in two steps. What code wrote straight to SQLite just before, and hasn't said (`s.changed()`), is told to the
+  pages with the write, and is no longer in its answer. On PostgreSQL what a deferred trigger does is in it. Where the doc can't be read just
+  then, `s.write` answers nothing of it, as before, and an agent is told that its write is kept and needn't be made again. What it answers of other docs is still what they were told, which may be of a write told
   with it too. An agent is answered with every field as its write left it, and no longer with what a later write made of the others.
 - **A view that fails keeps nobody from being told of the others**, though a table that it reads has gone. On SQLite and in a bucket no
   page was told of any write from then on, while one of them had such a doc open. Where it fails for one person alone, the others who
-  have the doc are told.
+  have the doc are told. One that fails is asked again only once something that it reads is written, and not at every write.
 - **A page that is shut out is sent nothing written after it was.** The pages are checked again once the docs are read, before anything
   is sent, and a page that opens a doc is too. One could be sent a last change, its own replaced link among it.
 - **A server that stops tells every open doc first**, those that a write left for a moment later too, and waits for the agents' calls it
   has begun. A write asked for once the app's own `onStop` is done is refused, and says that nothing was written. Code that writes until
-  it is told to stop doesn't hold the stop up, and what an `onStop` writes is told too.
+  it is told to stop doesn't hold the stop up, and what an `onStop` writes is told too, as is what a page writes meanwhile. An app that never
+  answers a message it hears (`s.hear`) holds it up for 5 s at most. `s.drain()` called twice at once is one stop.
 - A member's row shows their link as a QR code, in a dialog, for a phone that the link can't be pasted to: a button beside
   their name, where their link is shown and they are a person (`catboat/a-member`). A code that is shown is always of their link as
   it is: replaced, the new one is shown, and it is closed once they have no link, or the connection is lost, though it was closed and shown again just before. A Preview offers none,

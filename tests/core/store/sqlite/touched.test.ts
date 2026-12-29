@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import type { Catboat } from "../../../../src/runtime/loop.ts";
 import { name } from "../../../../src/runtime/read/json.ts";
 import { hashThing, revFrom } from "../../../../src/runtime/read/parts.ts";
+import type { Told } from "../../../../src/runtime/tell/compare.ts";
 import { health } from "../../../../src/store/sqlite/read/view-health.ts";
 import { trackChanges } from "../../../../src/store/sqlite/write/touched.ts";
 import { Unchanged } from "../../../../src/store/write.ts";
@@ -260,6 +261,7 @@ test("a write by another connection to the store asks every open doc again, as n
 
 test("a view made again while its doc is open: each thing is told by what it says now, one new where it stands", async () => {
   const db = new Database(":memory:");
+  const told: Told[] = [];
   db.run(`create table note (id integer primary key, text)`);
   const rule = `create trigger note_text instead of update on doc_notes begin
     update note set text = new.fields ->> 'text' where id = new.key; end`;
@@ -267,6 +269,7 @@ test("a view made again while its doc is open: each thing is told by what it say
     db,
     `create view doc_notes (who, doc, kind, key, fields) as
        select m.id, 'notes', 'a-note', n.id, json_object('text', n.text) from member m, note n; ${rule}`,
+    { relay: (change) => void told.push(change) },
   );
   db.run(`insert into note (text) values ('one'), ('two')`);
   await s.open(1, "notes");
@@ -277,7 +280,8 @@ test("a view made again while its doc is open: each thing is told by what it say
     union all
     select m.id, 'notes', 'a-note', n.id, json_object('text', n.text) from member m, note n`);
   db.run(rule);
-  const told = await s.write(1, { doc: "notes", kind: "a-note", key: 1, fields: { text: "one!" } });
+  const answer = await s.write(1, { doc: "notes", kind: "a-note", key: 1, fields: { text: "one!" } });
+  expect(answer.map(({ kind, key }) => [kind, key])).toEqual([["a-note", 1]]); // what the write itself changed
   expect(told.map(({ kind, key, fields, after }) => ({ kind, key, fields, after }))).toEqual([
     { kind: "a-heading", key: 0, fields: { text: "Notes" }, after: null },
     { kind: "a-note", key: 1, fields: { text: "one!" }, after: undefined },

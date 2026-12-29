@@ -33,7 +33,7 @@ function start(answers: (typeof ANSWERS)[number]) {
   const docs = createOpenDocs(on, query);
   const pages = {
     async closeShutOut() {
-      return false;
+      return NOTHING;
     },
     async closeShutOutSince() {},
     isStillIn: async (ws: Socket) => !isGone(ws),

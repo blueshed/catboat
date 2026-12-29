@@ -29,8 +29,9 @@ export function createOpenDocs({ store }: OnStore, { partsOf, rememberCount, kno
   // these hold only until the next write
   const textsRead: TextsRead = new Map();
   const workedOut = new Map<string, Said[]>();
-  const failed = new Set<OpenDoc>();
   const saidToFail = new Set<string>();
+  /** The docs whose view failed. Each is asked again once something that its view reads has been written. */
+  const failed = new WeakSet<OpenDoc>();
 
   /** Whether a doc may have changed since it was asked: a write marked a part of it, or its view has more or fewer parts. */
   const isBehind = (o: OpenDoc) => o.stale.size > 0 || (knownCount(o.view) ?? o.parts.length) !== o.parts.length;
@@ -40,10 +41,11 @@ export function createOpenDocs({ store }: OnStore, { partsOf, rememberCount, kno
    * all of its docs are marked: asked again, it fails alone, and the others are told. */
   async function markStale(what: Invalidation) {
     writes++;
-    for (const known of [textsRead, workedOut, failed, saidToFail]) known.clear();
+    for (const known of [textsRead, workedOut, saidToFail]) known.clear();
     if (what.whole) store.invalidateParts?.();
     for (const [view, docs] of byView(byKey.values())) {
       const changed = await changedParts(view, what);
+      if (!changed || changed.length) for (const o of docs) failed.delete(o);
       for (const o of docs) for (const i of changed ?? o.parts.keys()) o.stale.add(i);
     }
   }
@@ -57,8 +59,8 @@ export function createOpenDocs({ store }: OnStore, { partsOf, rememberCount, kno
   }
 
   /** Ask the database again for these docs, all as it is at one moment, and answer what is new in them. If a view fails, it may be
-   * for one person alone, so each of its docs is asked by itself. The log says so once, those that fail are asked again after the next
-   * write, and the others go on. */
+   * for one person alone, so each of its docs is asked by itself. The log says so once, those that fail are asked again once
+   * something that the view reads is written, and the others go on. */
   async function askAgain(docs: OpenDoc[]): Promise<News> {
     const told: Told[] = [];
     // each question is made only once the one before it is answered, so that it can put things back as that one left them
@@ -123,7 +125,7 @@ export function createOpenDocs({ store }: OnStore, { partsOf, rememberCount, kno
     textsRead,
     isBehind,
     behind,
-    /** Those behind, but for any that couldn't be asked since the last write. */
+    /** Those behind, but for any that would fail again. */
     askable: () => behind().filter((o) => !failed.has(o)),
     markStale,
     askAgain,

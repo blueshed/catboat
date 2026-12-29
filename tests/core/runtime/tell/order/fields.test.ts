@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import type { CatboatDoc } from "catboat/doc";
 
 import { hashFields } from "../../../../../src/runtime/read/parts.ts";
-import { changedFields } from "../../../../../src/runtime/tell/compare.ts";
+import { changedFields, type Told } from "../../../../../src/runtime/tell/compare.ts";
 import { enter, leave } from "../../../../dom.ts";
 import { until } from "../../../../until.ts";
 import { alone } from "../../alone.ts";
@@ -45,24 +45,28 @@ const sql = `
     update course set going = new.fields ->> 'going', about = new.fields ->> 'about' where id = new.key;
   end;`;
 
-function start() {
+function start({ hasPages = false } = {}) {
   const db = new Database(":memory:");
   db.run(`create table course (id integer primary key, name, about, going, upper, lower, lead integer, word, place integer default 1,
       plain integer default 0, turned integer default 0);
     create table runner (id integer primary key, name, odds, course integer, list, place integer default 1);
     create table tick (id integer primary key, n integer);
     insert into tick values (1, 0)`);
-  const s = alone(db, sql);
+  const heard: Told[] = [];
+  const s = alone(db, sql, hasPages ? {} : { relay: (told) => void heard.push(told) });
   db.run(`insert into course (id, name, about, going) values (1, 'Newbury', ?, 'Good')`, [ABOUT]);
   db.run(`insert into runner (id, name, odds, course, list) values (1, 'Denman', '4/1', 1, 'jumps')`);
-  /** What is told of the day once this is done, but for the tick. */
-  const told = async (sql: string) => {
-    db.run(sql);
-    return (await s.write(1, { doc: "day", kind: "a-tick", key: 1, fields: {} }))
-      .filter((t) => t.kind !== "a-tick")
-      .map(({ who: _, doc: __, rev: ___, ...t }) => t);
+  /** Do this straight to the database, and a write, and answer all that is told of the day. */
+  const toldAfter = async (...did: string[]) => {
+    for (const sql of did) db.run(sql);
+    heard.length = 0;
+    await s.write(1, { doc: "day", kind: "a-tick", key: 1, fields: {} });
+    return [...heard];
   };
-  return { db, s, told };
+  /** The same, but for the tick. */
+  const told = async (sql: string) =>
+    (await toldAfter(sql)).filter((t) => t.kind !== "a-tick").map(({ who: _, doc: __, rev: ___, ...t }) => t);
+  return { db, s, told, toldAfter };
 }
 
 test("a thing that changed is told by the fields that changed, and no other", async () => {
@@ -172,7 +176,7 @@ const seen = (el: Element): string =>
     .join("")}>${[...el.children].map(seen).join("")}`;
 
 // the page is this server's: a day of its own, heard over a socket
-const live = start();
+const live = start({ hasPages: true });
 const server = Bun.serve({ port: 0, routes: live.s.routes, websocket: live.s.websocket });
 beforeAll(async () => {
   enter(server.url.href);
@@ -189,7 +193,7 @@ test.each(Array.from({ length: seeds }, (_, n) => n + 1))(
   async (seed) => {
     let x = seed;
     const r = (n: number) => ((x = (Math.imul(x, 1103515245) + 12345) >>> 0), Math.floor((x / 2 ** 32) * n));
-    const { db, s } = start();
+    const { s, toldAfter } = start();
     const page = async () => {
       const doc = document.createElement("catboat-doc") as CatboatDoc;
       doc.hear({ things: await s.read(1, "day") } as never);
@@ -201,8 +205,7 @@ test.each(Array.from({ length: seeds }, (_, n) => n + 1))(
     for (let n = 0; n < 150; n++) {
       did.length = 0;
       for (let k = 0; k <= r(3); k++) did.push(some(r));
-      for (const it of did) db.run(it);
-      const told = await s.write(1, { doc: "day", kind: "a-tick", key: 1, fields: {} });
+      const told = await toldAfter(...did);
       for (const t of told) doc.hear(JSON.parse(JSON.stringify(t)));
       if (seen(doc) !== seen(await page()))
         expect({ n, did, told, doc: seen(doc) }).toEqual({ n, did, told, doc: seen(await page()) });

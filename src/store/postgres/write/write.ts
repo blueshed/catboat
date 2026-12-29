@@ -130,7 +130,11 @@ export function pgRefusal(e: unknown): string {
 /** What writes to the store: a doc (`commitWrite`), or something that isn't in one (`mutate`). */
 export function createPgWriter(
   { sql, schema, setup }: Schema,
-  { inspectView, mayChangeLinks }: Pick<ReturnType<typeof createViews>, "inspectView" | "mayChangeLinks">,
+  {
+    inspectView,
+    mayChangeLinks,
+    changedIn,
+  }: Pick<ReturnType<typeof createViews>, "inspectView" | "mayChangeLinks" | "changedIn">,
   { askParts }: Pick<ReturnType<typeof createQueries>, "askParts">,
   { tellWatchers, tellServers }: Pick<Listener, "tellWatchers" | "tellServers">,
   { seal, sealed }: Pick<ReturnType<typeof sealer>, "seal" | "sealed">,
@@ -212,11 +216,16 @@ export function createPgWriter(
   }
 
   /** Read a doc in a write's transaction. No other server writes until that is over, so between one reading and the next there is this
-   * write alone. Undefined if its view fails, which is said as it is told. */
-  async function readDoc(tx: TransactionSQL, who: Who, doc: string): Promise<DocTexts | undefined> {
+   * write alone. Undefined if its view fails, which is said as it is told. `isReshaped` says that the views may be others now. */
+  async function readDoc(
+    tx: TransactionSQL,
+    { who, doc }: { who: Who; doc: string },
+    isReshaped = false,
+  ): Promise<DocTexts | undefined> {
     let read: DocTexts | undefined;
     // in a savepoint, as PostgreSQL would answer nothing more in the write once something in it had failed
     const reading = tx.savepoint(async (tx) => {
+      if (isReshaped) changedIn(tx);
       const parts = (await inspectView(viewOf(doc), tx))?.parts ?? [];
       const texts = await askParts(viewOf(doc), [...parts.keys()], [{ who, doc }], tx);
       read = { count: parts.length, sorted: !!parts[0]?.sort, texts: texts.get(docKey(who, doc)) };
@@ -230,18 +239,22 @@ export function createPgWriter(
     const work = async (tx: TransactionSQL): Promise<{ tables: string[]; across?: DocAcross }> => {
       if (writer?.who && String(await writer.who(tx)) !== String(me)) throw new RevokedError();
       const asked = { who: both(me)[0], doc: write.doc };
-      const before = writer?.reads ? await readDoc(tx, asked.who, asked.doc) : undefined;
+      const before = writer?.reads ? await readDoc(tx, asked) : undefined;
       const meta = await inspectView(viewOf(write.doc), tx);
-      const tables = await runWithHooks(tx, meta, me, write, { arounds, recorders });
+      let tables = await runWithHooks(tx, meta, me, write, { arounds, recorders });
+      // a trigger that is deferred would run as the write is kept, after it is read for its answer
+      if (writer?.reads && tables.length) {
+        await tx.unsafe("set constraints all immediate");
+        tables = await readTouched(tx);
+      }
       // an assembly that was approved may have changed any view. Approving it sets this (`src/building/postgres/assemblies.ts`)
       const [row] = (await tx`select coalesce(current_setting('catboat.ddl', true), '') as ddl`) as { ddl: string }[];
       const whole = row!.ddl === "1";
       // asked as the pages' check asks it, or that would shut a page whose new link wasn't looked for here
       if (writer?.renew && (await mayChangeLinks({ whole, tables }, tx))) await runAsync(writer.renew(tx));
-      // the views may be others now, and what is known of them is of those before
-      if (whole) return { tables: ["*"] };
-      const after = before && tables.length ? await readDoc(tx, asked.who, asked.doc) : undefined;
-      return { tables, across: before && after && { ...asked, before, after } };
+      if (whole) tables = ["*"];
+      if (!writer?.reads || !tables.length) return { tables };
+      return { tables, across: { ...asked, before, after: await readDoc(tx, asked, whole) } };
     };
     try {
       const { tables, across } = await inWrite(work, { skip });

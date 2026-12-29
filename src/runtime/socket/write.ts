@@ -2,7 +2,7 @@
 // answering. (`docs/spec.md`, runtime 6 and 8.)
 import { waitFor } from "../../store/in-write.ts";
 import { merge, NOTHING } from "../../store/invalidation.ts";
-import { type DocAcross, docKey, type Who, type Writer } from "../../store/store.ts";
+import { docKey, type Who, type Writer } from "../../store/store.ts";
 import {
   FencedError,
   OutOfReach,
@@ -16,7 +16,7 @@ import type { TextsRead } from "../read/parts.ts";
 import type { OnStore } from "../store-kind.ts";
 import type { Told } from "../tell/compare.ts";
 import type { OpenDocs } from "../tell/delta.ts";
-import { changesAcross } from "../tell/open-doc.ts";
+import { answerTo } from "../tell/open-doc.ts";
 import type { Teller } from "../tell/tell.ts";
 import { turns } from "../tell/turns.ts";
 import type { Auth, Socket } from "../who/auth.ts";
@@ -83,8 +83,10 @@ export function createDocWriter(
   };
 
   /** Give a write its place as it is asked for, though who asks may take long to know: so writes by pages, agents and code are made
-   * in the order they were asked for. It goes on once `before` settles, and then says that it is `placed`. */
+   * in the order they were asked for. It goes on once `before` settles, and then says that it is `placed`. A write that has its place is
+   * made, though the server is told to stop meanwhile. */
   function takePlace() {
+    if (isStopped) throw new OutOfReach("the server has stopped, and nothing was written");
     const { promise, resolve } = Promise.withResolvers<void>();
     const before = lastPlaced;
     lastPlaced = promise;
@@ -92,10 +94,9 @@ export function createDocWriter(
   }
 
   /** Write to a doc. With no key it adds a thing, with no fields it removes one, and otherwise it changes one. Answers what it
-   * changed in that doc, if `who` has it open, and what was told of the others as it was; or throws the app's reason for
-   * refusing. `page` is the page that wrote, and `link` the agent's link, if either did. */
+   * changed in that doc, if `who` has it open and it can be read, and what was told of the others as it was; or throws the app's
+   * reason for refusing. `page` is the page that wrote, and `link` the agent's link, if either did. */
   async function write(who: Who, msg: Write, page?: Socket, link?: string): Promise<Told[]> {
-    refuseIfStopped();
     const { before, placed } = takePlace();
     await before;
     const writing = writeInTurn(who, msg, page, link);
@@ -112,13 +113,8 @@ export function createDocWriter(
     return told;
   }
 
-  function refuseIfStopped() {
-    if (isStopped) throw new OutOfReach("the server has stopped, and nothing was written");
-  }
-
-  /** Write to a doc for a page, which hears only that it is done, or why not. Settles once everybody is told. */
+  /** Write to a doc for a page that has its place (`takePlace`). It hears only that it is done, or why not. Settles once everybody is told. */
   async function writeFromPage(who: Who, msg: Write, page: Socket): Promise<void> {
-    refuseIfStopped();
     await ask({ who, msg, writer: () => fromPage(page, who), isAnswered: false });
     wrote(page);
   }
@@ -157,7 +153,10 @@ export function createDocWriter(
           validateWrite(msg);
           const made = await make(who, msg, { ...(await writer()), reads });
           what = merge(what, made.wrote);
-          answers.push((told) => resolve(made.across ? answerOf(made.across, told, textsRead) : told));
+          answers.push((told) => {
+            const others = isAnswered ? told.filter((its) => docKey(its.who, its.doc) !== docKey(who, msg.doc)) : [];
+            resolve(answerTo(made.across, others, textsRead));
+          });
         } catch (e) {
           answers.push(() => reject(e));
         }
@@ -165,12 +164,6 @@ export function createDocWriter(
       return { what, writers };
     });
     for (const answer of answers) answer(told);
-  }
-
-  /** What a write changed in its own doc, and what was told of the others. */
-  function answerOf(across: DocAcross, told: Told[], textsRead: TextsRead): Told[] {
-    const own = docKey(across.who, across.doc);
-    return [...changesAcross(across, textsRead), ...told.filter((its) => docKey(its.who, its.doc) !== own)];
   }
 
   /** Make a write in the store. Answers what it changed. */

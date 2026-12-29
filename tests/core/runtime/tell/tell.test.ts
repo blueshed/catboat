@@ -43,7 +43,7 @@ function start(answers: (typeof ANSWERS)[number], people: number, view = (_: num
     {
       async closeShutOut() {
         await Promise.resolve();
-        return false;
+        return NOTHING;
       },
     },
     {
@@ -162,6 +162,17 @@ test("what couldn't be told is told a second later, what another connection wrot
   await pass(3000);
   expect(marked).toHaveLength(had);
   await teller.stop();
+});
+
+test("what couldn't be told, nor as the server began to stop, is told as it ends", async () => {
+  const { teller, told, marked, failWith } = start("at once", 2);
+  failWith(new Error("no connection"));
+  await teller.tellWrites(async () => ({ what: wrote("item"), writers: [1] }));
+  await teller.tellAll();
+  expect(told).toEqual([]);
+  failWith();
+  await teller.stop();
+  expect([told, marked.at(-1)!.tables]).toEqual([[[1, 2]], ["item"]]);
 });
 
 test("a store that is closed is asked no more, and says nothing of it", async () => {

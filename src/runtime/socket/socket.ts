@@ -17,6 +17,8 @@ import type { DocWriter } from "./write.ts";
 
 /** The most docs one page may have open. */
 export const OPEN = 64;
+/** A server told to stop waits this long (ms) for the messages it has heard, as an app that hears one may never answer. */
+const ANSWER_WITHIN = 5_000;
 
 type Parts = {
   auth: Pick<Auth, "visitor" | "shut" | "uninvited">;
@@ -67,8 +69,12 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
     wait?: (answer: Promise<unknown>) => Promise<void>,
   ) {
     for (const hearer of hearers) {
-      const answer = hearer.message(ws, message, who);
-      if (answer instanceof Promise) await wait?.(answer);
+      let answer = hearer.message(ws, message, who);
+      // whatever isn't said at once, as a promise may be of another realm, or of an app's own making
+      if (typeof answer !== "boolean") {
+        answer = Promise.resolve(answer);
+        await wait?.(answer);
+      }
       if (await answer) return true;
     }
     return false;
@@ -103,10 +109,13 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
       ({ before, placed } = takePlace());
       await before;
     };
-    const asked = pages.whoIs(ws);
+    let asked = pages.whoIs(ws);
     try {
       await Promise.allSettled([before, asked]);
-      if (previous?.isHeldUp) await wait(previous.isOver);
+      if (previous?.isHeldUp) {
+        await wait(previous.isOver);
+        asked = pages.whoIs(ws); // it may be otherwise by now
+      }
       const who = await asked;
       if (who == null) return void ws.close(...auth.shut);
       if (await isAnswered(ws, message, who, wait)) return;
@@ -168,8 +177,16 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
 
   return {
     live,
-    /** Settles once every message heard so far is answered. */
-    done: () => Promise.all(answering),
+    /** Settles once every message heard so far is answered, or they have had long enough. */
+    async done() {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const timer = setTimeout(() => {
+        console.error(`the server stops with ${answering.size} of its pages' messages unanswered`);
+        resolve();
+      }, ANSWER_WITHIN);
+      await Promise.race([Promise.all(answering), promise]);
+      clearTimeout(timer);
+    },
     /** Hear each page's messages before catboat does, and hear when each page goes. */
     hear: (hearer: Hearer) => void hearers.push(hearer),
     /** What `Bun.serve` needs to answer websockets. */
