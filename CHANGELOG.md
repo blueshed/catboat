@@ -140,6 +140,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
   stop or move. Todo 662 is a deadlock, on PostgreSQL, of the sweep of files with SQL that makes views again: it was so in 0.5.1.
   Todos 663, 664, 666, 668 and 669 are what else review 144 found of a page whose link or session goes as something else is under way.
   Todos 670, 672, 676 and 677 are what reviews 148 to 153 found that is rare, or was so in 0.5.1.
+  Todos 679 to 684 are what reviews 156 to 158 did.
 - On PostgreSQL, what a store's `around` hook wrote after the write it goes round wasn't told, and a page whose link it replaced went on
   (665). 0.5.1 had that fault too.
 - The browser suite (`bun run test:browser`) uses every example and every assembly. Each example is started by its own `main.ts` on a
