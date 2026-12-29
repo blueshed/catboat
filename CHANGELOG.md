@@ -15,6 +15,11 @@ What each version of catboat changes, newest first; how a line is written is [CL
   a page open as the server is upgraded is sent its docs whole once.
 - Two parts of a view that swap what they say of one thing are told (todo 687), and a new thing goes to its own place where two parts give
   one thing and places are tied (todo 686). A thing that one part gives twice is told as the last of the two says it, as it is drawn.
+- A page's first HTML isn't filled with what was written as its person was shut out: who asks is asked again once it is filled (todo 663).
+- On SQLite, pages go on hearing of changes after `s.store.mutate` in a transaction of the app's own that is rolled back (todo 688), and
+  what code writes in `mutate`, or a sign-in, no longer fails where another connection writes in the middle: that one waits (todo 677).
+- On PostgreSQL a doc is told of what only a deferred trigger wrote to it (half of todo 678; the answer to the write is still from before).
+- An agent whose doc can't be read before its write is told so in plain words, and the log has the database's own (todo 684).
 - **A page is sent only what its link opened as that was read.** The open docs are read, and the pages asked after, at one moment of the
   store, and all are told with no wait after it. A page whose session or link ends as the docs are read is closed, and no longer hears one
   change more (todo 668). Before, the pages were checked before the docs were read and again after, and on PostgreSQL each reading was

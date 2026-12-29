@@ -5,6 +5,7 @@ import { Database } from "bun:sqlite";
 import { expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import type { Catboat } from "../../../../src/runtime/loop.ts";
 import { name } from "../../../../src/runtime/read/json.ts";
@@ -600,4 +601,52 @@ test("a first write by code that isn't kept leaves the pages hearing of those af
   db.run("insert into word (text) values ('by code')");
   await s.changed();
   expect(behind(db, s)).toEqual([]);
+});
+
+test("nor does one in a transaction of the app's own that it takes back", async () => {
+  const db = new Database(":memory:");
+  const s = alone(db, "", { people: 1 });
+  db.run(`create table word (id integer primary key, text text);
+    create view doc_words (who, doc, kind, key, fields) as
+      select m.id, 'words', 'a-word', w.id, json_object('text', w.text) from member m, word w`);
+  db.run("begin");
+  await (s.store as LocalDocStore).mutate((db) => void db.run("insert into word (text) values ('taken back')"));
+  db.run("rollback");
+  await s.open(1, "words");
+  for (const text of ["one", "two"]) {
+    db.run("insert into word (text) values (?)", [text]);
+    await s.changed();
+    expect(behind(db, s)).toEqual([]);
+  }
+  expect((await s.read(1, "words")).map(({ fields }) => fields!.text)).toEqual(["one", "two"]);
+  // a table of the app's own that isn't kept is no reason to ask every doc again
+  db.run("create temp table mine (n)");
+  expect((s.store as LocalDocStore).touched.isUnchanged()).toBe(true);
+});
+
+test("what code writes after it has read isn't refused because another connection writes: that one waits", async () => {
+  const path = join(tmpdir(), `catboat-two-${process.pid}.sqlite`);
+  const db = new Database(path);
+  db.run("pragma journal_mode = wal");
+  const other = new Database(path);
+  try {
+    const s = alone(db, "create table word (text text)", { people: 1 });
+    let refused = "";
+    await (s.store as LocalDocStore).mutate((db) => {
+      db.query("select count(*) from word").get();
+      try {
+        other.run("insert into word values ('theirs')");
+      } catch (e) {
+        refused = (e as { code: string }).code;
+      }
+      db.run("insert into word values ('ours')");
+    });
+    expect(refused).toBe("SQLITE_BUSY");
+    other.run("insert into word values ('theirs, after')");
+    expect(db.query("select text from word").values().flat()).toEqual(["ours", "theirs, after"]);
+  } finally {
+    other.close();
+    db.close();
+    for (const end of ["", "-wal", "-shm"]) rmSync(path + end, { force: true });
+  }
 });

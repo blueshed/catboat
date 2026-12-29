@@ -70,7 +70,7 @@ export function createRoutes(on: OnStore, { auth, cameBy, fill, live, linkHost }
     const bundled = bundle(shellPath, without, fresh);
     const mark = guest ? "guest" : auth.signsIn ? "data-sign-in" : undefined;
 
-    const answer = whileUp(on, async (req: BunRequest, server: PageServer) => {
+    async function serve(req: BunRequest, server: PageServer): Promise<Response> {
       const { me, token, isGuest } = await auth.visitor(req, guest);
       if (me == null && !guest && auth.signsIn)
         return new Response(null, { status: 302, headers: { location: "/sign-in" } });
@@ -78,6 +78,8 @@ export function createRoutes(on: OnStore, { auth, cameBy, fill, live, linkHost }
       const html = await bundled(server).catch((e: Error) => e);
       if (html instanceof Error) return new Response(html.message, { status: 503 });
       const body = await filled(html, (doc) => (me == null || !doc ? undefined : fill(me, doc)), mark, linkHost);
+      // the docs may have been written since it was asked whose they are, and so may that
+      if (me != null && String((await auth.visitor(req, guest)).me) !== String(me)) return serve(req, server);
       const headers = {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
@@ -85,7 +87,8 @@ export function createRoutes(on: OnStore, { auth, cameBy, fill, live, linkHost }
         ...(guest && { "referrer-policy": "no-referrer" }),
       };
       return new Response(body, { headers });
-    });
+    }
+    const answer = whileUp(on, serve);
 
     const routes: Record<string, Shell | typeof answer | ReturnType<typeof live>> = {
       [shellPath]: shell,

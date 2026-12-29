@@ -1194,3 +1194,23 @@ onEach("a start that fails part way leaves nothing running", async (start) => {
   await until(() => waiting.size, "the source waits again");
   await again.stop();
 });
+
+onEach("an agent whose doc can't be read is told so in plain words, and nothing is written", async (start) => {
+  const { s, stop } = await start();
+  const hooks = hooksOf(s.store)!;
+  const ask = await byAgent(s, "add_thing", add("not kept"));
+  const { ask: its } = hooks;
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  hooks.ask = () => Promise.reject(new Error("division by zero"));
+  expect(await ask()).toContain("notes couldn't be read, so nothing was written");
+  hooks.ask = its;
+  expect(logged.mock.calls.flat().join()).toContain("division by zero");
+  logged.mockRestore();
+  expect(await s.read(1, "notes")).toEqual([]);
+  // what may pass is said as it is anywhere
+  const again = await byAgent(s, "add_thing", add("nor this"));
+  hooks.ask = () => Promise.reject(Object.assign(new Error("Connection closed"), { errno: "08006" }));
+  expect(await again().catch((e: Error) => e.message)).not.toContain("couldn't be read, so");
+  hooks.ask = its;
+  await stop();
+});

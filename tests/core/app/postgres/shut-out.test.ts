@@ -238,6 +238,19 @@ pgTest("whose one link or session is, asked for alone, is what it is asked for a
   }),
 );
 
+onEach("a page's HTML isn't filled for somebody who was shut out as it was", async (on) => {
+  const page = (token: string) => fetch(new URL("/guest", on.url), { headers: { cookie: `link=${token}` } });
+  expect(await (await page("ann")).text()).toContain("ann");
+  const hooks = hooksOf(on.s.store)!;
+  const { ask } = hooks;
+  hooks.ask = async (...of) => {
+    hooks.ask = ask;
+    await on.run("update customer set token = 'the new one' where id = 1");
+    return ask(...of);
+  };
+  expect(await (await page("ann")).text()).not.toContain("the new one");
+});
+
 const signIn: SignIn = {
   routes: (signedIn) => ({
     "/sign-in": (req) => signedIn(req, { issuer: "stand-in", subject: new URL(req.url).searchParams.get("as") ?? "" }),

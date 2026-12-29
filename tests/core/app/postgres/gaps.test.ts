@@ -502,3 +502,22 @@ onEach(
     pg: BOARD("jsonb_build_object", "jsonb_build_array", (words) => `'${words}'::text`),
   },
 );
+
+pgTest("on PostgreSQL a doc is told of what only a deferred trigger writes to it", async () => {
+  const { postgresApp } = await loadPg();
+  const defer = `create table tally (id integer primary key, n integer not null);
+    insert into tally values (1, 0);
+    create view doc_tally (who, doc, kind, key, fields) as
+      select a.who, 'tally'::text, 'a-tally'::text, t.id, jsonb_build_object('n', t.n) from asks a cross join tally t;
+    create function count_pairs() returns trigger language plpgsql as $$ begin
+      update tally set n = n + 1; return null; end $$;
+    create constraint trigger count_pairs after insert on pair initially deferred for each row execute function count_pairs();`;
+  const { s, stop } = await postgresApp(sql, `${PG} ${defer}`, { schema: fresh(), root: ROOT });
+  await s.open(1, "tally");
+  const revNow = () => s.heard().find(({ doc }) => doc === "tally")!.rev;
+  const before = revNow();
+  await s.write(1, add("a pair"));
+  await until(() => revNow() !== before, "it is told");
+  expect((await s.read(1, "tally"))[0]!.fields).toEqual({ n: 1 });
+  await stop();
+});

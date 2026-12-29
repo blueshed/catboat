@@ -295,7 +295,7 @@ A word belonging to SQL, the browser, MCP, or Bun means here only what it means 
 | fields            | a thing's data as JSON: strings, numbers, objects, a child thing, or a list of child things                                            | `<body>`; an HTTP body                |
 | top-level         | the things of a doc with no parent in that doc                                                                                         |                                       |
 | parent / children | a thing holding other things in its fields (nested), and the things it holds                                                           |                                       |
-| rev               | short fingerprint of a doc's state: sum of every thing's hash (`kind`, `key`, `sort`, `fields`), and which part of its view says it                                        |                                       |
+| rev               | short fingerprint of a doc's state: sum of every thing's hash (`kind`, `key`, `sort`, `fields`), and which part of its view says it    |                                       |
 | the write         | an add, edit (`fields` or RFC 6902 `patch`), or remove (`null`) sent by a person or their agent                                        | `document.write()`                    |
 | the delta         | the minimal update bringing an open doc back in step with its query                                                                    | a generic diff                        |
 | refusal           | a validation or rule rejection in the app's own words (distinct from an unexpected `error`)                                            | an unexpected error                   |

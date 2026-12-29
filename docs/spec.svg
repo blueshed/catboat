@@ -63,8 +63,7 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="168" y="175">1 · The subscribe</text>
 <text class="xf" x="168" y="197">GET page, then WS { open, rev }</text>
 <text class="xf" x="168" y="212">names each &lt;catboat-doc&gt;</text>
-<rect class="todo-bg" x="134.8" y="230" width="66.4" height="18" rx="9"/>
-<text class="todo-t" x="168" y="239">todo 663</text>
+<text class="slug" x="168" y="239">subscribe</text>
 </g>
 <g class="app"><rect x="320" y="154" width="208" height="108" rx="9"/>
 <text class="h" x="424" y="175">5 · The web component</text>
@@ -142,8 +141,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="680" y="527">8 · The triggers</text>
 <text class="xf" x="680" y="549">DocStore tx + INSTEAD OF</text>
 <text class="xf" x="680" y="564">triggers &amp; CHECK → touched</text>
-<rect class="todo-bg" x="649.95" y="582" width="60.1" height="18" rx="9"/>
-<text class="todo-t" x="680" y="591">5 todos</text>
+<rect class="todo-bg" x="586.95" y="582" width="186.1" height="18" rx="9"/>
+<text class="todo-t" x="680" y="591">todos 585 · 613 · 678 · 681</text>
 </g>
 <g class="ls"><rect x="832" y="506" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="527">9 · The delta</text>
@@ -285,14 +284,14 @@ svg>text.t{fill:#1F1F1E}
 <g class="side"><rect x="30" y="1140" width="410.6666666666667" height="94" rx="9"/>
 <text class="h" x="235.33333333333334" y="1162">Who and links <tspan class="slug">(who)</tspan></text>
 <text class="xf" x="235.33333333333334" y="1185">gates 1, 2, 7, 8, 10 · sign-in/guest links, AUTH, LINK_KEY</text>
-<rect class="todo-bg" x="205.28333333333333" y="1203" width="60.1" height="18" rx="9"/>
-<text class="todo-t" x="235.33333333333334" y="1212">5 todos</text>
+<rect class="todo-bg" x="142.28333333333336" y="1203" width="186.1" height="18" rx="9"/>
+<text class="todo-t" x="235.33333333333334" y="1212">todos 609 · 664 · 666 · 670</text>
 </g>
 <g class="side"><rect x="458.6666666666667" y="1140" width="410.6666666666667" height="94" rx="9"/>
 <text class="h" x="664" y="1162">The door <tspan class="slug">(door)</tspan></text>
 <text class="xf" x="664" y="1185">enters 2, 3 (read) &amp; 8 (write) · stateless MCP at /mcp/:token</text>
-<rect class="todo-bg" x="608.75" y="1203" width="110.5" height="18" rx="9"/>
-<text class="todo-t" x="664" y="1212">todos 676 · 684</text>
+<rect class="todo-bg" x="630.8" y="1203" width="66.4" height="18" rx="9"/>
+<text class="todo-t" x="664" y="1212">todo 676</text>
 </g>
 <g class="side"><rect x="887.3333333333334" y="1140" width="410.6666666666667" height="94" rx="9"/>
 <text class="h" x="1092.6666666666667" y="1162">Compute <tspan class="slug">(compute)</tspan></text>

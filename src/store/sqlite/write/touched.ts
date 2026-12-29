@@ -9,6 +9,7 @@ import { type Invalidation, isAny, merge, NOTHING } from "../../invalidation.ts"
 import { type Part, partQueries, tablesRead } from "../read/view-parts.ts";
 import { quote } from "../sql.ts";
 
+const OPS = ["insert", "update", "delete"];
 const text = (words: string) => `'${words.replaceAll("'", "''")}'`;
 
 export type ChangeTracker = ReturnType<typeof trackChanges>;
@@ -20,9 +21,12 @@ export function trackChanges(db: Database, watch = true) {
   /** Changes whenever another connection commits, and never for this one. */
   const othersNow = () => db.query<{ data_version: number }, []>(`pragma data_version`).get()!.data_version;
 
+  /** Changes whenever a temporary table or trigger is made, and is as it was where that isn't kept. */
+  const temporaryNow = () =>
+    db.query<{ schema_version: number }, []>(`pragma temp.schema_version`).get()!.schema_version;
+
   let shape = -1;
-  /** Whether the triggers were made in a transaction that is still open. They go if that isn't kept. */
-  let isUnkept = false;
+  let madeAt = -1;
   let others = othersNow();
   let watchedTables = new Set<string>();
   /** A virtual table is read by its own code and takes no trigger. If the store has one, the rows written to other tables are
@@ -53,13 +57,19 @@ export function trackChanges(db: Database, watch = true) {
       db.run(`delete from catboat_touched`);
     }
     shape = shapeNow();
-    isUnkept = db.inTransaction;
+    madeAt = temporaryNow();
   }
 
-  /** Say that a transaction is over. If it wasn't kept, triggers that were made in it are made again before the next write. */
-  function endTransaction(isKept: boolean) {
-    if (isUnkept && !isKept) shape = -1;
-    isUnkept = false;
+  /** Whether the triggers are there. They go with the transaction they were made in, if that isn't kept. */
+  function hasTriggers() {
+    const now = temporaryNow();
+    if (!watch || now === madeAt) return true;
+    const { n } = db
+      .query<{ n: number }, []>(`select count(*) n from temp.sqlite_master where name glob 'catboat_touched *'`)
+      .get()!;
+    if (n < watchedTables.size * OPS.length) return false;
+    madeAt = now;
+    return true;
   }
 
   function dropTriggers() {
@@ -71,7 +81,7 @@ export function trackChanges(db: Database, watch = true) {
 
   function createTriggers(table: string) {
     const count = hasVirtual ? "catboat_tick() and " : "";
-    for (const op of ["insert", "update", "delete"])
+    for (const op of OPS)
       // A table is noted once for each kind of write, not once a row. Asking that in `when`, not in the trigger's body, makes a
       // write of many rows ten times quicker. (`insert or ignore` wouldn't do: an upsert's own conflict clause overrules it.)
       db.run(`create temp trigger ${quote(`catboat_touched ${table} ${op}`)} after ${op} on main.${quote(table)}
@@ -102,7 +112,7 @@ export function trackChanges(db: Database, watch = true) {
 
   /** Everything written since this was last called. */
   function takeChanges(): Invalidation {
-    const isReshaped = shapeNow() !== shape;
+    const isReshaped = shapeNow() !== shape || !hasTriggers();
     if (isReshaped) watchTables();
     const othersBefore = others;
     others = othersNow();
@@ -145,14 +155,14 @@ export function trackChanges(db: Database, watch = true) {
     parts,
     startWrite,
     endWrite,
-    endTransaction,
     takeChanges,
     /** Whether nothing has been written since `takeChanges`. */
     isUnchanged: () =>
       !isAny(earlier) &&
       !db.query(`select 1 from catboat_touched limit 1`).get() &&
       othersNow() === others &&
-      shapeNow() === shape,
+      shapeNow() === shape &&
+      hasTriggers(),
     /** Whether another connection has written since `takeChanges`. */
     othersWrote: () => earlier.whole || othersNow() !== others,
   };

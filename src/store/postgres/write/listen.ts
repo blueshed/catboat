@@ -56,12 +56,13 @@ export async function createListener(
     }
   }
 
-  /** The other servers hear of it once `tx` commits. */
+  /** The other servers hear of it once `tx` commits. What a deferred trigger writes as it does isn't among `tables`: from here on the
+   * triggers say what is written themselves, to this server too. */
   async function tellServers(tx: TransactionSQL, tables: string[]) {
     const op = `${instance}:${randomUUID()}`;
     ownWrites.add(op);
     if (ownWrites.size > MAX_OWN) ownWrites.delete(ownWrites.values().next().value!);
-    await tx`select pg_notify(${channel}, ${noticeOf(op, tables)})`;
+    await tx`select pg_notify(${channel}, ${noticeOf(op, tables)}), set_config('catboat.in_write', '', true)`;
   }
 
   function onNotice(notice: string) {

@@ -4,7 +4,15 @@ import { every } from "../../../runtime/page/attrs.ts";
 import type { Thing } from "../../../runtime/read/json.ts";
 import { fieldsOf, isUnread } from "../../../runtime/tell/open-doc.ts";
 import type { Who } from "../../../store/store.ts";
-import { RevokedError, Unchanged, type Write } from "../../../store/write.ts";
+import {
+  FencedError,
+  isPassing,
+  logged,
+  OutOfReach,
+  RevokedError,
+  Unchanged,
+  type Write,
+} from "../../../store/write.ts";
 import type { Tool, ToolName } from "./described.ts";
 import type { Agent } from "./tools.ts";
 
@@ -32,7 +40,11 @@ export async function writeFor(
 ) {
   const isAgent = (other: Who | null) => String(other) === String(who);
   // what a write changed is told to whoever has the doc open, so the agent has it open until it is told
-  const before = await app.open(who, write.doc);
+  const before = await app.open(who, write.doc).catch((e: Error) => {
+    if (e instanceof FencedError || e instanceof OutOfReach || isPassing(e)) throw e;
+    logged(`${write.doc} couldn't be read for an agent:`, e);
+    throw new Error(`${write.doc} couldn't be read, so nothing was written`, { cause: e });
+  });
   try {
     // the link is checked again as the write is made, as it may have been replaced while the write waited its turn. A
     // Preview's copy can't check it, so the live app is asked first
