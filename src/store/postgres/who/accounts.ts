@@ -48,8 +48,8 @@ export function postgresAuth(
   { seal }: Pick<ReturnType<typeof sealer>, "seal">,
 ): AuthStore {
   const sessionBy = together<{ member: number; sid: string; made: number; used: number }>(
-    `select token as value, json_build_object('member', member, 'sid', sid, 'made', made, 'used', used) as found
-     from catboat_session where token = any($1::text[])`,
+    (is) => `select token as value, json_build_object('member', member, 'sid', sid, 'made', made, 'used', used) as found
+     from catboat_session where token ${is}`,
   );
 
   return {

@@ -90,7 +90,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
   - On PostgreSQL, a page whose session had ended by its time alone, with nothing written, was still sent what others changed, and so
     was a customer's whose link the app's view `link` ends by the clock. Each is shut before the next change now, as on SQLite. It was
     so in 0.5.1. For catboat's own sign-in this costs a write nothing: the server knows when the first session ends, and asks again
-    then, or once one is written. Where the view `link` reads the clock, each write asks one query more, for all the pages that are open.
+    then, or once one is written. Where the view `link` reads the clock, each write asks one query more, for all the pages that are open;
+    and one page alone, as when it writes, is asked for as it was, which PostgreSQL answers sooner than a list of one.
     A `provider` of an app's own is asked for each page (`whoAsync`), and spares its writes that by the new `mayHaveEnded`.
   - A Preview that settled as its draft was written again could count as one of the newer draft, which could then be approved unseen. A page
     says which draft it shows now, and an older one is told to preview it again. A page from before this version can't say, so once

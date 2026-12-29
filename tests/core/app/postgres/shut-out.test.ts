@@ -196,6 +196,36 @@ pgTest("the links, or sessions, of all the pages open are one question to Postgr
   }),
 );
 
+pgTest("whose one link or session is, asked for alone, is what it is asked for among others, until it ends", () =>
+  onPg(async (on) => {
+    const { links } = hooksOf(on.s.store)!;
+    const { auth } = on.s.store;
+    await auth.createSession("one", "sid-1", 1, 1000, 0, 0);
+    await auth.createSession("two", "sid-2", 1, 2000, 0, 0);
+    const whose = (link: string, tx?: unknown) => links.who(link, false, true, tx);
+    const member = async (session: string, madeAfter: number, tx?: unknown) =>
+      (await auth.findSession(session, madeAfter, 0, tx))?.sid ?? null;
+    /** Each asked for alone, and then all at the same moment in one transaction. */
+    const both = async (madeAfter: number) => {
+      const all = (tx?: unknown): (() => Promise<unknown>)[] => [
+        ...["ann", "bob", "it's, \"nobody\"'s"].map((link) => async () => whose(link, tx)),
+        ...["one", "two"].map((session) => () => member(session, madeAfter, tx)),
+      ];
+      const alone: unknown[] = [];
+      for (const ask of all()) alone.push(await ask());
+      const together = await hooksOf(on.s.store)!.read((tx) => Promise.all(all(tx).map((ask) => ask())));
+      expect(together).toEqual(alone);
+      return alone;
+    };
+    expect(await both(0)).toEqual(["customer/1", "customer/2", null, "sid-1", "sid-2"]);
+    await on.run(`update customer set ends = now() where id = 1`);
+    expect(await both(1000)).toEqual([null, "customer/2", null, null, "sid-2"]);
+    await auth.deleteSession("two");
+    await on.run(`update customer set token = 'other' where id = 2`);
+    expect(await both(0)).toEqual([null, null, null, "sid-1", null]);
+  }),
+);
+
 const signIn: SignIn = {
   routes: (signedIn) => ({
     "/sign-in": (req) => signedIn(req, { issuer: "stand-in", subject: new URL(req.url).searchParams.get("as") ?? "" }),

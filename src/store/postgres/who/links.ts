@@ -32,16 +32,24 @@ export function createLinksPg(
 ): Omit<LinkStore, "seal" | "unseal" | "mayChangeLinks"> {
   /** Who a link is, given as the store keeps it. */
   const whoHas = (agent: boolean) =>
-    together<Who>(`select token as value, who as found from link
-      where token = any($1::text[]) and (agent <> 0) = ${agent} and who::text <> '${ANYONE}'`);
+    together<Who>(
+      (is) => `select token as value, who as found from link
+      where token ${is} and (agent <> 0) = ${agent} and who::text <> '${ANYONE}'`,
+    );
   const [person, agents] = [whoHas(false), whoHas(true)];
   /** The member that a link of catboat's own lets in. */
-  const memberBy = together<string>(`select token as value, who::text as found from member_links
-    where token = any($1::text[]) and agent = 0`);
-  const isCatboats = together<boolean>(`select token as value, true as found from catboat_link
-    where token = any($1::text[])`);
-  const isMember = together<boolean>(`select distinct who::text as value, true as found from asks
-    where who::text = any($1::text[])`);
+  const memberBy = together<string>(
+    (is) => `select token as value, who::text as found from member_links
+    where token ${is} and agent = 0`,
+  );
+  const isCatboats = together<boolean>(
+    (is) => `select token as value, true as found from catboat_link
+    where token ${is}`,
+  );
+  const isMember = together<boolean>(
+    (is) => `select distinct who::text as value, true as found from asks
+    where who::text ${is}`,
+  );
 
   return {
     hasAccountMode: has.hasAccountMode,
