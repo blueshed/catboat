@@ -96,7 +96,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
     was a customer's whose link the app's view `link` ends by the clock. Each is shut before the next change now, as on SQLite. 0.5.1
     had that fault too. For catboat's own sign-in this costs a write nothing: the server knows when the first session ends, and asks again
     then, or once one is written. Where the view `link` reads the clock, each telling asks for all the pages that are open together: one query
-    for the links of members, and up to two more where guests are among them, and again before it is sent if something was written meanwhile.
+    for links, or two where guest links are turned off (and three for guests' where members sign in with accounts), and again before it is sent if something was written meanwhile.
     One page alone, as when it writes, is asked for as it was, which PostgreSQL answers sooner than a list of one.
     A `provider` of an app's own is asked for each page (`whoAsync`), and spares its writes that by the new `mayHaveEnded`.
     `store.auth.findSession` answers when a session was `made` and last `used` too, which a stand-in for it in a test gives as well.
@@ -104,7 +104,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
     says which draft it shows now, and an older one is told to preview it again. A page from before this version can't say, so once
     its Preview has run it is told to load again. 0.5.1 had that fault too.
   - On PostgreSQL, a member who was signing in as they were removed could make the removal fail, or their sign-in answer 500. The two wait
-    for each other now, and the sign-in is answered 403. A row deleted from `member` by the app's own SQL failed too, if the member had
+    for each other now, and the sign-in is answered 403. A row deleted from `member` by the app's own SQL, after their links, failed too, if the member had
     an account: their account and sessions go first now, and nothing refuses it, as on SQLite. SQL of
     another program, which takes no turn with the app's writes, may take them away as they sign in as well.
 - On PostgreSQL, a page that signed in with an account left its session, as its cookie has it, in the database while it read the app's
@@ -124,7 +124,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - Todos 660 and 661 are what else review 134 found: a bucket handed over as an upload fails, and compute's sources on PostgreSQL as they
   stop or move. Todo 662 is a deadlock, on PostgreSQL, of the sweep of files with SQL that makes views again: it was so in 0.5.1.
   Todos 663, 664, 666, 668 and 669 are what else review 144 found of a page whose link or session goes as something else is under way.
-  Todos 670 to 676 are what reviews 148 to 153 found that is rare, or was so in 0.5.1.
+  Todos 670 to 677 are what reviews 148 to 153 found that is rare, or was so in 0.5.1.
 - On PostgreSQL, what a store's `around` hook wrote after the write it goes round wasn't told, and a page whose link it replaced went on
   (665). 0.5.1 had that fault too.
 - The browser suite (`bun run test:browser`) uses every example and every assembly. Each example is started by its own `main.ts` on a

@@ -22,7 +22,7 @@ await expect(write(suyama, "orders", "an-order", null, { customer: "NOONE" })).r
 
 - Assert what each who reads (`select … from docs where who = ? and doc = ?`) and each refusal's words, an
   agent's who (`agent/<id>`) included.
-- `await s.write(…)` answers what it changed in that doc, where `who` has it open, and what each reader of another was told. A thing that was there already says only the fields that changed (or all of them, where they come in another order), so assert
+- `await s.write(…)` answers what it changed in that doc, where `who` has it open, and what each reader of another was told. A thing that was there already says only the fields that changed (or all of them, where they come in another order; and where the things in it changed, every field that holds things), so assert
   on those, or read the doc (`await s.read(who, doc)`) for the whole of it.
 - Stop each server afterwards: `server.stop(true)`.
 
