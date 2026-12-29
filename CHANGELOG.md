@@ -8,19 +8,31 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 - **What is new in a doc is worked out in one way.** The server keeps what a page was last told of each doc, as the text its view
   answered, and compares that with what the view says now: flat or with things inside things, told or answered to a write, by the same
-  code (`tell/compare.ts`). Before, it kept hashes, and had four ways. A write to a doc of 100 things held by another takes less than half
-  the time to tell (4 ms to 50 people, where it took 13 ms); other docs take about as long as they did. An open doc of 100 short things
-  takes about a third of the memory once nothing is being written. One that only its own person sees takes about as much as its text is
-  long, which is more than before where that is long: 200 KB for 100 texts of 2 KB, where it was 35 KB. A `rev` isn't as it was in 0.6.0, so
-  a page open as the server is upgraded is sent its docs whole once.
-- Two parts of a view that swap what they say of one thing are told (todo 687), and a new thing goes to its own place where two parts give
-  one thing and places are tied (todo 686). A thing that one part gives twice is told as the last of the two says it, as it is drawn.
+  code (`tell/compare.ts`). Before, it kept hashes, and had four ways. A write to a doc of 100 things held by another takes less than
+  half the time to tell (4 ms to 50 people, where it took 13 ms); other docs take about as long as they did. An open doc of 100 short
+  things takes about a third of the memory once nothing is being written. One that only its own person sees takes about as much as its
+  text is long, which is more than before where that is long: 200 KB for 100 texts of 2 KB, where it was 35 KB. While such docs are
+  written they take more again, as each is held as it was and as it is, for about two seconds: 272 MB at its most for 200 people with
+  200 KB each, where it was 58 MB. A `rev` isn't as it was in 0.6.0, so a page open as the server is upgraded is sent its docs whole
+  once.
+- Two parts of a view that swap what they say of one thing are told (todo 687), and a new thing goes to its own place where two parts
+  give one thing and places are tied (todo 686). Where one part gives a thing twice, what is new in the last of the two is told, as that
+  one is drawn; that the two have swapped isn't (todo 692).
 - On PostgreSQL a page is closed at the next change once a clock that the app puts on its members' own links has ended its link, as every
   open page's link is looked up at each telling (todo 664).
 - A page's first HTML isn't filled with what was written as its person was shut out: who asks is asked again once it is filled (todo 663).
 - On SQLite, pages go on hearing of changes after `s.store.mutate` in a transaction of the app's own that is rolled back (todo 688), and
   what code writes in `mutate`, or a sign-in, no longer fails where another connection writes in the middle: that one waits (todo 677).
 - On PostgreSQL a doc is told of what only a deferred trigger wrote to it (half of todo 678; the answer to the write is still from before).
+- Things that a view's `sort` puts in one place go by their kind and key. PostgreSQL may give them in another order after any write, which
+  no page was told of, and a new thing could then be put in a wrong place until the page was loaded again. **Things in one place may show in
+  another order than they did.** An app that wants its own gives each a place of its own.
+- In a view with things inside things, where a parent is given twice and only the first of the two holds a child, the child goes from the
+  page, as it isn't in the doc read anew. A thing with an empty list is no longer told as changed when another begins to hold things.
+- On PostgreSQL, where the SQL of an app's own provider fails for one page, that page alone is closed, and the others are told.
+- On PostgreSQL an app's own provider is now asked whose each open page is at each telling, though its `mayHaveEnded` says that no session
+  has ended: another server's write may be read before it is heard of. One that makes a query for each page takes longer to tell, 37 ms for 200
+  pages where it took 9. `whoAsync` is to ask on the `tx` it is given: on a small pool, another connection may never come free.
 - Pages are told what an app's `around` hook wrote round a write that itself changes nothing, on SQLite in this process and on PostgreSQL. In a
   bucket that isn't kept, as before (todo 681).
 - On PostgreSQL a view that was made again in work that wasn't kept is no longer read as it was there (todo 683), and an account that

@@ -33,13 +33,14 @@ async function invitedBy(tx: TransactionSQL, kept: string) {
 }
 
 /** Whether a member is still there. They can't be deleted before this transaction ends: SQL that isn't catboat's takes no turn with
- * the writes, and may be deleting them now. It is asked before anything of theirs is locked, as each could wait for the other. */
+ * the writes, and may be deleting them now. */
 async function holdMember(tx: TransactionSQL, member: number) {
   const held = (await tx`select 1 from member where id = ${member} for key share`) as unknown[];
   return held.length > 0;
 }
 
-/** Whether an account is still a member's. It stays so until this transaction ends, for the same reason. */
+/** Whether an account is still a member's. It stays so until this transaction ends, for the same reason. It is asked before the member
+ * is held, as whoever deletes a member deletes their account first, and each could wait for the other. */
 async function holdAccount(
   tx: TransactionSQL,
   { issuer, subject }: { issuer: string; subject: string },
@@ -105,7 +106,7 @@ export function postgresAuth(
     },
     createSession: (tokenHash, sid, member, now, madeBefore, usedBefore, replaceTokenHash = "", account) =>
       mutate(async (tx) => {
-        const isTheirs = (await holdMember(tx, member)) && (!account || (await holdAccount(tx, account, member)));
+        const isTheirs = (!account || (await holdAccount(tx, account, member))) && (await holdMember(tx, member));
         await tx`
           delete from catboat_session
           where made <= ${madeBefore} or used <= ${usedBefore} or token = ${replaceTokenHash}

@@ -136,9 +136,11 @@ Beneath this, `catboat(store, secret, provider)` takes a provider, `{ cookie, wh
 says whose a browser's session is in place of looking up a person's link. `sessions(store, signIn)` in `catboat/sign-in`
 makes the one above, from a store (`sqliteDocStore(db)`), and a test can give its own. `who(session)` answers at once, with a
 `Who` or `null`; if it throws, the session is refused. On PostgreSQL, `whoAsync(session, tx)` is asked instead.
-A session can end by its time, with nothing written, so on PostgreSQL `whoAsync` is asked for every open page before each change is
-told. `mayHaveEnded({ whole, tables })` spares that: it is given the tables a write changed, and answers `false` where no session has ended
-since, by them or by time.
+On PostgreSQL `whoAsync` is asked for every open page each time a doc is told, at the moment the docs are read, as a session can end by its time or
+by another server's write that isn't heard of yet. So it is to ask on the `tx` it is given: the telling holds that connection until every page has its
+answer, and on a small pool there may be no other. All are asked at once, so an app with many pages open does well to ask for them in one query. If
+its SQL fails for one page, that page alone is closed. `mayHaveEnded({ whole, tables })` is for a write that no open doc reads: it is given the tables that
+changed, and where it answers `false`, as no session has ended since, by them or by time, nobody is asked after.
 `touch(session)` is told that a session was used. `hashed` gives a session's hash, for PostgreSQL to keep in place of the session of a page
 that reads the app's code or has a Preview open: without it that session is there as links are, encrypted if `LINK_KEY` is set and as
 it is if not.

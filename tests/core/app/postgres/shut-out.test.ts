@@ -1,8 +1,9 @@
 // A page goes on while its link or session is good, and is shut before the next change once it isn't, on each kind of store:
 // where the app has links of its own, where only time has ended it, and where its member is taken away as they sign in.
-import { afterEach, expect, setSystemTime, test } from "bun:test";
+import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 
 import { app, database, snapshotApp } from "../../../../src/app/app.ts";
+import { catboat } from "../../../../src/features/people/catboat.ts";
 import type { SessionOptions, SignIn } from "../../../../src/features/people/sign-in/sign-in.ts";
 import type { Catboat } from "../../../../src/runtime/loop.ts";
 import { waitFor } from "../../../../src/store/in-write.ts";
@@ -271,6 +272,46 @@ pgTest("a page is shut once the app's own clock on members' links ends its link,
   );
 });
 
+pgTest(
+  "where a provider's SQL fails for one page, that page alone is shut, and the others are told, on PostgreSQL",
+  async () => {
+    const { postgresApp, openPostgresDocStore } = await loadPg();
+    const schema = fresh();
+    const made = await postgresApp(sql, { shop: PG }, { schema, root: ROOT });
+    await sql.unsafe(`create table ${schema}.session (id text primary key, who text not null);
+    insert into ${schema}.session values ('a', '1'), ('b', '1'), ('c', '1')`);
+    const store = await openPostgresDocStore(sql, { schema });
+    const whoAsync = async (session: string, tx: unknown) => {
+      const [found] = await ((tx as typeof sql) ?? sql).unsafe(
+        `select who::integer from ${schema}.session where id = $1`,
+        [session],
+      );
+      return (found as { who: number } | undefined)?.who ?? null;
+    };
+    const s = catboat(store, "", { cookie: "own", who: () => null, whoAsync }, undefined, { guestLinks: false });
+    const on = served(s, { run: async (text) => sql.unsafe(text), stop: s.drain, kept: async () => [], schema });
+    const error = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const [first, ...others] = [
+        await pageOn(on, "own=a", "notes"),
+        await pageOn(on, "own=b", "notes"),
+        await pageOn(on, "own=c", "notes"),
+      ];
+      await on.run(`update ${schema}.session set who = 'not a number' where id = 'a'`);
+      for (const text of ["one", "two"]) {
+        await s.write(1, add(text));
+        for (const page of others) expect(await page.next()).toMatchObject([{ fields: { text } }]);
+      }
+      expect(await first.next()).toEqual([{ closed: 4401 }]);
+    } finally {
+      error.mockRestore();
+      await on.close();
+      await store.close();
+      await made.stop();
+    }
+  },
+);
+
 const signIn: SignIn = {
   routes: (signedIn) => ({
     "/sign-in": (req) => signedIn(req, { issuer: "stand-in", subject: new URL(req.url).searchParams.get("as") ?? "" }),
@@ -381,6 +422,34 @@ pgTest("a member with an account can be deleted from `member` itself, on Postgre
     },
     { signIn },
   ),
+);
+
+pgTest(
+  "SQL of another program that takes away all of a member as they sign in doesn't wait for them, and they for it, on PostgreSQL",
+  () =>
+    onPg(
+      async (on) => {
+        const { s, schema } = on;
+        await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+        const sam = (await s.read(1, "members")).find((t) => t.fields?.name === "Sam")!;
+        await signedIn(on, "sam", String(sam.fields!.path));
+        const signing = await sql.begin(async (tx) => {
+          await tx.unsafe(`set local search_path to ${schema}; delete from catboat_account where member = ${sam.key}`);
+          const answer = signedIn(on, "sam");
+          await until(async () => {
+            const [row] = await sql`select count(*)::int as waiting from pg_stat_activity
+            where datname = current_database() and wait_event_type = 'Lock'`;
+            return (row as { waiting: number }).waiting > 0;
+          }, "the sign-in waits for it");
+          for (const table of ["catboat_session", "catboat_link"])
+            await tx.unsafe(`delete from ${table} where member = ${sam.key}`);
+          await tx.unsafe(`delete from member where id = ${sam.key}`);
+          return { answer };
+        });
+        expect(await signing.answer).toEqual({ status: 403, cookie: "" });
+      },
+      { signIn },
+    ),
 );
 
 for (const [when, table] of [

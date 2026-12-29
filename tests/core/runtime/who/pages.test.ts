@@ -2,6 +2,7 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
 
 import type { Auth } from "../../../../src/runtime/who/auth.ts";
+import { NOT_ASKED } from "../../../../src/runtime/who/close-codes.ts";
 import { createPages } from "../../../../src/runtime/who/pages.ts";
 import { runAsync } from "../../../../src/store/in-write.ts";
 import { type Moment, type StoreHooks, type Who } from "../../../../src/store/store.ts";
@@ -34,8 +35,9 @@ function start(
     ...more,
   });
   const pages = createPages(on, its);
+  const moment = { apart: (work) => runAsync(work(moment)) } as Moment;
   /** Close those who are shut out, as they are when what they have open is read. */
-  const closeShutOut = async () => (await runAsync(pages.askAfterAll()({} as Moment)))();
+  const closeShutOut = async (at = moment) => (await runAsync(pages.askAfterAll()(at)))();
   return { pages, here, closeShutOut };
 }
 
@@ -177,4 +179,37 @@ test("where other servers write, every page is asked after each time, as one may
   delete links.a;
   await closeShutOut();
   expect(ann.closed).toEqual([[...SHUT]]);
+});
+
+test("where the store answers nothing more once it has failed for one page, that one alone is closed", async () => {
+  const links: Record<string, Who> = { a: 1, b: 2, c: 3 };
+  let asked: string[] = [];
+  const { pages, closeShutOut } = start("later", links, {
+    current: async (ws) => {
+      asked.push(ws.data.link);
+      return asked.includes("b") ? null : links[ws.data.link]!;
+    },
+  });
+  let isGoneFirst = false;
+  const at = {
+    // as PostgreSQL ends a savepoint in which something failed
+    async apart(work) {
+      asked = [];
+      if (isGoneFirst) throw new Error("no connection");
+      await runAsync(work(at));
+      if (asked.includes("b")) throw new Error("the transaction is aborted");
+    },
+  } as Moment;
+  const [ann, ben, cat] = [page(1, { link: "a" }), page(2, { link: "b" }), page(3, { link: "c" })];
+  for (const p of [ann, ben, cat]) pages.add(p.ws);
+  await closeShutOut(at);
+  expect([ann.closed, ben.closed, cat.closed]).toEqual([[], [[...SHUT]], []]);
+
+  // one that can't be asked after at all comes back
+  const alone = start("later", links);
+  const dan = page(1, { link: "a" });
+  alone.pages.add(dan.ws);
+  isGoneFirst = true;
+  await alone.closeShutOut(at);
+  expect(dan.closed).toEqual([[...NOT_ASKED]]);
 });

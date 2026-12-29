@@ -15,11 +15,11 @@ export type Provider = {
   cookie: string;
   /** Who a session is now, or null. */
   who(session: string): Who | null;
-  /** The same, for a store on PostgreSQL. `tx` is a transaction that is already open. */
+  /** The same, for a store on PostgreSQL. `tx` is a transaction that is already open, and what is asked of that database is to be asked
+   * in it: it holds a connection until this answers, and there may be no other. It is asked for every open page at each telling. */
   whoAsync?(session: string, tx?: unknown): Promise<Who | null>;
   /** Whether a session that `whoAsync` found may be over, or somebody else's, after a write that changed these tables (`whole`, if
-   * they aren't known), or as its time is up. Without this, `whoAsync` is asked for every open page before each telling, and again
-   * before it is sent if something was written meanwhile. */
+   * they aren't known), or as its time is up. Where no open doc is to be told of a write, nobody is asked after if this says no. */
   mayHaveEnded?(what: { whole: boolean; tables: string[] }): boolean;
   /** End a session. Its pages are closed even if this fails. */
   out?(session: string): void | Promise<void>;

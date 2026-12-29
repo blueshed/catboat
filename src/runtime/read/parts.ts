@@ -32,10 +32,15 @@ function readPart(text: string): Part {
   return { id: ids++, text, rows, hasSort, sum };
 }
 
+/** The order of a view that has a `sort`. Things in one place go by kind and key: the database may give them in another order each
+ * time, and nobody is told of that. */
+const inOrder = (a: Row, b: Row) =>
+  compareSort(a.sort, b.sort) || compareSort(a.kind, b.kind) || compareSort(a.key, b.key);
+
 /** Put a doc together from its parts. If the view has a `sort` its things are put in that order. */
 function putTogether(parts: Part[], doc?: string): Whole {
   const rows = parts.flatMap((part) => part.rows);
-  if (parts.some((part) => part.hasSort)) rows.sort((a, b) => compareSort(a.sort, b.sort));
+  if (parts.some((part) => part.hasSort)) rows.sort(inOrder);
   let top: Top | undefined;
   return {
     parts,

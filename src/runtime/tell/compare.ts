@@ -2,7 +2,7 @@
 // runtime 9.) A thing is known by its kind and key, wherever in the doc it is, and things may hold others: a meal its dishes, a
 // dish its cook. Nothing here asks the database, or knows whose doc it is.
 import { compareSort, type Who } from "../../store/store.ts";
-import { element, every, type Fields, split } from "../page/attrs.ts";
+import { drawnOnce, element, every, type Fields, split } from "../page/attrs.ts";
 import { name, type Thing } from "../read/json.ts";
 import type { Whole } from "../read/parts.ts";
 
@@ -55,22 +55,21 @@ function shownIn(doc: Whole): Shows {
   // most docs are flat: only the rows that changed are parsed
   for (const { name, kind, key, fields: row, sort: place } of doc.rows) {
     const thing = () => ({ kind, key, fields: row == null ? null : (JSON.parse(row) as Fields) });
-    const said = () => {
-      const { fields } = thing();
-      return saidIn(fields, fields);
-    };
+    const said = () => saidIn(thing().fields);
     put(name, { kind, key, place, row, thing, said });
   }
   let top = [...things.keys()];
   if (doc.mayNest) {
     const places = new Map(Array.from(things, ([n, { place }]) => [n, place]));
     things.clear();
-    for (const [thing, { own }] of every(doc.top)) {
+    // what only the first of two such things holds isn't on the page
+    const drawn = drawnOnce(doc.top);
+    for (const [thing, { own }] of every(drawn)) {
       const said = saidIn(thing.fields, own);
       const { kind, key } = thing;
       put(name(thing), { kind, key, place: places.get(name(thing)), thing: () => thing, said: () => said });
     }
-    top = [...new Set(doc.top.map(name).reverse())].reverse();
+    top = drawn.map(name);
   }
   const it = { things, top, isNested: doc.mayNest && !!doc.top.nested };
   shows.set(doc, it);

@@ -62,6 +62,36 @@ test("a new thing is told where it goes, where two parts give one thing and plac
   expect(said!.after).toEqual(["an-item", 2]);
 });
 
+test("things in one place go by kind and key, however the database gives them", () => {
+  const [was, now] = [
+    [item(9, 9, 10), item(10, 10, 10), item(3, 3, 20)],
+    [item(10, 10, 10), item(9, 9, 10), item(3, 3, 20)],
+  ];
+  expect(between([was], [now])).toEqual([]);
+  const [said] = between([was], [[...now, item(4, 4, 15)]]);
+  expect(said!.after).toEqual(["an-item", 10]);
+  // one that comes to where another is stands by its key too, for what is put after it
+  between([was], [[item(3, 3, 10), ...now.slice(0, 2), item(5, 5, 15)]]);
+});
+
+const child = { kind: "a-child", key: 1 };
+const parent = (key: number, children: object[], n = 1): Row => ["a-parent", key, { n, children }];
+
+test("what only the first of two parents with one name held goes from the page, as the last holds nothing", () => {
+  const its: Row = ["a-child", 1, { n: 1 }];
+  const was = [[parent(1, []), its]];
+  const now = [[parent(1, [child]), its], [parent(1, [], 2)]];
+  expect(between(was, now)).toContainEqual({ ...child, fields: null });
+});
+
+test("a thing with an empty list hasn't changed where another begins to hold things, or no longer does", () => {
+  const its: Row = ["a-child", 1, { n: 1 }];
+  const [flat, nested] = [[[parent(1, []), parent(2, []), its]], [[parent(1, [child]), parent(2, []), its]]];
+  const keys = (said: Said[]) => said.filter(({ kind }) => kind === "a-parent").map(({ key }) => key);
+  expect(keys(difference(read(flat), read(nested)))).toEqual([1]);
+  expect(keys(difference(read(nested), read(flat)))).toEqual([1]);
+});
+
 test("a thing that one part gives twice is as the last of the two says it", () => {
   expect(between([[item(1, 1), item(1, 2)]], [[item(1, 1), item(1, 3)]])).toMatchObject([{ key: 1, fields: { n: 3 } }]);
   expect(between([[item(1, 1), item(1, 2)]], [[item(1, 4), item(1, 2)]])).toEqual([]);

@@ -11,6 +11,9 @@ import { LEASE_LOST, NOT_ASKED } from "./close-codes.ts";
 /** Whether a page has gone, or is closing. */
 export const isGone = (ws: Socket) => ws.readyState > WebSocket.OPEN;
 
+/** What closes a page, if it is to be closed. */
+type Closing = (() => void) | undefined;
+
 export type Pages = ReturnType<typeof createPages>;
 
 export function createPages(
@@ -39,13 +42,31 @@ export function createPages(
    * meanwhile isn't: its link may be newer than the moment. */
   function askAfterAll(): (at: Moment) => Step<() => void> {
     const here = [...pages].filter((ws) => !isGone(ws)).map((ws) => ({ ws, link: ws.data.link }));
-    return function* ({ tx }) {
+    return function* (at) {
       if (local && !(yield* waitFor(maySomeBeShut()))) return () => {};
       unchecked = NOTHING;
-      const asked = here.map(({ ws, link }) => check(ws, link, tx));
-      const closings = sqlite ? asked.map(runSync) : yield* waitFor(Promise.all(asked.map(runAsync)));
+      const closings = yield* checkApart(at, here);
       return () => closings.forEach((close) => close?.());
     };
+  }
+
+  /** Check some pages, apart from what else is asked at that moment. An app's own SQL may fail for one of them, and PostgreSQL then
+   * answers nothing about the others, so each is asked after by itself. */
+  function* checkApart(at: Moment, some: { ws: Socket; link: string }[]): Step<Closing[]> {
+    let closings: Closing[] = [];
+    try {
+      yield* waitFor(
+        at.apart(function* ({ tx }) {
+          const asked = some.map(({ ws, link }) => check(ws, link, tx));
+          closings = sqlite ? asked.map(runSync) : yield* waitFor(Promise.all(asked.map(runAsync)));
+        }),
+      );
+    } catch (e) {
+      if (some.length === 1) return [closings[0] ?? (() => closeToRetry(some[0]!.ws, e))];
+      closings = [];
+      for (const one of some) closings.push(...(yield* checkApart(at, [one])));
+    }
+    return closings;
   }
 
   /** Whether a page may still be sent what was just read for it. If not it is closed. */
@@ -74,7 +95,7 @@ export function createPages(
 
   /** Answers what closes a page that came by `link`, if it is to be closed. One that can't be checked is, and comes back; and so is one
    * that has another link by now, which may be newer than what is asked. */
-  function* check(ws: Socket, link: string, tx?: unknown): Step<(() => void) | undefined> {
+  function* check(ws: Socket, link: string, tx?: unknown): Step<Closing> {
     try {
       if ((yield* whose(ws, tx)) == null) return () => ws.close(...(ws.data.link === link ? shut : NOT_ASKED));
     } catch (e) {
