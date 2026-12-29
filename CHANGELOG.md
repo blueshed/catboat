@@ -6,6 +6,13 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **A page is sent only what its link opened as that was read.** The open docs are read, and the pages asked after, at one moment of the
+  store, and all are told with no wait after it. A page whose session or link ends as the docs are read is closed, and no longer hears one
+  change more (todo 668). Before, the pages were checked before the docs were read and again after, and on PostgreSQL each reading was
+  compared with the numbers of the writes heard of; all of that is gone. On SQLite, when a write shuts somebody out, that they left is told
+  as a change of its own, just after the write's, as it is on PostgreSQL; the two came as one before. An app's own `auth` that answers
+  with a promise can't be asked on SQLite as pages are told, as it couldn't in a write: such a page is closed, to come back.
+
 ## [0.6.0] - 2026-12-28
 
 - **To upgrade from 0.5: put `await` before `s.read`, `s.write`, `s.open` and `s.list` wherever an app's own code calls them, in its

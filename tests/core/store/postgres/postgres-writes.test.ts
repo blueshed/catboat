@@ -5,7 +5,8 @@ import { expect, spyOn } from "bun:test";
 import { SQL } from "bun";
 import type { Store } from "catboat/files";
 
-import { type AskAgain, type DocViewPart, hooksOf } from "../../../../src/store/store.ts";
+import { waitFor } from "../../../../src/store/in-write.ts";
+import { hooksOf } from "../../../../src/store/store.ts";
 import { loadPg, NOTES, onPostgres, pgTest, POSTGRES_URL, slowed } from "../../../pg.ts";
 import { until } from "../../../until.ts";
 
@@ -60,18 +61,6 @@ function served(app: App) {
     });
   return { put, stop: () => server.stop(true).then(() => app.stop()) };
 }
-
-/** A view to ask again for nobody's doc: `heard` is given its parts, as they are in the snapshot. */
-const asking = (view: string, heard: (parts: DocViewPart[]) => void = () => {}): AskAgain => ({
-  view,
-  docs: [],
-  chooseParts: () => [],
-  onParts: (parts) => (heard(parts), []),
-  onWhole() {},
-  onFailed(e) {
-    throw e;
-  },
-});
 
 pgTest("a refusal is told in the app's words, and what Postgres says for itself isn't", async () => {
   const { postgresApp } = await loadPg();
@@ -331,9 +320,11 @@ pgTest("a doc's view is read as Postgres writes it, and on the connection asking
     const one = new SQL(POSTGRES_URL!, { max: 1 });
     const alone = await openPostgresDocStore(one, { schema: app.store.schema, listen: false });
     const its = hooksOf(alone)!;
-    let count = 0;
-    await its.askAgain([asking("doc_notes", (parts) => (count = parts.length))]);
-    expect(count).toBe(1);
+    const parts = await its.atOneMoment(
+      (at) => waitFor(at.partsOf("doc_notes")),
+      (parts) => parts,
+    );
+    expect(parts).toHaveLength(1);
     await alone.close();
     await one.close();
   } finally {
@@ -353,10 +344,9 @@ pgTest("what a snapshot read of a view that has changed since isn't kept", async
       { ddl: true },
     );
     let changed: Promise<unknown> | undefined;
-    let sorted: boolean | undefined;
-    await hooks.askAgain([
-      // the snapshot is of now
-      asking("doc_undone", () => {
+    const sorted = await hooks.atOneMoment(
+      function* (at) {
+        yield* waitFor(at.partsOf("doc_undone")); // the snapshot is of now
         changed = app.store.mutate(
           async (now) => {
             await now.unsafe(`create or replace view doc_notes (who, doc, kind, key, fields, sort) as
@@ -364,10 +354,12 @@ pgTest("what a snapshot read of a view that has changed since isn't kept", async
           },
           { ddl: true },
         );
-      }),
-      { ...asking("doc_slow"), docs: [{ who: 1, doc: "slow" }], chooseParts: () => [0] },
-      asking("doc_notes", (parts) => (sorted = parts[0]!.sort)),
-    ]);
+        yield* waitFor(at.partsOf("doc_slow"));
+        yield* waitFor(at.ask("doc_slow", [0], [{ who: 1, doc: "slow" }]));
+        return (yield* waitFor(at.partsOf("doc_notes")))[0]!.sort;
+      },
+      (sorted) => sorted,
+    );
     await changed;
     expect(sorted).toBe(false);
     expect((await hooks.partsOf("doc_notes"))[0]!.sort).toBe(true);

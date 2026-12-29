@@ -2,11 +2,11 @@
 import { expect, test } from "bun:test";
 
 import type { Told } from "../../../../src/runtime/tell/compare.ts";
-import type { createOpenDocs } from "../../../../src/runtime/tell/delta.ts";
 import { type OpenDoc } from "../../../../src/runtime/tell/open-doc.ts";
 import { createPublisher } from "../../../../src/runtime/tell/publish.ts";
-import { docKey } from "../../../../src/store/store.ts";
-import { ANSWERS } from "../fake.ts";
+import { waitFor } from "../../../../src/store/in-write.ts";
+import { docKey, type Moment } from "../../../../src/store/store.ts";
+import { ANSWERS, fake } from "../fake.ts";
 
 const doc = (who: number, name: string): OpenDoc => ({
   who,
@@ -22,21 +22,30 @@ const told = (who: number, name: string): Told => ({ who, doc: name, kind: "a-th
 function start(
   answers: (typeof ANSWERS)[number],
   ask: (docs: OpenDoc[]) => Told[],
-  relay?: (t: Told) => void,
+  relay?: (t: Told) => void | Promise<void>,
   check: () => unknown = () => {},
 ) {
   const opened = new Map([doc(1, "list"), doc(2, "list")].map((o) => [docKey(o.who, o.doc), o]));
+  const kept: OpenDoc[] = [];
   const docs = {
     byKey: opened,
-    async askAgain(its: OpenDoc[]) {
-      if (answers === "later") await Bun.sleep(1);
-      return { told: ask(its) };
+    *askAgain(_at: Moment, its: OpenDoc[]) {
+      if (answers === "later") yield* waitFor(Bun.sleep(1));
+      return ask(its).map((one) => {
+        const o = its.find(({ who }) => who === one.who)!;
+        return { o, told: [one], keep: () => void kept.push(o) };
+      });
     },
-  } as unknown as ReturnType<typeof createOpenDocs>;
-  const publisher = createPublisher(docs, { closeShutOutSince: async () => void check() }, relay);
+  };
+  const pages = {
+    maySomeBeShut: () => false,
+    askAfterAll: () => () => waitFor(() => void check()),
+  };
+  const on = fake(answers, { partsOf: async () => [], ask: async () => new Map() });
+  const publisher = createPublisher(on, docs, pages, relay);
   const sent: [string, unknown][] = [];
   publisher.setServer({ publish: (topic: string, text: string) => sent.push([topic, JSON.parse(text)]) });
-  return { publisher, opened, sent, all: [...opened.values()] };
+  return { publisher, opened, sent, kept, all: [...opened.values()] };
 }
 
 test.each(ANSWERS)(
@@ -79,17 +88,26 @@ test("a doc closed as it was asked isn't told: opened again, it was sent whole",
   expect(sent.map(([topic]) => topic)).toEqual(['["2","list"]']);
 });
 
-test.each(ANSWERS)("where it fails, each doc is as it was, to be told again, answered %s", async (answers) => {
-  const { publisher, all } = start(answers, (its) => {
-    for (const o of its) Object.assign(o, { rev: "~now", stale: new Set([1]) });
+test.each(ANSWERS)("where it fails, nothing is kept, so each doc is told again, answered %s", async (answers) => {
+  const { publisher, sent, kept, all } = start(answers, () => {
     throw new Error("no answer");
   });
   expect(async () => publisher.deliver(all)).toThrow("no answer");
-  await Bun.sleep(0);
-  expect(all.map((o) => [o.rev, o.stale.size])).toEqual([
-    ["~was", 0],
-    ["~was", 0],
-  ]);
+  await Bun.sleep(2);
+  expect([sent, kept]).toEqual([[], []]);
+});
+
+test("a doc is kept as a relay has taken what is new in it, and isn't where that fails", async () => {
+  let isDown = true;
+  const relay = async () => {
+    if (isDown) throw new Error("no relay");
+  };
+  const { publisher, kept, all } = start("later", (its) => its.map((o) => told(o.who as number, o.doc)), relay);
+  expect(await publisher.deliver(all).catch((e: Error) => e.message)).toBe("no relay");
+  expect(kept).toEqual([]);
+  isDown = false;
+  await publisher.deliver(all);
+  expect(kept).toEqual(all);
 });
 
 test("a relay is given what is told in place of the pages", async () => {
@@ -97,7 +115,7 @@ test("a relay is given what is told in place of the pages", async () => {
   const { publisher, sent, all } = start(
     "at once",
     () => [told(1, "list")],
-    (t) => relayed.push(t),
+    (t) => void relayed.push(t),
   );
   await publisher.deliver(all);
   expect([relayed, sent]).toEqual([[told(1, "list")], []]);

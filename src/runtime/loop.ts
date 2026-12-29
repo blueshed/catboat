@@ -62,7 +62,7 @@ export function loop(
   const reader = createReader(on);
   const openDocs = createOpenDocs(on, reader);
   const pages = createPages(on, auth);
-  const publisher = createPublisher(openDocs, pages, relay);
+  const publisher = createPublisher(on, openDocs, pages, relay);
   const teller = createTeller(on, openDocs, pages, publisher);
   const subscriber = createSubscriber(on, reader, openDocs, pages, publisher, teller);
   const writer = createDocWriter(on, auth, pages, openDocs, teller);

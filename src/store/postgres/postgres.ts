@@ -4,11 +4,11 @@ import { randomUUID } from "node:crypto";
 
 import type { SQL, TransactionSQL } from "bun";
 
+import { runAsync } from "../in-write.ts";
 import { sealer } from "../sqlite/who/seal.ts";
-import { type AskAgain, type DocStore, type LinkStore, registerHooks, viewOf, type Who } from "../store.ts";
+import { type DocStore, type LinkStore, type Moment, registerHooks, viewOf, type Who } from "../store.ts";
 import { isPassing, type Write } from "../write.ts";
 import { createQueries } from "./read/ask.ts";
-import { createMoments, MOMENT } from "./read/moments.ts";
 import { createViews } from "./read/views.ts";
 import { checkIdent } from "./sql.ts";
 import { createSchema } from "./transaction.ts";
@@ -112,10 +112,7 @@ export async function openPostgresDocStore(
   const seal = sealer(secret);
   const views = createViews(on);
   const queries = createQueries(on, views, seal);
-  const moments = createMoments();
-  const listener = await createListener(sql, { channel, instance, listen }, views.invalidate, (xid) =>
-    moments.heard(xid),
-  );
+  const listener = await createListener(sql, { channel, instance, listen }, views.invalidate);
   const writer = createPgWriter(on, views, queries, listener, seal, channel);
   const presence = createPresence(on, writer, { instance, heartbeatMs });
 
@@ -147,12 +144,17 @@ export async function openPostgresDocStore(
 
   const partsOf = async (view: string, tx?: unknown) => (await views.inspectView(view, tx))?.parts ?? [];
 
-  async function askViewAgain(tx: TransactionSQL, asked: AskAgain) {
-    const { view, docs, chooseParts, onParts, onWhole } = asked;
-    const parts = await partsOf(view, tx);
-    const askWhole = onParts(parts, await queries.askParts(view, chooseParts(parts), docs, tx));
-    if (askWhole.length) onWhole(parts, await queries.askParts(view, [...parts.keys()], askWhole, tx), askWhole);
-  }
+  /** The store as `tx` sees it, which is as it was when that began. `seesNow` says so of a transaction. */
+  const momentIn = (tx: TransactionSQL, seesNow: (tx: TransactionSQL) => void): Moment => {
+    seesNow(tx);
+    return {
+      tx,
+      partsOf: (view) => partsOf(view, tx),
+      ask: (view, which, docs) => queries.askParts(view, which, docs, tx),
+      // in a savepoint, as PostgreSQL answers nothing more in a transaction once something in it has failed
+      apart: (work) => tx.savepoint((sp) => runAsync(work(momentIn(sp, seesNow)))),
+    };
+  };
 
   const links: LinkStore = {
     ...createLinksPg(on, has),
@@ -161,34 +163,19 @@ export async function openPostgresDocStore(
     mayChangeLinks: (what) => views.mayChangeLinks(what),
   };
 
-  const momentOf = async (tx: unknown) => {
-    const [row] = (await (tx as TransactionSQL).unsafe(`select ${MOMENT} as moment`)) as [{ moment: string }];
-    return row.moment;
-  };
-
   registerHooks(store, {
-    moments: { ...moments, now: momentOf },
     passing: isPassing,
     presence: has.hasPresence,
     links,
     partsOf,
     ask: queries.askParts,
-    askAgain: (all) =>
-      sql.begin("read only isolation level repeatable read", async (tx) => {
-        await tx.unsafe(on.setup);
-        const moment = await momentOf(tx);
-        const seesNow = views.snapshot();
-        // each in a savepoint, as PostgreSQL answers nothing more in a transaction once something in it has failed
-        for (const asked of all)
-          await tx
-            .savepoint(async (sp) => {
-              seesNow(sp);
-              await askViewAgain(sp, asked);
-            })
-            .catch(asked.onFailed);
-        return moment;
-      }),
-    read: (work) => on.runRead(async (tx) => work(tx)),
+    atOneMoment: async (work, then) =>
+      then(
+        await sql.begin("read only isolation level repeatable read", async (tx) => {
+          await tx.unsafe(on.setup);
+          return runAsync(work(momentIn(tx, views.snapshot())));
+        }),
+      ),
     list: queries.list,
     holds: queries.holds,
     called: queries.called,

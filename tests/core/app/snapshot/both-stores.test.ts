@@ -18,6 +18,7 @@ import { snapshotDocStore, type SqliteDocStore, sqliteDocStore } from "catboat/s
 import { trail } from "catboat/trail";
 
 import { runAsync } from "../../../../src/store/in-write.ts";
+import type { Moment } from "../../../../src/store/store.ts";
 import {
   both,
   type DocStore,
@@ -547,7 +548,6 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
   let failAsk = false;
   let failCheck = false;
   let isInElsewhere = true;
-  let failRead = false;
   let failPresent = false;
   let failSnapshot = false;
   let forceRevoke = false;
@@ -594,20 +594,11 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
         if (failAsk) throw new Error("view boom");
         return its.ask(view, which, docs);
       },
-      askAgain: async (views) => {
+      atOneMoment: async (work, then) => {
         if (failSnapshot) throw new Error("snapshot boom");
-        for (const one of views)
-          try {
-            const parts = await its.partsOf(one.view);
-            const rest = one.onParts(parts, await baseHooks.ask(one.view, one.chooseParts(parts), one.docs));
-            if (rest.length) one.onWhole(parts, await baseHooks.ask(one.view, [...parts.keys()], rest), rest);
-          } catch (e) {
-            one.onFailed(e as Error);
-          }
-      },
-      read: async (work) => {
-        if (failRead) throw new Error("read boom");
-        return work(undefined);
+        const { partsOf, ask } = baseHooks;
+        const now: Moment = { partsOf, ask, apart: (work) => runAsync(work(now)) };
+        return then(await runAsync(work(now)));
       },
       links: {
         hasAccountMode: false,
@@ -799,17 +790,6 @@ test("catboat() async DocStore engine path: SSR, WS, coalescing, auth, guest lin
     await s.changed();
     expect(await closed2).toBe(1011);
     failCheck = false;
-
-    // Outer pg.read() error in checkPagesAsync also closes active sockets with 1011 (UNCHECKED).
-    const ws2b = new WebSocket(`ws://127.0.0.1:${srv.port}/live`, {
-      headers: { cookie: `link=${ROOT}`, origin: wsOrigin },
-    } as any);
-    const closed2b = new Promise<number>((r) => (ws2b.onclose = (e) => r(e.code)));
-    await new Promise<void>((r) => (ws2b.onopen = () => r()));
-    failRead = true;
-    await s.changed();
-    expect(await closed2b).toBe(1011);
-    failRead = false;
 
     // A second page of theirs opens a doc that has changed since the first was told of it.
     await s.open(1, "notes");

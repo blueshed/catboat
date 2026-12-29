@@ -2,6 +2,7 @@
 // (`docs/spec.md`, runtime 7.)
 import type { BunRequest, Server } from "bun";
 
+import { NOTHING } from "../../store/invalidation.ts";
 import { docKey, viewOf, type Who } from "../../store/store.ts";
 import { FencedError, OutOfReach, RevokedError, type Write } from "../../store/write.ts";
 import { isOldRev } from "../read/parts.ts";
@@ -25,7 +26,7 @@ type Parts = {
   pages: Pick<Pages, "add" | "remove" | "closeToRetry" | "whoIs">;
   publisher: Pick<Publisher, "setServer">;
   subscriber: Pick<Subscriber, "open" | "close">;
-  teller: Pick<Teller, "changed">;
+  teller: Pick<Teller, "tellSoon">;
   writer: Pick<DocWriter, "writeFromPage" | "takePlace" | "done">;
 };
 
@@ -218,7 +219,7 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
       open(ws: Socket) {
         if (unavailable()) return ws.close(...LEASE_LOST);
         if (ws.data.no) return ws.close(auth.shut[0], ws.data.no);
-        if (pages.add(ws)) void teller.changed();
+        if (pages.add(ws)) teller.tellSoon(NOTHING);
       },
       message(ws: Socket, text: string | Buffer) {
         if (unavailable()) return ws.close(...LEASE_LOST);
@@ -242,7 +243,7 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
       close(ws: Socket) {
         for (const hearer of hearers) hearer.close(ws);
         subscriber.close(ws.data.who, ws.data.docs);
-        if (pages.remove(ws)) void teller.changed();
+        if (pages.remove(ws)) teller.tellSoon(NOTHING);
       },
     },
   };

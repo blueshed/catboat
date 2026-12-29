@@ -201,17 +201,16 @@ export function createPgWriter(
   ): Promise<T> {
     // a trigger may need to make a sign-in link, and PostgreSQL hasn't the secret to encrypt one, so it is given some to take
     const freshLinks = JSON.stringify(Array.from({ length: 16 }, () => seal(randomBytes(16).toString("hex"))));
-    let xid: string | undefined;
     const result = await sql.begin(async (tx) => {
       await tx.unsafe(`set local lock_timeout = '10s'`);
       if (lock) await lockSchema(tx, schema);
       await tx.unsafe(setup);
       await tx`select set_config('catboat.in_write', '1', true), set_config('catboat.fresh_tokens', ${freshLinks}, true), set_config('catboat.sealed', ${sealed ? "1" : "0"}, true)`;
       const done = await work(tx);
-      if (done.tables.length) xid = await tellServers(tx, done.tables);
+      if (done.tables.length) await tellServers(tx, done.tables);
       return done;
     });
-    tellWatchers(result.tables, skip, xid);
+    tellWatchers(result.tables, skip);
     return result;
   }
 

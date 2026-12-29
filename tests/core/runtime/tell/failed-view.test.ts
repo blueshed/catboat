@@ -128,8 +128,9 @@ test("a view that fails for everybody is asked no more until something it reads 
   expect([failed("doc_shout"), s.behind()]).toEqual([1, 10]);
   let asked = 0;
   const hooks = hooksOf(s.store)!;
-  const { askAgain } = hooks;
-  hooks.askAgain = (views) => askAgain([...views].map((view) => (asked++, view)));
+  const { atOneMoment } = hooks;
+  hooks.atOneMoment = (work, then) =>
+    atOneMoment((at) => work({ ...at, apart: (its) => (asked++, at.apart(its)) }), then);
   await (s.store as LocalDocStore).mutate((db) => void db.run("insert into other values (1)"));
   await s.changed();
   expect(asked).toBe(0);
@@ -142,18 +143,20 @@ test("a view that failed for a moment is asked again at the next write, whatever
     const { s } = start(":memory:", people);
     for (let who = 1; who <= people; who++) await s.open(who, "shout");
     const hooks = hooksOf(s.store)!;
-    const { askAgain } = hooks;
+    const { atOneMoment } = hooks;
     // what PostgreSQL says of a question that took too long
     const tooLong = Object.assign(new Error("canceling statement due to statement timeout"), { errno: "57014" });
     hooks.passing = (e) => e === tooLong;
     let asked = 0;
-    hooks.askAgain = async (views) => {
-      for (const { onFailed } of views) onFailed((asked++, tooLong));
+    const apart = () => {
+      asked++;
+      throw tooLong;
     };
+    hooks.atOneMoment = (work, then) => atOneMoment((at) => work({ ...at, apart }), then);
     await s.write(1, say('{"z":3}'));
     // once, however many have it open, as each question may take as long again
     expect([s.behind(), asked]).toEqual([people, 1]);
-    hooks.askAgain = askAgain;
+    hooks.atOneMoment = atOneMoment;
     await (s.store as LocalDocStore).mutate((db) => void db.run("insert into other values (1)"));
     await s.changed();
     expect(s.behind()).toBe(0);

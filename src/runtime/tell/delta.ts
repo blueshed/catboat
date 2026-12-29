@@ -1,22 +1,14 @@
 // The docs open now. After a write this works out which of them it may have changed, and asks the database for those parts
 // again to find what is new in each. (`docs/spec.md`, runtime 9.)
+import { type Step, waitFor } from "../../store/in-write.ts";
 import { couldChange, type Invalidation } from "../../store/invalidation.ts";
-import { type AskAgain, docKey } from "../../store/store.ts";
+import { docKey, type Moment, type Texts } from "../../store/store.ts";
 import { isStoreGone } from "../../store/write.ts";
 import { readWhole, type TextsRead } from "../read/parts.ts";
 import type { Reader } from "../read/query.ts";
 import type { OnStore } from "../store-kind.ts";
-import type { Said, Told } from "./compare.ts";
-import { accept, changesInParts, changesInWhole, type OpenDoc } from "./open-doc.ts";
-
-/** Remember these docs as they are now. Answers a function that puts them back. */
-export const restorer = (docs: OpenDoc[]) => {
-  const before = docs.map(({ stale, parts, rev, nested }) => ({ stale: new Set(stale), parts, rev, nested }));
-  return () => docs.forEach((o, i) => Object.assign(o, before[i]));
-};
-
-/** What is new in some docs, and the moment they were read at, where the store says one (`moments`). */
-export type News = { told: Told[]; readAt?: string | void };
+import type { Said } from "./compare.ts";
+import { changesInParts, changesInWhole, type News, newsOf, type OpenDoc } from "./open-doc.ts";
 
 export type OpenDocs = ReturnType<typeof createOpenDocs>;
 
@@ -60,68 +52,59 @@ export function createOpenDocs({ store }: OnStore, { partsOf, rememberCount, kno
     }
   }
 
-  /** Ask the database again for these docs, all as it is at one moment, and answer what is new in them. If a view fails, it may be
-   * for one person alone, so each of its docs is asked by itself. The log says so once, those that fail are asked again once
-   * something that the view reads is written, and the others go on. Where what failed may pass, all are asked again at the next
-   * write. */
-  async function askAgain(docs: OpenDoc[]): Promise<News> {
-    const told: Told[] = [];
-    // each question is made only once the one before it is answered, so that it can put things back as that one left them
-    function* questions() {
-      for (const [view, its] of byView(docs)) {
-        let error: Error | undefined;
-        yield askView(view, its, told, (e) => {
-          error = e;
-          if (!saidToFail.has(view)) console.error(`${view} couldn't be asked:`, e.message);
-          saidToFail.add(view);
-        });
-        // what passes, such as a limit on time, may be over by the next write, whatever that is to. All its docs wait for that, as each
-        // asked by itself may take as long again, and hold up this write
-        if (!error || store.passing?.(error)) continue;
-        if (its.length === 1) failed.add(its[0]!);
-        else for (const o of its) yield askView(view, [o], told, (e) => void (store.passing?.(e) || failed.add(o)));
-      }
+  /** Ask again for these docs, and answer what is new in each. If a view fails, it may be for one person alone, so each of its docs is
+   * asked by itself. The log says so once, those that fail are asked again once something that the view reads is written, and the
+   * others go on. Where what failed may pass, all are asked again at the next write. No other view is begun once `ms` have gone. */
+  function* askAgain(at: Moment, docs: OpenDoc[], ms = Infinity): Step<News[]> {
+    const news: News[] = [];
+    const until = performance.now() + ms;
+    for (const [i, [view, its]] of [...byView(docs)].entries()) {
+      if (i && performance.now() > until) break;
+      const error = yield* askApart(at, view, its, news);
+      // what passes, such as a limit on time, may be over by the next write, whatever that is to. All its docs wait for that, as each
+      // asked by itself may take as long again, and hold up this write
+      if (!error || store.passing?.(error)) continue;
+      if (its.length === 1) failed.add(its[0]!);
+      else
+        for (const o of its) {
+          const itsError = yield* askApart(at, view, [o], news);
+          if (itsError && !store.passing?.(itsError)) failed.add(o);
+        }
     }
-    const readAt = await store.askAgain(questions());
-    return { told, readAt };
+    return news;
   }
 
-  /** The question to ask of one view, for all its docs: first the parts marked in any of them, and then the whole of those docs
-   * that need it. What is new is added to `told`. */
-  function askView(view: string, docs: OpenDoc[], told: Told[], onFailed: (e: Error) => void): AskAgain {
-    const putBack = restorer(docs);
-    const toldBefore = told.length;
-    let dirty: number[] = [];
-    return {
-      view,
-      docs,
-      chooseParts(parts) {
-        rememberCount(view, parts);
-        dirty = [...parts.keys()].filter((i) => docs.some((o) => o.stale.has(i)));
-        return dirty;
-      },
-      onParts(parts, texts) {
-        const asked = { count: parts.length, sorted: !!parts[0]?.sort, dirty };
-        return docs.filter((o) => {
-          o.stale = new Set();
-          const changes = changesInParts(o, asked, texts.get(docKey(o.who, o.doc)), textsRead, workedOut);
-          if (changes) told.push(...accept(o, changes));
-          return !changes;
-        });
-      },
-      onWhole(parts, texts, rest) {
-        const sorted = !!parts[0]?.sort;
-        for (const o of rest as OpenDoc[]) {
-          const now = readWhole(o.doc, parts.length, sorted, texts.get(docKey(o.who, o.doc)), textsRead);
-          told.push(...accept(o, changesInWhole(o, now, sorted)));
-        }
-      },
-      onFailed(e) {
-        putBack();
-        told.length = toldBefore;
-        onFailed(e);
-      },
+  /** Add what is new in one view's docs to `news`. Answers why, if the view fails. */
+  function* askApart(at: Moment, view: string, docs: OpenDoc[], news: News[]): Step<Error | undefined> {
+    try {
+      news.push(...(yield* waitFor(at.apart((at) => askView(at, view, docs)))));
+    } catch (e) {
+      if (!saidToFail.has(view)) console.error(`${view} couldn't be asked:`, (e as Error).message);
+      saidToFail.add(view);
+      return e as Error;
+    }
+  }
+
+  /** Ask one view for all its docs: first the parts marked in any of them, and then the whole of those docs that need it. */
+  function* askView(at: Moment, view: string, docs: OpenDoc[]): Step<News[]> {
+    const parts = yield* waitFor(at.partsOf(view));
+    rememberCount(view, parts);
+    const asked = {
+      count: parts.length,
+      sorted: !!parts[0]?.sort,
+      dirty: [...parts.keys()].filter((i) => docs.some((o) => o.stale.has(i))),
     };
+    const textsOf = (texts: Texts, o: OpenDoc) => texts.get(docKey(o.who, o.doc));
+
+    const texts = yield* waitFor(at.ask(view, asked.dirty, docs));
+    const changes = docs.map((o) => changesInParts(o, asked, textsOf(texts, o), textsRead, workedOut));
+    const rest = docs.filter((_, i) => !changes[i]);
+    const whole = rest.length ? yield* waitFor(at.ask(view, [...parts.keys()], rest)) : texts;
+    return docs.map((o, i) => {
+      const inWhole = () =>
+        changesInWhole(o, readWhole(o.doc, parts.length, asked.sorted, textsOf(whole, o), textsRead), asked.sorted);
+      return newsOf(o, changes[i] ?? inWhole());
+    });
   }
 
   return {

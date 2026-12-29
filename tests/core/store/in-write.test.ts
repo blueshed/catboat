@@ -24,6 +24,13 @@ test("a step is run straight through where each answer is there already", () => 
   expect(runSync(sum(refuse))).toBe("1, and no two");
 });
 
+test("nor does one wait for a promise there: it fails where it asked, whether or not that is kept", () => {
+  const late = async (n: number) => (await Bun.sleep(0), refuse(n));
+  const second = (n: number) => (n === 1 ? 1 : late(n));
+  expect(runSync(sum(second))).toBe("1, and on SQLite this must be answered at once, and not by a promise");
+  expect(() => runSync(sum(late))).toThrow("must be answered at once");
+});
+
 test("the same step waits where they come later, and what fails is thrown where it was asked", async () => {
   expect(await runAsync(sum(async (n) => n))).toBe("3");
   expect(await runAsync(sum(async (n) => refuse(n)))).toBe("1, and no two");

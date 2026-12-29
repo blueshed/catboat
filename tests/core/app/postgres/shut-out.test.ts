@@ -5,7 +5,8 @@ import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { app, database, snapshotApp } from "../../../../src/app/app.ts";
 import type { SessionOptions, SignIn } from "../../../../src/features/people/sign-in/sign-in.ts";
 import type { Catboat } from "../../../../src/runtime/loop.ts";
-import { hooksOf } from "../../../../src/store/store.ts";
+import { waitFor } from "../../../../src/store/in-write.ts";
+import { hooksOf, type Moment } from "../../../../src/store/store.ts";
 import { loadPg, onPostgres, pgTest } from "../../../pg.ts";
 import { until } from "../../../until.ts";
 import { memoryObjects } from "../../store/snapshot/memory-objects.ts";
@@ -221,7 +222,10 @@ pgTest("whose one link or session is, asked for alone, is what it is asked for a
       ];
       const alone: unknown[] = [];
       for (const ask of all()) alone.push(await ask());
-      const together = await hooksOf(on.s.store)!.read((tx) => Promise.all(all(tx).map((ask) => ask())));
+      const together = await hooksOf(on.s.store)!.atOneMoment(
+        ({ tx }) => waitFor(Promise.all(all(tx).map((ask) => ask()))),
+        (answers) => answers,
+      );
       expect(together).toEqual(alone);
       return alone;
     };
@@ -272,32 +276,17 @@ for (const [limit, session, lasts] of [
   );
 
 /** Count the times a store is asked for a session. */
-function countAsked({ s }: Running) {
-  const { auth } = s.store;
-  const findSession = auth.findSession.bind(auth);
-  const counted = { asked: 0 };
-  auth.findSession = (...of) => {
-    counted.asked++;
-    return findSession(...of);
-  };
-  return counted;
-}
-
-pgTest("sessions are asked for again only once one may have ended, on PostgreSQL", () =>
+pgTest("a session is over at the first telling after it ends, however it ended, on PostgreSQL", () =>
   onPg(
     async (on) => {
       const start = Date.now();
       const first = await pageOn(on, (await signedIn(on, "peter", `/in/${ROOT}`)).cookie, "notes");
       const second = await pageOn(on, (await signedIn(on, "peter")).cookie, "notes");
       const third = await pageOn(on, (await signedIn(on, "peter")).cookie, "notes");
-      const counted = countAsked(on);
-      // a write to another database of this PostgreSQL, by a test beside this one, counts as one that wasn't heard of
-      hooksOf(on.s.store)!.moments!.isAllHeard = () => true;
       for (const text of ["one", "two"]) {
         await on.s.write(1, add(text));
         for (const page of [first, second, third]) expect(await page.next()).toMatchObject([{ fields: { text } }]);
       }
-      expect(counted.asked).toBe(0);
 
       // one is ended by another program, which says only that the table was written
       const sessions = `${on.schema}.catboat_session`;
@@ -446,14 +435,30 @@ onEach(
 );
 
 /** Do something once, as the core is next answered, before it hears the answer. */
-function atNext(s: Catboat, question: "write" | "read", then: () => unknown) {
+function atNext(s: Catboat, question: "write" | "atOneMoment", then: () => unknown) {
   const hooks = hooksOf(s.store) as unknown as Record<string, (...asked: unknown[]) => unknown>;
   const ask = hooks[question]!;
   hooks[question] = async (...asked) => {
     hooks[question] = ask;
+    // what comes as a moment is read isn't in it, and comes after: so this comes just before
+    if (question === "atOneMoment") await then();
     const answer = await ask(...asked);
-    await then();
+    if (question === "write") await then();
     return answer;
+  };
+}
+/** Do something once the next docs that are told have been read, and before the pages are asked after. */
+function onceRead(s: Catboat, then: () => void) {
+  const hooks = hooksOf(s.store)!;
+  const { atOneMoment } = hooks;
+  const watched = (at: Moment): Moment => ({
+    ...at,
+    ask: (...of) => (then(), at.ask(...of)),
+    apart: (work) => at.apart((inner) => work(watched(inner))),
+  });
+  hooks.atOneMoment = (work, then) => {
+    hooks.atOneMoment = atOneMoment;
+    return atOneMoment((at) => work(watched(at)), then);
   };
 }
 const said = (heard: Record<string, any>[]) => heard.map(({ fields, done, closed }) => fields?.text ?? done ?? closed);
@@ -509,6 +514,18 @@ for (const stops of [false, true])
     accounts,
   );
 
+onEach(
+  "a session whose time ends as a change is read for its page isn't sent it",
+  async (on) => {
+    const { first, second, endFirst } = await threePages(on);
+    onceRead(on.s, endFirst);
+    await on.s.write(1, add("one"));
+    await until(() => first.heard.length && said(second.heard).includes("one"), "it is told");
+    expect(said(first.heard)).toEqual([4401]);
+  },
+  accounts,
+);
+
 for (const [what, sql] of [
   ["a member is taken away", "delete from catboat_link where member = $; delete from member where id = $"],
   [
@@ -523,7 +540,7 @@ for (const [what, sql] of [
         const { first, sams, second, sam, endFirst } = await threePages(on);
         endFirst();
         let stopping: Promise<void> | undefined;
-        atNext(on.s, "read", async () => {
+        atNext(on.s, "atOneMoment", async () => {
           if (stops) stopping = on.stop();
           await on.run(`${sql.replaceAll("$", String(sam))}; insert into note (text) values ('after')`);
         });
@@ -532,8 +549,8 @@ for (const [what, sql] of [
         if (stops) {
           await stopping;
           expect((await on.kept()).toSorted()).toEqual(["after", "one"]);
-          // a server that stops may have closed Sam's page by then, as it does every page
-          expect([said(first.heard), sams.heard.filter(({ closed }) => !closed)]).toEqual([[4401], []]);
+          // a server that stops may have closed them by then, as it does every page: they are refused as they come back
+          for (const { heard } of [first, sams]) expect([[4401], [1001]]).toContainEqual(said(heard));
           return;
         }
         await until(() => said(second.heard).includes("after"), "it is told");

@@ -27,7 +27,7 @@ export function createSubscriber(
   openDocs: OpenDocs,
   { isStillIn }: Pick<Pages, "isStillIn">,
   { deliverRead }: Pick<Publisher, "deliverRead">,
-  teller: Pick<Teller, "catchUp" | "closeShutOutPages" | "inTurn" | "isBusy" | "startTicking">,
+  teller: Pick<Teller, "catchUp" | "inTurn" | "isBusy" | "startTicking">,
 ) {
   const { byKey, writeCount, textsRead } = openDocs;
 
@@ -80,7 +80,6 @@ export function createSubscriber(
     // for a turn, read it again, and tell that page what is new, or one of the two would be left out of date
     return teller.inTurn(async () => {
       if (hasLeft()) return;
-      if (byKey.has(key)) await teller.closeShutOutPages();
       const latest = await readDoc(who, doc);
       const [part] = await partsOf(viewOf(doc));
       if (await isShutOut()) return;

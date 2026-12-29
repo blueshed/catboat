@@ -37,7 +37,10 @@ export type OpenDoc = {
 };
 
 /** What to tell a page, and what to keep of the doc once it is told. */
-export type Changes = { told: Said[]; parts: PartState[] };
+export type Changes = { told: Said[]; parts: PartState[]; nested?: NestedState };
+
+/** What is new in one open doc, and how to keep it once its pages are sent it. */
+export type News = { o: OpenDoc; told: Told[]; keep: () => void };
 
 /** Open a doc that was just read. Answers what is kept of it, and its top-level things to send. `already` is the same doc, if
  * another of this person's pages has it open. */
@@ -57,14 +60,15 @@ export function openDoc(who: Who, doc: string, now: Whole, already?: OpenDoc): [
   return [open, now.top];
 }
 
-/** Keep what a page is about to be told, and answer it as it is sent. The last change says the doc's new `rev`. */
-export function accept(o: OpenDoc, { told, parts }: Changes) {
-  o.parts = parts;
+/** What is new in a doc, as it is sent. The last change says the doc's new `rev`. Nothing of the doc is changed until it is kept. */
+export function newsOf(o: OpenDoc, { told, parts, nested }: Changes): News {
   const rev = revOf(parts);
-  if (rev === o.rev) return [];
-  o.rev = rev;
   const isLast = (i: number) => i === told.length - 1;
-  return told.map((said, i) => ({ who: o.who, doc: o.doc, ...said, ...(isLast(i) && { rev }) }));
+  return {
+    o,
+    told: rev === o.rev ? [] : told.map((said, i) => ({ who: o.who, doc: o.doc, ...said, ...(isLast(i) && { rev }) })),
+    keep: () => void Object.assign(o, { parts, rev, nested, stale: new Set() }),
+  };
 }
 
 /** Every field of the things that `changesAcross` says only some of. */
@@ -157,7 +161,7 @@ export function changesInParts(
     const textHash = BigInt(Bun.hash(text));
     if (textHash !== o.parts[i]!.textHash) changed.set(i, readPart(text, textsRead, textHash));
   }
-  if (!changed.size) return { told: [], parts: o.parts };
+  if (!changed.size) return { told: [], parts: o.parts, nested: o.nested };
   const isNested = o.nested || [...changed.values()].some(({ rows }) => rows.some((row) => holdsThings(row.fields)));
   if (isNested) return null;
 
@@ -186,8 +190,8 @@ export function changesInWhole(o: OpenDoc, now: Whole, sorted: boolean): Changes
   const [placeBefore, placeNow] = [placesIn(o.parts), placesIn(parts)];
   const hasMoved = (name: string) => sorted && placeBefore.get(name) !== placeNow.get(name);
   const [told, nested] = nestedChanges(o.nested ?? asNested(o.parts), now.top, now.rev, hasMoved);
-  o.nested = nested.top || now.mayNest ? nested : undefined;
-  if (!o.nested) for (const part of now.parts) addFieldHashes(part);
+  if (nested.top || now.mayNest) return { told, parts, nested };
+  for (const part of now.parts) addFieldHashes(part);
   return { told, parts };
 }
 

@@ -3,8 +3,8 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
 
 import { createReader } from "../../../../src/runtime/read/query.ts";
-import { createOpenDocs, restorer } from "../../../../src/runtime/tell/delta.ts";
-import { openDoc } from "../../../../src/runtime/tell/open-doc.ts";
+import { createOpenDocs } from "../../../../src/runtime/tell/delta.ts";
+import { type OpenDoc, openDoc } from "../../../../src/runtime/tell/open-doc.ts";
 import { EVERYTHING, NOTHING } from "../../../../src/store/invalidation.ts";
 import { ANSWERS, fake } from "../fake.ts";
 
@@ -41,12 +41,18 @@ function start(answers: (typeof ANSWERS)[number], views: Views) {
     asked.length = 0;
     return o;
   };
+  /** What is new in some docs, which is then kept. */
+  const ask = (its: OpenDoc[]) =>
+    on.store.atOneMoment(
+      (at) => docs.askAgain(at, its),
+      (news) => news.flatMap(({ told, keep }) => (keep(), told)),
+    );
   /** What is told once these tables are written to. */
   const written = async (...tables: string[]) => {
     await docs.markStale({ ...NOTHING, tables });
-    return (await docs.askAgain(docs.behind())).told;
+    return ask(docs.behind());
   };
-  return { query, docs, asked, open, written };
+  return { on, query, docs, asked, open, ask, written };
 }
 
 test.each(ANSWERS)(
@@ -113,12 +119,12 @@ test.each(ANSWERS)("a doc told of agrees with one read afresh: its rev is the sa
 
 test.each(ANSWERS)("a view that has another part now is read whole, answered %s", async (answers) => {
   const views: Views = { doc_list: { list: [["a-list", 1, {}]] } };
-  const { query, docs, asked, open } = start(answers, views);
+  const { query, docs, asked, open, ask } = start(answers, views);
   await open(1, "list");
   views.doc_list!.item = [["an-item", 2, {}]];
   await docs.markStale(NOTHING);
   expect(docs.behind()).toHaveLength(1); // though nothing written reached it
-  const { told } = await docs.askAgain(docs.behind());
+  const told = await ask(docs.behind());
   expect(asked).toEqual(["list", "item"]);
   expect(told.map((t) => t.kind)).toEqual(["an-item"]);
   expect(query.knownCount("doc_list")).toBe(2);
@@ -131,7 +137,7 @@ test.each(ANSWERS)(
       doc_list: { item: [["an-item", 1, { n: 1 }]] },
       doc_note: { item: [["a-note", 1, { n: 1 }]] },
     };
-    const { docs, open, written } = start(answers, views);
+    const { docs, open, ask, written } = start(answers, views);
     const [list] = [await open(1, "list"), await open(1, "note")];
     const { rev } = list;
     views.doc_list!.item = new Error("malformed JSON");
@@ -144,20 +150,22 @@ test.each(ANSWERS)(
     views.doc_list!.item = [["an-item", 1, { n: 2 }]];
     await docs.markStale(EVERYTHING);
     expect(docs.askable()).toHaveLength(2);
-    expect((await docs.askAgain(docs.behind())).told.map((t) => t.doc)).toEqual(["list"]);
+    expect((await ask(docs.behind())).map((t) => t.doc)).toEqual(["list"]);
   },
 );
 
-test("what is kept of a doc can be put back as it was", async () => {
+test("a doc is as it was until what is new in it is kept", async () => {
   const views: Views = { doc_list: { item: [["an-item", 1, { n: 1 }]] } };
-  const { docs, open } = start("at once", views);
+  const { on, docs, open, ask } = start("at once", views);
   const o = await open(1, "list");
   const { rev } = o;
   views.doc_list!.item = [["an-item", 1, { n: 2 }]];
   await docs.markStale({ ...NOTHING, tables: ["item"] });
-  const putBack = restorer([o]);
-  await docs.askAgain([o]);
-  expect(o.rev).not.toBe(rev);
-  putBack();
-  expect([o.rev, docs.isBehind(o)]).toEqual([rev, true]);
+  const [news] = await on.store.atOneMoment(
+    (at) => docs.askAgain(at, [o]),
+    (news) => news,
+  );
+  expect([news!.told[0]!.fields, o.rev, docs.isBehind(o)]).toEqual([{ n: 2 }, rev, true]);
+  expect(await ask([o])).toEqual(news!.told);
+  expect([o.rev, docs.isBehind(o)]).toEqual([news!.told[0]!.rev!, false]);
 });

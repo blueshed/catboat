@@ -12,7 +12,6 @@ import { EVERYTHING, type Invalidation, isAny, merge, NOTHING, written } from ".
 import { type Watcher, type Who } from "../../store/store.ts";
 import { isStoreGone } from "../../store/write.ts";
 import type { OnStore } from "../store-kind.ts";
-import type { Pages } from "../who/pages.ts";
 import type { Told } from "./compare.ts";
 import type { OpenDocs } from "./delta.ts";
 import type { OpenDoc } from "./open-doc.ts";
@@ -30,7 +29,7 @@ export type Teller = ReturnType<typeof createTeller>;
 export function createTeller(
   { docStore, sqlite, local, unavailable }: OnStore,
   openDocs: OpenDocs,
-  { closeShutOut }: Pick<Pages, "closeShutOut">,
+  { note }: { note: (what: Invalidation) => void },
   { deliver }: Pick<Publisher, "deliver">,
 ) {
   // one write is told at a time, so that no doc is read for one while it is being told of another
@@ -71,15 +70,19 @@ export function createTeller(
     tellNow(what, writers).catch((e): Told[] => (tellLater(e, what), []));
 
   async function tellNow(what: Invalidation, writers: Who[]): Promise<Told[]> {
-    await openDocs.markStale(merge(what, await closeShutOut(what)));
+    note(what);
+    await openDocs.markStale(what);
     const wrote = new Set(writers.map(String));
     const isWriters = (o: OpenDoc) => wrote.has(String(o.who));
     const behind = openDocs.askable();
     const others = behind.filter((o) => !isWriters(o));
     const theirs = behind.filter(isWriters);
-    if (!sqlite || others.length <= TOLD_BEFORE_ANSWER) return deliver([...theirs, ...others]);
-    tellTheRest();
-    return deliver(theirs);
+    const isAll = !sqlite || others.length <= TOLD_BEFORE_ANSWER;
+    if (!isAll) tellTheRest();
+    const told = await deliver(isAll ? [...theirs, ...others] : theirs);
+    // a page that was closed as that was told may have been somebody's last: that they left is told before the write is answered
+    const left = takeWritten();
+    return isAny(left) ? [...told, ...(await tellNow(left, []))] : told;
   }
 
   /** What was written and couldn't be told. The next tick tells it. */
@@ -115,14 +118,6 @@ export function createTeller(
     if (openDocs.byKey.size && local && !local.touched.isUnchanged()) await tell(NOTHING);
   };
 
-  /** Close the pages that may hear no more. An app can show who is here, so the docs that do are told. */
-  async function closeShutOutPages() {
-    const what = await closeShutOut();
-    if (!isAny(what)) return;
-    await openDocs.markStale(what);
-    tellTheRest();
-  }
-
   /** Settles once the docs left behind are waiting for their turn, if there are any. */
   let restDue: Promise<void> | undefined;
   /** Tell the docs that a write left behind because it had many to tell. */
@@ -136,13 +131,8 @@ export function createTeller(
     );
   }
   async function tellSome() {
-    const until = performance.now() + TELL_FOR;
-    await closeShutOutPages();
     const behind = openDocs.askable();
-    for (const docs of Map.groupBy(behind, (o) => o.view).values()) {
-      await deliver(docs);
-      if (performance.now() > until) break;
-    }
+    await deliver(behind, (at, docs) => openDocs.askAgain(at, docs, TELL_FOR));
     // go on until none is left. Telling these can leave more behind, where a view turns out to have changed
     if (behind.length) tellTheRest();
   }
@@ -171,9 +161,9 @@ export function createTeller(
   return {
     tell,
     tellWrites,
+    tellSoon,
     tellAll,
     catchUp,
-    closeShutOutPages,
     inTurn,
     isBusy,
     /** Tell what code wrote straight to the database, which no watcher hears of. Settles once it is told. */

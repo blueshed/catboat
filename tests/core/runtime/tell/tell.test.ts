@@ -40,12 +40,7 @@ function start(answers: (typeof ANSWERS)[number], people: number, view = (_: num
   const teller = createTeller(
     on,
     docs,
-    {
-      async closeShutOut() {
-        await Promise.resolve();
-        return NOTHING;
-      },
-    },
+    { note() {} },
     {
       async deliver(its) {
         await Promise.resolve();

@@ -5,7 +5,8 @@
 // one is worked out.
 import type { Database } from "bun:sqlite";
 
-import { type AskAgain, both, type StoreHooks, type Who } from "../store.ts";
+import { runSync } from "../in-write.ts";
+import { both, type Moment, type StoreHooks, type Who } from "../store.ts";
 import { askParts } from "./read/ask.ts";
 import { DOC_VIEW, isThere, viewIn } from "./read/view.ts";
 import { createLinks } from "./who/links.ts";
@@ -23,15 +24,7 @@ export function createHooks(
   const ask = (view: string, which: number[], docs: { who: Who; doc: string }[]) =>
     askParts(database(), view, partsOf(view), which, docs);
 
-  function askViewAgain({ view, docs, chooseParts, onParts, onWhole, onFailed }: AskAgain) {
-    try {
-      const parts = partsOf(view);
-      const askWhole = onParts(parts, ask(view, chooseParts(parts), docs));
-      if (askWhole.length) onWhole(parts, ask(view, [...parts.keys()], askWhole), askWhole);
-    } catch (e) {
-      onFailed(e as Error);
-    }
-  }
+  const now: Moment = { partsOf, ask, apart: (work) => runSync(work(now)) };
 
   return {
     ...writing,
@@ -41,11 +34,7 @@ export function createHooks(
     links: createLinks(database, secret),
     partsOf: async (view) => partsOf(view),
     ask: async (view, which, docs) => ask(view, which, docs),
-    askAgain: async (views) =>
-      database().transaction(() => {
-        for (const view of views) askViewAgain(view);
-      })(),
-    read: async (work) => work(undefined),
+    atOneMoment: async (work, then) => then(database().transaction(() => runSync(work(now)))()),
     list: async (who) =>
       database()
         .query<{ doc: string }, [Who, Who]>(`select distinct doc from docs where who in (?, ?)`)

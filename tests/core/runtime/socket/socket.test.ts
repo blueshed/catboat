@@ -51,7 +51,7 @@ function start(answers: (typeof ANSWERS)[number]) {
       closeToRetry: (_ws, e) => void did.push(["lost", (e as Error).message]),
     },
     publisher: { setServer: () => {} },
-    teller: { changed: async () => void did.push(["changed"]) },
+    teller: { tellSoon: () => void did.push(["changed"]) },
     writer: {
       async writeFromPage(me, msg) {
         await Promise.resolve();

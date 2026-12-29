@@ -75,6 +75,7 @@ test("a page still open is closed once its link opens nothing", async () => {
   await luke.says({ open: "members" }, 2);
   const replaced = await peter.say({ doc: "members", kind: "a-member", key: lukes.key, fields: { replace: 1 } });
   expect(await luke.closed).toBe(4401);
+  await peter.next(); // Luke has left
   expect(JSON.stringify(luke.heard)).not.toContain(replaced.fields!.path);
   expect(await visit(lukes.fields!.path)).toBe(401);
 

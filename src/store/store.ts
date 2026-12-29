@@ -130,18 +130,14 @@ export type DocAcross = AskedDoc & { before?: DocTexts; after?: DocTexts };
 /** What a view says for several docs: the JSON text of each part, by whose doc it is (`docKey`) and then by the part's place. */
 export type Texts = Map<string, Map<number, string>>;
 
-/** A view to be asked again for some open docs, and what to do with its answers. The store asks, in one transaction, and calls
- * these as it goes: `chooseParts`, then `onParts`, and then `onWhole` for the docs that `onParts` answered. If the view fails at
- * any point, `onFailed` is called, and none after it. None of them can wait for anything. */
-export type AskAgain = {
-  view: string;
-  docs: AskedDoc[];
-  /** Which of its parts to ask. */
-  chooseParts: (parts: DocViewPart[]) => number[];
-  /** Takes what those say. Answers the docs that must be asked for whole. */
-  onParts: (parts: DocViewPart[], texts: Texts) => AskedDoc[];
-  onWhole: (parts: DocViewPart[], texts: Texts, docs: AskedDoc[]) => void;
-  onFailed: (e: Error) => void;
+/** A store as it is at one moment, whatever is written meanwhile. */
+export type Moment = {
+  /** The transaction it is seen in, for what else is asked in it. */
+  tx?: unknown;
+  partsOf: (view: string) => MaybePromise<DocViewPart[]>;
+  ask: (view: string, which: number[], docs: AskedDoc[]) => MaybePromise<Texts>;
+  /** Do some work by itself, so that where it fails the moment can still be asked other things. */
+  apart: <T>(work: (at: Moment) => Step<T>) => MaybePromise<T>;
 };
 
 /** Who is making a write, what it is to answer, and what is to be done as it is kept, before anything can read what it changed. */
@@ -182,11 +178,9 @@ export type StoreHooks = {
   partsOf: (view: string, tx?: unknown) => Promise<DocViewPart[]>;
   /** Ask some parts of a view for some docs. */
   ask: (view: string, which: number[], docs: AskedDoc[], tx?: unknown) => Promise<Texts>;
-  /** Ask several views again, all as the store is at one moment, and answer which that is, where it has `moments`. If one fails, the
-   * others are still asked. */
-  askAgain: (views: Iterable<AskAgain>) => Promise<string | void>;
-  /** Ask several things in one transaction. */
-  read: <T>(work: (tx: unknown) => Promise<T>) => Promise<T>;
+  /** Read the store as it is at one moment, and give what was read to `then`. On SQLite nothing else is done between the two, or while
+   * it is read. On PostgreSQL what is written meanwhile isn't in it, and is heard of after. */
+  atOneMoment: <Read, Done>(work: (at: Moment) => Step<Read>, then: (read: Read) => Done) => Promise<Done>;
   /** The docs that somebody has. */
   list: (who: Who) => Promise<string[]>;
   /** Whether a doc, as somebody sees it, has this value in any field. A file may be read by whoever sees its name in a doc. */
@@ -200,13 +194,6 @@ export type StoreHooks = {
   present: (who: Who, here: boolean) => Promise<void>;
   /** Write to a doc, and tell everyone watching but `skip`. */
   write: (me: Who, msg: Write, skip: Watcher, writer?: Writer) => Promise<Outcome>;
-  /** Where other servers write too, which writes a reading saw. Not there where every write is heard of before it can be read. */
-  moments?: {
-    /** The moment that `tx` reads the store at. */
-    now: (tx: unknown) => Promise<string>;
-    /** Whether everyone watching was told of all that was written between two moments. */
-    isAllHeard: (before: string, after: string) => boolean;
-  };
   /** Whether an error is of the moment, and the same thing may work if it is asked again. */
   passing?: (e: unknown) => boolean;
   /** Forget what is known of the views, as they may have changed. */

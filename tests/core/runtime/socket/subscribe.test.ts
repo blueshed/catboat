@@ -9,6 +9,7 @@ import { createPublisher } from "../../../../src/runtime/tell/publish.ts";
 import { createTeller } from "../../../../src/runtime/tell/tell.ts";
 import type { Socket } from "../../../../src/runtime/who/auth.ts";
 import { isGone } from "../../../../src/runtime/who/pages.ts";
+import { waitFor } from "../../../../src/store/in-write.ts";
 import { NOTHING } from "../../../../src/store/invalidation.ts";
 import { docKey } from "../../../../src/store/store.ts";
 import { ANSWERS, fake, page } from "../fake.ts";
@@ -32,13 +33,12 @@ function start(answers: (typeof ANSWERS)[number]) {
   const query = createReader(on);
   const docs = createOpenDocs(on, query);
   const pages = {
-    async closeShutOut() {
-      return NOTHING;
-    },
-    async closeShutOutSince() {},
+    note() {},
+    maySomeBeShut: () => false,
+    askAfterAll: () => () => waitFor(() => {}),
     isStillIn: async (ws: Socket) => !isGone(ws),
   };
-  const publisher = createPublisher(docs, pages);
+  const publisher = createPublisher(on, docs, pages);
   const sent: unknown[] = [];
   publisher.setServer({ publish: (_topic: string, text: string) => sent.push(JSON.parse(text)) });
   const teller = createTeller(on, docs, pages, publisher);

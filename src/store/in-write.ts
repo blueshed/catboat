@@ -21,10 +21,14 @@ export function* waitFor<T>(answer: MaybePromise<T>): Step<T> {
   return (yield answer) as T;
 }
 
-/** Run a step on a store that answers at once. */
+/** Run a step on a store that answers at once. One that is answered later fails there, as nothing here can wait for it. */
 export function runSync<T>(step: Step<T>): T {
   let at = step.next();
-  while (!at.done) at = step.next(at.value);
+  while (!at.done)
+    if (at.value instanceof Promise) {
+      at.value.catch(() => {});
+      at = step.throw(new Error("on SQLite this must be answered at once, and not by a promise"));
+    } else at = step.next(at.value);
   return at.value;
 }
 

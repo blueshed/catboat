@@ -633,7 +633,7 @@ test("counts, voiding, dual roles, and every refusal in §5", async () => {
   const replaced = await ana.say({ doc: "members", kind: "a-member", key: 4, fields: { replace: 1 } });
   expect(replaced.fields!.path).not.toBe(sams.path);
   expect((await sam.closed).code).toBe(4401);
-  await ana.next(); // Sam left
+  await ana.next(2); // Sam left
   expect(await ben.say({ doc: "members", kind: "a-member", key: 1, fields: null })).toEqual({
     doc: "members",
     no: "you remove only those you invited",
