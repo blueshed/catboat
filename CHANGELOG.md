@@ -123,7 +123,9 @@ What each version of catboat changes, newest first; how a line is written is [CL
   takes a second, called as a commit that altered something is kept; and `waiting` is exported beside `migrations`. An app needs none of them.
 - Todos 660 and 661 are what else review 134 found: a bucket handed over as an upload fails, and compute's sources on PostgreSQL as they
   stop or move. Todo 662 is a deadlock, on PostgreSQL, of the sweep of files with SQL that makes views again: it was so in 0.5.1.
-  Todos 663 to 669 are what review 144 found of a page whose link or session goes as something else is under way.
+  Todos 663, 664, 666, 668 and 669 are what else review 144 found of a page whose link or session goes as something else is under way.
+- On PostgreSQL, what a store's `around` hook wrote after the write it goes round wasn't told, and a page whose link it replaced went on
+  (665). 0.5.1 had that fault too.
 - The browser suite (`bun run test:browser`) uses every example and every assembly. Each example is started by its own `main.ts` on a
   new store, and a change made on one page is seen on a second. Each folder of `examples/assemblies/` is written in through
   Blank's door, seen in Preview, approved there and used, on SQLite; and on PostgreSQL, those with no SQL that is SQLite's alone
