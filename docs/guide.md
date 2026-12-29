@@ -74,6 +74,12 @@ An app says whose each sign-in link is, in a view `link (token, who, agent)`: `a
   and its pages are closed before they are told anything more. The one page spared is the one that replaced its own link:
   it goes on with the new one. Other pages of that person's, in the same browser too, must be loaded again.
 - Guest links are turned off by `GUEST_LINKS=0`, or `app`'s `guestLinks: false`.
+- A link that a page copies, or shows as a QR code, is at the page's own address. `LINK_HOST` (or `catboat()`'s `linkHost`)
+  says another host name for it to carry: this machine's name on the network, for a page opened at `localhost`, whose own
+  address no other machine can open. A name alone, with no `http://` and no port; anything more stops the start. Behind a
+  proxy or on a domain leave it unset, as the page's own address is the one people use: left set there, it sends every link
+  to that name. A page that is open when it is changed goes on with the old name until it is loaded again. The page is told
+  it on its `<html>` tag, which its HTML must then have.
 - Links can be kept [encrypted](../.claude/skills/catboat/reference/members-and-links.md#encrypted-links), so that a copy of
   the database opens nothing.
 
@@ -108,7 +114,8 @@ export default (settings: Record<string, string | undefined>): SignIn => ({
 - `app(db, migrations, { signIn })` says one directly.
 - **A member's sign-in link becomes an invitation.** Opened, it sends the browser to `/sign-in`, and the account that signs
   in is that member's from then on. It works once, and ends after 7 days unopened, but for the owner's (`ROOT_TOKEN`). An
-  account that is no member's is refused.
+  account that is no member's is refused. Once ended it isn't given to anyone: `members` says `ended` in place of its `path`,
+  and `{ "replace": 1 }` gives another.
 - **To invite someone again**, whoever may remove them writes `{ "rebind": 1 }` on their `a-member`: their account and
   sessions go, and they have a new invitation.
 - **A session is one browser's.** The database keeps a hash of its cookie, so a copy of the database opens nothing. It ends

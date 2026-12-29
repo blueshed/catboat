@@ -103,6 +103,18 @@ What each version of catboat changes, newest first; how a line is written is [CL
   Blank's door, seen in Preview, approved there and used, on SQLite; and on PostgreSQL, those with no SQL that is SQLite's alone
   (clock, desktop, harbour, headcount and words). An error on a page, or a word in a server's log, fails it, and so does a folder that
   its table leaves out. It takes about 50 seconds more on GitHub.
+- A member's row shows their link as a QR code, in a dialog, for a phone that the link can't be pasted to: a button beside
+  their name, where their link is shown and they are a person (`catboat/a-member`). A code that is shown is always of their link as
+  it is: replaced, the new one is shown, and it is closed once they have no link, or the connection is lost. A Preview offers none,
+  as its links open nothing. `catboat/thing` gives its icon, `QR_CODE`, as it does the others (`tests/core/exports.txt`).
+- An invitation past its end was still given to whoever made it, to copy, though it opened nothing. The doc `members` says `ended` in
+  place of its `path`, and the row offers another. It was so in 0.5.1 (reviews 140 and 141).
+- A link copied or shown as a QR code can carry a host name other than the page's own: `LINK_HOST`, or `catboat()`'s `linkHost`. A
+  page opened at `localhost` gave links that no other machine could open, and one opened by the machine's name on plain http has
+  no clipboard to copy with. The server says the name on the page's `<html>` (`data-link-host`), and `address(path)`, new in
+  `catboat/thing`, makes the link: a thing's `copy()`, a member's QR code, and the café's and Japan's use it. More than a name
+  stops the start, before the store is changed. `CatboatOptions` gains `linkHost` (`tests/core/exports.txt`). The command that
+  Blank shows for giving an agent its link has that name too.
 - Every feature joins an app by one contract, and one file has them in one order for both databases (`src/app/features.ts`): given the
   SQL so far, a feature answers it with its own around it, and what to do as the app is served. They were joined by name, in a file
   for each database. Files' tables are made inside the start's transaction on SQLite too, so a start that fails leaves

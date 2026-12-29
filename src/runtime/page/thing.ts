@@ -34,9 +34,20 @@ export const NEEDS = `<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="
 export const FORMULA = `<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><path d="M9 17c2 0 2.8-1 2.8-2.8V10c0-2 1-3.3 3.2-3"/><path d="M9 11.2h5.7"/>`;
 /** For a button that copies something. */
 export const COPY = `<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>`;
+/** For a button that shows a QR code. */
+export const QR_CODE = `<rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/>`;
 /** An icon as SVG. With a label it is read aloud, and with none it is hidden from screen readers. */
 export const icon = (inside: string, part: string, label = "") =>
   `<svg part="${part}" ${label ? `role="img" aria-label="${label}"` : `aria-hidden="true"`} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inside}</svg>`;
+
+/** A path of this app as a whole address, for a link that is copied or shown as a QR code. It is the page's own, but at the host
+ * name that the server says links carry (`LINK_HOST`), where it says one: a page opened at `localhost` then gives a link that
+ * another machine can open. */
+export function address(path: string) {
+  const whole = new URL(path, location.origin);
+  whole.hostname = document.documentElement.dataset.linkHost ?? whole.hostname;
+  return whole.href;
+}
 
 /** The files that a browser draws as pictures, by the end of their names. */
 const PICTURE = /\.(png|jpe?g|gif|webp|avif|svg)$/;
@@ -359,7 +370,7 @@ export abstract class Thing extends HTMLElement {
   protected copy(name = this.field("name")) {
     const tell = (event: string, detail: string) =>
       this.dispatchEvent(new CustomEvent(event, { detail, bubbles: true }));
-    const copied = async () => navigator.clipboard.writeText(location.origin + this.field("path"));
+    const copied = async () => navigator.clipboard.writeText(address(this.field("path")!));
     copied().then(
       () => tell("said", `${name}’s link is copied`),
       () => tell("no", `${name}’s link couldn’t be copied here`),

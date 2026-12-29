@@ -126,7 +126,10 @@ async function testBlankPreviewAndPopover(view: Bun.WebView, consoleErrors: stri
                     const card = document.querySelector("a-card")?.shadowRoot?.querySelector('[part="words"]')?.textContent ?? "";
                     if (!card) return setTimeout(poll, 20);
                     if (window.parent !== window) {
-                      window.parent.postMessage({ __smokePreview: { card, pixel, worker: ev.data } }, "*");
+                      const member = document.querySelector("a-member")?.shadowRoot;
+                      if (!member?.querySelector('[part="words"]').textContent) return setTimeout(poll, 20);
+                      const qr = getComputedStyle(member.querySelector('[part~="qr"]')).display;
+                      window.parent.postMessage({ __smokePreview: { card, pixel, worker: ev.data, qr } }, "*");
                     }
                   };
                   poll();
@@ -252,10 +255,12 @@ async function testBlankPreviewAndPopover(view: Bun.WebView, consoleErrors: stri
           card: string;
           pixel: number;
           worker: { pong: boolean; blocked: boolean };
+          qr: string;
         } | null>(`window.__smokePreviewResult`),
       "Preview iframe card + canvas + worker result",
     );
     assert(frameCheck.card === "Hello from preview", `Preview card mismatch: ${frameCheck.card}`);
+    assert(frameCheck.qr === "none", "Preview offers a QR code of a link that opens nothing");
     assert(frameCheck.pixel === 255, `Preview canvas alpha expected 255, got ${frameCheck.pixel}`);
     assert(
       frameCheck.worker.pong === true && frameCheck.worker.blocked === true,
@@ -826,6 +831,47 @@ async function smokeApp(
   }
 }
 
+/** A member's link as a QR code: whole and in sight on a phone, closed by its button; and gone once the server is, when no button in
+ * the doc can be pressed. */
+async function testMemberQr(view: Bun.WebView) {
+  const { server, db } = lists(":memory:", 0, "foo");
+  const row = `document.querySelector("a-member").shadowRoot`;
+  const isOpen = async () => Boolean(await view.evaluate(`${row}.querySelector("[part=qr-dialog]").open`));
+  try {
+    await view.navigate(`http://localhost:${server.port}/in/foo`);
+    await view.resize(320, 640);
+    await waitFor(
+      async () =>
+        Boolean(
+          await view.evaluate(
+            `Boolean(document.querySelector("catboat-doc:state(in)") && ${row}.querySelector("[part=words]").textContent)`,
+          ),
+        ),
+      "a member's row",
+    );
+    await view.evaluate(`document.querySelector("the-members").shadowRoot.querySelector("[popover]")?.showPopover()`);
+    const show = () => view.evaluate(`${row}.querySelector('[part~="qr"]').click()`);
+    await show();
+    const { code, dialog, wide } = await view.evaluate<Record<"code" | "dialog", DOMRect> & { wide: number }>(`({
+      code: ${row}.querySelector("[part=qr-code] svg").getBoundingClientRect().toJSON(),
+      dialog: ${row}.querySelector("[part=qr-dialog]").getBoundingClientRect().toJSON(),
+      wide: innerWidth,
+    })`);
+    assert(code.width >= 200 && Math.abs(code.width - code.height) < 1, `The QR code is ${code.width}×${code.height}`);
+    assert(dialog.left >= 0 && dialog.right <= wide, `The QR code's dialog is from ${dialog.left} to ${dialog.right}`);
+    await view.evaluate(`${row}.querySelector("[part=qr-dialog] button").click()`);
+    assert(!(await isOpen()), "Close leaves the QR code open");
+    await show();
+    assert(await isOpen(), "The QR code opens again");
+    await server.stop(true);
+    await waitFor(async () => !(await isOpen()), "the QR code closed as the server went");
+    console.log("  ✓ a member's QR code (320×640, closed by its button, and as the server goes)");
+  } finally {
+    await server.stop(true);
+    db.close();
+  }
+}
+
 /** What a person does with a page, and how it is known to be done, on their page and on another that is open. */
 type Use = {
   /** The page it is done on. */
@@ -1140,6 +1186,7 @@ async function main() {
     await testPreviewGoesNowhere(view, dir);
     await testPreviewAgainAndMoved(view, dir);
     await testPreviewSettlesLate(view, dir);
+    await testMemberQr(view);
     const postgres = process.env.POSTGRES_URL?.trim();
     if (postgres)
       await inSchema(postgres, (name, trialUrl) =>
@@ -1697,7 +1744,7 @@ async function main() {
     await testEveryExampleAndAssembly(pages, dir, postgres);
 
     const secs = ((performance.now() - t0) / 1000).toFixed(2);
-    console.log(`All ${postgres ? 13 : 11} Bun.WebView smoke checks passed in ${secs}s.`);
+    console.log(`All ${postgres ? 15 : 13} Bun.WebView smoke checks passed in ${secs}s.`);
   } finally {
     view.close();
     Bun.WebView.closeAll();

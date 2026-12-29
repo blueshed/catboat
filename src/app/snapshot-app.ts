@@ -5,6 +5,7 @@ import type { Database } from "bun:sqlite";
 
 import { fileTables } from "../features/files/files.ts";
 import { catboat } from "../features/people/catboat.ts";
+import { hostName } from "../features/people/links/links.ts";
 import { signedInBy } from "../features/people/sign-in/sign-in.ts";
 import { type Catboat } from "../runtime/loop.ts";
 import { snapshotDocStore } from "../store/snapshot/doc-store.ts";
@@ -28,6 +29,7 @@ export type SnapshotAppOptions = AppOptions & {
 export async function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, options: SnapshotAppOptions = {}) {
   const { secret = SECRET, signIn = chosen(), session, guestLinks, publicFiles, prepare, signals = true } = options;
   const settled = { ...options, secret, signIn };
+  hostName(); // one that can't be stops the start here, before the bucket is touched
   let isReady = false;
   let server: Catboat | undefined;
 

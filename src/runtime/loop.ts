@@ -35,6 +35,8 @@ export type LoopOptions = {
   unavailable?: () => boolean;
   /** Whether a file in a public doc can be read with no link (`catboat/files`). */
   publicFiles?: boolean;
+  /** The host name that a page's links carry, where it isn't the page's own. */
+  linkHost?: string;
 };
 
 export type Catboat = ReturnType<typeof loop>;
@@ -42,7 +44,13 @@ export type Catboat = ReturnType<typeof loop>;
 /** The server's side of an app: `routes`, `page` and `websocket` for `Bun.serve`, and calls to read and write docs from code. */
 export function loop(
   docStore: DocStore,
-  { auth: authOn = everyone(), relay, unavailable: isDown = () => false, publicFiles = false }: LoopOptions = {},
+  {
+    auth: authOn = everyone(),
+    relay,
+    unavailable: isDown = () => false,
+    publicFiles = false,
+    linkHost,
+  }: LoopOptions = {},
 ) {
   const on = onStore(docStore, isDown);
   const { store } = on;
@@ -56,7 +64,7 @@ export function loop(
   const subscriber = createSubscriber(on, reader, openDocs, pages, publisher, teller);
   const writer = createDocWriter(on, auth, pages, openDocs, teller);
   const sockets = createSockets(on, { auth, pages, publisher, subscriber, teller, writer });
-  const http = createRoutes(on, { auth, cameBy: pages.cameBy, fill: subscriber.fill, live: sockets.live });
+  const http = createRoutes(on, { auth, cameBy: pages.cameBy, fill: subscriber.fill, live: sockets.live, linkHost });
 
   const onSqlite = (what: string) => {
     if (!on.sqlite) throw new Error(`${what} requires a store on SQLite`);

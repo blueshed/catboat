@@ -1,5 +1,5 @@
 import { qrDialog, showQr } from "catboat/qr";
-import { asks, define, template, Thing } from "catboat/thing";
+import { address, asks, define, template, Thing } from "catboat/thing";
 
 import { called, money, STANDS } from "./said.ts";
 
@@ -38,8 +38,7 @@ export class TheOrder extends Thing {
     this.$("link").addEventListener("click", () => this.copy(this.#called()));
     this.$("qr").addEventListener("click", () => {
       const name = this.#called();
-      const href = new URL(this.field("path")!, location.origin).href;
-      showQr(this.root, href, `${name} — scan to follow live`, `QR code for ${name}`);
+      showQr(this.root, address(this.field("path")!), `${name} — scan to follow live`, `QR code for ${name}`);
     });
     this.ask(this.$("void"), { status: "void" }, () => this.field("label") || `order #${this.getAttribute("key")}`);
   }

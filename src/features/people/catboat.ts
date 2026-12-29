@@ -9,7 +9,7 @@ import type { Told } from "../../runtime/tell/compare.ts";
 import { sqliteDocStore } from "../../store/sqlite/sqlite.ts";
 import { usesAccounts } from "../../store/sqlite/who/accounts.ts";
 import type { DocStore } from "../../store/store.ts";
-import { byLinks, USES_ACCOUNTS } from "./links/links.ts";
+import { byLinks, hostName, USES_ACCOUNTS } from "./links/links.ts";
 import { byProvider, type Provider } from "./sign-in/provider.ts";
 
 export { here, secure } from "../../runtime/routes.ts";
@@ -27,6 +27,10 @@ export type CatboatOptions = {
   guestLinks?: boolean;
   /** Whether a file in a doc of `anyone`'s is given without a link. If this isn't given, `PUBLIC_FILES` says: yes, unless it is `0`. */
   publicFiles?: boolean;
+  /** The host name that links carry when a page copies one or shows its QR code, where it isn't the page's own: this machine's
+   * name on the network, for a page opened at `localhost`. A name alone, with no `http://` and no port. If this isn't given,
+   * `LINK_HOST` says. */
+  linkHost?: string;
   /** Whether the server can't answer just now. Its routes then say `503`, and its pages are closed and come back later. */
   unavailable?: () => boolean;
 };
@@ -56,5 +60,6 @@ export function catboat(
     relay,
     unavailable: options.unavailable,
     publicFiles: options.publicFiles ?? envFlag("PUBLIC_FILES"),
+    linkHost: hostName(options.linkHost),
   });
 }

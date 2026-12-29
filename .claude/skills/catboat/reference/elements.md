@@ -88,7 +88,7 @@ template(`<span part="words"></span>${drop("Take it away")}${asks("Take {name} a
 
 `asks(question, yes)` is a dialog with two buttons, Cancel and `yes`, so say "Call it off" of what is itself a cancelling.
 `{name}` is the thing's `name`. For another button that should ask first, wire it once in the constructor. Its second argument
-is what is written on a yes (`null` takes the thing away), and its third, where you give one, is what `{name}` says. A thing has one dialog and so
+is what is written on a yes (`null` takes the thing away), and its third, where you give one, is what `{name}` says. A thing has one such dialog and so
 one question: beside such a button, give the × words of its own, `drop("Take it away", "Sure?")`.
 
 ```js
@@ -138,11 +138,14 @@ Offer nothing that would be refused.
 
 ## Other help
 
-- `icon(PERSON, part, label)`, and `AGENT`, `CLIP` (a file), `COPY`, from `catboat/thing`, are small drawings.
+- `icon(PERSON, part, label)`, and `AGENT`, `CLIP` (a file), `COPY`, `QR_CODE`, from `catboat/thing`, are small drawings.
 - `file()`, from `catboat/thing`, in a display lets the thing hold a file in its field `file`: the picture, or a link to the file, with
   buttons to give it one and take it off. To do it yourself, `this.doc.keep(file)` keeps a file and answers its name, to write in
   a field, and `this.doc.href(name)` is where to read it.
 - `qr(text, label)`, from `catboat/qr`, is a QR code as an `<svg>`.
+- `address(path)`, from `catboat/thing`, is a path of the app as a whole address, for a link to copy or to show as a QR code:
+  the page's own, at the host name that the server's setting `LINK_HOST` says, where it says one. In a Preview there is no address
+  to give, and it throws.
 
 ## A canvas, a worker, and sound
 

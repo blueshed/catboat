@@ -1,7 +1,7 @@
 // A person's page, by their sign-in link: let in, refused, and closed once the link opens nothing; and what it is given filled.
 import { expect, spyOn, test } from "bun:test";
 
-import { catboat } from "catboat";
+import { catboat, type CatboatOptions } from "catboat";
 
 import { friends, household, serve, storeAt } from "../household.ts";
 
@@ -96,6 +96,39 @@ test("a visit behind a proxy that ends TLS keeps its cookie to https", async () 
   const { at } = serve(household().s);
   const res = await fetch(`${at}/in/foo`, { redirect: "manual", headers: { "x-forwarded-proto": "https" } });
   expect(res.headers.get("set-cookie")).toMatch(/; Secure/);
+});
+
+test("a page says the host its links carry, where one is said; anything more than a name stops the start", async () => {
+  const shell = `<html><body><catboat-doc doc="members"></catboat-doc></body></html>`;
+  const served = async (options: CatboatOptions = {}) => {
+    const { s } = household(undefined, options);
+    const { at } = serve(
+      s,
+      s.page("/", () => new Response(shell)),
+    );
+    return (await fetch(`${at}/`, { headers: { cookie: "link=foo" } })).text();
+  };
+  const was = process.env.LINK_HOST;
+  try {
+    // none said, and the page says nothing: its links are at its own address
+    delete process.env.LINK_HOST;
+    expect(await served()).toStartWith(`<html><body>`);
+    expect(await served({ linkHost: " Mac.local " })).toStartWith(`<html data-link-host="mac.local"><body>`);
+    // the setting says it where the app doesn't
+    process.env.LINK_HOST = "mac.local";
+    expect(await served()).toStartWith(`<html data-link-host="mac.local"><body>`);
+    expect(await served({ linkHost: "[fe80::1]" })).toStartWith(`<html data-link-host="[fe80::1]"><body>`);
+    // a link pasted there by mistake isn't said again
+    for (const more of ["http://mac.local", "mac.local:3430", "mac.local:80", "[::1]:3430", "mac.local/in/s", "::1"]) {
+      process.env.LINK_HOST = more;
+      expect(() => household()).toThrow(
+        /^LINK_HOST isn't a host name: say the name alone, with no http:\/\/ and no port$/,
+      );
+    }
+  } finally {
+    if (was === undefined) delete process.env.LINK_HOST;
+    else process.env.LINK_HOST = was;
+  }
 });
 
 test("the page arrives with its documents filled, for its viewer alone, and rev skips resending", async () => {
