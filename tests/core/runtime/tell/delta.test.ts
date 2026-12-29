@@ -36,7 +36,7 @@ function start(answers: (typeof ANSWERS)[number], views: Views) {
   const query = createReader(on);
   const docs = createOpenDocs(on, query);
   const open = async (who: number, doc: string) => {
-    const [o] = openDoc(who, doc, await query.readDoc(who, doc, docs.textsRead));
+    const o = openDoc(who, doc, await query.readDoc(who, doc, docs.readings));
     docs.byKey.set(JSON.stringify([String(who), doc]), o);
     asked.length = 0;
     return o;

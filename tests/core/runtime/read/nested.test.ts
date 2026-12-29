@@ -7,7 +7,8 @@ import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import type { CatboatDoc } from "catboat/doc";
 
 import { nest } from "../../../../src/runtime/read/json.ts";
-import type { Told } from "../../../../src/runtime/tell/compare.ts";
+import { createReadings } from "../../../../src/runtime/read/parts.ts";
+import { difference, type Told } from "../../../../src/runtime/tell/compare.ts";
 import { enter, leave } from "../../../dom.ts";
 import { until } from "../../../until.ts";
 import { alone } from "../alone.ts";
@@ -550,7 +551,6 @@ test("{ kind, key } holder references resolve single/array/shared/missing/cyclic
 });
 
 test("nest bounds DAGs/cycles/chains and drops unmatched/cyclic refs", async () => {
-  const { nestedChanges, rememberNested } = await import("../../../../src/runtime/tell/compare.ts");
   const maxDepthOf = (list: { fields: Record<string, unknown> | null }[]): number => {
     let best = 0;
     const walk = (node: { fields: Record<string, unknown> | null }, d: number) => {
@@ -634,7 +634,7 @@ test("nest bounds DAGs/cycles/chains and drops unmatched/cyclic refs", async () 
     expect(rfTop.length).toBe(2);
     expect(lfTop.length).toBe(2);
 
-    // 10,000-row plain chain completes in both nest() and nestedChanges() without RangeError
+    // 10,000-row plain chain completes in both nest() and difference() without RangeError
     const chain = JSON.stringify(
       Array.from({ length: 10_000 }, (_, i) => ({
         kind: "a-link",
@@ -645,8 +645,14 @@ test("nest bounds DAGs/cycles/chains and drops unmatched/cyclic refs", async () 
     const chainTop = nest(chain, "chain");
     expect(maxDepthOf(chainTop)).toBe(32);
     expect(chainTop.length).toBe(Math.ceil(10_000 / 32));
-    const [said] = nestedChanges(rememberNested(chainTop), chainTop, "rev1");
-    expect(said).toEqual([]);
+    const rows = (JSON.parse(chain) as { kind: string; key: number; fields: object }[]).map((row) => [
+      row.kind,
+      row.key,
+      JSON.stringify(row.fields),
+    ]);
+    const whole = () => createReadings().read("chain", [JSON.stringify(rows)]);
+    expect(whole().top).toHaveLength(chainTop.length);
+    expect(difference(whole(), whole())).toEqual([]);
   } finally {
     console.warn = origWarn;
   }

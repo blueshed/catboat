@@ -1,13 +1,10 @@
-// Compares what a page was last told of a doc with what the doc says now, where things may hold other things: a meal its
-// dishes, a dish its cook. (`docs/spec.md`, runtime 9.) A thing is known by its kind and key, wherever in the doc it is.
-// Nothing here asks the database, or knows whose doc it is.
-//
-// Most docs are flat, with no thing inside another. Those are compared row by row in `open-doc.ts` (`flatChanges`), which needs only
-// the parts of the view that were asked again. Here the whole doc is needed, as a thing may have moved from one holder to another.
-import type { Who } from "../../store/store.ts";
-import { element, every, split } from "../page/attrs.ts";
-import { name, type Thing, type Top } from "../read/json.ts";
-import { type FieldHashes, hashFields } from "../read/parts.ts";
+// Works out what is new in a doc, from two readings of it: what its page was last told, and what it says now. (`docs/spec.md`,
+// runtime 9.) A thing is known by its kind and key, wherever in the doc it is, and things may hold others: a meal its dishes, a
+// dish its cook. Nothing here asks the database, or knows whose doc it is.
+import { compareSort, type Who } from "../../store/store.ts";
+import { element, every, type Fields, split } from "../page/attrs.ts";
+import { name, type Thing } from "../read/json.ts";
+import type { Whole } from "../read/parts.ts";
 
 /** One change, as a page is told it. `fields` is null for a thing that has gone. */
 export type Said = Thing & {
@@ -26,102 +23,156 @@ export type Said = Thing & {
 /** A change, and whose doc it is in. */
 export type Told = Said & { who: Who; doc: string };
 
-/** What is kept of a doc: the hashes of every thing in it, at any depth, by name; and the names of those at its top, if any
- * holds another. */
-export type NestedState = { top?: string[]; things: Record<string, FieldHashes | undefined> };
-
-export function rememberNested(top: Top): NestedState {
-  const things: NestedState["things"] = {};
-  // a thing said twice is the last of the two, as the page draws them in this order on one element
-  for (const [thing, { own }] of every(top)) things[name(thing)] = hashFields(thing.fields, own);
-  return top.nested ? { top: top.map(name), things } : { things };
+/** What each of a thing's fields says, in order, and which of them hold other things. A field that holds things says which ones, not
+ * what they say. */
+export type FieldsSaid = { names: string[]; values: string[]; holds?: string[] };
+export function saidIn(fields: Fields | null, own: Fields | null = split(fields).own): FieldsSaid | undefined {
+  if (!fields) return;
+  const names = Object.keys(fields);
+  if (own === fields) return { names, values: names.map((n) => JSON.stringify(fields[n])) };
+  const holds = names.filter((n) => !Object.hasOwn(own!, n));
+  const value = (n: string) => (holds.includes(n) ? ["holds", ...[fields[n] as Thing].flat().map(name)] : fields[n]);
+  return { names, values: names.map((n) => JSON.stringify(value(n))), holds };
 }
 
-/** What to tell a page whose doc was `before` and now has this `top` and `rev`, and what is then kept of it. `hasMoved` is
- * whether a thing's place changed, in a view that has a `sort`. */
-export function nestedChanges(
-  before: NestedState,
-  top: Top,
-  rev: string,
-  hasMoved: (name: string) => boolean = () => false,
-): [Said[], NestedState] {
-  const now = rememberNested(top);
-  const wasAtTop = new Set(before.top ?? Object.keys(before.things));
-  const isNew = (thing: Thing) => !wasAtTop.has(name(thing));
-  const isChanged = (n: string) => !sameHashes(before.things[n], now.things[n]);
-  const tell = (thing: Thing) => changedFields(thing, before.things[name(thing)], now.things[name(thing)]);
+/** A thing in a doc: its place, if the view has a `sort`, and its fields as the view gives them (`row`), where no thing in the doc
+ * holds another. */
+type Shown = Pick<Thing, "kind" | "key"> & {
+  place: unknown;
+  row?: string | null;
+  thing: () => Thing;
+  said: () => FieldsSaid | undefined;
+};
+/** A doc as a page shows it. One thing that is said twice is as the last of them says it, and where that one is. */
+type Shows = { things: Map<string, Shown>; top: string[]; isNested: boolean };
+
+const shows = new WeakMap<Whole, Shows>();
+function shownIn(doc: Whole): Shows {
+  const before = shows.get(doc);
+  if (before) return before;
+  const things: Shows["things"] = new Map();
+  const put = (n: string, thing: Shown) => (things.delete(n), things.set(n, thing));
+  // most docs are flat: only the rows that changed are parsed
+  for (const { name, kind, key, fields: row, sort: place } of doc.rows) {
+    const thing = () => ({ kind, key, fields: row == null ? null : (JSON.parse(row) as Fields) });
+    const said = () => {
+      const { fields } = thing();
+      return saidIn(fields, fields);
+    };
+    put(name, { kind, key, place, row, thing, said });
+  }
+  let top = [...things.keys()];
+  if (doc.mayNest) {
+    const places = new Map(Array.from(things, ([n, { place }]) => [n, place]));
+    things.clear();
+    for (const [thing, { own }] of every(doc.top)) {
+      const said = saidIn(thing.fields, own);
+      const { kind, key } = thing;
+      put(name(thing), { kind, key, place: places.get(name(thing)), thing: () => thing, said: () => said });
+    }
+    top = [...new Set(doc.top.map(name).reverse())].reverse();
+  }
+  const it = { things, top, isNested: doc.mayNest && !!doc.top.nested };
+  shows.set(doc, it);
+  return it;
+}
+
+/** Every field that a thing has in a doc, wherever in it that is. */
+export const everyField = (doc: Whole, thing: Thing) => shownIn(doc).things.get(name(thing))?.thing().fields ?? null;
+
+/** What to tell a page that was told `was` of a doc, and now is to show `now`: first what has gone, then what is new or changed at the
+ * doc's top, in its order, so that each is put after one that is already in its place, and then what changed inside those. */
+export function difference(was: Whole, now: Whole): Said[] {
+  const [before, after] = [shownIn(was), shownIn(now)];
+  const wasAtTop = new Set(before.top);
+  const isNew = (n: string) => !wasAtTop.has(n);
+  const hasMoved = (n: string) => compareSort(before.things.get(n)?.place, after.things.get(n)!.place) !== 0;
+  const isChanged = (n: string) => !isSame(before.things.get(n)!, after.things.get(n)!);
+  const tell = (n: string) => {
+    const thing = after.things.get(n)!;
+    return changedFields(thing.thing(), before.things.get(n)?.said(), thing.said());
+  };
 
   // a thing gone from the top but held by another isn't gone: the page moves it there when it is told of the one that holds it
-  const gone = [...wasAtTop]
-    .filter((n) => !Object.hasOwn(now.things, n))
+  const gone = before.top
+    .filter((n) => !after.things.has(n))
     .map((n): Said => {
-      const [kind, key] = JSON.parse(n) as [string, string | number];
+      const { kind, key } = before.things.get(n)!;
       return { kind, key, fields: null };
     });
 
-  const atTop = new Map<Thing, Said>();
-  for (const thing of top)
-    if (isNew(thing)) atTop.set(thing, thing);
-    else if (isChanged(name(thing)) || hasMoved(name(thing))) atTop.set(thing, tell(thing));
+  const atTop = new Map<string, Said>();
+  for (const n of after.top)
+    if (isNew(n)) atTop.set(n, after.things.get(n)!.thing());
+    else if (isChanged(n) || hasMoved(n)) atTop.set(n, tell(n));
 
-  // only elements are drawn on the page, so a thing is put after the nearest element before it
-  const drawn = top.filter((thing) => element(thing.kind));
-  const placeOf = new Map(drawn.map((thing, i) => [thing, i]));
-  function place(thing: Thing): Pick<Said, "after"> {
-    const i = placeOf.get(thing);
-    if (i === undefined) return {};
-    const isLast = i === drawn.length - 1;
-    if (isNew(thing) ? isLast : !hasMoved(name(thing))) return {};
-    const previous = drawn[i - 1];
-    return { after: previous ? [previous.kind, previous.key] : null };
+  // where each goes on the page, worked out only if one is new or has moved. Only elements are drawn there, so a thing is put after
+  // the nearest element before it
+  let drawn: Map<string, [string, string | number] | null> | undefined;
+  let last: string | undefined;
+  function previousOf(n: string) {
+    if (!drawn) {
+      drawn = new Map();
+      let previous: [string, string | number] | null = null;
+      for (const each of after.top) {
+        const { kind, key } = after.things.get(each)!;
+        if (!element(kind)) continue;
+        drawn.set(each, previous);
+        previous = [kind, key];
+        last = each;
+      }
+    }
+    return drawn.get(n);
+  }
+  function place(n: string): Pick<Said, "after"> {
+    if (!isNew(n) && !hasMoved(n)) return {};
+    const previous = previousOf(n);
+    return previous === undefined || (isNew(n) && n === last) ? {} : { after: previous };
   }
 
-  const said = [
+  return [
     ...gone,
-    ...[...atTop].map(([thing, change]): Said => ({ ...change, ...place(thing) })),
-    ...(top.nested ? changesInside(top, atTop, before, isChanged, tell) : []),
+    ...Array.from(atTop, ([n, change]): Said => ({ ...change, ...place(n) })),
+    ...(after.isNested ? changesInside(after, atTop, before, isChanged, tell) : []),
   ];
-  if (said.length) said.at(-1)!.rev = rev;
-  return [said, now];
 }
 
 /** The changes to things held inside others. One is told by itself only if nothing that holds it is told with all it holds, and
  * once only, however many hold it. */
 function changesInside(
-  top: Top,
-  atTop: Map<Thing, Said>,
-  before: NestedState,
+  { things, top }: Shows,
+  atTop: Map<string, Said>,
+  before: Shows,
   isChanged: (name: string) => boolean,
-  tell: (thing: Thing) => Said,
+  tell: (name: string) => Said,
 ): Said[] {
   const inside: Said[] = [];
-  const seen = new Set(top.map(name));
-  const tellsAllItHolds = (change: Said) => !change.some || !!change.holds;
+  const seen = new Set(top);
+  const tellsAllItHolds = (change?: Said) => !!change && (!change.some || !!change.holds);
 
-  function look(things: Thing[], isTold: boolean) {
-    for (const thing of things) {
+  function look(held: Thing[], isTold: boolean) {
+    for (const thing of held) {
       const n = name(thing);
-      const isAlone = !isTold && !seen.has(n) && Object.hasOwn(before.things, n) && isChanged(n);
-      const change = isAlone ? tell(thing) : undefined;
+      const isAlone = !isTold && !seen.has(n) && before.things.has(n) && isChanged(n);
+      const change = isAlone ? tell(n) : undefined;
       if (change) inside.push({ ...change, held: 1 });
       if (!isTold) seen.add(n);
-      look(split(thing.fields).inside, isTold || (!!change && tellsAllItHolds(change)));
+      look(split(thing.fields).inside, isTold || tellsAllItHolds(change));
     }
   }
-  for (const thing of top) {
-    const change = atTop.get(thing);
-    look(split(thing.fields).inside, !!change && tellsAllItHolds(change));
-  }
+  for (const n of top) look(split(things.get(n)!.thing().fields).inside, tellsAllItHolds(atTop.get(n)));
   return inside;
 }
 
 /** A thing with only the fields that changed. It is told whole if it is new, had no fields, or has its fields in another order,
  * as the page draws what they hold in that order. */
-export function changedFields(thing: Thing, was: FieldHashes | undefined, is: FieldHashes | undefined): Said {
+export function changedFields(thing: Thing, was: FieldsSaid | undefined, is: FieldsSaid | undefined): Said {
   const { kind, key, fields: now } = thing;
   if (!was || !is || !now || !sameOrder(was.names, is.names)) return thing;
-  const hashIn = (its: FieldHashes, field: string) => its.hashes[its.names.indexOf(field)];
-  const changed = [...new Set([...was.names, ...is.names])].filter((field) => hashIn(was, field) !== hashIn(is, field));
+  const valueIn = (its: FieldsSaid, field: string) => its.values[its.names.indexOf(field)];
+  const changed = [...new Set([...was.names, ...is.names])].filter(
+    (field) => valueIn(was, field) !== valueIn(is, field),
+  );
 
   // everything a thing holds is drawn as its element's children, so if one of those fields changed, all of them are told
   const isHolder = (field: string) => was.holds?.includes(field) || is.holds?.includes(field);
@@ -137,11 +188,12 @@ export function changedFields(thing: Thing, was: FieldHashes | undefined, is: Fi
   return { kind, key, fields, some: 1, ...(holdsChanged && { holds: 1 as const }) };
 }
 
-const sameHashes = (a: FieldHashes | undefined, b: FieldHashes | undefined) =>
-  a === b ||
-  (!!a &&
-    a.names.length === b?.names.length &&
-    a.names.every((n, i) => n === b.names[i] && a.hashes[i] === b.hashes[i]));
+/** Whether a thing says the same in both: the same row, or, where things hold others, the same in each field. */
+function isSame(a: Shown, b: Shown) {
+  if (a.row !== undefined && b.row !== undefined) return a.row === b.row;
+  const [was, is] = [a.said(), b.said()];
+  return Bun.deepEquals([was?.names, was?.values], [is?.names, is?.values]);
+}
 
 /** Whether the names in both lists are in the same order in each. */
 const sameOrder = (a: string[], b: string[]) => {

@@ -12,7 +12,7 @@ import {
   validateWrite,
   type Write,
 } from "../../store/write.ts";
-import type { TextsRead } from "../read/parts.ts";
+import { createReadings } from "../read/parts.ts";
 import type { OnStore } from "../store-kind.ts";
 import type { Told } from "../tell/compare.ts";
 import type { OpenDocs } from "../tell/delta.ts";
@@ -138,7 +138,7 @@ export function createDocWriter(
   /** Make the first of these writes, one after another, tell everybody of them once, and then answer each. One that is refused is
    * answered then too, as what it was refused for may be what one before it changed. */
   async function writeSome(together: Asked[]) {
-    const textsRead: TextsRead = new Map();
+    const readings = createReadings();
     const answers: ((told: Told[]) => void)[] = [];
     const told = await tellWrites(async () => {
       const writers: Who[] = [];
@@ -155,7 +155,7 @@ export function createDocWriter(
           what = merge(what, made.wrote);
           answers.push((told) => {
             const others = isAnswered ? told.filter((its) => docKey(its.who, its.doc) !== docKey(who, msg.doc)) : [];
-            resolve(answerTo(made.across, others, textsRead));
+            resolve(answerTo(made.across, others, readings));
           });
         } catch (e) {
           answers.push(() => reject(e));

@@ -71,7 +71,7 @@ test.each(ANSWERS)(
 );
 
 test("a write kept whose doc can't be read is answered with the others alone, and says so", async () => {
-  const says = (text?: string) => text && { count: 1, sorted: false, texts: new Map([[0, text]]) };
+  const says = (text?: string) => text && { count: 1, texts: new Map([[0, text]]) };
   for (const [before, after] of [[undefined, "[]"], ["[]"], ["[]", "not JSON"]]) {
     const across = { who: 1, doc: "list", before: says(before), after: says(after) } as DocAcross;
     const { write } = start("at once", () => ({ wrote: WROTE, across }));

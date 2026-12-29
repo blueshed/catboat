@@ -8,11 +8,11 @@ import { tmpdir } from "node:os";
 
 import type { Catboat } from "../../../../src/runtime/loop.ts";
 import { name } from "../../../../src/runtime/read/json.ts";
-import { hashThing, revFrom } from "../../../../src/runtime/read/parts.ts";
+import { hashThing, revOf } from "../../../../src/runtime/read/parts.ts";
 import type { Told } from "../../../../src/runtime/tell/compare.ts";
 import { health } from "../../../../src/store/sqlite/read/view-health.ts";
 import { trackChanges } from "../../../../src/store/sqlite/write/touched.ts";
-import type { LocalDocStore } from "../../../../src/store/store.ts";
+import { type LocalDocStore, viewOf } from "../../../../src/store/store.ts";
 import { Unchanged } from "../../../../src/store/write.ts";
 import { alone } from "../../runtime/alone.ts";
 import { LISTS } from "../lists.ts";
@@ -38,17 +38,17 @@ async function start() {
 
 /** What each doc someone has open reads now, beside what they were last told of it. */
 function behind(db: Database, s: Catboat) {
+  const { parts } = trackChanges(db, false);
   return s.heard().filter(({ who, doc, rev: was }) => {
-    const view = `doc_${doc.split("/")[0]}`;
-    const there = db.query(`select 1 from sqlite_master where type = 'view' and name = ?`).get(view);
-    const rows = there
-      ? db
-          .query<{ kind: string; key: number; fields: string }, [number, string]>(
-            `select kind, key, json(fields) fields from ${view} where who = ? and doc = ?`,
-          )
-          .all(who as number, doc)
-      : [];
-    return revFrom(rows.reduce((sum, r) => sum + hashThing(name(r), r.fields), 0n)) !== was;
+    const sums = parts(viewOf(doc)).map(({ sql }) =>
+      db
+        .query<{ kind: string; key: number; fields: string }, [number, string]>(
+          `select kind, key, json(fields) fields from (${sql}) where who = ? and doc = ?`,
+        )
+        .all(who as number, doc)
+        .reduce((sum, r) => sum + hashThing(name(r), r.fields), 0n),
+    );
+    return revOf(sums) !== was;
   });
 }
 

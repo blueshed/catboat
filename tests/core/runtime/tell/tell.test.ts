@@ -2,6 +2,7 @@
 // where it couldn't be.
 import { afterEach, expect, jest, spyOn, test } from "bun:test";
 
+import { createReadings } from "../../../../src/runtime/read/parts.ts";
 import type { Told } from "../../../../src/runtime/tell/compare.ts";
 import type { createOpenDocs } from "../../../../src/runtime/tell/delta.ts";
 import type { OpenDoc } from "../../../../src/runtime/tell/open-doc.ts";
@@ -36,6 +37,7 @@ function start(answers: (typeof ANSWERS)[number], people: number, view = (_: num
     },
     behind: () => [...behind],
     askable: () => [...behind],
+    readings: createReadings(),
   } as unknown as ReturnType<typeof createOpenDocs>;
   const teller = createTeller(
     on,

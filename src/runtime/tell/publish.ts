@@ -9,14 +9,14 @@ import type { Socket } from "../who/auth.ts";
 import type { Pages } from "../who/pages.ts";
 import type { Told } from "./compare.ts";
 import { type OpenDocs } from "./delta.ts";
-import { changesInWhole, type News, newsOf, type OpenDoc } from "./open-doc.ts";
+import { type News, newsOf, type OpenDoc, textsOf } from "./open-doc.ts";
 
 export type Publisher = ReturnType<typeof createPublisher>;
 
 /** `relay` is sent everything in place of the pages, if there is one. */
 export function createPublisher(
   { store }: OnStore,
-  { byKey, askAgain }: Pick<OpenDocs, "byKey" | "askAgain">,
+  { byKey, askAgain, readings }: Pick<OpenDocs, "byKey" | "askAgain" | "readings">,
   { askAfterAll, maySomeBeShut }: Pick<Pages, "askAfterAll" | "maySomeBeShut">,
   relay?: (told: Told) => void | Promise<void>,
 ) {
@@ -59,8 +59,7 @@ export function createPublisher(
   return {
     deliver,
     /** Send what is new in one doc that has just been read whole. */
-    deliverRead: (o: OpenDoc, now: Whole, sorted: boolean) =>
-      deliver([o], () => waitFor([newsOf(o, changesInWhole(o, now, sorted))])),
+    deliverRead: (o: OpenDoc, now: Whole) => deliver([o], () => waitFor([newsOf(o, textsOf(now), readings)])),
     /** The server whose pages these are, known once the first page comes in. */
     setServer: (s: typeof server) => void (server = s),
   };

@@ -179,7 +179,7 @@ test("a thing said twice is one element, where and as the last says it, and goes
   // as the page is served, which draws nothing again where it is up to date
   const served = document.body.appendChild(document.createElement("div"));
   served.innerHTML = await filled(`<catboat-doc doc="twice"></catboat-doc>`, () =>
-    Promise.resolve({ top: things, rev: "~1", parts: [], mayNest: true }),
+    Promise.resolve({ top: things, rev: "~1" }),
   );
   expect(drawn(served.firstElementChild!)).toEqual(top);
   expect(drawn(served.querySelector("a-box")!)).toEqual(held);

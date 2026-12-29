@@ -130,7 +130,7 @@ export function executeWrite(
       const view = viewOf(write.doc);
       const parts = tracker.parts(view);
       const texts = askParts(from, view, parts, [...parts.keys()], [asked]).get(docKey(asked.who, asked.doc));
-      return { count: parts.length, sorted: !!parts[0]?.sort, texts };
+      return { count: parts.length, texts };
     } catch {
       return; // its view fails, which is said as it is told
     }

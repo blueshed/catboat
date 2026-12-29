@@ -123,8 +123,8 @@ export type DocViewPart = {
 };
 
 type AskedDoc = { who: Who; doc: string };
-/** What a doc says, read whole: how many parts its view has, whether that has a `sort`, and the JSON text of each part. */
-export type DocTexts = { count: number; sorted: boolean; texts: Map<number, string> | undefined };
+/** What a doc says, read whole: how many parts its view has, and the JSON text of each. */
+export type DocTexts = { count: number; texts: Map<number, string> | undefined };
 /** A doc as a write found it and as it left it, with nothing of anybody else's between. One is undefined where the view failed then. */
 export type DocAcross = AskedDoc & { before?: DocTexts; after?: DocTexts };
 /** What a view says for several docs: the JSON text of each part, by whose doc it is (`docKey`) and then by the part's place. */

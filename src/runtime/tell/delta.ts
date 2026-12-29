@@ -2,13 +2,12 @@
 // again to find what is new in each. (`docs/spec.md`, runtime 9.)
 import { type Step, waitFor } from "../../store/in-write.ts";
 import { couldChange, type Invalidation } from "../../store/invalidation.ts";
-import { docKey, type Moment, type Texts } from "../../store/store.ts";
+import { docKey, type Moment } from "../../store/store.ts";
 import { isStoreGone } from "../../store/write.ts";
-import { readWhole, type TextsRead } from "../read/parts.ts";
+import { createReadings } from "../read/parts.ts";
 import type { Reader } from "../read/query.ts";
 import type { OnStore } from "../store-kind.ts";
-import type { Said } from "./compare.ts";
-import { changesInParts, changesInWhole, type News, newsOf, type OpenDoc } from "./open-doc.ts";
+import { type News, newsOf, type OpenDoc } from "./open-doc.ts";
 
 export type OpenDocs = ReturnType<typeof createOpenDocs>;
 
@@ -18,29 +17,29 @@ export function createOpenDocs({ store }: OnStore, { partsOf, rememberCount, kno
   const byView = (docs: Iterable<OpenDoc>) => Map.groupBy(docs, (o) => o.view);
 
   let writes = 0;
-  // these hold only until the next write
-  const textsRead: TextsRead = new Map();
-  const workedOut = new Map<string, Said[] | null>();
+  const readings = createReadings();
+  /** The views that the log says have failed since the last write. */
   const saidToFail = new Set<string>();
   /** The docs whose view failed. Each is asked again once something that its view reads has been written, or views may
    * have changed. */
   const failed = new WeakSet<OpenDoc>();
 
   /** Whether a doc may have changed since it was asked: a write marked a part of it, or its view has more or fewer parts. */
-  const isBehind = (o: OpenDoc) => o.stale.size > 0 || (knownCount(o.view) ?? o.parts.length) !== o.parts.length;
+  const isBehind = (o: OpenDoc) => o.stale.size > 0 || (knownCount(o.view) ?? o.said.length) !== o.said.length;
   const behind = () => [...byKey.values()].filter(isBehind);
 
   /** Mark each part of each open doc that a write may have changed. Where a view's parts can't be known, as a table it reads has gone,
    * all of its docs are marked: asked again, it fails alone, and the others are told. */
   async function markStale(what: Invalidation) {
     writes++;
-    for (const known of [textsRead, workedOut, saidToFail]) known.clear();
+    readings.forget();
+    saidToFail.clear();
     if (what.whole) store.invalidateParts?.();
     for (const [view, docs] of byView(byKey.values())) {
       const changed = await changedParts(view, what);
       // a view that has been dropped has no parts to have changed
       if (what.whole || !changed || changed.length) for (const o of docs) failed.delete(o);
-      for (const o of docs) for (const i of changed ?? o.parts.keys()) o.stale.add(i);
+      for (const o of docs) for (const i of changed ?? o.said.keys()) o.stale.add(i);
     }
   }
 
@@ -85,32 +84,24 @@ export function createOpenDocs({ store }: OnStore, { partsOf, rememberCount, kno
     }
   }
 
-  /** Ask one view for all its docs: first the parts marked in any of them, and then the whole of those docs that need it. */
+  /** Ask one view for all its docs: the parts marked in any of them, or all where the view has more or fewer than it had. */
   function* askView(at: Moment, view: string, docs: OpenDoc[]): Step<News[]> {
     const parts = yield* waitFor(at.partsOf(view));
     rememberCount(view, parts);
-    const asked = {
-      count: parts.length,
-      sorted: !!parts[0]?.sort,
-      dirty: [...parts.keys()].filter((i) => docs.some((o) => o.stale.has(i))),
-    };
-    const textsOf = (texts: Texts, o: OpenDoc) => texts.get(docKey(o.who, o.doc));
-
-    const texts = yield* waitFor(at.ask(view, asked.dirty, docs));
-    const changes = docs.map((o) => changesInParts(o, asked, textsOf(texts, o), textsRead, workedOut));
-    const rest = docs.filter((_, i) => !changes[i]);
-    const whole = rest.length ? yield* waitFor(at.ask(view, [...parts.keys()], rest)) : texts;
-    return docs.map((o, i) => {
-      const inWhole = () =>
-        changesInWhole(o, readWhole(o.doc, parts.length, asked.sorted, textsOf(whole, o), textsRead), asked.sorted);
-      return newsOf(o, changes[i] ?? inWhole());
+    const isStale = (o: OpenDoc, i: number) => o.stale.has(i) || o.said.length !== parts.length;
+    const which = [...parts.keys()].filter((i) => docs.some((o) => isStale(o, i)));
+    const texts = yield* waitFor(at.ask(view, which, docs));
+    return docs.map((o) => {
+      const its = texts.get(docKey(o.who, o.doc));
+      const said = [...parts.keys()].map((i) => (which.includes(i) ? (its?.get(i) ?? "[]") : o.said[i]!));
+      return newsOf(o, said, readings);
     });
   }
 
   return {
     byKey,
     writeCount: () => writes,
-    textsRead,
+    readings,
     isBehind,
     behind,
     /** Those behind, but for any that would fail again. */

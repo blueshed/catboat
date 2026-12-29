@@ -1,6 +1,7 @@
 // The publish, alone: what is new goes to the topic of each doc, and what fails leaves the docs to be told again.
 import { expect, test } from "bun:test";
 
+import { createReadings } from "../../../../src/runtime/read/parts.ts";
 import type { Told } from "../../../../src/runtime/tell/compare.ts";
 import { type OpenDoc } from "../../../../src/runtime/tell/open-doc.ts";
 import { createPublisher } from "../../../../src/runtime/tell/publish.ts";
@@ -12,7 +13,7 @@ const doc = (who: number, name: string): OpenDoc => ({
   who,
   doc: name,
   view: `doc_${name}`,
-  parts: [],
+  said: [],
   rev: "~was",
   stale: new Set(),
   pages: 1,
@@ -29,6 +30,7 @@ function start(
   const kept: OpenDoc[] = [];
   const docs = {
     byKey: opened,
+    readings: createReadings(),
     *askAgain(_at: Moment, its: OpenDoc[]) {
       if (answers === "later") yield* waitFor(Bun.sleep(1));
       return ask(its).map((one) => {

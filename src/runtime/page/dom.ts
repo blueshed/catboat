@@ -15,7 +15,7 @@ function html({ kind, key, fields }: Thing): string {
  * `linkHost`, its `<html>` says so (`data-link-host`), for the links that the page copies and shows (`address`, in `thing.ts`). */
 export const filled = (
   page: string,
-  read: (doc: string) => Promise<Whole> | undefined,
+  read: (doc: string) => Promise<Pick<Whole, "top" | "rev">> | undefined,
   mark?: string,
   linkHost?: string,
 ) =>

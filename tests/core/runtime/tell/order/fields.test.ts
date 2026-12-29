@@ -6,8 +6,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 
 import type { CatboatDoc } from "catboat/doc";
 
-import { hashFields } from "../../../../../src/runtime/read/parts.ts";
-import { changedFields, type Told } from "../../../../../src/runtime/tell/compare.ts";
+import { changedFields, saidIn, type Told } from "../../../../../src/runtime/tell/compare.ts";
 import { enter, leave } from "../../../../dom.ts";
 import { until } from "../../../../until.ts";
 import { alone } from "../../alone.ts";
@@ -118,7 +117,7 @@ test("a thing whose fields are in another order is told whole, as its element's 
 test("a field of any name is told as gone, `__proto__` too", () => {
   const says = (fields: string) => {
     const t = { kind: "an-item", key: 1, fields: JSON.parse(fields) as Record<string, unknown> };
-    return [t, hashFields(t.fields)] as const;
+    return [t, saidIn(t.fields)] as const;
   };
   const [, was] = says(`{"name":"a","__proto__":"b"}`);
   const [t, is] = says(`{"name":"a"}`);

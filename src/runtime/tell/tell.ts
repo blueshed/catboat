@@ -148,6 +148,7 @@ export function createTeller(
   }
   function tick() {
     if (!openDocs.byKey.size || unavailable()) return stopTicking();
+    openDocs.readings.forget();
     const clock = Date.now() - lastMinute >= MINUTE;
     if (clock) lastMinute = Date.now();
     void safely(async () => {

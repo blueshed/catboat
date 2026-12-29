@@ -227,7 +227,7 @@ export function createPgWriter(
       if (isReshaped) changedIn(tx);
       const parts = (await inspectView(viewOf(doc), tx))?.parts ?? [];
       const texts = await askParts(viewOf(doc), [...parts.keys()], [{ who, doc }], tx);
-      read = { count: parts.length, sorted: !!parts[0]?.sort, texts: texts.get(docKey(who, doc)) };
+      read = { count: parts.length, texts: texts.get(docKey(who, doc)) };
     });
     await reading.catch(() => {});
     return read;

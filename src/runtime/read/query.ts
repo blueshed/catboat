@@ -1,7 +1,7 @@
 // Reads a doc from its view, as one person sees it. (`docs/spec.md`, runtime 2 and 3.)
 import { docKey, type DocViewPart, viewOf, type Who } from "../../store/store.ts";
 import type { OnStore } from "../store-kind.ts";
-import { readWhole, type TextsRead, type Whole } from "./parts.ts";
+import { createReadings, type Readings, textsIn, type Whole } from "./parts.ts";
 
 export type Reader = ReturnType<typeof createReader>;
 
@@ -17,8 +17,8 @@ export function createReader({ store }: OnStore) {
     return parts;
   }
 
-  /** Read a doc whole. A text already in `textsRead` isn't parsed again. */
-  async function readDoc(who: Who, doc: string, textsRead: TextsRead = new Map()): Promise<Whole> {
+  /** Read a doc whole. A text that is among `readings` isn't parsed again. */
+  async function readDoc(who: Who, doc: string, readings: Readings = createReadings()): Promise<Whole> {
     const view = viewOf(doc);
     let parts = await partsOf(view);
     for (;;) {
@@ -30,7 +30,7 @@ export function createReader({ store }: OnStore) {
       parts = now;
       if (!isSame) continue;
       if (answer.status === "rejected") throw answer.reason;
-      return readWhole(doc, parts.length, !!parts[0]?.sort, answer.value?.get(docKey(who, doc)), textsRead);
+      return readings.read(doc, textsIn(answer.value?.get(docKey(who, doc)), parts.length));
     }
   }
 
