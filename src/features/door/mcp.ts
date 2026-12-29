@@ -8,6 +8,7 @@ import type { BunRequest } from "bun";
 
 import { type Catboat } from "../../runtime/loop.ts";
 import { secure, whileUp } from "../../runtime/routes.ts";
+import { finish } from "../../runtime/socket/under-way.ts";
 import { type Store, type Who } from "../../store/store.ts";
 import { FencedError, isPassing, RevokedError } from "../../store/write.ts";
 import { appInstructions, type Instructions } from "./instructions.ts";
@@ -67,7 +68,7 @@ export function mcp(
     if (fault) return reply(message.id ?? null, { error: fault }, 400);
     // with no id it is a notification, which has no answer
     if (message.id === undefined) return new Response(null, { status: 202 });
-    return s.finish(() => answerMessage(message, { who, link, origin }, isModern(req.headers)));
+    return finish(s.store, () => answerMessage(message, { who, link, origin }, isModern(req.headers)));
   }
 
   async function answerMessage({ id, method, params }: Message, agent: Agent, modern: boolean) {

@@ -16,6 +16,7 @@ import { createReader } from "./read/query.ts";
 import { createRoutes } from "./routes.ts";
 import { createSockets } from "./socket/socket.ts";
 import { createSubscriber } from "./socket/subscribe.ts";
+import { allFinished } from "./socket/under-way.ts";
 import { createDocWriter } from "./socket/write.ts";
 import { onStore } from "./store-kind.ts";
 import type { Told } from "./tell/compare.ts";
@@ -70,7 +71,6 @@ export function loop(
     if (!on.sqlite) throw new Error(`${what} requires a store on SQLite`);
     return on.sqlite;
   };
-  const underWay = new Set<Promise<unknown>>();
   const atStop: (() => void | Promise<void>)[] = [];
 
   const s = {
@@ -127,16 +127,10 @@ export function loop(
     closeAll: pages.closeAll,
     /** Do something when the server stops. */
     onStop: (f: () => void | Promise<void>) => void atStop.push(f),
-    /** Do what the server, told to stop, is to wait for: an agent's call, which may read before it writes. */
-    async finish<T>(work: () => Promise<T>): Promise<T> {
-      const its = work();
-      underWay.add(its);
-      return its.finally(() => underWay.delete(its));
-    },
     /** Stop: answer what pages and agents have said already, make the writes asked for, finish telling pages, then do what `onStop` was given, once. */
     drain: async () => {
       await sockets.done();
-      while (underWay.size) await Promise.allSettled(underWay);
+      await allFinished(docStore);
       await writer.done();
       await teller.stop();
       pages.stop();

@@ -76,7 +76,7 @@ export function snapshotDocStore(snapshot: SnapshotStore, { secret }: SqliteDocS
 
   /** Each database's own tracker. It makes no triggers, as nothing is written to a database that is read from. */
   const trackers = new WeakMap<Database, ChangeTracker>();
-  const tracker = () => {
+  const trackerNow = () => {
     const db = database();
     const its = trackers.get(db) ?? trackChanges(db, false);
     trackers.set(db, its);
@@ -89,7 +89,8 @@ export function snapshotDocStore(snapshot: SnapshotStore, { secret }: SqliteDocS
         return await commit(
           (copy, tracker) => {
             checkStillAllowed(writer, me);
-            const outcome = executeWrite(copy, tracker, me, write, appHooks, writer);
+            const was = { db: database(), tracker: trackerNow() };
+            const outcome = executeWrite(copy, tracker, me, write, appHooks, writer, was);
             if ("no" in outcome || !outcome.wrote) throw new NothingToKeep(outcome);
             return { ...outcome, wrote: outcome.wrote };
           },
@@ -102,6 +103,6 @@ export function snapshotDocStore(snapshot: SnapshotStore, { secret }: SqliteDocS
     },
   };
   appHooksOf.set(store, appHooks);
-  registerHooks(store, createHooks(database, tracker, secret, writing));
+  registerHooks(store, createHooks(database, trackerNow, secret, writing));
   return store;
 }

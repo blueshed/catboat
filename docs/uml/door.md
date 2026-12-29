@@ -37,11 +37,10 @@ classDiagram
     read()
     write()
     whoHas()
-    finish()
     …
   }
   mcp --> AgentTools : use
-  mcp --> Catboat : whoHas, unavailable, finish
+  mcp --> Catboat : whoHas, unavailable
   AgentTools --> AppInstructions : read
   AgentTools --> Store : file
   AgentTools --> Catboat : list, hasView, read, open, write, close, whoHas, hasAssembliesFor
@@ -63,7 +62,6 @@ sequenceDiagram
   mcp->>Catboat: unavailable
   mcp->>Catboat: whoHas
   mcp->>Catboat: whoHas
-  mcp->>Catboat: finish
   mcp->>AgentTools: use
   AgentTools->>Catboat: hasView
   AgentTools->>Catboat: open

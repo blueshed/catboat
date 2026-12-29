@@ -8,7 +8,7 @@ import { SQL } from "bun";
 import { app, database, snapshotApp } from "../../../../src/app/app.ts";
 import type { SignIn } from "../../../../src/features/people/sign-in/sign-in.ts";
 import type { Catboat } from "../../../../src/runtime/loop.ts";
-import { hooksOf, isSqliteDocStore, type LocalDocStore } from "../../../../src/store/store.ts";
+import { hooksOf, isLocalDocStore, isSqliteDocStore, type LocalDocStore } from "../../../../src/store/store.ts";
 import { loadPg, onPostgres, pgTest } from "../../../pg.ts";
 import { until } from "../../../until.ts";
 import { memoryObjects } from "../../store/snapshot/memory-objects.ts";
@@ -599,6 +599,7 @@ async function twoServers() {
   };
   return { a: a.s, b: b.s, own, stop };
 }
+const schemaOf = (s: Catboat) => (s.store as unknown as { schema: string }).schema;
 const revOn = (s: Catboat) => s.heard().find(({ doc }) => doc === "notes")!.rev;
 /** What an agent is answered by a tool. */
 async function byAgent(s: Catboat, name: string, args: object) {
@@ -653,21 +654,25 @@ pgTest("pages are asked after again only where a write that wasn't heard of may 
   let asks = 0;
   links.who = (...asked) => (asks++, who(...asked));
   await a.changed(); // each is asked after, as code may have written anything
-  // PostgreSQL numbers the writes of every database it has in one order, and the tests beside this one write too. So a write may be
-  // unknown for that, but not each of these; and another server says which write its own was
-  for (const [by, name] of [
+  // PostgreSQL numbers the writes of every database it has in one order, and the tests beside this one write too: theirs are never
+  // heard of, and a page is asked after for them as well. So what is known is asked of each write by its own number
+  const { moments } = hooksOf(a.store)!;
+  const { isAllHeard } = moments!;
+  const judged: boolean[] = [];
+  moments!.isAllHeard = (...between) => (judged.push(isAllHeard(...between)), judged.at(-1)!);
+  for (const [by, text] of [
     [a, "ours"],
-    [b, "theirs"],
+    [b, "theirs"], // another server says which write it was
   ] as const) {
-    const asked: number[] = [];
-    while (!asked.includes(0) && asked.length < 40) {
-      asks = 0;
-      const text = `${name} ${asked.length}`;
-      await by.write(1, add(text));
-      await until(() => page.heard.some(({ fields }) => fields?.text === text));
-      asked.push(asks);
-    }
-    expect(asked).toContain(0);
+    asks = judged.length = 0;
+    await by.write(1, add(text));
+    await until(() => page.heard.some(({ fields }) => fields?.text === text));
+    expect(asks > 0).toBe(judged.includes(false));
+    const [row] = (await sql.unsafe(`select xmin::text as xid from ${schemaOf(a)}.note where text = '${text}'`)) as [
+      { xid: string },
+    ];
+    const after = BigInt(row.xid) + 1n;
+    expect(isAllHeard(`${row.xid}:${row.xid}:`, `${after}:${after}:`)).toBe(true);
   }
   // Sam is shut out there, and all that is written just after is read here before that is heard of
   const hooks = hooksOf(a.store)!;
@@ -675,7 +680,7 @@ pgTest("pages are asked after again only where a write that wasn't heard of may 
   hooks.askAgain = async (views) => {
     hooks.askAgain = askAgain;
     await sql.begin(async (tx) => {
-      await tx.unsafe(`set local search_path to ${(a.store as unknown as { schema: string }).schema}`);
+      await tx.unsafe(`set local search_path to ${schemaOf(a)}`);
       await tx`delete from catboat_link where member = ${Number(key)}`;
       await tx.unsafe("insert into note (text) values ('not for Sam')");
     });
@@ -833,6 +838,32 @@ onEach(
     await server.stop(true);
   },
 );
+
+onEach("writes by code and by a page at once are each answered with their own", async (start) => {
+  const { s, stop } = await start();
+  const server = serving(s);
+  const page = await pageOn(server, `link=${ROOT}`);
+  await page.open();
+  let tellings = 0;
+  const hooks = hooksOf(s.store)!;
+  const { askAgain } = hooks;
+  hooks.askAgain = (...of) => (tellings++, askAgain(...of));
+  const texts = Array.from({ length: 12 }, (_, i) => `note ${i}`);
+  const [byPage, twice, ...told] = await Promise.all([
+    page.write(add("by the page")),
+    Promise.all([s.write(1, add("only one")), s.write(1, add("only one"))]).catch((e: Error) => e.message),
+    ...texts.map((text) => s.write(1, add(text))),
+  ]);
+  expect(byPage).toHaveProperty("done");
+  expect(twice).toBe("that couldn't be written");
+  const own = told.map((its) => its.filter(({ who, doc }) => String(who) === "1" && doc === "notes"));
+  expect(own.map((its) => its.map(({ fields }) => fields!.text))).toEqual(texts.map((text) => [text]));
+  // on a store of this process's own each is told alone, which says what it changed
+  if (!isLocalDocStore(s.store)) expect(tellings).toBeLessThan(texts.length);
+  await until(() => texts.every((text) => page.heard.some(({ fields }) => fields?.text === text)));
+  await server.stop(true);
+  await stop();
+});
 
 onEach("a doc whose view reads a table that has gone keeps nobody from being told of another", async (start) => {
   const { s, stop } = await start();

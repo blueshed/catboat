@@ -113,7 +113,8 @@ export function sayKept(writer: Writer | undefined) {
 }
 
 /** Do one write to a doc, and read it before and after if its writer asked for that (`reads`). Nothing here waits, so nothing else can
- * be written between. A refusal in the app's own words is an answer. Anything else that goes wrong is thrown. */
+ * be written between. `was` is the database that `db` is a copy of, if it is one: it
+ * holds the same, and has its queries ready. A refusal in the app's own words is an answer. Anything else that goes wrong is thrown. */
 export function executeWrite(
   db: Database,
   tracker: ChangeTracker,
@@ -121,23 +122,25 @@ export function executeWrite(
   write: Write,
   hooks: AppHooks,
   { reads }: Writer = {},
+  was = { db, tracker },
 ): Outcome {
   const asked = { who: both(me)[0], doc: write.doc };
-  const readNow = (): DocTexts | undefined => {
+  const read = (from: Database): DocTexts | undefined => {
     try {
       const view = viewOf(write.doc);
-      const parts = tracker.parts(view);
-      const texts = askParts(db, view, parts, [...parts.keys()], [asked]).get(docKey(asked.who, asked.doc));
+      const parts = was.tracker.parts(view);
+      const texts = askParts(from, view, parts, [...parts.keys()], [asked]).get(docKey(asked.who, asked.doc));
       return { count: parts.length, sorted: !!parts[0]?.sort, texts };
     } catch {
       return; // its view fails, which is said as it is told
     }
   };
   // what code wrote straight to the database, and hasn't said, is told with this write and answered with it, as nothing else tells it
-  const before = reads && tracker.isUnchanged() ? readNow() : undefined;
+  const before = reads && tracker.isUnchanged() ? read(was.db) : undefined;
   const outcome = makeWrite(db, tracker, me, write, hooks);
-  if (!before || "no" in outcome || !outcome.wrote) return outcome;
-  const after = readNow();
+  // where the views may be others now, what is known of them is of those before
+  if (!before || "no" in outcome || !outcome.wrote || outcome.wrote.whole) return outcome;
+  const after = read(db);
   return after ? { ...outcome, across: { ...asked, before, after } } : outcome;
 }
 

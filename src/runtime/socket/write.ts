@@ -28,7 +28,15 @@ const MAKE_FOR = 100;
 
 export type DocWriter = ReturnType<typeof createDocWriter>;
 
-type PageWrite = { who: Who; msg: Write; page: Socket; resolve: () => void; reject: (e: unknown) => void };
+/** A write that waits for its turn. A page is told only that it is done, and whoever else asked is answered with what it changed. */
+type Asked = {
+  who: Who;
+  msg: Write;
+  writer: () => Promise<Writer>;
+  isAnswered: boolean;
+  resolve: (told: Told[]) => void;
+  reject: (e: unknown) => void;
+};
 
 export function createDocWriter(
   { store, local }: OnStore,
@@ -55,8 +63,8 @@ export function createDocWriter(
 
   const { inTurn, done: turnsDone } = turns();
 
-  /** The pages' writes that wait for the same turn, until it comes or a write that isn't a page's is asked for. */
-  let waiting: PageWrite[] | undefined;
+  /** The writes that wait for the same turn, until it comes or one is asked for that is to be told alone. */
+  let waiting: Asked[] | undefined;
 
   /** Settles once every write asked for so far is among those waiting for their turn. */
   let lastPlaced: Promise<void> = Promise.resolve();
@@ -101,65 +109,67 @@ export function createDocWriter(
     return writing;
   }
 
-  function writeInTurn(who: Who, msg: Write, page?: Socket, link?: string): Promise<Told[]> {
-    // it is told alone, so that it answers what others were told of it. A page's write from now on comes after it
-    waiting = undefined;
-    return inTurn(() => writeAlone(who, msg, page, link));
+  async function writeInTurn(who: Who, msg: Write, page?: Socket, link?: string): Promise<Told[]> {
+    const writer = async () => (page ? fromPage(page, who) : link != null ? fromAgent(link) : {});
+    // it is told alone where that says what it changed: on a store of this process's own, and where the writer hasn't the doc open
+    const isAlone = !!local || !byKey.has(docKey(who, msg.doc));
+    const told = await ask({ who, msg, writer, isAnswered: true }, isAlone);
+    if (page) wrote(page);
+    return told;
   }
 
-  /** Write to a doc for a page, which hears only that it is done, or why not. So the pages' writes that wait together are told
-   * together. Settles once they are told. */
+  /** Write to a doc for a page, which hears only that it is done, or why not. Settles once everybody is told. */
   async function writeFromPage(who: Who, msg: Write, page: Socket): Promise<void> {
-    const { promise, resolve, reject } = Promise.withResolvers<void>();
-    if (!waiting) {
-      const together: PageWrite[] = (waiting = []);
+    await ask({ who, msg, writer: () => fromPage(page, who), isAnswered: false });
+    wrote(page);
+  }
+
+  /** Put a write among those that wait, which are told together, or in a turn of its own. */
+  function ask(asked: Omit<Asked, "resolve" | "reject">, isAlone = false): Promise<Told[]> {
+    const { promise, resolve, reject } = Promise.withResolvers<Told[]>();
+    const its = { ...asked, resolve, reject };
+    if (waiting && !isAlone) waiting.push(its);
+    else {
+      const together = [its];
+      waiting = isAlone ? undefined : together;
       void inTurn(async () => {
         if (waiting === together) waiting = undefined;
         while (together.length) await writeSome(together);
       });
     }
-    waiting.push({ who, msg, page, resolve, reject });
-    await promise;
-    wrote(page);
+    return promise;
   }
 
   /** Make the first of these writes, one after another, tell everybody of them once, and then answer each. One that is refused is
    * answered then too, as what it was refused for may be what one before it changed. */
-  async function writeSome(together: PageWrite[]) {
-    const answers: (() => void)[] = [];
-    await tellWrites(async () => {
+  async function writeSome(together: Asked[]) {
+    const answers: ((told: Told[]) => void)[] = [];
+    const told = await tellWrites(async () => {
       const writers: Who[] = [];
       let what = NOTHING;
       const until = performance.now() + MAKE_FOR;
       do {
-        const { who, msg, page, resolve, reject } = together.shift()!;
+        const { who, msg, writer, isAnswered, resolve, reject } = together.shift()!;
+        const open = isAnswered && byKey.get(docKey(who, msg.doc));
+        // the doc is read with the write where what is told of it may be more than this: of a write told with it, or another server's
+        const reads = open && (!local || isBehind(open));
         writers.push(who);
         try {
           validateWrite(msg);
-          what = merge(what, (await make(who, msg, await fromPage(page, who))).wrote);
-          answers.push(resolve);
+          const made = await make(who, msg, { ...(await writer()), reads });
+          what = merge(what, made.wrote);
+          answers.push((told) => resolve(made.across ? answerOf(made.across, told) : told));
         } catch (e) {
           answers.push(() => reject(e));
         }
       } while (together.length && performance.now() < until);
       return { what, writers };
     });
-    for (const answer of answers) answer();
+    for (const answer of answers) answer(told);
   }
 
-  async function writeAlone(who: Who, msg: Write, page?: Socket, link?: string): Promise<Told[]> {
-    validateWrite(msg);
-    const writer = page ? await fromPage(page, who) : link != null ? fromAgent(link) : {};
-    let across: DocAcross | undefined;
-    const told = await tellWrites(async () => {
-      // the doc is read with the write where what is told of it may be more than this: another server, say, may change it again
-      const open = byKey.get(docKey(who, msg.doc));
-      const made = await make(who, msg, { ...writer, reads: open && (!local || isBehind(open)) });
-      ({ across } = made);
-      return { what: made.wrote, writers: [who] };
-    });
-    if (page) wrote(page);
-    if (!across) return told;
+  /** What a write changed in its own doc, and what was told of the others. */
+  function answerOf(across: DocAcross, told: Told[]): Told[] {
     const own = docKey(across.who, across.doc);
     return [...changesAcross(across), ...told.filter((its) => docKey(its.who, its.doc) !== own)];
   }

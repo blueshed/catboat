@@ -65,7 +65,7 @@ test.each(ANSWERS)("a write kept is told, whose it is with it, and answers what 
   expect(told).toEqual([[{ ...WROTE, clock: undefined }, [1]]]);
 });
 
-test("a write refused, or that changed nothing, tells nobody", async () => {
+test("a write refused, or that changed nothing, has nothing to tell", async () => {
   const says = async (answer: () => Outcome, msg = add) => {
     const { told, write } = start("at once", answer);
     let said: unknown;
@@ -74,7 +74,7 @@ test("a write refused, or that changed nothing, tells nobody", async () => {
     } catch (e) {
       said = e;
     }
-    expect(told).toEqual([]);
+    expect(told).toEqual([[{ ...NOTHING, clock: undefined }, [1]]]);
     return said as Error;
   };
   const throws = (e: Error) => () => {
@@ -146,7 +146,7 @@ test.each(ANSWERS)(
       placed();
       return writing;
     };
-    // an agent's write goes between, and is told alone
+    // code's goes between, and is told alone, as its writer hasn't the doc open
     const all = [byPage(0), byPage(1), byPage(2), byPage(3), says(4, write(1, add)), byPage(5, 4)];
     await done();
     await Promise.all(all);
