@@ -13,19 +13,6 @@ What each version of catboat changes, newest first; how a line is written is [CL
   forgotten `await` on a write: the code goes on before the write is kept, and a refusal isn't thrown where it is caught, nor said
   anywhere. So run Bun's type-aware lint (`typeAware = true` under `[lint]` in `bunfig.toml`), whose `no-floating-promises` finds it,
   and the app's tests. An app that only starts and serves changes nothing.
-- Review 133 read everything since 0.5.1. What it found is mended:
-  - A server that stops makes every write it was already asked for, before it closes its store. Since the loop became async, those
-    waiting behind another were refused, on PostgreSQL and on a store kept in a bucket (651).
-  - A store straight from 0.3 that keeps files starts where a view of its own reads `link` (652).
-  - A `relay` given to `catboat()` is waited for, so it can't wait for a write of the same app: the guide says so (653).
-- What a second review of the same commit found, and what a look for more of its kind did, is mended too:
-  - A write on SQLite is answered with what it changed, though code wrote just before it (`s.store.mutate`) and that wasn't told yet.
-    Since the loop became async the answer was empty, which an agent reads as nothing changed (654).
-  - The migrations on an app's SQL, where that is a function with `migrations` on it, are run whichever features the app has. Files
-    lost them since the features were joined by one contract, and the trail, undo and compute had before. They are run on
-    PostgreSQL too, which ran none: `PgAppSql` can have them, as `SQL` can. What `trail`, `undo` and `assemblies` answer as `sql` says that
-    it has them (655).
-  - A Preview that is still being made as another assembly is approved isn't opened, as the app it shows is no longer (656).
 - **Writes that come at the same moment are told together.** All writes, by pages, agents and code, are made one at a time, in
   one order: as each was heard or asked for. Those that wait together are told once, so the open docs are asked once for
   all of them, and each is answered only after that. (With more than 32 docs open on SQLite, the rest are told just after, as
@@ -43,6 +30,31 @@ What each version of catboat changes, newest first; how a line is written is [CL
   is sent, and a page that opens a doc is too. One could be sent a last change, its own replaced link among it.
 - **A server that stops tells every open doc first**, those that a write left for a moment later too, and waits for the agents' calls it
   has begun. A write asked for after that is refused, and says that nothing was written.
+- A member's row shows their link as a QR code, in a dialog, for a phone that the link can't be pasted to: a button beside
+  their name, where their link is shown and they are a person (`catboat/a-member`). A code that is shown is always of their link as
+  it is: replaced, the new one is shown, and it is closed once they have no link, or the connection is lost. A Preview offers none,
+  as its links open nothing. `catboat/thing` gives its icon, `QR_CODE`, as it does the others (`tests/core/exports.txt`).
+- A link copied or shown as a QR code can carry a host name other than the page's own: `LINK_HOST`, or `catboat()`'s `linkHost`. A
+  page opened at `localhost` gave links that no other machine could open, and one opened by the machine's name on plain http has
+  no clipboard to copy with. The server says the name on the page's `<html>` (`data-link-host`), and `address(path)`, new in
+  `catboat/thing`, makes the link: a thing's `copy()`, a member's QR code, and the café's and Japan's use it. More than a name
+  stops the start, before the store is changed. `CatboatOptions` gains `linkHost` (`tests/core/exports.txt`). The command that
+  Blank shows for giving an agent its link has that name too.
+- An invitation past its end was still given to whoever made it, to copy, though it opened nothing. The doc `members` says `ended` in
+  place of its `path`, and the row offers another. It was so in 0.5.1 (reviews 140 and 141).
+- Review 133 read everything since 0.5.1. What it found is mended:
+  - A server that stops makes every write it was already asked for, before it closes its store. Since the loop became async, those
+    waiting behind another were refused, on PostgreSQL and on a store kept in a bucket (651).
+  - A store straight from 0.3 that keeps files starts where a view of its own reads `link` (652).
+  - A `relay` given to `catboat()` is waited for, so it can't wait for a write of the same app: the guide says so (653).
+- What a second review of the same commit found, and what a look for more of its kind did, is mended too:
+  - A write on SQLite is answered with what it changed, though code wrote just before it (`s.store.mutate`) and that wasn't told yet.
+    Since the loop became async the answer was empty, which an agent reads as nothing changed (654).
+  - The migrations on an app's SQL, where that is a function with `migrations` on it, are run whichever features the app has. Files
+    lost them since the features were joined by one contract, and the trail, undo and compute had before. They are run on
+    PostgreSQL too, which ran none: `PgAppSql` can have them, as `SQL` can. What `trail`, `undo` and `assemblies` answer as `sql` says that
+    it has them (655).
+  - A Preview that is still being made as another assembly is approved isn't opened, as the app it shows is no longer (656).
 - **What may come between two steps of the core is looked at in every place where it waits, on all three kinds of store.** The list is in
   [the contracts](docs/contracts.md) (5), each place with why it is right. Tests make another write, a telling, a page that comes or
   goes, a stop or a lost connection happen at each question the core asks its store (`tests/core/app/postgres/overlaps.test.ts` and
@@ -94,25 +106,12 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - `s.open` takes a third argument, `onOpened`, which has the doc's things before any change to them is told; `SnapshotStore`'s `commit`
   takes a second, called as the commit is kept; and `waiting` is exported beside `migrations`. An app needs none of them.
 - Todos 660 and 661 are what else review 134 found: a bucket handed over as an upload fails, and compute's sources on PostgreSQL as they
-  stop or move.
-- What writes that arrive together cost on PostgreSQL, and why each is told alone, is in [what is deferred](docs/deferred.md) (A).
+  stop or move. Todo 662 is a deadlock, on PostgreSQL, of the sweep of files with SQL that makes views again: it was so in 0.5.1.
 - The browser suite (`bun run test:browser`) uses every example and every assembly. Each example is started by its own `main.ts` on a
   new store, and a change made on one page is seen on a second. Each folder of `examples/assemblies/` is written in through
   Blank's door, seen in Preview, approved there and used, on SQLite; and on PostgreSQL, those with no SQL that is SQLite's alone
   (clock, desktop, harbour, headcount and words). An error on a page, or a word in a server's log, fails it, and so does a folder that
   its table leaves out. It takes about 50 seconds more on GitHub.
-- A member's row shows their link as a QR code, in a dialog, for a phone that the link can't be pasted to: a button beside
-  their name, where their link is shown and they are a person (`catboat/a-member`). A code that is shown is always of their link as
-  it is: replaced, the new one is shown, and it is closed once they have no link, or the connection is lost. A Preview offers none,
-  as its links open nothing. `catboat/thing` gives its icon, `QR_CODE`, as it does the others (`tests/core/exports.txt`).
-- An invitation past its end was still given to whoever made it, to copy, though it opened nothing. The doc `members` says `ended` in
-  place of its `path`, and the row offers another. It was so in 0.5.1 (reviews 140 and 141).
-- A link copied or shown as a QR code can carry a host name other than the page's own: `LINK_HOST`, or `catboat()`'s `linkHost`. A
-  page opened at `localhost` gave links that no other machine could open, and one opened by the machine's name on plain http has
-  no clipboard to copy with. The server says the name on the page's `<html>` (`data-link-host`), and `address(path)`, new in
-  `catboat/thing`, makes the link: a thing's `copy()`, a member's QR code, and the café's and Japan's use it. More than a name
-  stops the start, before the store is changed. `CatboatOptions` gains `linkHost` (`tests/core/exports.txt`). The command that
-  Blank shows for giving an agent its link has that name too.
 - Every feature joins an app by one contract, and one file has them in one order for both databases (`src/app/features.ts`): given the
   SQL so far, a feature answers it with its own around it, and what to do as the app is served. They were joined by name, in a file
   for each database. Files' tables are made inside the start's transaction on SQLite too, so a start that fails leaves
