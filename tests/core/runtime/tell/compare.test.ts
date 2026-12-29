@@ -1,10 +1,13 @@
 // What is new in a doc, from two readings of it, alone. Each is checked by doing to one list of things what a page would do with what
 // it is told, which is then to be what the doc says now.
+import { heapStats } from "bun:jsc";
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 
 import { drawnOnce, element, type Held } from "../../../../src/runtime/page/attrs.ts";
 import { createReadings } from "../../../../src/runtime/read/parts.ts";
 import { difference, type Said } from "../../../../src/runtime/tell/compare.ts";
+import { alone } from "../alone.ts";
 
 type Row = [kind: string, key: number, fields: object, sort?: number | null];
 const read = (parts: Row[][]) =>
@@ -101,4 +104,30 @@ test("whatever changes, a page that is told it has what the doc says now", () =>
     const by = (things: Held[]) => new Map(things.map((thing) => [named(thing), thing.fields]));
     expect(by(page)).toEqual(by(drawn(now)));
   }
+});
+
+test("a doc that is written without a pause doesn't hold what it said before", async () => {
+  const db = new Database(":memory:");
+  const rows = "with recursive i(n) as (select 1 union all select n + 1 from i where n < 100)";
+  const s = alone(
+    db,
+    `create table word (id integer primary key, text text);
+     ${rows} insert into word select n, 'word ' || n from i;
+     create view doc_words (who, doc, kind, key, fields) as
+       select m.id, 'words', 'a-word', w.id, json_object('text', w.text) from member m, word w;
+     create trigger edit_word instead of update on doc_words begin
+       update word set text = new.fields ->> 'text' where id = new.key;
+     end;`,
+    { people: 1 },
+  );
+  await s.open(1, "words");
+  const heldAfter = async (writes: number) => {
+    for (let i = 0; i < writes; i++)
+      await s.write(1, { doc: "words", kind: "a-word", key: 1 + (i % 100), fields: { text: `${writes} ${i}` } });
+    Bun.gc(true);
+    return heapStats().heapSize / 1024 / 1024;
+  };
+  const before = await heldAfter(50);
+  // each reading takes about 50 KB, so all of them would be 20 MB
+  expect((await heldAfter(400)) - before).toBeLessThan(5);
 });

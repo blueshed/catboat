@@ -9,7 +9,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - **What is new in a doc is worked out in one way.** The server keeps what a page was last told of each doc, as the text its view
   answered, and compares that with what the view says now: flat or with things inside things, told or answered to a write, by the same
   code (`tell/compare.ts`). Before, it kept hashes, and had four ways. A write to a doc of 100 things held by another takes less than half
-  the time to tell (5 ms to 50 people, where it took 13 ms); other docs take about as long as they did. An open doc of 100 short things
+  the time to tell (4 ms to 50 people, where it took 13 ms); other docs take about as long as they did. An open doc of 100 short things
   takes about a third of the memory once nothing is being written. One that only its own person sees takes about as much as its text is
   long, which is more than before where that is long: 200 KB for 100 texts of 2 KB, where it was 35 KB. A `rev` isn't as it was in 0.6.0, so
   a page open as the server is upgraded is sent its docs whole once.

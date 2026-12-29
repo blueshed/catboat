@@ -3,7 +3,7 @@
 import { both, type DocAcross, type DocTexts, viewOf, type Who } from "../../store/store.ts";
 import type { Fields } from "../page/attrs.ts";
 import { type Readings, textsIn, type Whole } from "../read/parts.ts";
-import { difference, everyField, type Told } from "./compare.ts";
+import { difference, everyField, type Said, type Told } from "./compare.ts";
 
 export type OpenDoc = {
   who: Who;
@@ -47,10 +47,22 @@ export function newsOf(o: OpenDoc, said: string[], readings: Readings): News {
   };
 }
 
+/** What was new in a reading, and since which: most often the same for everybody who has the doc open. The earlier one is known by its
+ * parts' ids, as each reading would otherwise hold the one before it, and so all there ever were. */
+const latest = new WeakMap<Whole, { since: string; said: Said[] }>();
+function changesIn(now: Whole, was: Whole): Said[] {
+  const since = was.parts.map((part) => part.id).join();
+  const before = latest.get(now);
+  if (before?.since === since) return before.said;
+  const said = difference(was, now);
+  latest.set(now, { since, said });
+  return said;
+}
+
 /** The changes from one reading of a doc to another, as they are sent. The last says the doc's new `rev`. */
 function toldOf(who: Who, doc: string, was: Whole, now: Whole): Told[] {
   if (was.rev === now.rev) return [];
-  const said = difference(was, now);
+  const said = changesIn(now, was);
   return said.map((one, i) => ({ who, doc, ...one, ...(i === said.length - 1 && { rev: now.rev }) }));
 }
 
