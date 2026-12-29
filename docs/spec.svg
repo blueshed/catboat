@@ -284,8 +284,8 @@ svg>text.t{fill:#1F1F1E}
 <g class="side"><rect x="30" y="1140" width="410.6666666666667" height="94" rx="9"/>
 <text class="h" x="235.33333333333334" y="1162">Who and links <tspan class="slug">(who)</tspan></text>
 <text class="xf" x="235.33333333333334" y="1185">gates 1, 2, 7, 8, 10 · sign-in/guest links, AUTH, LINK_KEY</text>
-<rect class="todo-bg" x="142.28333333333336" y="1203" width="186.1" height="18" rx="9"/>
-<text class="todo-t" x="235.33333333333334" y="1212">todos 609 · 664 · 666 · 670</text>
+<rect class="todo-bg" x="161.18333333333334" y="1203" width="148.29999999999998" height="18" rx="9"/>
+<text class="todo-t" x="235.33333333333334" y="1212">todos 609 · 666 · 670</text>
 </g>
 <g class="side"><rect x="458.6666666666667" y="1140" width="410.6666666666667" height="94" rx="9"/>
 <text class="h" x="664" y="1162">The door <tspan class="slug">(door)</tspan></text>

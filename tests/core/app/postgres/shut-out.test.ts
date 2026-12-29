@@ -251,6 +251,26 @@ onEach("a page's HTML isn't filled for somebody who was shut out as it was", asy
   expect(await (await page("ann")).text()).not.toContain("the new one");
 });
 
+pgTest("a page is shut once the app's own clock on members' links ends its link, on PostgreSQL", () => {
+  const ends = Date.now() + 1500;
+  const shop = PG.replace(
+    "from member_links\n",
+    `from member_links where statement_timestamp() + length(token) * interval '0' < '${new Date(ends).toISOString()}'::timestamptz\n`,
+  ).replace(" where ends is null or ends > now()", "");
+  return onPg(
+    async (on) => {
+      const ada = await pageOn(on, `link=${ROOT}`, "notes");
+      await on.s.write(1, add("before"));
+      expect(await ada.next()).toMatchObject([{ fields: { text: "before" } }]);
+      await Bun.sleep(ends - Date.now() + 100); // its time comes, with nothing written that says so
+      await on.s.write(1, add("after"));
+      expect(await ada.next()).toEqual([{ closed: 4401 }]);
+    },
+    {},
+    shop,
+  );
+});
+
 const signIn: SignIn = {
   routes: (signedIn) => ({
     "/sign-in": (req) => signedIn(req, { issuer: "stand-in", subject: new URL(req.url).searchParams.get("as") ?? "" }),
