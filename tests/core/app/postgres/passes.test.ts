@@ -129,3 +129,24 @@ pgTest("a session that a provider of the app's own calls `session:…` has a pas
   await s.drain();
   await stop();
 });
+
+pgTest(
+  "a guest's link that begins with `session:` has a pass that works, where people sign in with accounts",
+  async () => {
+    const { postgresApp } = await import("../../../../src/app/postgres/postgres.ts");
+    const { issuePgPass, keptOf, verifyPgPass } =
+      await import("../../../../src/features/people/links/postgres/pass.ts");
+    const shop = `create table customer (id integer primary key, token text not null);
+    insert into customer values (1, 'session:of-a-guest');
+    create view link (token, who, agent) as select token, who, agent from member_links
+      union all select token, 'customer/' || id, 0 from customer;`;
+    const { s, store, stop } = await postgresApp(sql, { shop }, { schema: fresh(), root: ROOT, signIn });
+    s.page("/guest", () => new Response("<p>a guest's</p>"), { guest: true });
+    const link = keptOf(store, { link: "session:of-a-guest", guest: true } as Socket["data"]);
+    const { pass } = await issuePgPass(store, "customer/1", link, "code");
+    expect(await verifyPgPass(store, s, pass, "code")).toEqual({ who: "customer/1" });
+    await store.mutate(async (tx) => void (await tx`update customer set token = 'another'`));
+    expect(await verifyPgPass(store, s, pass, "code")).toBeUndefined();
+    await stop();
+  },
+);

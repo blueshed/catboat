@@ -154,6 +154,10 @@ it is if not.
 - Hooks round a write (`s.around`, `s.recorded`) are given the `db` to use. On a snapshot store that is the copy being
   written, so use it and never one kept from outside. On PostgreSQL the hooks are the store's own (`store.around`,
   `store.recorded`), and are given the transaction.
+- `s.hear({ message, close })` hears each page's messages before catboat does. While `message` takes its time over a page's
+  write, other writes are made before it, and one written as `async` counts as taking its time though it waits for nothing. So
+  answer `false` at once, from a function that isn't `async`, for each message that isn't yours. One that never answers holds
+  a stop up for 5 s.
 
 ## The trust network
 

@@ -87,9 +87,9 @@ export async function whoHolds(
 ): Promise<Who | undefined> {
   const { links } = hooksOf(store)!;
   const ifSame = (now: Who | null | undefined) => (now != null && String(now) === who ? now : undefined);
-  // without a provider's `hashed` no row has a hash, and a session of its own may begin with that word
-  const hashed = hashedOn.get(links);
-  if (hashed && link.startsWith(SESSION)) return ifSame(await hashed.who(link.slice(SESSION.length)));
+  const session = link.startsWith(SESSION) ? await hashedOn.get(links)?.who(link.slice(SESSION.length)) : null;
+  if (session != null) return ifSame(session);
+  // else it is a link, or a session of a provider without `hashed`, though either may begin with that word
   const plain = links.unseal(link);
   if (!plain) return undefined;
   const guest = !agent && s.guest() ? await links.guestWhose(link) : null;

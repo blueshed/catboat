@@ -117,7 +117,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
   changes. A pass from before the upgrade opens nothing: a page that was open comes back, asks for another and loads again by itself, where it needs
   that code again. A row that 0.5.1 left has the session still, and goes when its time is up and another pass is given, or, for a Preview's,
   another Preview is made: the guide says how to be rid of it at once (Signing in with an account). A provider of an app's own gives the hash by `hashed`; one that
-  doesn't may have sessions of any form, `session:…` too.
+  doesn't may have sessions of any form, `session:…` too, and so may a guest's link.
 - A page whose link an app gave to somebody else stayed open, and was told of its first person's docs, their new link among them. It is
   shut now, as one that came by a session was. 0.5.1 had that fault too.
 - Somebody who was invited again (`{ "rebind": 1 }`), to sign in with another account, could still be let in by the old one, if they were
@@ -128,7 +128,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - Todos 660 and 661 are what else review 134 found: a bucket handed over as an upload fails, and compute's sources on PostgreSQL as they
   stop or move. Todo 662 is a deadlock, on PostgreSQL, of the sweep of files with SQL that makes views again: it was so in 0.5.1.
   Todos 663, 664, 666, 668 and 669 are what else review 144 found of a page whose link or session goes as something else is under way.
-  Todos 670 to 677 are what reviews 148 to 153 found that is rare, or was so in 0.5.1.
+  Todos 670, 672 and 675 to 677 are what reviews 148 to 153 found that is rare, or was so in 0.5.1.
 - On PostgreSQL, what a store's `around` hook wrote after the write it goes round wasn't told, and a page whose link it replaced went on
   (665). 0.5.1 had that fault too.
 - The browser suite (`bun run test:browser`) uses every example and every assembly. Each example is started by its own `main.ts` on a
