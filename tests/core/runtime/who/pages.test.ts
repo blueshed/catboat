@@ -12,12 +12,18 @@ const error = spyOn(console, "error").mockImplementation(() => {});
 afterAll(() => error.mockRestore());
 
 /** Pages that came by `links`, on a store which keeps who is here in `here`. */
-function start(answers: (typeof ANSWERS)[number], links: Record<string, Who>, more: Partial<Auth> = {}) {
+function start(
+  answers: (typeof ANSWERS)[number],
+  links: Record<string, Who>,
+  more: Partial<Auth> = {},
+  hooks: Partial<StoreHooks> = {},
+) {
   const here: [Who, boolean][] = [];
   const says: Partial<StoreHooks> = {
     presence: true,
     read: (work) => work(undefined),
     present: async (who, isHere) => void here.push([who, isHere]),
+    ...hooks,
   };
   const on = fake(answers, says, { db: { run: () => {} } as never });
   const its = auth({
@@ -134,3 +140,30 @@ test.each(ANSWERS)(
     expect(await Promise.all([pages.whoIs(ann.ws), pages.whoIs(ann.ws)])).toEqual([null, null]);
   },
 );
+
+test("where other servers write, pages are asked after again only if what was read may hold a write not heard of", async () => {
+  let [asks, readAt]: [number, string | undefined] = [0, "1"];
+  const moments = {
+    now: () => Promise.resolve("1"),
+    takeAsked: () => readAt,
+    isAllHeard: (before: string, after: string) => before === after,
+  };
+  const links: Record<string, Who> = { a: 1 };
+  const current = (ws: { data: { link: string } }) => (asks++, links[ws.data.link] ?? null);
+  const { pages } = start("later", links, { current }, { moments });
+  const ann = page(1, { link: "a" });
+  pages.add(ann.ws);
+  const asked = async () => {
+    asks = 0;
+    await pages.closeShutOutSince();
+    return asks;
+  };
+  expect(await asked()).toBe(1); // nobody was asked after before
+  expect(await asked()).toBe(0);
+  readAt = undefined;
+  expect(await asked()).toBe(1);
+  delete links.a;
+  readAt = "2";
+  await asked();
+  expect(ann.closed).toEqual([[...SHUT]]);
+});

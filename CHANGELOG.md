@@ -29,12 +29,12 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - **Writes that pages send at the same moment are told together.** All writes, by pages, agents and code, are made one at a time, in
   one order: as each was heard or asked for. Those of pages that wait together are told once, so the open docs are asked once for
   all of them, and a page hears `done` only after that. (With more than 32 docs open on SQLite, the rest are told just after, as
-  before.) A write by an agent or by code is made and told alone. Over real websockets, with 58
-  pages open on a doc of 100 things and 40 writes at once by pages, all are done on PostgreSQL in about 0.12 s, where 0.5.1 took about
-  0.8 s. On SQLite and in a bucket, and for one write at a time by a page, it is as it
-  was. Writes by agents and code are slower where the doc is read twice more, in a bucket and on PostgreSQL: by about a tenth one by
-  one, and 40 at once take about 0.2 s in a bucket, where 0.5.1 took 0.16 s, and about 0.85 s on PostgreSQL, where it took 0.73 s and
-  could answer one with another's change.
+  before.) A write by an agent or by code is made and told alone. Over real websockets, with
+  58 pages open on a doc of 100 things and 40 of them writing at once, all are done on PostgreSQL in about 0.12 s, where 0.5.1 took
+  about 0.77 s. In a bucket and on SQLite, and for one write at a time by a page, it is about as it was (on SQLite, 40 at once with ten
+  docs open take 0.08 s, where they took 0.07 s). Writes by agents and code are slower where the doc is read twice more, in a bucket and on
+  PostgreSQL: by about a tenth to a fifth one by one, and 40 at once take about 0.2 s in a bucket, where 0.5.1 took 0.16 s, and about
+  0.85 s on PostgreSQL, where it took 0.73 s and could answer one with another's change.
 - **`s.write` answers what the write itself changed** in the doc it was written to, where whoever wrote has it open: the doc is read
   before and after, in the write's own transaction. It answered what was told next, which on PostgreSQL could be another server's
   change, or one change told in two steps. What it answers of other docs is still what they were told.
