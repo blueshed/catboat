@@ -566,6 +566,80 @@ async function testPreviewAgainAndMoved(view: Bun.WebView, dir: string) {
   }
 }
 
+/** A Preview that settles as its draft is written again: what it says then comes late, and isn't taken for the newer draft, which
+ * nobody has seen run. The newer fails on the page, so only the older says that it was seen. */
+async function testPreviewSettlesLate(view: Bun.WebView, dir: string) {
+  const srv = blank(":memory:", { port: 0, root: "foo", store: folder(`${dir}/blank-late`) });
+  const draft = (key: number | null, then: string) =>
+    srv.s.write(1, {
+      doc: "assemblies",
+      kind: "an-assembly",
+      ...(key != null && { key }),
+      fields: {
+        says: "A page.",
+        code: {
+          "home-page.js": `import { define } from "catboat/thing";
+            define("home-page", class extends HTMLElement {
+              connectedCallback() { this.setAttribute("data-catboat-page", ""); ${then} } });`,
+        },
+      },
+    });
+  const tried = (n: number) =>
+    waitFor(
+      async () =>
+        srv.db.query(`select 1 from catboat_assembly where draft = ? and tested is not null and not fails`).get(n),
+      `draft ${n} is tried`,
+    );
+  const seen = () => srv.db.query(`select draft from catboat_assembly_seen`).all();
+  try {
+    await draft(null, "this.textContent = 'one';");
+    await tried(1);
+    await view.navigate(`http://localhost:${srv.server.port}/in/foo`);
+    await view.resize(1280, 800);
+    const own = `document.querySelector('an-assembly[key="1"]')?.shadowRoot`;
+    await waitFor(() => view.evaluate(`Boolean(${own})`), "the draft is listed");
+    // what says that it was seen is held, as a slow connection holds it
+    await view.evaluate(`(() => {
+      const { send } = WebSocket.prototype;
+      window.__held = [];
+      WebSocket.prototype.send = function (said) {
+        if (JSON.parse(said).seen) window.__held.push(() => send.call(this, said));
+        else send.call(this, said);
+      };
+    })()`);
+    await view.evaluate(`document.getElementById("assemblies-btn").click()`);
+    await view.evaluate(`${own}.querySelector('[part~="try"]').click()`);
+    await waitFor(() => view.evaluate(`window.__held.length === 1`), "the first draft has run");
+    await draft(1, "if (parent !== window) throw new Error('not this one');");
+    await tried(2);
+    const ran = `${own}.querySelector('[part~="ran"]').textContent`;
+    await waitFor(() => view.evaluate(`${ran}.startsWith("It fails")`), "the second draft is drawn, and fails");
+    await view.evaluate(`window.__held.splice(0).forEach((go) => go())`);
+    await Bun.sleep(300); // long enough to be heard, as nothing is answered where it is refused
+    assert(seen().length === 0, `the second draft was taken as seen: ${JSON.stringify(seen())}`);
+    const approve = `${own}.querySelector('[part="trying"] [part~="approve"]')`;
+    assert(
+      await view.evaluate(`${approve}.disabled || ${approve}.hidden`),
+      "Preview offers Approve of a draft that failed",
+    );
+    const refused = await approveSecond();
+    assert(refused.includes("preview"), `approving it said "${refused}"`);
+    console.log("  ✓ blank preview that settles late, as its draft was written again, isn't taken for the newer");
+  } finally {
+    await srv.server.stop(true);
+    srv.db.close();
+  }
+
+  /** What approving the second draft is refused with. */
+  function approveSecond() {
+    const approve = { approve: { draft: 2, version: 0 } };
+    return srv.s.write(1, { doc: "assemblies", kind: "an-assembly", key: 1, fields: approve }).then(
+      () => "nothing",
+      (e: Error) => e.message.toLowerCase(),
+    );
+  }
+}
+
 /** A field of a thing's form written in, and its Save pressed, by a pointer and keys: what was typed is what is kept. A script's `click()` moves nobody out of the field, so it doesn't see one emptied as it is left. */
 async function savesWhatIsTyped(view: Bun.WebView, thing: string, field: string, name: string, save: string) {
   for (const width of [375, 1280]) {
@@ -1065,6 +1139,7 @@ async function main() {
     await testBlankPreviewAndPopover(view, consoleErrors, dir);
     await testPreviewGoesNowhere(view, dir);
     await testPreviewAgainAndMoved(view, dir);
+    await testPreviewSettlesLate(view, dir);
     const postgres = process.env.POSTGRES_URL?.trim();
     if (postgres)
       await inSchema(postgres, (name, trialUrl) =>

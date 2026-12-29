@@ -2,6 +2,7 @@
 // may, or on a store that can't be reached.
 import type { Invalidation } from "./invalidation.ts";
 import { checkDepth, PatchError, type PatchOp, validatePatch } from "./patch.ts";
+import type { DocAcross } from "./store.ts";
 
 /** A write to a doc. With no `key` it adds a thing; with `fields` null it removes one; otherwise it changes the fields given, or
  * applies a `patch`. */
@@ -46,8 +47,9 @@ export class OutOfReach extends Error {}
 export const isStoreGone = (e: unknown) =>
   e instanceof FencedError || /closed database|database has closed/i.test(String(e));
 
-/** What came of a write: a refusal in the app's own words (`no`), or what it changed, null if that was nothing. */
-export type Outcome = { no: string } | { wrote: Invalidation | null };
+/** What came of a write: a refusal in the app's own words (`no`), or what it changed, null if that was nothing. `across` is the doc
+ * that was written, where its writer asked for it (`reads`) and it could be read. */
+export type Outcome = { no: string } | { wrote: Invalidation | null; across?: DocAcross };
 
 /** Throw if a write isn't in the form of one: that is a mistake in the code that sent it, not something to tell a person. */
 export function validateWrite({ doc, kind, key, fields, patch }: Write) {

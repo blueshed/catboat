@@ -53,7 +53,7 @@ export function sqliteDocStore(db: Database, { secret }: SqliteDocStoreOptions =
     // there is no `await` in this, so nobody's link can change between asking who is writing and writing
     async write(me, write, skip, writer) {
       checkStillAllowed(writer, me);
-      const outcome = executeWrite(db, tracker, me, write, appHooks);
+      const outcome = executeWrite(db, tracker, me, write, appHooks, writer);
       if ("wrote" in outcome && outcome.wrote) {
         sayKept(writer);
         notify(outcome.wrote, skip);

@@ -8,6 +8,7 @@ import { sealer } from "../sqlite/who/seal.ts";
 import { type AskAgain, type DocStore, type LinkStore, registerHooks, viewOf, type Who } from "../store.ts";
 import { isPassing, type Write } from "../write.ts";
 import { createQueries } from "./read/ask.ts";
+import { createMoments, MOMENT } from "./read/moments.ts";
 import { createViews } from "./read/views.ts";
 import { checkIdent } from "./sql.ts";
 import { createSchema } from "./transaction.ts";
@@ -111,8 +112,11 @@ export async function openPostgresDocStore(
   const seal = sealer(secret);
   const views = createViews(on);
   const queries = createQueries(on, views, seal);
-  const listener = await createListener(sql, { channel, instance, listen }, views.invalidate);
-  const writer = createPgWriter(on, views, listener, seal, channel);
+  const moments = createMoments();
+  const listener = await createListener(sql, { channel, instance, listen }, views.invalidate, (xid) =>
+    moments.heard(xid),
+  );
+  const writer = createPgWriter(on, views, queries, listener, seal, channel);
   const presence = createPresence(on, writer, { instance, heartbeatMs });
 
   let isClosed = false;
@@ -157,7 +161,13 @@ export async function openPostgresDocStore(
     mayChangeLinks: (what) => views.mayChangeLinks(what),
   };
 
+  const momentOf = async (tx: unknown) => {
+    const [row] = (await (tx as TransactionSQL).unsafe(`select ${MOMENT} as moment`)) as [{ moment: string }];
+    return row.moment;
+  };
+
   registerHooks(store, {
+    moments: { ...moments, now: momentOf },
     passing: isPassing,
     presence: has.hasPresence,
     links,
@@ -166,6 +176,7 @@ export async function openPostgresDocStore(
     askAgain: (all) =>
       sql.begin("read only isolation level repeatable read", async (tx) => {
         await tx.unsafe(on.setup);
+        moments.asked(await momentOf(tx));
         const seesNow = views.snapshot();
         // each in a savepoint, as PostgreSQL answers nothing more in a transaction once something in it has failed
         for (const asked of all)

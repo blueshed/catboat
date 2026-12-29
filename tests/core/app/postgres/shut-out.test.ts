@@ -52,32 +52,55 @@ const PG = `create table note (id serial primary key, text text not null);
 
 type Options = { signIn?: SignIn; session?: SessionOptions };
 /** An app that is served. `run` is SQL that its code writes, and `schema` its schema, on PostgreSQL. */
-type Running = { s: Catboat; url: URL; run: (text: string) => Promise<unknown>; schema: string };
+type Running = {
+  s: Catboat;
+  url: URL;
+  run: (text: string) => Promise<unknown>;
+  stop: () => Promise<void>;
+  /** The notes that were kept, asked once it has stopped. */
+  kept: () => Promise<string[]>;
+  schema: string;
+};
 
-function served(s: Catboat, run: Running["run"], stop: () => Promise<void>, schema = "") {
+function served(s: Catboat, { schema = "", ...its }: Pick<Running, "run" | "stop" | "kept"> & { schema?: string }) {
   const guest = s.page("/guest", () => new Response("<catboat-doc doc=me></catboat-doc>"), { guest: true });
   const server = Bun.serve({ port: 0, routes: { ...s.routes, ...guest }, websocket: s.websocket });
-  const close = () => server.stop(true).then(stop);
-  return { s, url: server.url, run, schema, close };
+  const close = () => server.stop(true).then(its.stop);
+  return { s, url: server.url, schema, ...its, close };
 }
 async function onPg(walk: (on: Running) => Promise<void>, options: Options = {}, shop = PG) {
   const { postgresApp } = await loadPg();
   const schema = fresh();
   const { s, store, stop } = await postgresApp(sql, { shop }, { schema, root: ROOT, ...options });
-  const on = served(s, (text) => store.mutate((tx) => tx.unsafe(text)), stop, schema);
+  const on = served(s, {
+    run: (text) => store.mutate((tx) => tx.unsafe(text)),
+    stop,
+    kept: async () => texts(await sql.unsafe(`select text from ${schema}.note order by id`)),
+    schema,
+  });
   await walk(on).finally(on.close);
 }
+const texts = (rows: unknown[]) => (rows as { text: string }[]).map(({ text }) => text);
 function onEach(name: string, walk: (on: Running) => Promise<void>, options: Options = {}) {
   test(`${name}, on SQLite`, async () => {
     const { s } = app(database(":memory:"), { shop: LITE }, { root: ROOT, ...options });
-    const on = served(s, async (text) => void s.db.run(text), s.drain);
+    const kept = async () => texts(s.db.query(`select text from note order by id`).all());
+    const on = served(s, { run: async (text) => void s.db.run(text), stop: s.drain, kept });
     await walk(on).finally(on.close);
   });
   test(`${name}, on a snapshot`, async () => {
     // a lease long enough for the clock to be moved
     const own = { root: ROOT, signals: false, snapshot: { leaseTtlMs: 24 * 60 * MINUTE } };
-    const { s, store, stop } = await snapshotApp(memoryObjects().store, { shop: LITE }, { ...own, ...options });
-    const on = served(s, (text) => store.mutate((db) => void db.run(text)), stop);
+    const { store: objects } = memoryObjects();
+    const start = () => snapshotApp(objects, { shop: LITE }, { ...own, ...options });
+    const { s, store, stop } = await start();
+    const kept = async () => {
+      const again = await start();
+      const notes = await again.s.read(1, "notes");
+      await again.stop();
+      return texts(notes.map(({ fields }) => fields));
+    };
+    const on = served(s, { run: (text) => store.mutate((db) => void db.run(text)), stop, kept });
     await walk(on).finally(on.close);
   });
   pgTest(`${name}, on PostgreSQL`, () => onPg(walk, options));
@@ -216,11 +239,16 @@ pgTest("sessions are asked for again only once one may have ended, on PostgreSQL
       const second = await pageOn(on, (await signedIn(on, "peter")).cookie, "notes");
       const third = await pageOn(on, (await signedIn(on, "peter")).cookie, "notes");
       const counted = countAsked(on);
-      for (const text of ["one", "two"]) {
+      // PostgreSQL numbers the writes of the tests beside this one with these, and one that wasn't heard of has every page asked after
+      const asked: number[] = [];
+      while (!asked.includes(0) && asked.length < 40) {
+        counted.asked = 0;
+        const text = `${asked.length}`;
         await on.s.write(1, add(text));
         for (const page of [first, second, third]) expect(await page.next()).toMatchObject([{ fields: { text } }]);
+        asked.push(counted.asked);
       }
-      expect(counted.asked).toBe(0);
+      expect(asked).toContain(0);
 
       // one is ended by another program, which says only that the table was written
       const sessions = `${on.schema}.catboat_session`;
@@ -313,3 +341,129 @@ for (const [when, table] of [
       { signIn },
     ),
   );
+
+/** Do something once, as the core is next answered, before it hears the answer. */
+function atNext(s: Catboat, question: "write" | "read", then: () => unknown) {
+  const hooks = hooksOf(s.store) as unknown as Record<string, (...asked: unknown[]) => unknown>;
+  const ask = hooks[question]!;
+  hooks[question] = async (...asked) => {
+    hooks[question] = ask;
+    const answer = await ask(...asked);
+    await then();
+    return answer;
+  };
+}
+const said = (heard: Record<string, any>[]) => heard.map(({ fields, done, closed }) => fields?.text ?? done ?? closed);
+
+/** Three pages: Peter's, whose session ends first, Sam's, and Peter's on another browser. `end` is the time that first one ends at. */
+async function threePages(on: Running) {
+  const start = Date.now();
+  const first = await pageOn(on, (await signedIn(on, "peter", `/in/${ROOT}`)).cookie, "notes");
+  await on.s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+  const sam = (await on.s.read(1, "members")).find((t) => t.fields?.name === "Sam")!;
+  setSystemTime(start + 30 * MINUTE);
+  const sams = await pageOn(on, (await signedIn(on, "sam", String(sam.fields!.path))).cookie, "notes");
+  const second = await pageOn(on, (await signedIn(on, "peter")).cookie, "notes");
+  setSystemTime(start + 59 * MINUTE);
+  return { first, sams, second, sam: sam.key, endFirst: () => void setSystemTime(start + 61 * MINUTE) };
+}
+const accounts = { signIn, session: { hours: 1, idleMinutes: 0 } };
+
+for (const stops of [false, true])
+  onEach(
+    `a session that ends among writes made together has none of its own made after${stops ? ", on a server that is stopping" : ""}`,
+    async (on) => {
+      const { first, sams, second, endFirst } = await threePages(on);
+      let stopping: Promise<void> | undefined;
+      // while one is made, three more are heard, to be made together
+      atNext(on.s, "write", async () => {
+        for (const [mark, page] of [second, first, sams].entries()) {
+          page.say({ ...add(`by ${mark}`), mark });
+          await Bun.sleep(20);
+        }
+        atNext(on.s, "write", () => {
+          endFirst();
+          if (stops) stopping = on.stop();
+        });
+      });
+      await on.s.write(1, add("before"));
+      if (stops) {
+        await until(() => !!stopping, "it is told to stop");
+        await stopping;
+        expect(await on.kept()).toEqual(["before", "by 0", "by 2"]);
+        expect(JSON.stringify(first.heard)).not.toContain("by");
+        return;
+      }
+      await until(() => first.heard.at(-1)?.closed && said(second.heard).includes(0) && said(sams.heard).includes(2));
+      expect(said(first.heard)).toEqual(["before", 4401]);
+      expect(said(second.heard)).toEqual(["before", "by 0", "by 2", 0]);
+      expect(said(sams.heard)).toEqual(["before", "by 0", "by 2", 2]);
+    },
+    accounts,
+  );
+
+for (const [what, sql] of [
+  ["a member is taken away", "delete from catboat_link where member = $; delete from member where id = $"],
+  [
+    "a member's link is replaced",
+    "update catboat_link set token = 'other' where member = $; delete from catboat_session where member = $",
+  ],
+] as const)
+  for (const stops of [false, true])
+    onEach(
+      `${what} as another's ended session is noticed, and both are shut${stops ? ", on a server that is stopping" : ""}`,
+      async (on) => {
+        const { first, sams, second, sam, endFirst } = await threePages(on);
+        endFirst();
+        let stopping: Promise<void> | undefined;
+        atNext(on.s, "read", async () => {
+          if (stops) stopping = on.stop();
+          await on.run(`${sql.replaceAll("$", String(sam))}; insert into note (text) values ('after')`);
+        });
+        await on.s.write(1, add("one"));
+        await until(() => first.heard.length && sams.heard.length, "both are shut out");
+        if (stops) {
+          await stopping;
+          expect((await on.kept()).toSorted()).toEqual(["after", "one"]);
+          // a server that stops may have closed Sam's page by then, as it does every page
+          expect([said(first.heard), sams.heard.filter(({ closed }) => !closed)]).toEqual([[4401], []]);
+          return;
+        }
+        await until(() => said(second.heard).includes("after"), "it is told");
+        expect([said(first.heard), said(sams.heard)]).toEqual([[4401], [4401]]);
+        expect(said(second.heard).toSorted()).toEqual(["after", "one"]);
+      },
+      accounts,
+    );
+
+onEach(
+  "a customer's link that ends among writes made together is shut out, and one changed then goes on",
+  async (on) => {
+    const [anns, bobs] = [await pageOn(on, "link=ann", "me"), await pageOn(on, "link=bob", "me")];
+    const change = (key: number, token: string) => ({
+      doc: "me",
+      kind: "a-customer",
+      key,
+      fields: { token },
+      mark: key,
+    });
+    atNext(on.s, "write", async () => {
+      bobs.say(change(2, "bob's new"));
+      await Bun.sleep(20);
+      anns.say(change(1, "ann's new"));
+      await Bun.sleep(20);
+      atNext(on.s, "write", () =>
+        on.run(
+          `update customer set ends = ${on.schema ? "now() - interval '1 s'" : "julianday('now') - 1"} where id = 1`,
+        ),
+      );
+    });
+    await on.s.write(1, add("before"));
+    await until(() => anns.heard.at(-1)?.closed && bobs.heard.some(({ done }) => done), "all is told");
+    expect(anns.heard.at(-1)).toEqual({ closed: 4401 });
+    expect(JSON.stringify(anns.heard)).not.toContain("new");
+    expect([await on.s.whoHas("bob"), await on.s.whoHas("bob's new")]).toEqual([null, "customer/2"]);
+    await on.s.write(1, add("after"));
+    await until(() => bobs.heard.some(({ fields }) => fields?.notes === 2), "Bob's page goes on");
+  },
+);

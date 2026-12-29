@@ -3,7 +3,7 @@
 import type { BunRequest, Server } from "bun";
 
 import { docKey, viewOf, type Who } from "../../store/store.ts";
-import { FencedError, No, RevokedError, type Write } from "../../store/write.ts";
+import { FencedError, OutOfReach, RevokedError, type Write } from "../../store/write.ts";
 import { isOldRev } from "../read/parts.ts";
 import { here, whileUp } from "../routes.ts";
 import type { OnStore } from "../store-kind.ts";
@@ -24,7 +24,7 @@ type Parts = {
   publisher: Pick<Publisher, "setServer">;
   subscriber: Pick<Subscriber, "open" | "close">;
   teller: Pick<Teller, "changed">;
-  write: DocWriter["write"];
+  writer: Pick<DocWriter, "writeFromPage" | "takePlace" | "whileHearing">;
 };
 
 /** Hears each page's messages before catboat does. If `message` answers true, the message was for it alone. */
@@ -35,7 +35,8 @@ export type Hearer = {
 
 type Message = Record<string, unknown>;
 
-export function createSockets(on: OnStore, { auth, pages, publisher, subscriber, teller, write }: Parts) {
+export function createSockets(on: OnStore, { auth, pages, publisher, subscriber, teller, writer }: Parts) {
+  const { writeFromPage, takePlace, whileHearing } = writer;
   const { store, unavailable } = on;
   const hearers: Hearer[] = [];
 
@@ -51,32 +52,44 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
       if (!server.upgrade(req, { data })) return new Response(null, { status: 400 });
     });
 
-  /** Settles once everyone who has asked so far is known. */
-  let lastKnown: Promise<void> = Promise.resolve();
-  /** Who a page is now. Each is answered in the order they asked, though a store may answer one before another: so writes that
-   * pages send at once are made in the order they came. */
-  function whoAsks(ws: Socket): Promise<Who | null> {
-    const before = lastKnown;
-    const who = pages.whoIs(ws);
-    // it holds nothing of who they were, or each would keep the one before it for as long as the server runs
-    lastKnown = Promise.allSettled([before, who]).then(() => {});
-    return before.then(() => who);
+  /** Whether one of the hearers has answered a message. */
+  async function isAnswered(ws: Socket, message: Message, who: Who): Promise<boolean> {
+    for (const hearer of hearers) if (await hearer.message(ws, message, who)) return true;
+    return false;
   }
 
-  async function hearMessage(ws: Socket, text: string | Buffer): Promise<void> {
-    const message = parseMessage(text);
-    // a page that has gone wants nothing more, but what it wrote before it went is still made
-    const isTooLate = () => isGone(ws) && !(message && isWrite(message));
-    if (isTooLate()) return;
-    const who = await whoAsks(ws);
-    if (isTooLate()) return;
+  /** Answer a message that isn't a write. A page that has gone wants nothing more. */
+  async function hearMessage(ws: Socket, message: Message | undefined): Promise<void> {
+    if (isGone(ws)) return;
+    const who = await pages.whoIs(ws);
+    if (isGone(ws)) return;
     if (who == null) return ws.close(...auth.shut);
     if (!message) return send(ws, { no: "that isn't a message" });
-    for (const hearer of hearers) if (await hearer.message(ws, message, who)) return;
-    if (isTooLate()) return;
+    if ((await isAnswered(ws, message, who)) || isGone(ws)) return;
     if (typeof message.close === "string") closeDoc(ws, who, message.close);
     else if (typeof message.open === "string") await openDoc(ws, who, message.open, message.rev);
-    else await writeDoc(ws, who, message);
+    else {
+      const no = "a write names doc, kind and fields or patch (and key when editing or deleting)";
+      send(ws, { doc: message.doc, no, mark: markOf(message) });
+    }
+  }
+
+  /** Give a page's write its place as it is heard, whatever else that page has still to be answered. What a page wrote before it went
+   * is still made. Answers the write, or undefined if there is none to answer. */
+  async function placeWrite(ws: Socket, message: Message & Write): Promise<{ made: Promise<void> } | undefined> {
+    const { before, placed } = takePlace();
+    const asked = pages.whoIs(ws);
+    try {
+      await Promise.allSettled([before, asked]);
+      const who = await asked;
+      if (who == null) return void ws.close(...auth.shut);
+      if (await whileHearing(() => isAnswered(ws, message, who))) return;
+      const made = writeFromPage(who, message, ws);
+      made.catch(() => {}); // it is answered in its turn, and may fail before that
+      return { made };
+    } finally {
+      placed();
+    }
   }
 
   /** Open a doc for a page, and send it whole, unless the page already has it as it is now (`rev`). */
@@ -106,17 +119,16 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
     subscriber.close(who, [doc]);
   }
 
-  /** Make a page's write. The page may number it (`mark`), and is answered with that number: `done`, or `no` and why. What it
+  /** Answer a page's write. The page may number it (`mark`), and is answered with that number: `done`, or `no` and why. What it
    * changed has been told by then. */
-  async function writeDoc(ws: Socket, who: Who, message: Message): Promise<void> {
-    const mark = typeof message.mark === "number" ? message.mark : undefined;
+  async function answerWrite(ws: Socket, message: Message, placing: ReturnType<typeof placeWrite>): Promise<void> {
+    const mark = markOf(message);
+    const placed = await placing;
     try {
-      if (!isWrite(message))
-        throw new No("a write names doc, kind and fields or patch (and key when editing or deleting)");
-      await write(who, message, ws);
-      if (mark !== undefined) send(ws, { doc: message.doc, done: mark });
+      await placed?.made;
+      if (placed && mark !== undefined) send(ws, { doc: message.doc, done: mark });
     } catch (e) {
-      if (e instanceof FencedError) throw e;
+      if (e instanceof FencedError || e instanceof OutOfReach) throw e;
       if (e instanceof RevokedError) return ws.close(...auth.shut);
       send(ws, { doc: message.doc, no: (e as Error).message, mark });
     }
@@ -143,7 +155,11 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
       message(ws: Socket, text: string | Buffer) {
         if (unavailable()) return ws.close(...LEASE_LOST);
         const before = lastMessage.get(ws) ?? Promise.resolve();
-        const heard = before.then(() => hearMessage(ws, text)).catch((e: unknown) => pages.closeToRetry(ws, e));
+        const message = parseMessage(text);
+        const placing = message && isWrite(message) ? placeWrite(ws, message) : undefined;
+        placing?.catch(() => {}); // the same
+        const answer = () => (placing ? answerWrite(ws, message!, placing) : hearMessage(ws, message));
+        const heard = before.then(answer).catch((e: unknown) => pages.closeToRetry(ws, e));
         lastMessage.set(ws, heard);
         answering.add(heard);
         void heard.finally(() => answering.delete(heard));
@@ -157,6 +173,8 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
     },
   };
 }
+
+const markOf = ({ mark }: Message) => (typeof mark === "number" ? mark : undefined);
 
 const send = (ws: Socket, message: object) => void ws.send(JSON.stringify(message));
 

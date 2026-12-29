@@ -19,7 +19,12 @@ const doc = (who: number, name: string): OpenDoc => ({
 });
 const told = (who: number, name: string): Told => ({ who, doc: name, kind: "a-thing", key: 1, fields: { n: 1 } });
 
-function start(answers: (typeof ANSWERS)[number], ask: (docs: OpenDoc[]) => Told[], relay?: (t: Told) => void) {
+function start(
+  answers: (typeof ANSWERS)[number],
+  ask: (docs: OpenDoc[]) => Told[],
+  relay?: (t: Told) => void,
+  check: () => unknown = () => {},
+) {
   const opened = new Map([doc(1, "list"), doc(2, "list")].map((o) => [docKey(o.who, o.doc), o]));
   const docs = {
     byKey: opened,
@@ -28,7 +33,7 @@ function start(answers: (typeof ANSWERS)[number], ask: (docs: OpenDoc[]) => Told
       return ask(its);
     },
   } as unknown as ReturnType<typeof createOpenDocs>;
-  const publisher = createPublisher(docs, relay);
+  const publisher = createPublisher(docs, { closeShutOutSince: async () => void check() }, relay);
   const sent: [string, unknown][] = [];
   publisher.setServer({ publish: (topic: string, text: string) => sent.push([topic, JSON.parse(text)]) });
   return { publisher, opened, sent, all: [...opened.values()] };
@@ -50,19 +55,17 @@ test.each(ANSWERS)(
 );
 
 test.each(ANSWERS)(
-  "what is told once a write is kept is its answer, whichever telling told it, answered %s",
+  "pages that are shut out are closed once a doc is read, and before it is sent, answered %s",
   async (answers) => {
-    const { publisher, all } = start(answers, (its) => its.map((o) => told(o.who as number, o.doc)));
-    const [one, two] = all as [OpenDoc, OpenDoc];
-    await publisher.deliver([one]);
-    expect(publisher.takeTold()).toEqual([]);
-    publisher.kept();
-    await publisher.deliver([two]);
-    await publisher.deliver([one]);
-    expect(publisher.takeTold().map(({ who }) => who)).toEqual([2, 1]);
-    // it is answered, and what is told after is another's
-    await publisher.deliver([one]);
-    expect(publisher.takeTold()).toEqual([]);
+    const happened: string[] = [];
+    const { publisher, sent, all } = start(
+      answers,
+      (its) => (happened.push("read"), its.map((o) => told(o.who as number, o.doc))),
+      undefined,
+      () => happened.push(`checked, ${sent.length} sent`),
+    );
+    expect(await publisher.deliver(all)).toHaveLength(2);
+    expect([...happened, sent.length]).toEqual(["read", "checked, 0 sent", 2]);
   },
 );
 

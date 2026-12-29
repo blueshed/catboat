@@ -18,31 +18,41 @@ function wire() {
       return Promise.resolve({ unlisten: () => Promise.resolve(void servers.splice(servers.indexOf(server), 1)) });
     },
   } as unknown as SQL;
-  const notify = (_channel: string, notice: string) => {
-    sent.push(notice);
-    for (const s of [...servers]) s.heard(notice);
-    return Promise.resolve();
+  // the one thing asked in a write: to send a notice, with the number of the write
+  const tx = (_sql: TemplateStringsArray, _channel: string, notice: string) => {
+    const xid = String(sent.length + 1);
+    sent.push(JSON.stringify({ ...(JSON.parse(notice) as object), xid }));
+    for (const s of [...servers]) s.heard(sent.at(-1)!);
+    return Promise.resolve([{ xid }]);
   };
-  return { sql, servers, sent, tx: { notify } as unknown as TransactionSQL };
+  return { sql, servers, sent, tx: tx as unknown as TransactionSQL };
 }
 
 /** A server on `sql`: what its watcher was told, and how often it forgot what it knew of the views. */
 async function server(sql: SQL, instance: string) {
   const told: string[][] = [];
   const seen = { told, forgot: 0, back: 0 };
-  const heard = await createListener(sql, { channel: "catboat", instance, listen: true }, () => void seen.forgot++);
+  const writes: string[] = [];
+  const heard = await createListener(
+    sql,
+    { channel: "catboat", instance, listen: true },
+    () => void seen.forgot++,
+    (xid) => void writes.push(xid),
+  );
   const watcher = (tables: string[]) => void told.push(tables);
   const stop = heard.watch(watcher, () => void seen.back++);
-  return { ...heard, seen, watcher, stop };
+  return { ...heard, seen, writes, watcher, stop };
 }
 
 test("a write is told to the other servers, and not heard again by its own", async () => {
   const { sql, tx } = wire();
   const [a, b] = [await server(sql, "a"), await server(sql, "b")];
-  await a.tellServers(tx, ["item"]);
+  expect(await a.tellServers(tx, ["item"])).toBe("1");
   expect(a.seen.told).toEqual([]);
+  expect([a.writes, b.writes]).toEqual([[], ["1"]]); // its own is heard of once it says so itself
   expect(b.seen.told).toEqual([["item"]]);
-  a.tellWatchers(["item"], a.watcher);
+  a.tellWatchers(["item"], a.watcher, "1");
+  expect(a.writes).toEqual(["1"]);
   expect(a.seen.told).toEqual([]);
   a.tellWatchers(["item"]);
   expect(a.seen.told).toEqual([["item"]]);

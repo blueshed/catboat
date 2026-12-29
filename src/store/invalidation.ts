@@ -16,6 +16,10 @@ export const EVERYTHING: Invalidation = { ...NOTHING, whole: true };
 
 export const isAny = (i: Invalidation) => i.whole || i.blind || !!i.clock || i.tables.length > 0;
 
+/** What a watcher was told of: PostgreSQL's says only which tables, and `*` for any. */
+export const written = (tables: string[], what?: Invalidation): Invalidation =>
+  what ?? (tables.includes("*") ? EVERYTHING : { ...NOTHING, tables });
+
 export const merge = (a: Invalidation, b: Invalidation): Invalidation => ({
   whole: a.whole || b.whole,
   blind: a.blind || b.blind,

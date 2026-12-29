@@ -3,10 +3,12 @@
 // each write is still answered with what it changed, each page still ends with what is there, and nobody is shut out.
 import { expect, spyOn, test } from "bun:test";
 
+import { SQL } from "bun";
+
 import { app, database, snapshotApp } from "../../../../src/app/app.ts";
 import type { SignIn } from "../../../../src/features/people/sign-in/sign-in.ts";
 import type { Catboat } from "../../../../src/runtime/loop.ts";
-import { hooksOf, type LocalDocStore } from "../../../../src/store/store.ts";
+import { hooksOf, isSqliteDocStore, type LocalDocStore } from "../../../../src/store/store.ts";
 import { loadPg, onPostgres, pgTest } from "../../../pg.ts";
 import { until } from "../../../until.ts";
 import { memoryObjects } from "../../store/snapshot/memory-objects.ts";
@@ -15,17 +17,43 @@ const { sql, fresh } = onPostgres();
 const ROOT = "root-overlaps";
 const ADD = "insert into note (text) values ('by code')";
 const LITE = `create table note (id integer primary key, text text not null);
+  create unique index one_only on note (text) where text = 'only one';
+  create table gone (id integer primary key);
+  create view doc_gone (who, doc, kind, key, fields) as
+    select a.who, 'gone', 'a-note', n.id, '{}' from asks a, note n where n.id not in (select id from gone);
   create view doc_notes (who, doc, kind, key, fields) as
     select a.who, 'notes', 'a-note', n.id, json_object('text', n.text) from asks a, note n;
   create trigger add_note instead of insert on doc_notes begin
     insert into note (text) values (new.fields ->> 'text');
+  end;
+  create trigger change_note instead of update on doc_notes begin
+    update note set text = new.fields ->> 'text' where id = new.key;
+  end;
+  create view doc_numbers (who, doc, kind, key, fields) as
+    select a.who, 'numbers', 'a-number', n.id, json_object('is', json(n.text)) from asks a, note n;
+  create trigger add_number instead of insert on doc_numbers begin
+    insert into note (text) values (new.fields ->> 'is');
   end;`;
 const PG = `create table note (id serial primary key, text text not null);
+  create unique index one_only on note (text) where text = 'only one';
+  create table gone (id integer primary key);
+  create view doc_gone (who, doc, kind, key, fields) as
+    select a.who, 'gone'::text, 'a-note'::text, n.id, '{}'::jsonb from asks a cross join note n
+    where n.id not in (select id from gone);
   create view doc_notes (who, doc, kind, key, fields) as
     select a.who, 'notes'::text, 'a-note'::text, n.id, jsonb_build_object('text', n.text) from asks a cross join note n;
   create function add_note() returns trigger language plpgsql as $$ begin
     insert into note (text) values (new.fields ->> 'text'); return new; end $$;
-  create trigger add_note instead of insert on doc_notes for each row execute function add_note();`;
+  create trigger add_note instead of insert on doc_notes for each row execute function add_note();
+  create function change_note() returns trigger language plpgsql as $$ begin
+    update note set text = new.fields ->> 'text' where id = new.key; return new; end $$;
+  create trigger change_note instead of update on doc_notes for each row execute function change_note();
+  create view doc_numbers (who, doc, kind, key, fields) as
+    select a.who, 'numbers'::text, 'a-number'::text, n.id, jsonb_build_object('is', n.text::jsonb)
+    from asks a cross join note n;
+  create function add_number() returns trigger language plpgsql as $$ begin
+    insert into note (text) values (new.fields ->> 'is'); return new; end $$;
+  create trigger add_number instead of insert on doc_numbers for each row execute function add_number();`;
 
 type Options = { signIn?: SignIn; compute?: object; undo?: { max: number } };
 type Running = { s: Catboat; byCode: () => Promise<unknown>; stop: () => Promise<void> };
@@ -70,7 +98,7 @@ const QUESTIONS = ["partsOf", "ask", "askAgain", "read", "write", "present"] as 
 type Question = (typeof QUESTIONS)[number];
 
 /** A gate at each question: `once(question, then)` does something as that is next answered, before whoever asked hears it. */
-function gateOn(s: Catboat) {
+function gateOn(s: Catboat, patience = 5) {
   const hooks = hooksOf(s.store)!;
   let waiting: { question: Question; then: () => unknown } | undefined;
   const pass = async (question: Question) => {
@@ -78,7 +106,7 @@ function gateOn(s: Catboat) {
     const { then } = waiting;
     waiting = undefined;
     // it may itself be waiting for whoever is asking, so it is given a moment, and not waited for
-    await Promise.race([then(), Bun.sleep(5)]);
+    await Promise.race([then(), Bun.sleep(patience)]);
   };
   const asks = hooks as unknown as Record<Question, (...asked: unknown[]) => unknown>;
   for (const question of QUESTIONS) {
@@ -92,6 +120,7 @@ function gateOn(s: Catboat) {
   return {
     once: (question: Question, then: () => unknown) => void (waiting = { question, then }),
     clear: () => void (waiting = undefined),
+    isPassed: () => !waiting,
   };
 }
 
@@ -296,6 +325,405 @@ onEach(
   },
 );
 
+onEach("pages that write at once are told together, and an agent among them hears of its own alone", async (start) => {
+  const { s, stop } = await start();
+  const server = serving(s);
+  const pages = await Promise.all(Array.from({ length: 8 }, () => pageOn(server, `link=${ROOT}`)));
+  for (const page of pages) await page.open();
+  const hooks = hooksOf(s.store)!;
+  const { askAgain } = hooks;
+  let tellings = 0;
+  hooks.askAgain = (views) => (tellings++, askAgain(views));
+  const rounds = 5;
+  for (let round = 0; round < rounds; round++) {
+    const agents = ["before", "between"].map((when) => `${when} ${round}`);
+    const first = s.write(1, add(agents[0]!));
+    const writing = pages.map(async (page, i) => {
+      const text = `${round} ${i}`;
+      expect(await page.write(add(text))).toHaveProperty("done");
+      // it was told of its own before it heard that it was done
+      const before = page.heard.slice(
+        0,
+        page.heard.findLastIndex((said) => said.done),
+      );
+      expect(before.some(({ fields }) => fields?.text === text)).toBe(true);
+    });
+    const second = s.write(1, add(agents[1]!));
+    expect((await Promise.all([first, second])).map((told) => told.map(({ fields }) => fields?.text))).toEqual(
+      agents.map((text) => [text]),
+    );
+    await Promise.all(writing);
+  }
+  // SQLite has made and told one before the next is heard, so there none waits for another
+  if (!isSqliteDocStore(s.store)) expect(tellings).toBeLessThan(rounds * (pages.length + 2));
+  const there = new Map((await s.read(1, "notes")).map((t) => [t.key, t.fields]));
+  expect(there.size).toBe(rounds * (pages.length + 2));
+  for (const { docs } of pages) await until(() => Bun.deepEquals(docs.get("notes")!.things, there), "each has it all");
+  await server.stop(true);
+  await stop();
+});
+
+onEach("each write has its place as it is heard, whatever else its page is waiting for", async (start) => {
+  const { s, stop } = await start();
+  // an app that hears each message first, and takes its time over some
+  s.hear({
+    async message(_ws, { fields }) {
+      if ((fields as { text?: string } | undefined)?.text === "a1") await Bun.sleep(10);
+      return false;
+    },
+    close() {},
+  });
+  const link = hooksOf(s.store)!.links.seal(ROOT)!;
+  const page = () => {
+    const sent: Record<string, unknown>[] = [];
+    const data = { link, who: 1, docs: [] };
+    const ws = {
+      data,
+      readyState: WebSocket.OPEN,
+      subscribe() {},
+      send: (said: string) => sent.push(JSON.parse(said)),
+    };
+    return { sent, say: async (message: object) => s.websocket.message(ws as never, JSON.stringify(message)) };
+  };
+  const [a, b] = [page(), page()];
+  const said = [a.say({ ...add("a1"), mark: 1 }), a.say({ open: "notes" }), a.say({ ...add("a2"), mark: 2 })];
+  said.push(b.say({ ...add("b"), mark: 1 }), a.say({ ...add("a3"), mark: 3 }));
+  await Promise.all(said);
+  expect((await s.read(1, "notes")).map(({ fields }) => fields?.text)).toEqual(["a1", "a2", "b", "a3"]);
+  // and each page is answered in the order it asked
+  expect(a.sent.map(({ done, things }) => done ?? !!things)).toEqual([1, true, 2, 3]);
+  await stop();
+});
+
+onEach("and so has an agent's or code's among them, and one that an app makes as it hears another", async (start) => {
+  const { s, stop } = await start();
+  s.hear({
+    async message(_ws, { fields }) {
+      const { text } = fields as { text: string };
+      if (text === "page 1") await s.write(1, add(`before ${text}`));
+      return text === "page 2";
+    },
+    close() {},
+  });
+  const data = { link: hooksOf(s.store)!.links.seal(ROOT)!, who: 1, docs: [] };
+  const ws = { data, readyState: WebSocket.OPEN, send() {} } as never;
+  const byPage = async (text: string) => s.websocket.message(ws, JSON.stringify(add(text)));
+  await Promise.all([
+    s.write(1, add("code 1")),
+    byPage("page 1"),
+    s.write(1, add("code 2")),
+    byPage("page 2"), // the app answers this one itself
+    byPage("page 3"),
+    s.write(1, add("code 3")),
+  ]);
+  expect((await s.read(1, "notes")).map(({ fields }) => fields?.text)).toEqual([
+    "code 1",
+    "before page 1",
+    "page 1",
+    "code 2",
+    "page 3",
+    "code 3",
+  ]);
+  await stop();
+});
+
+onEach(
+  "an agent's call that is under way as the server stops is finished, and nothing is written after",
+  async (start) => {
+    const { s, stop } = await start();
+    const call = await byAgent(s, "add_thing", add("asked"));
+    const gate = gateOn(s);
+    let stopping: Promise<void> | undefined;
+    gate.once("ask", () => void (stopping = stop())); // as it opens the doc, before it writes
+    const answer = await call();
+    expect(stopping).toBeDefined();
+    expect(answer).toContain("asked");
+    await stopping;
+    const late = await s.write(1, add("late")).catch((e: Error) => e.message);
+    expect(late).toBe("the server has stopped, and nothing was written");
+  },
+);
+
+onEach("a page that replaces its link and writes again at once goes on", async (start) => {
+  const { s, stop } = await start();
+  const server = serving(s);
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+  const sam = (await s.read(1, "members")).find((t) => t.fields?.name === "Sam")!;
+  const page = await pageOn(server, `link=${String(sam.fields!.path).split("/").pop()}`);
+  const replace = { doc: "members", kind: "a-member", key: sam.key, fields: { replace: 1 } };
+  const answers = await Promise.all([
+    page.write(replace),
+    page.write(add("one")),
+    page.write(replace),
+    page.write(add("two")),
+  ]);
+  expect(answers.map(({ done }) => done)).toEqual([1, 2, 3, 4]);
+  await server.stop(true);
+  await stop();
+});
+
+/** Shut Sam out and change their name, both as code would, just before what is `asked` of the store next is answered. */
+async function shutOutAsAsked(start: Start, question: "ask" | "askAgain", ask: (page: Page, s: Catboat) => unknown) {
+  const { s, stop } = await start();
+  const server = serving(s);
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+  const sam = (await s.read(1, "members")).find((t) => t.fields?.name === "Sam")!;
+  const page = await pageOn(server, `link=${String(sam.fields!.path).split("/").pop()}`);
+  if (question === "askAgain") await page.open("members");
+  const hooks = hooksOf(s.store) as unknown as Record<string, (...asked: unknown[]) => unknown>;
+  const answer = hooks[question]!;
+  hooks[question] = async (...asked) => {
+    hooks[question] = answer;
+    const store = s.store as LocalDocStore;
+    const sql = [
+      `delete from catboat_link where member = ${Number(sam.key)}`,
+      `update member set name = 'After' where id = 1`,
+    ];
+    await store.mutate((on: any) => (on.unsafe ? on.unsafe(sql.join("; ")) : void sql.forEach((one) => on.run(one))));
+    return answer(...asked);
+  };
+  void ask(page, s);
+  await until(() => page.heard.at(-1)?.closed);
+  expect(page.heard.at(-1)!.closed).toBe(4401);
+  expect(JSON.stringify(page.heard)).not.toContain("After");
+  await server.stop(true);
+  await stop();
+}
+type Page = Awaited<ReturnType<typeof pageOn>>;
+
+onEach("a page shut out as a change is read for it isn't sent what was written after", (start) =>
+  shutOutAsAsked(start, "askAgain", (_page, s) =>
+    s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: "Before" } }),
+  ),
+);
+
+onEach("nor is one shut out as a doc is read for it to open", (start) =>
+  shutOutAsAsked(start, "ask", (page) => page.say({ open: "members" })),
+);
+
+/** Somebody new, as a thing of the members' doc, and their link. */
+async function newMember(s: Catboat, name: string) {
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name } });
+  const { key, fields } = (await s.read(1, "members")).find((t) => t.fields?.name === name)!;
+  return { key, link: `link=${String(fields!.path).split("/").pop()}` };
+}
+/** Replace somebody's link while their page has the members open: what the page hears, which isn't to be the new one. */
+async function replacedAs(
+  s: Catboat,
+  server: { port?: number },
+  name: string,
+  asReplaced: (replace: () => unknown) => unknown,
+) {
+  const { key, link } = await newMember(s, name);
+  const page = await pageOn(server, link);
+  await page.open("members");
+  const replace = { doc: "members", kind: "a-member", key, fields: { replace: 1 } };
+  await asReplaced(() => s.write(1, replace));
+  await until(() => page.heard.at(-1)?.closed);
+  const now = String((await s.read(1, "members")).find((t) => t.key === key)!.fields!.path);
+  return JSON.stringify(page.heard).includes(now);
+}
+
+onEach("a page whose link is replaced as a doc is read for it isn't sent the new link", async (start) => {
+  const { s, stop } = await start();
+  const server = serving(s);
+  const gate = gateOn(s, 50);
+  for (const question of ["partsOf", "askAgain"] as const) {
+    const wasSent = await replacedAs(s, server, `by ${question}`, async (replace) => {
+      gate.once(question, replace);
+      await s.changed();
+      // SQLite knows that nothing was written, and asks nothing until something is
+      if (!gate.isPassed()) await s.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: question } });
+    });
+    expect([question, wasSent]).toEqual([question, false]);
+  }
+  await server.stop(true);
+  await stop();
+});
+
+pgTest(
+  "nor is it where nothing is held, with others coming and going and another server writing",
+  async () => {
+    const { a, b, stop } = await twoServers();
+    const server = serving(a);
+    let isOver = false;
+    const others = [
+      (async () => {
+        for (let i = 0; !isOver; i++)
+          await b.write(1, { doc: "members", kind: "a-member", key: 1, fields: { name: `me ${i}` } });
+      })(),
+      (async () => {
+        while (!isOver) {
+          const page = await pageOn(server, `link=${ROOT}`);
+          await page.open();
+          page.ws.close();
+        }
+      })(),
+    ];
+    const sent: number[] = [];
+    for (let i = 0; i < 40; i++) if (await replacedAs(a, server, `sam ${i}`, (replace) => replace())) sent.push(i);
+    isOver = true;
+    await Promise.all(others);
+    expect(sent).toEqual([]);
+    await server.stop(true);
+    await stop();
+  },
+  60_000,
+);
+
+onEach("a write that is kept as one before it is told is answered with itself alone", async (start) => {
+  const { s, byCode, stop } = await start();
+  await s.open(1, "notes");
+  const gate = gateOn(s, 50);
+  let writing: ReturnType<Catboat["write"]> | undefined;
+  gate.once("askAgain", () => (writing = s.write(1, add("mine"))));
+  await byCode();
+  await until(() => writing, "what code wrote is being told");
+  expect((await writing!).map(({ fields }) => fields?.text)).toEqual(["mine"]);
+  await stop();
+});
+
+/** Two servers on one schema, each with the notes open; `sql` is the first's own. */
+async function twoServers() {
+  const { postgresApp } = await loadPg();
+  const schema = fresh();
+  const own = new SQL(process.env.POSTGRES_URL!);
+  const a = await postgresApp(own, { notes: PG }, { schema, root: ROOT });
+  const b = await postgresApp(sql, { notes: PG }, { schema, root: ROOT });
+  await a.s.open(1, "notes");
+  await b.s.open(1, "notes");
+  const stop = async () => {
+    await a.stop();
+    await b.stop();
+    await own.close();
+  };
+  return { a: a.s, b: b.s, own, stop };
+}
+const revOn = (s: Catboat) => s.heard().find(({ doc }) => doc === "notes")!.rev;
+/** What an agent is answered by a tool. */
+async function byAgent(s: Catboat, name: string, args: object) {
+  const { mcp } = await import("../../../../src/features/door/mcp.ts");
+  await s.write(1, { doc: "members", kind: "a-link", fields: { name: "ada" } });
+  const door = String((await s.read(1, "members")).find((t) => t.kind === "a-link")!.fields!.path);
+  const server = Bun.serve({ port: 0, routes: { ...s.routes, "/mcp/:token": mcp(s, "") }, websocket: s.websocket });
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+  return async () => {
+    const answer = (await (await fetch(new URL(door, server.url), { method: "POST", body })).json()) as {
+      result: { content: { text: string }[] };
+    };
+    await server.stop(true);
+    return answer.result.content[0]!.text;
+  };
+}
+
+pgTest("a write that another server's follows before it is told is answered with its own change", async () => {
+  const { a, b, stop } = await twoServers();
+  await a.write(1, add("zero"));
+  const edit = (text: string) => ({ doc: "notes", kind: "a-note", key: 1, fields: { text } });
+  const hooks = hooksOf(a.store)!;
+  const { write } = hooks;
+  /** Once A's next write is kept, B's follows, and A's pages are told of it, before A goes on. */
+  const followedBy = (text: string) => {
+    hooks.write = async (...asked) => {
+      hooks.write = write;
+      const outcome = await write(...asked);
+      const before = revOn(a);
+      await b.write(1, edit(text));
+      await until(() => revOn(a) !== before, "A has told it");
+      return outcome;
+    };
+  };
+  followedBy("two");
+  expect((await a.write(1, edit("one"))).map(({ fields }) => fields)).toEqual([{ text: "one" }]);
+  const ask = await byAgent(a, "edit_thing", edit("three"));
+  followedBy("four");
+  expect(await ask()).toContain("three");
+  expect((await a.read(1, "notes"))[0]!.fields).toEqual({ text: "four" });
+  await stop();
+});
+
+pgTest("pages are asked after again only where a write that wasn't heard of may have been read", async () => {
+  const { a, b, stop } = await twoServers();
+  const server = serving(a);
+  const { link, key } = await newMember(a, "Sam");
+  const page = await pageOn(server, link);
+  await page.open();
+  const { links } = hooksOf(a.store)!;
+  const { who } = links;
+  let asks = 0;
+  links.who = (...asked) => (asks++, who(...asked));
+  await a.changed(); // each is asked after, as code may have written anything
+  // PostgreSQL numbers the writes of every database it has in one order, and the tests beside this one write too. So a write may be
+  // unknown for that, but not each of these; and another server says which write its own was
+  for (const [by, name] of [
+    [a, "ours"],
+    [b, "theirs"],
+  ] as const) {
+    const asked: number[] = [];
+    while (!asked.includes(0) && asked.length < 40) {
+      asks = 0;
+      const text = `${name} ${asked.length}`;
+      await by.write(1, add(text));
+      await until(() => page.heard.some(({ fields }) => fields?.text === text));
+      asked.push(asks);
+    }
+    expect(asked).toContain(0);
+  }
+  // Sam is shut out there, and all that is written just after is read here before that is heard of
+  const hooks = hooksOf(a.store)!;
+  const { askAgain } = hooks;
+  hooks.askAgain = async (views) => {
+    hooks.askAgain = askAgain;
+    await sql.begin(async (tx) => {
+      await tx.unsafe(`set local search_path to ${(a.store as unknown as { schema: string }).schema}`);
+      await tx`delete from catboat_link where member = ${Number(key)}`;
+      await tx.unsafe("insert into note (text) values ('not for Sam')");
+    });
+    return askAgain(views);
+  };
+  await a.write(1, add("last"));
+  await until(() => page.heard.at(-1)?.closed);
+  expect(JSON.stringify(page.heard)).not.toContain("not for Sam");
+  await server.stop(true);
+  await stop();
+});
+
+pgTest("a write isn't answered with what another server wrote before it, told as it is kept", async () => {
+  const { a, b, own, stop } = await twoServers();
+  const [asked, told, kept] = [0, 0, 0].map(() => Promise.withResolvers<void>()) as [Gate, Gate, Gate];
+  const hooks = hooksOf(a.store)!;
+  const { askAgain } = hooks;
+  hooks.askAgain = async (views) => {
+    hooks.askAgain = askAgain;
+    await askAgain(views);
+    asked.resolve();
+    await told.promise;
+  };
+  const before = revOn(a);
+  await b.write(1, add("earlier"));
+  await asked.promise;
+  const begin = own.begin.bind(own) as (...of: any[]) => Promise<unknown>;
+  let isWriting = false;
+  own.begin = ((...of: any[]) => {
+    const work = of.pop() as (tx: unknown) => Promise<unknown>;
+    if (isWriting || of.length) return begin(...of, work);
+    isWriting = true;
+    return begin(async (tx: unknown) => {
+      const done = await work(tx);
+      kept.resolve();
+      await until(() => revOn(a) !== before, "what was before is told");
+      await Bun.sleep(5);
+      return done;
+    });
+  }) as typeof own.begin;
+  const writing = a.write(1, add("mine"));
+  await kept.promise;
+  told.resolve();
+  expect((await writing).map(({ fields }) => fields?.text)).toEqual(["mine"]);
+  await stop();
+});
+type Gate = PromiseWithResolvers<void>;
+
 const standIn: SignIn = {
   routes: (signedIn) => ({
     "/sign-in": (req) => signedIn(req, { issuer: "stand-in", subject: new URL(req.url).searchParams.get("as") ?? "" }),
@@ -359,6 +787,69 @@ onEach(
     await stop();
   },
 );
+
+onEach("a write that its own doc can't be read after is kept, and answered with nothing", async (start) => {
+  const { s, stop } = await start();
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  const add = (is: unknown) => s.write(1, { doc: "numbers", kind: "a-number", fields: { is } });
+  await s.open(1, "numbers");
+  expect(await add(4)).toMatchObject([{ doc: "numbers", fields: { is: 4 } }]);
+  expect(await add("four")).toEqual([]);
+  expect((await s.read(1, "notes")).map(({ fields }) => fields!.text)).toEqual(["4", "four"]);
+  await stop();
+  error.mockRestore();
+});
+
+onEach(
+  "with many docs open, one refused hears why first, a write is answered alone, and a stop tells all",
+  async (start) => {
+    const { s, stop } = await start();
+    const server = serving(s);
+    await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+    const sam = (await s.read(1, "members")).find((t) => t.fields?.name === "Sam")!;
+    const pages = [
+      await pageOn(server, `link=${ROOT}`),
+      await pageOn(server, `link=${String(sam.fields!.path).split("/").pop()}`),
+    ];
+    for (const page of pages) await page.open();
+    for (let i = 0; i < 40; i++) await s.open(100 + i, "notes"); // more than are told before a write is answered
+    const heard = (page: Page) => page.heard.map(({ fields, no }) => fields?.text ?? (no && "refused")).filter(Boolean);
+
+    const answers = await Promise.all(pages.map((page) => page.write(add("only one"))));
+    expect(answers.filter(({ no }) => no)).toHaveLength(1);
+    expect(heard(pages.find((_, i) => answers[i]!.no)!)).toEqual(["only one", "refused"]);
+
+    const [, told] = await Promise.all([s.write(1, add("theirs")), s.write(Number(sam.key), add("own"))]);
+    // the other who has it open is among those told, on PostgreSQL
+    expect(told.filter(({ who }) => String(who) === String(sam.key)).map(({ fields }) => fields?.text)).toEqual([
+      "own",
+    ]);
+    expect(told.every(({ fields }) => fields?.text === "own")).toBe(true);
+
+    await s.write(1, add("last"));
+    await stop();
+    // a store in a bucket closes its pages first, and they open their docs again on the next server
+    await until(() => pages.every((page) => heard(page).includes("last") || page.heard.at(-1)!.closed === 1001));
+    await server.stop(true);
+  },
+);
+
+onEach("a doc whose view reads a table that has gone keeps nobody from being told of another", async (start) => {
+  const { s, stop } = await start();
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  await s.open(1, "gone");
+  await s.open(1, "notes");
+  const store = s.store as LocalDocStore;
+  await store.mutate((on: any) => (on.unsafe ? on.unsafe("drop table gone cascade") : void on.run("drop table gone")));
+  const server = serving(s);
+  const page = await pageOn(server, `link=${ROOT}`);
+  await page.open();
+  expect(await page.write(add("still told"))).toHaveProperty("done");
+  expect(page.heard.some(({ fields }) => fields?.text === "still told")).toBe(true);
+  await server.stop(true);
+  await stop();
+  error.mockRestore();
+});
 
 onEach("a member taken away as they sign in has no session", async (start) => {
   const { s, stop } = await start({ signIn: standIn });

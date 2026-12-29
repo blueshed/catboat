@@ -16,6 +16,7 @@ function start(answers: (typeof ANSWERS)[number]) {
     opens: undefined as Error | undefined,
     writes: undefined as Error | undefined,
     who: 1 as number | null,
+    asks: undefined as Error | undefined,
     token: "a",
   };
   const did: unknown[][] = [];
@@ -43,16 +44,22 @@ function start(answers: (typeof ANSWERS)[number]) {
     pages: {
       add: () => true,
       remove: () => true,
-      whoIs: async () => says.who,
+      whoIs: async () => {
+        if (says.asks) throw says.asks;
+        return says.who;
+      },
       closeToRetry: (_ws, e) => void did.push(["lost", (e as Error).message]),
     },
     publisher: { setServer: () => {} },
     teller: { changed: async () => void did.push(["changed"]) },
-    async write(me, msg) {
-      await Promise.resolve();
-      if (says.writes) throw says.writes;
-      did.push(["write", me, msg]);
-      return [];
+    writer: {
+      async writeFromPage(me, msg) {
+        await Promise.resolve();
+        if (says.writes) throw says.writes;
+        did.push(["write", me, msg]);
+      },
+      takePlace: () => ({ before: Promise.resolve(), placed() {} }),
+      whileHearing: (hear) => hear(),
     },
   });
   const one = page(1);
@@ -126,6 +133,16 @@ test.each(ANSWERS)("a write is answered by its mark, done or in the app's words,
   expect(one.closed).toEqual([[...SHUT]]);
   expect(await say(write)).toEqual([]); // it has gone
 });
+
+test.each(ANSWERS)(
+  "a page that can't be asked after comes again, and nothing it wrote is made, answered %s",
+  async (answers) => {
+    const { say, says, did } = start(answers);
+    says.asks = new Error("connection lost");
+    expect(await say({ doc: "list", kind: "an-item", fields: { text: "bread" }, mark: 1 })).toEqual([]);
+    expect(did).toEqual([["lost", "connection lost"]]);
+  },
+);
 
 test.each(ANSWERS)(
   "a page whose link opens nothing is shut out, and one that goes as it is heard does nothing, answered %s",

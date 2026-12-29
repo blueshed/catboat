@@ -114,6 +114,7 @@ catboat: function catboat(source: Database | DocStore, secret?: string, provider
     behind: () => number;
     closeAll: (code?: number, reason?: string) => void;
     onStop: (f: () => void | Promise<void>) => undefined;
+    finish<T>(work: () => Promise<T>): Promise<T>;
     drain: () => Promise<void>;
     page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
         fresh?: boolean | undefined;
@@ -241,6 +242,7 @@ app: function app(db: Database, sql: SQL | Migrations, options?: AppOptions): {
         behind: () => number;
         closeAll: (code?: number, reason?: string) => void;
         onStop: (f: () => void | Promise<void>) => undefined;
+        finish<T>(work: () => Promise<T>): Promise<T>;
         drain: () => Promise<void>;
         page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
             fresh?: boolean | undefined;
@@ -339,6 +341,7 @@ snapshotApp: function snapshotApp(objects: ObjectStore, sql: SQL | Migrations, o
         behind: () => number;
         closeAll: (code?: number, reason?: string) => void;
         onStop: (f: () => void | Promise<void>) => undefined;
+        finish<T>(work: () => Promise<T>): Promise<T>;
         drain: () => Promise<void>;
         page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
             fresh?: boolean | undefined;
@@ -766,6 +769,7 @@ postgresApp: function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, optio
         behind: () => number;
         closeAll: (code?: number, reason?: string) => void;
         onStop: (f: () => void | Promise<void>) => undefined;
+        finish<T>(work: () => Promise<T>): Promise<T>;
         drain: () => Promise<void>;
         page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
             fresh?: boolean | undefined;
@@ -1515,6 +1519,7 @@ blank: function blank(file?: string, options?: BlankOptions): {
         behind: () => number;
         closeAll: (code?: number, reason?: string) => void;
         onStop: (f: () => void | Promise<void>) => undefined;
+        finish<T>(work: () => Promise<T>): Promise<T>;
         drain: () => Promise<void>;
         page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
             fresh?: boolean | undefined;
@@ -1597,6 +1602,7 @@ blankSnapshot: function blankSnapshot(objects: ObjectStore, options?: BlankSnaps
         behind: () => number;
         closeAll: (code?: number, reason?: string) => void;
         onStop: (f: () => void | Promise<void>) => undefined;
+        finish<T>(work: () => Promise<T>): Promise<T>;
         drain: () => Promise<void>;
         page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
             fresh?: boolean | undefined;
@@ -1735,6 +1741,7 @@ blankPostgres: function blankPostgres(sql: SQL, options?: BlankPostgresOptions):
         behind: () => number;
         closeAll: (code?: number, reason?: string) => void;
         onStop: (f: () => void | Promise<void>) => undefined;
+        finish<T>(work: () => Promise<T>): Promise<T>;
         drain: () => Promise<void>;
         page: (path: string, shell: HTMLBundle | ((req: BunRequest) => Response | Promise<Response>), { fresh, guest, without }?: {
             fresh?: boolean | undefined;

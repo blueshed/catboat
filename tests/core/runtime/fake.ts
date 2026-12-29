@@ -30,7 +30,7 @@ export function fake(answers: (typeof ANSWERS)[number], says: Partial<StoreHooks
     new Proxy(its, {
       get(its, name) {
         const said = its[name as keyof T] as unknown;
-        if (said === undefined && !["passing", "invalidateParts"].includes(String(name)))
+        if (said === undefined && !["passing", "invalidateParts", "moments"].includes(String(name)))
           throw new Error(`the step asked its store ${String(name)}`);
         if (answers === "at once" || typeof said !== "function" || AT_ONCE.includes(String(name))) return said;
         return async (...asked: unknown[]) => (said as (...asked: unknown[]) => unknown)(...asked);

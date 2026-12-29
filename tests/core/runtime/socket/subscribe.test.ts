@@ -7,6 +7,8 @@ import { createSubscriber, type Opened } from "../../../../src/runtime/socket/su
 import { createOpenDocs } from "../../../../src/runtime/tell/delta.ts";
 import { createPublisher } from "../../../../src/runtime/tell/publish.ts";
 import { createTeller } from "../../../../src/runtime/tell/tell.ts";
+import type { Socket } from "../../../../src/runtime/who/auth.ts";
+import { isGone } from "../../../../src/runtime/who/pages.ts";
 import { NOTHING } from "../../../../src/store/invalidation.ts";
 import { docKey } from "../../../../src/store/store.ts";
 import { ANSWERS, fake, page } from "../fake.ts";
@@ -33,12 +35,14 @@ function start(answers: (typeof ANSWERS)[number]) {
     async closeShutOut() {
       return false;
     },
+    async closeShutOutSince() {},
+    isStillIn: async (ws: Socket) => !isGone(ws),
   };
-  const publisher = createPublisher(docs);
+  const publisher = createPublisher(docs, pages);
   const sent: unknown[] = [];
   publisher.setServer({ publish: (_topic: string, text: string) => sent.push(JSON.parse(text)) });
   const teller = createTeller(on, docs, pages, publisher);
-  const subscriber = createSubscriber(on, query, docs, publisher, teller);
+  const subscriber = createSubscriber(on, query, docs, pages, publisher, teller);
   const wrote = async (text: string) => {
     says.text = text;
     await docs.markStale({ ...NOTHING, tables: ["item"] });

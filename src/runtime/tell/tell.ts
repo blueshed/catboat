@@ -2,13 +2,13 @@
 // it also looks every second for what another program wrote to the database, and every minute at docs that show the time.
 // (`docs/spec.md`, runtime 8 to 10.)
 //
-//   tellWrite      a write through the loop: its writer is waiting for the answer
+//   tellWrites     writes through the loop, whose writers are waiting: one by an agent or by code, or those that pages sent together
 //   tell           what else was written, by whoever waits until it is told
 //   tellSoon       a write that nobody here waits for: another server's, or one by code. Those of one moment are told together
 //   catchUp        what code or another program wrote straight to the database, looked for every second
 //   tellTheRest    the docs that a write left for later, because so many were open
 //   tellLater      what couldn't be told: it is kept in `untold`, and told at the next second
-import { EVERYTHING, type Invalidation, merge, NOTHING } from "../../store/invalidation.ts";
+import { EVERYTHING, type Invalidation, isAny, merge, NOTHING, written } from "../../store/invalidation.ts";
 import { type Watcher, type Who } from "../../store/store.ts";
 import { isStoreGone } from "../../store/write.ts";
 import type { OnStore } from "../store-kind.ts";
@@ -31,7 +31,7 @@ export function createTeller(
   { docStore, sqlite, local, unavailable }: OnStore,
   openDocs: OpenDocs,
   { closeShutOut }: Pick<Pages, "closeShutOut">,
-  { deliver, kept, takeTold }: Pick<Publisher, "deliver" | "kept" | "takeTold">,
+  { deliver }: Pick<Publisher, "deliver">,
 ) {
   // one write is told at a time, so that no doc is read for one while it is being told of another
   const { inTurn, isBusy, done } = turns();
@@ -40,36 +40,36 @@ export function createTeller(
   const takeWritten = () => local?.touched.takeChanges() ?? NOTHING;
 
   /** Tell every page what was written, in turn. */
-  const tell = (what: Invalidation, writer?: Who) => inTurn(() => tellOrLater(what, writer));
+  const tell = (what: Invalidation, writer?: Who) =>
+    inTurn(async () => void (await tellOrLater(what, writer == null ? [] : [writer])));
 
-  /** Make a write, and tell every page of it. Answers what was told from the moment it was kept, whichever telling told it, as one
-   * that was asked for before may read what it changed, and tell that first. On a store of this process's own no other can, as
-   * the write is made in the same turn. Elsewhere it may take long, and the others are told while it is made. */
-  async function tellWrite(make: (kept: () => void) => Promise<Invalidation>, writer: Who): Promise<Told[]> {
-    try {
-      const what = local ? undefined : await make(kept);
-      return await inTurn(async () => {
-        await tellOrLater(what ?? (await make(kept)), writer);
-        return takeTold();
-      });
-    } catch (e) {
-      takeTold(); // it wasn't kept after all, and nobody is to be answered
-      throw e;
-    }
+  /** Make some writes, and tell every page of them once. `make` answers what they changed, and who asked for them. One who was refused
+   * is told what there is to tell first too, as that may be why.
+   * Answers what was told. On a store of this process's own they are made in the turn they are told in, so nothing is told
+   * between. Elsewhere making them may take long, and the others are told meanwhile. */
+  async function tellWrites(make: () => Promise<{ what: Invalidation; writers: Who[] }>): Promise<Told[]> {
+    const made = local ? undefined : await make();
+    return inTurn(async () => {
+      const { what, writers } = made ?? (await make());
+      return isAny(what) || openDocs.behind().length ? tellOrLater(what, writers) : [];
+    });
   }
 
   /** It never fails: the write is already kept, so what can't be told now is told a second later. */
-  const tellOrLater = (what: Invalidation, writer?: Who) => tellNow(what, writer).catch((e) => tellLater(e, what));
+  const tellOrLater = (what: Invalidation, writers: Who[]) =>
+    tellNow(what, writers).catch((e): Told[] => (tellLater(e, what), []));
 
-  async function tellNow(what: Invalidation, writer?: Who) {
+  async function tellNow(what: Invalidation, writers: Who[]): Promise<Told[]> {
     const anyLeft = await closeShutOut(what);
     await openDocs.markStale(anyLeft ? merge(what, takeWritten()) : what);
-    const isWriters = (o: OpenDoc) => writer != null && String(o.who) === String(writer);
+    const wrote = new Set(writers.map(String));
+    const isWriters = (o: OpenDoc) => wrote.has(String(o.who));
     const behind = openDocs.behind();
     const others = behind.filter((o) => !isWriters(o));
-    await deliver(behind.filter(isWriters));
-    if (sqlite && others.length > TOLD_BEFORE_ANSWER) tellTheRest();
-    else await deliver(others);
+    const theirs = behind.filter(isWriters);
+    if (!sqlite || others.length <= TOLD_BEFORE_ANSWER) return deliver([...theirs, ...others]);
+    tellTheRest();
+    return deliver(theirs);
   }
 
   /** What was written and couldn't be told. The next tick tells it. */
@@ -112,15 +112,17 @@ export function createTeller(
     tellTheRest();
   }
 
-  let isRestDue = false;
+  /** Settles once the docs left behind are waiting for their turn, if there are any. */
+  let restDue: Promise<void> | undefined;
   /** Tell the docs that a write left behind because it had many to tell. */
   function tellTheRest() {
-    if (isRestDue) return;
-    isRestDue = true;
-    setTimeout(() => {
-      isRestDue = false;
-      void safely(() => inTurn(tellSome));
-    });
+    restDue ??= new Promise((resolve) =>
+      setTimeout(() => {
+        restDue = undefined;
+        void safely(() => inTurn(tellSome));
+        resolve();
+      }),
+    );
   }
   async function tellSome() {
     const until = performance.now() + TELL_FOR;
@@ -134,8 +136,7 @@ export function createTeller(
     if (behind.length) tellTheRest();
   }
 
-  const watcher: Watcher = (tables, what) =>
-    tellSoon(what ?? (tables.includes("*") ? EVERYTHING : { ...NOTHING, tables }));
+  const watcher: Watcher = (tables, what) => tellSoon(written(tables, what));
   const unwatch = docStore.watch(watcher, () => tellSoon(EVERYTHING));
 
   let ticker: Timer | undefined;
@@ -158,14 +159,14 @@ export function createTeller(
 
   return {
     tell,
-    tellWrite,
+    tellWrites,
     catchUp,
     closeShutOutPages,
     inTurn,
     isBusy,
     /** Tell what code wrote straight to the database, which no watcher hears of. Settles once it is told. */
     changed: () => safely(async () => tell(local ? takeWritten() : EVERYTHING)),
-    /** Hears from the store of every write but those made through a doc, which `tellWrite` makes. */
+    /** Hears from the store of every write but those made through a doc, which `tellWrites` makes. */
     watcher,
     /** Look every second for what else was written, until no doc is open. */
     startTicking() {
@@ -174,11 +175,14 @@ export function createTeller(
       ticker = setInterval(tick, 1000);
       ticker.unref();
     },
-    /** Stop, once what is being told has been. */
+    /** Stop, once every doc that is behind has been told. */
     async stop() {
       stopTicking();
       unwatch();
-      while (gathered || isBusy()) await done();
+      while (gathered || restDue || isBusy()) {
+        await restDue;
+        await done();
+      }
     },
   };
 }

@@ -2,8 +2,10 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
 
 import { createDocWriter } from "../../../../src/runtime/socket/write.ts";
+import type { Socket } from "../../../../src/runtime/who/auth.ts";
 import { runAsync } from "../../../../src/store/in-write.ts";
-import { NOTHING } from "../../../../src/store/invalidation.ts";
+import { type Invalidation, NOTHING } from "../../../../src/store/invalidation.ts";
+import type { Who } from "../../../../src/store/store.ts";
 import { FencedError, No, type Outcome, RevokedError, Unchanged, type Write } from "../../../../src/store/write.ts";
 import { ANSWERS, auth, fake, page } from "../fake.ts";
 
@@ -25,19 +27,23 @@ function start(
   const on = fake(answers, {
     async write(me, _msg, _skip, writer) {
       if (writer?.renew) await runAsync(writer.renew());
-      writer?.kept?.();
       return answer(() => writer?.who && writer.who() === me);
     },
   });
   const told: unknown[] = [];
   const used: unknown[] = [];
   const teller = {
-    async tellWrite(make: (kept: () => void) => Promise<unknown>, writer: unknown) {
-      let isKept = false;
-      told.push([await make(() => (isKept = true)), writer]);
-      return isKept ? TOLD : [];
+    async tellWrites(make: () => Promise<{ what: Invalidation; writers: Who[] }>) {
+      const { what, writers } = await make();
+      await Bun.sleep(1);
+      told.push([what, writers]);
+      return TOLD;
     },
     watcher: () => {},
+  };
+  const whoIs = async (ws: Socket) => {
+    ws.data.next = undefined;
+    return ws.data.who;
   };
   const asked = auth({
     current: (ws) => links[ws.data.link] ?? null,
@@ -45,13 +51,18 @@ function start(
     renewed: () => next,
     wrote: (ws) => void used.push(ws),
   });
-  return { links, told, used, write: createDocWriter(on, asked, teller).write };
+  return {
+    links,
+    told,
+    used,
+    ...createDocWriter(on, asked, { whoIs }, { byKey: new Map(), isBehind: () => false }, teller),
+  };
 }
 
 test.each(ANSWERS)("a write kept is told, whose it is with it, and answers what was told, kept %s", async (answers) => {
   const { told, write } = start(answers, () => ({ wrote: WROTE }));
   expect(await write(1, add)).toEqual(TOLD);
-  expect(told).toEqual([[WROTE, 1]]);
+  expect(told).toEqual([[{ ...WROTE, clock: undefined }, [1]]]);
 });
 
 test("a write refused, or that changed nothing, tells nobody", async () => {
@@ -109,4 +120,55 @@ test("a page whose own write replaced what it came with is given what it goes on
   expect(ws.data.next).toBeUndefined();
   expect(may).toEqual([false, false, true]);
   expect(linked.used).toEqual([ws, ws]);
+});
+
+test.each(ANSWERS)(
+  "pages' writes that wait together are made in order and told once, and each hears of its own after, kept %s",
+  async (answers) => {
+    const happened: string[] = [];
+    const wrote = (table: string) => ({ wrote: { ...NOTHING, tables: [table] } });
+    const outcomes = [wrote("a"), wrote("b"), { no: "it is taken" }, wrote("c"), wrote("d"), wrote("e")];
+    let made = 0;
+    const { told, used, write, writeFromPage, takePlace, done } = start(answers, () => {
+      happened.push(`made ${made}`);
+      return outcomes[made++]!;
+    });
+    const pages = Array.from({ length: 5 }, (_, i) => page(i + 1).ws);
+    const says = (i: number, p: Promise<unknown>) =>
+      p.then(
+        () => happened.push(`done ${i}`),
+        (e: Error) => happened.push(`${i}: ${e.message}`),
+      );
+    const byPage = async (i: number, by = i) => {
+      const { before, placed } = takePlace();
+      await before;
+      const writing = says(i, writeFromPage(by + 1, add, pages[by]!));
+      placed();
+      return writing;
+    };
+    // an agent's write goes between, and is told alone
+    const all = [byPage(0), byPage(1), byPage(2), byPage(3), says(4, write(1, add)), byPage(5, 4)];
+    await done();
+    await Promise.all(all);
+    // the first finds nothing before it, and those that come as it is told wait together
+    expect(told).toEqual([
+      [{ ...NOTHING, tables: ["a"], clock: undefined }, [1]],
+      [{ ...NOTHING, tables: ["b", "c"], clock: undefined }, [2, 3, 4]], // whoever is refused is told of it first too
+      [wrote("d").wrote, [1]],
+      [{ ...NOTHING, tables: ["e"], clock: undefined }, [5]],
+    ]);
+    expect(happened.filter((what) => what.startsWith("made"))).toEqual([0, 1, 2, 3, 4, 5].map((i) => `made ${i}`));
+    const placeOf = (what: string) => happened.indexOf(what);
+    for (const answer of ["done 1", "2: it is taken", "done 3"]) {
+      expect(placeOf(answer)).toBeGreaterThan(placeOf("made 3"));
+      expect(placeOf(answer)).toBeLessThan(placeOf("made 5"));
+    }
+    expect(used).toEqual([pages[0], pages[1], pages[3], pages[4]]);
+  },
+);
+
+test("pages' writes that take long to make are told before more are made, and none is left out", async () => {
+  const { told, writeFromPage } = start("later", () => Bun.sleep(60).then(() => ({ wrote: WROTE })));
+  await Promise.all([1, 2, 3].map((who) => writeFromPage(who, add, page(who).ws)));
+  expect(told.map((one) => (one as unknown[])[1])).toEqual([[1, 2], [3]]);
 });

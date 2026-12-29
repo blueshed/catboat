@@ -4,8 +4,19 @@ import type { Database } from "bun:sqlite";
 
 import { runSync } from "../../in-write.ts";
 import { applyPatch, deepEqual } from "../../patch.ts";
-import { type Around, both, type Recorded, type SqliteDocStore, type Who, type Writer } from "../../store.ts";
+import {
+  type Around,
+  both,
+  docKey,
+  type DocTexts,
+  type Recorded,
+  type SqliteDocStore,
+  viewOf,
+  type Who,
+  type Writer,
+} from "../../store.ts";
 import { isAppRefusal, logged, type Outcome, refusal, RevokedError, type Write } from "../../write.ts";
+import { askParts } from "../read/ask.ts";
 import { viewIn } from "../read/view.ts";
 import type { ChangeTracker } from "./touched.ts";
 
@@ -94,7 +105,6 @@ export function checkStillAllowed(writer: Writer | undefined, me: Who) {
 
 /** Say to whoever is writing that the write is kept. It is, so what fails here isn't a failure of the write. */
 export function sayKept(writer: Writer | undefined) {
-  writer?.kept?.();
   try {
     if (writer?.renew) runSync(writer.renew());
   } catch (e) {
@@ -102,8 +112,36 @@ export function sayKept(writer: Writer | undefined) {
   }
 }
 
-/** Do one write to a doc. A refusal in the app's own words is an answer. Anything else that goes wrong is thrown. */
-export function executeWrite(db: Database, tracker: ChangeTracker, me: Who, write: Write, hooks: AppHooks): Outcome {
+/** Do one write to a doc, and read it before and after if its writer asked for that (`reads`). Nothing here waits, so nothing else can
+ * be written between. A refusal in the app's own words is an answer. Anything else that goes wrong is thrown. */
+export function executeWrite(
+  db: Database,
+  tracker: ChangeTracker,
+  me: Who,
+  write: Write,
+  hooks: AppHooks,
+  { reads }: Writer = {},
+): Outcome {
+  const asked = { who: both(me)[0], doc: write.doc };
+  const readNow = (): DocTexts | undefined => {
+    try {
+      const view = viewOf(write.doc);
+      const parts = tracker.parts(view);
+      const texts = askParts(db, view, parts, [...parts.keys()], [asked]).get(docKey(asked.who, asked.doc));
+      return { count: parts.length, sorted: !!parts[0]?.sort, texts };
+    } catch {
+      return; // its view fails, which is said as it is told
+    }
+  };
+  // what code wrote straight to the database, and hasn't said, is told with this write and answered with it, as nothing else tells it
+  const before = reads && tracker.isUnchanged() ? readNow() : undefined;
+  const outcome = makeWrite(db, tracker, me, write, hooks);
+  if (!before || "no" in outcome || !outcome.wrote) return outcome;
+  const after = readNow();
+  return after ? { ...outcome, across: { ...asked, before, after } } : outcome;
+}
+
+function makeWrite(db: Database, tracker: ChangeTracker, me: Who, write: Write, hooks: AppHooks): Outcome {
   const view = viewIn(db, write.doc);
   tracker.startWrite();
   let isWritten = false;

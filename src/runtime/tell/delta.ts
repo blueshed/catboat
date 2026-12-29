@@ -2,6 +2,7 @@
 // again to find what is new in each. (`docs/spec.md`, runtime 9.)
 import { couldChange, type Invalidation } from "../../store/invalidation.ts";
 import { type AskAgain, docKey } from "../../store/store.ts";
+import { isStoreGone } from "../../store/write.ts";
 import { readWhole, type TextsRead } from "../read/parts.ts";
 import type { Reader } from "../read/query.ts";
 import type { OnStore } from "../store-kind.ts";
@@ -31,15 +32,23 @@ export function createOpenDocs({ store }: OnStore, { partsOf, rememberCount, kno
   const isBehind = (o: OpenDoc) => o.stale.size > 0 || (knownCount(o.view) ?? o.parts.length) !== o.parts.length;
   const behind = () => [...byKey.values()].filter(isBehind);
 
-  /** Mark each part of each open doc that a write may have changed. */
+  /** Mark each part of each open doc that a write may have changed. Where a view's parts can't be known, as a table it reads has gone,
+   * all of its docs are marked: asked again, it fails alone, and the others are told. */
   async function markStale(what: Invalidation) {
     writes++;
     for (const known of [textsRead, workedOut, failedViews]) known.clear();
     if (what.whole) store.invalidateParts?.();
     for (const [view, docs] of byView(byKey.values())) {
-      const parts = await partsOf(view);
-      const changed = parts.flatMap((part, i) => (couldChange(what, part) ? [i] : []));
-      for (const o of docs) for (const i of changed) o.stale.add(i);
+      const changed = await changedParts(view, what);
+      for (const o of docs) for (const i of changed ?? o.parts.keys()) o.stale.add(i);
+    }
+  }
+
+  async function changedParts(view: string, what: Invalidation): Promise<number[] | undefined> {
+    try {
+      return (await partsOf(view)).flatMap((part, i) => (couldChange(what, part) ? [i] : []));
+    } catch (e) {
+      if (isStoreGone(e) || store.passing?.(e)) throw e;
     }
   }
 

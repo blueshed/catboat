@@ -216,7 +216,8 @@ Phases 4, 5, 11 and 12 are the page's, in `src/runtime/page/`: `attrs.ts` and `d
 `catboat-doc.ts` and `thing.ts`.
 
 The loop is plain async: every store answers a promise, and the loop doesn't ask which store it has to read that answer. What
-is written from one server is kept and told one write at a time, in the order it came, and `tell/turns.ts` alone holds it so.
+is written from one server is kept one write at a time, in the order it was asked for (`socket/write.ts`), and told one telling at a
+time (`tell/turns.ts`).
 The one place that isn't async is what is kept inside a write, as SQLite's transaction can't wait: `src/store/in-write.ts`
 says why, and how it is written.
 

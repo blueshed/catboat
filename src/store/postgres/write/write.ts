@@ -8,8 +8,18 @@ import { runAsync } from "../../in-write.ts";
 import { EVERYTHING, NOTHING } from "../../invalidation.ts";
 import { applyPatch, deepEqual } from "../../patch.ts";
 import type { sealer } from "../../sqlite/who/seal.ts";
-import { both, viewOf, type Watcher, type Who, type Writer } from "../../store.ts";
+import {
+  both,
+  type DocAcross,
+  docKey,
+  type DocTexts,
+  viewOf,
+  type Watcher,
+  type Who,
+  type Writer,
+} from "../../store.ts";
 import { isAppRefusal, type Outcome, RevokedError, type Write } from "../../write.ts";
+import type { createQueries } from "../read/ask.ts";
 import { bindWho, type ColKind, type createViews, parseIntWho, type ViewMeta } from "../read/views.ts";
 import { quoteName } from "../sql.ts";
 import { lockSchema, type Schema } from "../transaction.ts";
@@ -121,6 +131,7 @@ export function pgRefusal(e: unknown): string {
 export function createPgWriter(
   { sql, schema, setup }: Schema,
   { inspectView, mayChangeLinks }: Pick<ReturnType<typeof createViews>, "inspectView" | "mayChangeLinks">,
+  { askParts }: Pick<ReturnType<typeof createQueries>, "askParts">,
   { tellWatchers, tellServers }: Pick<Listener, "tellWatchers" | "tellServers">,
   { seal, sealed }: Pick<ReturnType<typeof sealer>, "seal" | "sealed">,
   channel: string,
@@ -185,23 +196,40 @@ export function createPgWriter(
   ): Promise<T> {
     // a trigger may need to make a sign-in link, and PostgreSQL hasn't the secret to encrypt one, so it is given some to take
     const freshLinks = JSON.stringify(Array.from({ length: 16 }, () => seal(randomBytes(16).toString("hex"))));
+    let xid: string | undefined;
     const result = await sql.begin(async (tx) => {
       await tx.unsafe(`set local lock_timeout = '10s'`);
       if (lock) await lockSchema(tx, schema);
       await tx.unsafe(setup);
       await tx`select set_config('catboat.in_write', '1', true), set_config('catboat.fresh_tokens', ${freshLinks}, true), set_config('catboat.sealed', ${sealed ? "1" : "0"}, true)`;
       const done = await work(tx);
-      if (done.tables.length) await tellServers(tx, done.tables);
+      if (done.tables.length) xid = await tellServers(tx, done.tables);
       return done;
     });
-    tellWatchers(result.tables, skip);
+    tellWatchers(result.tables, skip, xid);
     return result;
+  }
+
+  /** Read a doc in a write's transaction. No other server writes until that is over, so between one reading and the next there is this
+   * write alone. Undefined if its view fails, which is said as it is told. */
+  async function readDoc(tx: TransactionSQL, who: Who, doc: string): Promise<DocTexts | undefined> {
+    let read: DocTexts | undefined;
+    // in a savepoint, as PostgreSQL would answer nothing more in the write once something in it had failed
+    const reading = tx.savepoint(async (tx) => {
+      const parts = (await inspectView(viewOf(doc), tx))?.parts ?? [];
+      const texts = await askParts(viewOf(doc), [...parts.keys()], [{ who, doc }], tx);
+      read = { count: parts.length, sorted: !!parts[0]?.sort, texts: texts.get(docKey(who, doc)) };
+    });
+    await reading.catch(() => {});
+    return read;
   }
 
   /** Do one write to a doc. A refusal in the app's own words is an answer. Anything else that goes wrong is thrown. */
   async function commitWrite(me: Who, write: Write, skip: Watcher, writer?: Writer): Promise<Outcome> {
-    const work = async (tx: TransactionSQL) => {
+    const work = async (tx: TransactionSQL): Promise<{ tables: string[]; across?: DocAcross }> => {
       if (writer?.who && String(await writer.who(tx)) !== String(me)) throw new RevokedError();
+      const asked = { who: both(me)[0], doc: write.doc };
+      const before = writer?.reads ? await readDoc(tx, asked.who, asked.doc) : undefined;
       const meta = await inspectView(viewOf(write.doc), tx);
       const tables = await runWithHooks(tx, meta, me, write, { arounds, recorders });
       // an assembly that was approved may have changed any view. Approving it sets this (`src/building/postgres/assemblies.ts`)
@@ -209,13 +237,15 @@ export function createPgWriter(
       const whole = row!.ddl === "1";
       // asked as the pages' check asks it, or that would shut a page whose new link wasn't looked for here
       if (writer?.renew && (await mayChangeLinks({ whole, tables }, tx))) await runAsync(writer.renew(tx));
-      if (tables.length) writer?.kept?.();
-      return { tables: whole ? ["*"] : tables };
+      // the views may be others now, and what is known of them is of those before
+      if (whole) return { tables: ["*"] };
+      const after = before && tables.length ? await readDoc(tx, asked.who, asked.doc) : undefined;
+      return { tables, across: before && after && { ...asked, before, after } };
     };
     try {
-      const { tables } = await inWrite(work, { skip });
+      const { tables, across } = await inWrite(work, { skip });
       if (!tables.length) return { wrote: null };
-      return { wrote: tables.includes("*") ? EVERYTHING : { ...NOTHING, tables } };
+      return { wrote: tables.includes("*") ? EVERYTHING : { ...NOTHING, tables }, across };
     } catch (e) {
       if (isAppRefusal(e)) return { no: pgRefusal(e) };
       throw e;
