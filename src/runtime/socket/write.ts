@@ -1,7 +1,5 @@
 // Writes to a doc: gives the write to the doc's view, whose triggers do the work, and tells everybody what it changed before
 // answering. (`docs/spec.md`, runtime 6 and 8.)
-import { AsyncLocalStorage } from "node:async_hooks";
-
 import { waitFor } from "../../store/in-write.ts";
 import { merge, NOTHING } from "../../store/invalidation.ts";
 import { type DocAcross, docKey, type Who, type Writer } from "../../store/store.ts";
@@ -14,6 +12,7 @@ import {
   validateWrite,
   type Write,
 } from "../../store/write.ts";
+import type { TextsRead } from "../read/parts.ts";
 import type { OnStore } from "../store-kind.ts";
 import type { Told } from "../tell/compare.ts";
 import type { OpenDocs } from "../tell/delta.ts";
@@ -39,10 +38,10 @@ type Asked = {
 };
 
 export function createDocWriter(
-  { store, local }: OnStore,
+  { store }: OnStore,
   { whoHas, current, renewed, wrote }: Pick<Auth, "whoHas" | "current" | "renewed" | "wrote">,
   { whoIs }: Pick<Pages, "whoIs">,
-  { byKey, isBehind }: Pick<OpenDocs, "byKey" | "isBehind">,
+  { byKey }: Pick<OpenDocs, "byKey">,
   { tellWrites, watcher }: Pick<Teller, "tellWrites" | "watcher">,
 ) {
   // a write waits its turn, and its link may stop working meanwhile, so the store asks who is writing as it makes the write
@@ -61,30 +60,25 @@ export function createDocWriter(
   }
   const fromAgent = (link: string): Writer => ({ who: (tx) => whoHas(link, true, tx) });
 
-  const { inTurn, done: turnsDone } = turns();
+  const { inTurn } = turns();
 
   /** The writes that wait for the same turn, until it comes or one is asked for that is to be told alone. */
   let waiting: Asked[] | undefined;
 
   /** Settles once every write asked for so far is among those waiting for their turn. */
   let lastPlaced: Promise<void> = Promise.resolve();
-  /** Whether what runs is an app's hearer of a write (`s.hear`). That write waits for it, so one of its own goes first. */
-  const hearing = new AsyncLocalStorage<boolean>();
   let isStopped = false;
 
   return {
     write,
     writeFromPage,
     takePlace,
-    whileHearing: <T>(hear: () => Promise<T>) => hearing.run(true, hear),
     /** Settles once every write asked for so far is made and told. */
     done: async () => {
-      let placed;
-      do await (placed = lastPlaced);
-      while (placed !== lastPlaced);
-      await turnsDone();
+      await lastPlaced;
+      await inTurn(async () => {});
     },
-    /** Make no more writes: the store is about to close. */
+    /** Take no more writes, as the store is about to close. Those asked for before are still made. */
     stop: () => void (isStopped = true),
   };
 
@@ -101,7 +95,7 @@ export function createDocWriter(
    * changed in that doc, if `who` has it open, and what was told of the others as it was; or throws the app's reason for
    * refusing. `page` is the page that wrote, and `link` the agent's link, if either did. */
   async function write(who: Who, msg: Write, page?: Socket, link?: string): Promise<Told[]> {
-    if (hearing.getStore()) return writeInTurn(who, msg, page, link);
+    refuseIfStopped();
     const { before, placed } = takePlace();
     await before;
     const writing = writeInTurn(who, msg, page, link);
@@ -111,15 +105,20 @@ export function createDocWriter(
 
   async function writeInTurn(who: Who, msg: Write, page?: Socket, link?: string): Promise<Told[]> {
     const writer = async () => (page ? fromPage(page, who) : link != null ? fromAgent(link) : {});
-    // it is told alone where that says what it changed: on a store of this process's own, and where the writer hasn't the doc open
-    const isAlone = !!local || !byKey.has(docKey(who, msg.doc));
+    // where the writer hasn't the doc open, all there is to answer with is what the others are told
+    const isAlone = !byKey.has(docKey(who, msg.doc));
     const told = await ask({ who, msg, writer, isAnswered: true }, isAlone);
     if (page) wrote(page);
     return told;
   }
 
+  function refuseIfStopped() {
+    if (isStopped) throw new OutOfReach("the server has stopped, and nothing was written");
+  }
+
   /** Write to a doc for a page, which hears only that it is done, or why not. Settles once everybody is told. */
   async function writeFromPage(who: Who, msg: Write, page: Socket): Promise<void> {
+    refuseIfStopped();
     await ask({ who, msg, writer: () => fromPage(page, who), isAnswered: false });
     wrote(page);
   }
@@ -143,6 +142,7 @@ export function createDocWriter(
   /** Make the first of these writes, one after another, tell everybody of them once, and then answer each. One that is refused is
    * answered then too, as what it was refused for may be what one before it changed. */
   async function writeSome(together: Asked[]) {
+    const textsRead: TextsRead = new Map();
     const answers: ((told: Told[]) => void)[] = [];
     const told = await tellWrites(async () => {
       const writers: Who[] = [];
@@ -150,15 +150,14 @@ export function createDocWriter(
       const until = performance.now() + MAKE_FOR;
       do {
         const { who, msg, writer, isAnswered, resolve, reject } = together.shift()!;
-        const open = isAnswered && byKey.get(docKey(who, msg.doc));
-        // the doc is read with the write where what is told of it may be more than this: of a write told with it, or another server's
-        const reads = open && (!local || isBehind(open));
+        // the doc is read with the write, as what is told of it may be of another write too
+        const reads = isAnswered && byKey.has(docKey(who, msg.doc));
         writers.push(who);
         try {
           validateWrite(msg);
           const made = await make(who, msg, { ...(await writer()), reads });
           what = merge(what, made.wrote);
-          answers.push((told) => resolve(made.across ? answerOf(made.across, told) : told));
+          answers.push((told) => resolve(made.across ? answerOf(made.across, told, textsRead) : told));
         } catch (e) {
           answers.push(() => reject(e));
         }
@@ -169,14 +168,13 @@ export function createDocWriter(
   }
 
   /** What a write changed in its own doc, and what was told of the others. */
-  function answerOf(across: DocAcross, told: Told[]): Told[] {
+  function answerOf(across: DocAcross, told: Told[], textsRead: TextsRead): Told[] {
     const own = docKey(across.who, across.doc);
-    return [...changesAcross(across), ...told.filter((its) => docKey(its.who, its.doc) !== own)];
+    return [...changesAcross(across, textsRead), ...told.filter((its) => docKey(its.who, its.doc) !== own)];
   }
 
   /** Make a write in the store. Answers what it changed. */
   async function make(who: Who, msg: Write, writer: Writer) {
-    if (isStopped) throw new OutOfReach("the server has stopped, and nothing was written");
     let outcome;
     try {
       outcome = await store.write(who, msg, watcher, writer);

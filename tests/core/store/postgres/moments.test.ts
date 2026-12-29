@@ -26,9 +26,3 @@ test("moments far apart, and a write heard of long ago, count as unknown", () =>
   expect(moments.isAllHeard("1:1:", "2:2:")).toBe(false);
   expect(moments.isAllHeard("1:1:", "1026:1026:")).toBe(false);
 });
-
-test("the moment the open docs were asked at is said once", () => {
-  const moments = createMoments();
-  moments.asked("1:1:");
-  expect([moments.takeAsked(), moments.takeAsked()]).toEqual(["1:1:", undefined]);
-});

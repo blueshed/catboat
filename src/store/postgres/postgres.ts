@@ -176,7 +176,7 @@ export async function openPostgresDocStore(
     askAgain: (all) =>
       sql.begin("read only isolation level repeatable read", async (tx) => {
         await tx.unsafe(on.setup);
-        moments.asked(await momentOf(tx));
+        const moment = await momentOf(tx);
         const seesNow = views.snapshot();
         // each in a savepoint, as PostgreSQL answers nothing more in a transaction once something in it has failed
         for (const asked of all)
@@ -186,6 +186,7 @@ export async function openPostgresDocStore(
               await askViewAgain(sp, asked);
             })
             .catch(asked.onFailed);
+        return moment;
       }),
     read: (work) => on.runRead(async (tx) => work(tx)),
     list: queries.list,

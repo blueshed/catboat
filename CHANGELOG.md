@@ -13,23 +13,27 @@ What each version of catboat changes, newest first; how a line is written is [CL
   forgotten `await` on a write: the code goes on before the write is kept, and a refusal isn't thrown where it is caught: nothing
   handles it, which ends the process. So run Bun's type-aware lint (`typeAware = true` under `[lint]` in `bunfig.toml`), whose `no-floating-promises` finds it,
   and the app's tests. An app that only starts and serves changes nothing.
-- **Writes that come at the same moment are told together.** All writes, by pages, agents and code, are made one at a time, in
-  one order: as each was heard or asked for. Those that wait together are told once, so the open docs are asked once for
-  all of them, and each is answered only after that. (With more than 32 docs open on SQLite, the rest are told just after, as
-  before.) On SQLite in this process a write by an agent or by code is told alone, as is one whose writer hasn't the doc open. Over
-  real websockets, with 58 pages open on a doc of 100 things and 40 of them writing at once, all are done on PostgreSQL in about
-  0.12 s, where 0.5.1 took about 0.9 s; 40 at once by code take about 0.25 s, where it took about 0.9 s. In a bucket 40 by code take 0.12 s,
-  where it took 0.16 s. All else is about as it was, but for one write at a time by an agent or by code in a bucket: it takes about
-  0.7 ms more (5.4 where it was 4.6), as the doc is read before and after it.
+- **Writes that come at the same moment are told together.** Each server makes all writes one at a time: a page's in its place as it is
+  heard, code's as it is asked for, and an agent's once its doc is read. Those that wait together are told once, so the open docs
+  are asked once for all of them, and each is answered only after that. (With more than 32 docs open on SQLite, the rest are told
+  just after, as before.) Over real websockets, with 58 pages open on a doc of 100 things and 40 of them writing at once, all are
+  done on PostgreSQL in about 0.12 s, where 0.5.1 took about 0.9 s; 40 at once by code take about 0.25 s there, where it took about
+  0.9 s, and on SQLite about half of what they did. In a bucket both are about as they were. One write alone by an agent or by code
+  takes 0.5 to 1 ms more on SQLite and in a bucket, as the doc is read before and after it.
+- **An app that hears a page's write first (`s.hear`) may wait for any other write**, and only that write waits for the app: it takes
+  its place once it has been heard. A write that the app waits for goes before it, by whatever part of the app it is made.
 - **`s.write` answers what the write itself changed** in the doc it was written to, where whoever wrote has it open: the doc is read
-  before and after, in the write's own transaction. It answered what was told next, which on PostgreSQL could be another server's
-  change, or one change told in two steps. What it answers of other docs is still what they were told.
+  before and after, as part of the write. It answered what was told next, which on PostgreSQL could be another server's
+  change, or one change told in two steps. What it answers of other docs is still what they were told, which may be of a write told
+  with it too. An agent is answered with every field as its write left it, and no longer with what a later write made of the others.
 - **A view that fails keeps nobody from being told of the others**, though a table that it reads has gone. On SQLite and in a bucket no
-  page was told of any write from then on, while one of them had such a doc open.
+  page was told of any write from then on, while one of them had such a doc open. Where it fails for one person alone, the others who
+  have the doc are told.
 - **A page that is shut out is sent nothing written after it was.** The pages are checked again once the docs are read, before anything
   is sent, and a page that opens a doc is too. One could be sent a last change, its own replaced link among it.
 - **A server that stops tells every open doc first**, those that a write left for a moment later too, and waits for the agents' calls it
-  has begun. A write asked for after that is refused, and says that nothing was written.
+  has begun. A write asked for once the app's own `onStop` is done is refused, and says that nothing was written. Code that writes until
+  it is told to stop doesn't hold the stop up, and what an `onStop` writes is told too.
 - A member's row shows their link as a QR code, in a dialog, for a phone that the link can't be pasted to: a button beside
   their name, where their link is shown and they are a person (`catboat/a-member`). A code that is shown is always of their link as
   it is: replaced, the new one is shown, and it is closed once they have no link, or the connection is lost. A Preview offers none,

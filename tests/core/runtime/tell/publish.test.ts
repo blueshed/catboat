@@ -30,7 +30,7 @@ function start(
     byKey: opened,
     async askAgain(its: OpenDoc[]) {
       if (answers === "later") await Bun.sleep(1);
-      return ask(its);
+      return { told: ask(its) };
     },
   } as unknown as ReturnType<typeof createOpenDocs>;
   const publisher = createPublisher(docs, { closeShutOutSince: async () => void check() }, relay);

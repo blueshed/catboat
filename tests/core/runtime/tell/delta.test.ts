@@ -44,7 +44,7 @@ function start(answers: (typeof ANSWERS)[number], views: Views) {
   /** What is told once these tables are written to. */
   const written = async (...tables: string[]) => {
     await docs.markStale({ ...NOTHING, tables });
-    return docs.askAgain(docs.behind());
+    return (await docs.askAgain(docs.behind())).told;
   };
   return { query, docs, asked, open, written };
 }
@@ -118,7 +118,7 @@ test.each(ANSWERS)("a view that has another part now is read whole, answered %s"
   views.doc_list!.item = [["an-item", 2, {}]];
   await docs.markStale(NOTHING);
   expect(docs.behind()).toHaveLength(1); // though nothing written reached it
-  const told = await docs.askAgain(docs.behind());
+  const { told } = await docs.askAgain(docs.behind());
   expect(asked).toEqual(["list", "item"]);
   expect(told.map((t) => t.kind)).toEqual(["an-item"]);
   expect(query.knownCount("doc_list")).toBe(2);
@@ -144,7 +144,7 @@ test.each(ANSWERS)(
     views.doc_list!.item = [["an-item", 1, { n: 2 }]];
     await docs.markStale(EVERYTHING);
     expect(docs.askable()).toHaveLength(2);
-    expect((await docs.askAgain(docs.behind())).map((t) => t.doc)).toEqual(["list"]);
+    expect((await docs.askAgain(docs.behind())).told.map((t) => t.doc)).toEqual(["list"]);
   },
 );
 

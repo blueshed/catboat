@@ -67,7 +67,6 @@ sequenceDiagram
   AgentTools->>Catboat: open
   AgentTools->>Catboat: write
   alt the link still stands
-    AgentTools->>Catboat: read
     AgentTools->>Catboat: close
     mcp-->>Agent: 200
   else it was replaced during the write

@@ -22,18 +22,18 @@ export type SocketHandlers = {
 
 /** Answer what a page says of assemblies on its socket, and say whether there is nothing more in the message to answer. A
  * page that opens the code is given a pass to it, as a guest's has no cookie. */
-export async function handleMessage(
+export function handleMessage(
   ws: Socket,
   message: Record<string, unknown>,
   me: Who,
   { inPreview, codePassFor }: SocketHandlers,
-): Promise<boolean> {
-  if (message.try != null) {
-    await inPreview(ws, message, me);
-    return true;
-  }
-  if (message.open === "code") ws.send(JSON.stringify({ codePass: await codePassFor(ws, me) }));
-  return false;
+): boolean | Promise<boolean> {
+  if (message.try != null) return inPreview(ws, message, me).then(() => true);
+  if (message.open !== "code") return false; // at once, so that a page's write keeps its place
+  return codePassFor(ws, me).then((codePass) => {
+    ws.send(JSON.stringify({ codePass }));
+    return false;
+  });
 }
 
 /** One file (`$1`) at a version of the app (`$2`). A version that hadn't the file is given the first one that came after: a

@@ -145,7 +145,6 @@ test("where other servers write, pages are asked after again only if what was re
   let [asks, readAt]: [number, string | undefined] = [0, "1"];
   const moments = {
     now: () => Promise.resolve("1"),
-    takeAsked: () => readAt,
     isAllHeard: (before: string, after: string) => before === after,
   };
   const links: Record<string, Who> = { a: 1 };
@@ -155,7 +154,7 @@ test("where other servers write, pages are asked after again only if what was re
   pages.add(ann.ws);
   const asked = async () => {
     asks = 0;
-    await pages.closeShutOutSince();
+    await pages.closeShutOutSince(readAt);
     return asks;
   };
   expect(await asked()).toBe(1); // nobody was asked after before

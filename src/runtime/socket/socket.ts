@@ -24,7 +24,7 @@ type Parts = {
   publisher: Pick<Publisher, "setServer">;
   subscriber: Pick<Subscriber, "open" | "close">;
   teller: Pick<Teller, "changed">;
-  writer: Pick<DocWriter, "writeFromPage" | "takePlace" | "whileHearing">;
+  writer: Pick<DocWriter, "writeFromPage" | "takePlace">;
 };
 
 /** Hears each page's messages before catboat does. If `message` answers true, the message was for it alone. */
@@ -35,8 +35,15 @@ export type Hearer = {
 
 type Message = Record<string, unknown>;
 
+/** A message, until what the page says next may be heard: a write once it has its place, and any other once it is answered. */
+type Heard = {
+  /** Whether it waits for more than the store to say whose the page is. */
+  isHeldUp: boolean;
+  isOver: Promise<void>;
+};
+
 export function createSockets(on: OnStore, { auth, pages, publisher, subscriber, teller, writer }: Parts) {
-  const { writeFromPage, takePlace, whileHearing } = writer;
+  const { writeFromPage, takePlace } = writer;
   const { store, unavailable } = on;
   const hearers: Hearer[] = [];
 
@@ -52,9 +59,18 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
       if (!server.upgrade(req, { data })) return new Response(null, { status: 400 });
     });
 
-  /** Whether one of the hearers has answered a message. */
-  async function isAnswered(ws: Socket, message: Message, who: Who): Promise<boolean> {
-    for (const hearer of hearers) if (await hearer.message(ws, message, who)) return true;
+  /** Whether one of the hearers has answered a message. `wait` is given what each that takes its time is still to answer. */
+  async function isAnswered(
+    ws: Socket,
+    message: Message,
+    who: Who,
+    wait?: (answer: Promise<unknown>) => Promise<void>,
+  ) {
+    for (const hearer of hearers) {
+      const answer = hearer.message(ws, message, who);
+      if (answer instanceof Promise) await wait?.(answer);
+      if (await answer) return true;
+    }
     return false;
   }
 
@@ -74,16 +90,26 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
     }
   }
 
-  /** Give a page's write its place as it is heard, whatever else that page has still to be answered. What a page wrote before it went
-   * is still made. Answers the write, or undefined if there is none to answer. */
-  async function placeWrite(ws: Socket, message: Message & Write): Promise<{ made: Promise<void> } | undefined> {
-    const { before, placed } = takePlace();
+  /** Give a page's write its place as it is heard. It keeps that only while the store says whose the page is: where it has to wait for
+   * a hearer, or for what the page said before it (`previous`), the writes behind it go on, as what it waits for may be one of them,
+   * and it takes its place after. What a page wrote before it went is still made. Answers the write, or undefined if there is none to
+   * answer. */
+  async function placeWrite(ws: Socket, message: Message & Write, its: Heard, previous?: Heard) {
+    let { before, placed } = takePlace();
+    const wait = async (what: Promise<unknown>) => {
+      its.isHeldUp = true;
+      placed();
+      await what;
+      ({ before, placed } = takePlace());
+      await before;
+    };
     const asked = pages.whoIs(ws);
     try {
       await Promise.allSettled([before, asked]);
+      if (previous?.isHeldUp) await wait(previous.isOver);
       const who = await asked;
       if (who == null) return void ws.close(...auth.shut);
-      if (await whileHearing(() => isAnswered(ws, message, who))) return;
+      if (await isAnswered(ws, message, who, wait)) return;
       const made = writeFromPage(who, message, ws);
       made.catch(() => {}); // it is answered in its turn, and may fail before that
       return { made };
@@ -134,8 +160,9 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
     }
   }
 
-  /** The last message of each page, for the next to wait for. */
+  /** The last message of each page to be answered, for the next to wait for. */
   const lastMessage = new WeakMap<Socket, Promise<void>>();
+  const lastHeard = new WeakMap<Socket, Heard>();
   /** The messages that are being answered. */
   const answering = new Set<Promise<void>>();
 
@@ -156,10 +183,16 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
         if (unavailable()) return ws.close(...LEASE_LOST);
         const before = lastMessage.get(ws) ?? Promise.resolve();
         const message = parseMessage(text);
-        const placing = message && isWrite(message) ? placeWrite(ws, message) : undefined;
-        placing?.catch(() => {}); // the same
+        const isPlaced = !!message && isWrite(message);
+        const its: Heard = { isHeldUp: !isPlaced, isOver: before };
+        const placing = isPlaced ? placeWrite(ws, message, its, lastHeard.get(ws)) : undefined;
         const answer = () => (placing ? answerWrite(ws, message!, placing) : hearMessage(ws, message));
         const heard = before.then(answer).catch((e: unknown) => pages.closeToRetry(ws, e));
+        its.isOver = (placing ?? heard).then(
+          () => void (its.isHeldUp = false),
+          () => void (its.isHeldUp = false),
+        );
+        lastHeard.set(ws, its);
         lastMessage.set(ws, heard);
         answering.add(heard);
         void heard.finally(() => answering.delete(heard));

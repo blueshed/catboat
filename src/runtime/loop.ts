@@ -127,16 +127,23 @@ export function loop(
     closeAll: pages.closeAll,
     /** Do something when the server stops. */
     onStop: (f: () => void | Promise<void>) => void atStop.push(f),
-    /** Stop: answer what pages and agents have said already, make the writes asked for, finish telling pages, then do what `onStop` was given, once. */
+    /** Stop: answer what pages and agents have said already, make the writes asked for, tell every page, then do what `onStop` was given,
+     * once. What that writes is made and told too, and any write asked for after it is refused. */
     drain: async () => {
       await sockets.done();
       await allFinished(docStore);
       await writer.done();
-      await teller.stop();
-      pages.stop();
+      await teller.tellAll();
       // one that fails keeps none of the others from stopping, nor the store from being let go
       const failed: unknown[] = [];
-      for (const stop of [...atStop.splice(0), writer.done, writer.stop, () => store.close?.()])
+      for (const stop of [
+        ...atStop.splice(0),
+        writer.stop,
+        writer.done,
+        () => teller.stop(),
+        pages.stop,
+        () => store.close?.(),
+      ])
         await Promise.try(stop).catch((e: unknown) => failed.push(e));
       if (failed.length) throw failed[0];
     },

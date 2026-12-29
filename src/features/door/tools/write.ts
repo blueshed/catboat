@@ -1,8 +1,8 @@
 // An agent's write: made as a page's is, and answered with what it changed, or with why it changed nothing.
 import type { Catboat } from "../../../runtime/loop.ts";
 import { every } from "../../../runtime/page/attrs.ts";
-import { pair, type Thing } from "../../../runtime/read/json.ts";
-import type { Told } from "../../../runtime/tell/compare.ts";
+import type { Thing } from "../../../runtime/read/json.ts";
+import { fieldsOf } from "../../../runtime/tell/open-doc.ts";
 import type { Who } from "../../../store/store.ts";
 import { RevokedError, Unchanged, type Write } from "../../../store/write.ts";
 import type { Tool, ToolName } from "./described.ts";
@@ -38,34 +38,13 @@ export async function writeFor(
     if (app !== live && !isAgent(await live.whoHas(link, true))) throw new RevokedError();
     const told = await app.write(who, write, undefined, app === live ? link : undefined);
     const changed = told.filter((change) => isAgent(change.who) && change.doc === write.doc);
-    return await inFull(app, who, write.doc, changed);
+    return changed.map((change) => ({ kind: change.kind, key: change.key, fields: fieldsOf(change) }));
   } catch (e) {
     if (!(e instanceof Unchanged)) throw e;
     throw new Error(await whyNothing(app, who, tool, write, before), { cause: e });
   } finally {
     app.close(who, [write.doc]);
   }
-}
-
-/** The things a write changed, each with all its fields. A page is sent only some of them where it has the rest (`some`), and
- * an agent has none. */
-async function inFull(app: Catboat, who: Who, doc: string, changed: Told[]) {
-  // it is kept by now, so if the doc can't be read, the agent is told what is known and not that its write failed
-  const things = changed.some((change) => change.some) ? await app.read(who, doc).catch(() => undefined) : [];
-  if (!things) return changed.map(({ kind, key, fields }) => ({ kind, key, fields }));
-  const now = every(things);
-  const fieldsOf = new Map(now.map(([thing]) => [pair(thing.kind, thing.key), thing.fields]));
-  return changed.map(({ kind, key, fields, some }) => {
-    if (!some) return { kind, key, fields };
-    // the doc is read after the write, so where somebody has changed the same fields since, what this write made of them is said
-    const now = fieldsOf.get(pair(kind, key));
-    const isGone = ([name, value]: [string, unknown]) => value === null && now && !Object.hasOwn(now, name);
-    return {
-      kind,
-      key,
-      fields: Object.fromEntries(Object.entries({ ...now, ...fields }).filter((its) => !isGone(its))),
-    };
-  });
 }
 
 /** Why a write changed nothing. A person would see from the page; an agent is told, from what the doc has for it, so that it

@@ -182,8 +182,9 @@ export type StoreHooks = {
   partsOf: (view: string, tx?: unknown) => Promise<DocViewPart[]>;
   /** Ask some parts of a view for some docs. */
   ask: (view: string, which: number[], docs: AskedDoc[], tx?: unknown) => Promise<Texts>;
-  /** Ask several views again, all as the store is at one moment. If one fails, the others are still asked. */
-  askAgain: (views: Iterable<AskAgain>) => Promise<void>;
+  /** Ask several views again, all as the store is at one moment, and answer which that is, where it has `moments`. If one fails, the
+   * others are still asked. */
+  askAgain: (views: Iterable<AskAgain>) => Promise<string | void>;
   /** Ask several things in one transaction. */
   read: <T>(work: (tx: unknown) => Promise<T>) => Promise<T>;
   /** The docs that somebody has. */
@@ -203,8 +204,6 @@ export type StoreHooks = {
   moments?: {
     /** The moment that `tx` reads the store at. */
     now: (tx: unknown) => Promise<string>;
-    /** The moment that `askAgain` has just asked at, once. */
-    takeAsked: () => string | undefined;
     /** Whether everyone watching was told of all that was written between two moments. */
     isAllHeard: (before: string, after: string) => boolean;
   };

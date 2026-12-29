@@ -125,10 +125,10 @@ export function executeWrite(
   was = { db, tracker },
 ): Outcome {
   const asked = { who: both(me)[0], doc: write.doc };
-  const read = (from: Database): DocTexts | undefined => {
+  const read = (from: Database, tracker: ChangeTracker): DocTexts | undefined => {
     try {
       const view = viewOf(write.doc);
-      const parts = was.tracker.parts(view);
+      const parts = tracker.parts(view);
       const texts = askParts(from, view, parts, [...parts.keys()], [asked]).get(docKey(asked.who, asked.doc));
       return { count: parts.length, sorted: !!parts[0]?.sort, texts };
     } catch {
@@ -136,11 +136,11 @@ export function executeWrite(
     }
   };
   // what code wrote straight to the database, and hasn't said, is told with this write and answered with it, as nothing else tells it
-  const before = reads && tracker.isUnchanged() ? read(was.db) : undefined;
+  const before = reads && tracker.isUnchanged() ? read(was.db, was.tracker) : undefined;
   const outcome = makeWrite(db, tracker, me, write, hooks);
-  // where the views may be others now, what is known of them is of those before
-  if (!before || "no" in outcome || !outcome.wrote || outcome.wrote.whole) return outcome;
-  const after = read(db);
+  if (!before || "no" in outcome || !outcome.wrote) return outcome;
+  // where the views may be others now, what the first tracker knows is of those before
+  const after = read(db, outcome.wrote.whole ? tracker : was.tracker);
   return after ? { ...outcome, across: { ...asked, before, after } } : outcome;
 }
 

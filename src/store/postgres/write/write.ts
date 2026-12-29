@@ -160,7 +160,8 @@ export function createPgWriter(
       tables = await readTouched(tx);
     };
     await hooks.arounds.reduce<() => Promise<void>>((inner, around) => () => around(me, write, inner, tx), innermost)();
-    return tables;
+    // a hook may have written more once the write was made
+    return tables.length && hooks.arounds.length ? readTouched(tx) : tables;
   }
 
   /** Do a write inside a transaction that is open already. Answers whether anything was changed. */

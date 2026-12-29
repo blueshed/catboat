@@ -55,7 +55,7 @@ function start(
     links,
     told,
     used,
-    ...createDocWriter(on, asked, { whoIs }, { byKey: new Map(), isBehind: () => false }, teller),
+    ...createDocWriter(on, asked, { whoIs }, { byKey: new Map() }, teller),
   };
 }
 

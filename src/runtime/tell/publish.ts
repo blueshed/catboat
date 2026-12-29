@@ -6,7 +6,7 @@ import { type Whole } from "../read/parts.ts";
 import type { Socket } from "../who/auth.ts";
 import type { Pages } from "../who/pages.ts";
 import type { Told } from "./compare.ts";
-import { type OpenDocs, restorer } from "./delta.ts";
+import { type News, type OpenDocs, restorer } from "./delta.ts";
 import { accept, changesInWhole, type OpenDoc } from "./open-doc.ts";
 
 export type Publisher = ReturnType<typeof createPublisher>;
@@ -34,13 +34,13 @@ export function createPublisher(
    * are told the next time. Being told a thing twice does a page no harm. */
   async function deliver(
     docs: OpenDoc[],
-    findNews: (docs: OpenDoc[]) => Told[] | Promise<Told[]> = askAgain,
+    findNews: (docs: OpenDoc[]) => News | Promise<News> = askAgain,
   ): Promise<Told[]> {
     if (!docs.length) return [];
     const putBack = restorer(docs);
     try {
-      const found = await findNews(docs);
-      if (found.length) await closeShutOutSince();
+      const { told: found, readAt } = await findNews(docs);
+      if (found.length) await closeShutOutSince(readAt || undefined);
       // a doc closed meanwhile has nobody to tell, and one opened again since has been sent whole
       const isStillOpen = (o: OpenDoc) => byKey.get(docKey(o.who, o.doc)) === o;
       const closed = new Set(docs.filter((o) => !isStillOpen(o)).map((o) => docKey(o.who, o.doc)));
@@ -57,7 +57,7 @@ export function createPublisher(
     deliver,
     /** Send what is new in one doc that has just been read whole. */
     deliverRead: (o: OpenDoc, now: Whole, sorted: boolean) =>
-      deliver([o], () => accept(o, changesInWhole(o, now, sorted))),
+      deliver([o], () => ({ told: accept(o, changesInWhole(o, now, sorted)) })),
     /** The server whose pages these are, known once the first page comes in. */
     setServer: (s: typeof server) => void (server = s),
   };

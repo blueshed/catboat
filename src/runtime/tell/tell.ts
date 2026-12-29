@@ -39,9 +39,20 @@ export function createTeller(
   /** What was written to a store of this process's own and hasn't been told: by code, or by another connection. */
   const takeWritten = () => local?.touched.takeChanges() ?? NOTHING;
 
-  /** Tell every page what was written, in turn. */
-  const tell = (what: Invalidation, writer?: Who) =>
-    inTurn(async () => void (await tellOrLater(what, writer == null ? [] : [writer])));
+  /** Tell every page what was written, in turn, and what code wrote straight to the database by then. That is taken only as it is
+   * told: taken before, a telling still at work would find nothing written since it checked its pages. */
+  const tell = (what: Invalidation) => inTurn(async () => void (await tellOrLater(merge(what, takeWritten()), [])));
+
+  /** Tell every doc that is behind, and what couldn't be told before, in one turn. */
+  const tellAll = () =>
+    safely(() =>
+      inTurn(async () => {
+        const what = merge(untold ?? NOTHING, takeWritten());
+        untold = undefined;
+        await tellNow(what, []);
+        await deliver(openDocs.askable());
+      }),
+    );
 
   /** Make some writes, and tell every page of them once. `make` answers what they changed, and who asked for them. One who was refused
    * is told what there is to tell first too, as that may be why.
@@ -102,7 +113,7 @@ export function createTeller(
 
   /** Tell the docs open now what code wrote straight to the database, if it wrote anything. */
   const catchUp = async () => {
-    if (openDocs.byKey.size && local && !local.touched.isUnchanged()) await tell(takeWritten());
+    if (openDocs.byKey.size && local && !local.touched.isUnchanged()) await tell(NOTHING);
   };
 
   /** Close the pages that may hear no more. An app can show who is here, so the docs that do are told. */
@@ -151,7 +162,7 @@ export function createTeller(
     if (clock) lastMinute = Date.now();
     void safely(async () => {
       if (!clock && !untold && !local?.touched.othersWrote()) return;
-      const what = merge(untold ?? NOTHING, takeWritten());
+      const what = untold ?? NOTHING;
       untold = undefined;
       tellSoon({ ...what, clock });
     });
@@ -160,12 +171,13 @@ export function createTeller(
   return {
     tell,
     tellWrites,
+    tellAll,
     catchUp,
     closeShutOutPages,
     inTurn,
     isBusy,
     /** Tell what code wrote straight to the database, which no watcher hears of. Settles once it is told. */
-    changed: () => safely(async () => tell(local ? takeWritten() : EVERYTHING)),
+    changed: () => safely(() => tell(local ? NOTHING : EVERYTHING)),
     /** Hears from the store of every write but those made through a doc, which `tellWrites` makes. */
     watcher,
     /** Look every second for what else was written, until no doc is open. */
@@ -179,6 +191,7 @@ export function createTeller(
     async stop() {
       stopTicking();
       unwatch();
+      await tellAll();
       while (gathered || restDue || isBusy()) {
         await restDue;
         await done();

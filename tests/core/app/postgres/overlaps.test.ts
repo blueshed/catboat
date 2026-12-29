@@ -29,6 +29,12 @@ const LITE = `create table note (id integer primary key, text text not null);
   create trigger change_note instead of update on doc_notes begin
     update note set text = new.fields ->> 'text' where id = new.key;
   end;
+  create view doc_uneven (who, doc, kind, key, fields) as
+    select a.who, 'uneven', 'a-note', n.id,
+      json_object('is', case when a.who = 1 then n.text else json(n.text) end) from asks a, note n;
+  create trigger add_uneven instead of insert on doc_uneven begin
+    insert into note (text) values (new.fields ->> 'is');
+  end;
   create view doc_numbers (who, doc, kind, key, fields) as
     select a.who, 'numbers', 'a-number', n.id, json_object('is', json(n.text)) from asks a, note n;
   create trigger add_number instead of insert on doc_numbers begin
@@ -48,6 +54,13 @@ const PG = `create table note (id serial primary key, text text not null);
   create function change_note() returns trigger language plpgsql as $$ begin
     update note set text = new.fields ->> 'text' where id = new.key; return new; end $$;
   create trigger change_note instead of update on doc_notes for each row execute function change_note();
+  create view doc_uneven (who, doc, kind, key, fields) as
+    select a.who, 'uneven'::text, 'a-note'::text, n.id,
+      jsonb_build_object('is', case when a.who = '1' then n.text else n.text::jsonb::text end)
+    from asks a cross join note n;
+  create function add_uneven() returns trigger language plpgsql as $$ begin
+    insert into note (text) values (new.fields ->> 'is'); return new; end $$;
+  create trigger add_uneven instead of insert on doc_uneven for each row execute function add_uneven();
   create view doc_numbers (who, doc, kind, key, fields) as
     select a.who, 'numbers'::text, 'a-number'::text, n.id, jsonb_build_object('is', n.text::jsonb)
     from asks a cross join note n;
@@ -363,44 +376,52 @@ onEach("pages that write at once are told together, and an agent among them hear
   await stop();
 });
 
-onEach("each write has its place as it is heard, whatever else its page is waiting for", async (start) => {
-  const { s, stop } = await start();
-  // an app that hears each message first, and takes its time over some
-  s.hear({
-    async message(_ws, { fields }) {
-      if ((fields as { text?: string } | undefined)?.text === "a1") await Bun.sleep(10);
-      return false;
-    },
-    close() {},
-  });
-  const link = hooksOf(s.store)!.links.seal(ROOT)!;
-  const page = () => {
-    const sent: Record<string, unknown>[] = [];
-    const data = { link, who: 1, docs: [] };
-    const ws = {
-      data,
-      readyState: WebSocket.OPEN,
-      subscribe() {},
-      send: (said: string) => sent.push(JSON.parse(said)),
+onEach(
+  "each write has its place as it is heard, but one that an app is still to hear has it after that",
+  async (start) => {
+    const { s, stop } = await start();
+    // an app that hears each message first, and takes its time over some
+    s.hear({
+      message(_ws, { fields }) {
+        const { text } = (fields ?? {}) as { text?: string };
+        return text === "a1" ? Bun.sleep(10).then(() => false) : false;
+      },
+      close() {},
+    });
+    const link = hooksOf(s.store)!.links.seal(ROOT)!;
+    const page = () => {
+      const sent: Record<string, unknown>[] = [];
+      const data = { link, who: 1, docs: [] };
+      const ws = {
+        data,
+        readyState: WebSocket.OPEN,
+        subscribe() {},
+        send: (said: string) => sent.push(JSON.parse(said)),
+      };
+      return { sent, say: async (message: object) => s.websocket.message(ws as never, JSON.stringify(message)) };
     };
-    return { sent, say: async (message: object) => s.websocket.message(ws as never, JSON.stringify(message)) };
-  };
-  const [a, b] = [page(), page()];
-  const said = [a.say({ ...add("a1"), mark: 1 }), a.say({ open: "notes" }), a.say({ ...add("a2"), mark: 2 })];
-  said.push(b.say({ ...add("b"), mark: 1 }), a.say({ ...add("a3"), mark: 3 }));
-  await Promise.all(said);
-  expect((await s.read(1, "notes")).map(({ fields }) => fields?.text)).toEqual(["a1", "a2", "b", "a3"]);
-  // and each page is answered in the order it asked
-  expect(a.sent.map(({ done, things }) => done ?? !!things)).toEqual([1, true, 2, 3]);
-  await stop();
-});
+    const [a, b] = [page(), page()];
+    const said = [a.say({ ...add("a1"), mark: 1 }), a.say({ open: "notes" }), a.say({ ...add("a2"), mark: 2 })];
+    said.push(b.say({ ...add("b"), mark: 1 }), a.say({ ...add("a3"), mark: 3 }));
+    await Promise.all(said);
+    expect((await s.read(1, "notes")).map(({ fields }) => fields?.text)).toEqual([
+      "b", // the others go on meanwhile, and what the page itself says after waits for it
+      "a1",
+      "a2",
+      "a3",
+    ]);
+    // and each page is answered in the order it asked
+    expect(a.sent.map(({ done, things }) => done ?? !!things)).toEqual([1, true, 2, 3]);
+    await stop();
+  },
+);
 
 onEach("and so has an agent's or code's among them, and one that an app makes as it hears another", async (start) => {
   const { s, stop } = await start();
   s.hear({
-    async message(_ws, { fields }) {
+    message(_ws, { fields }) {
       const { text } = fields as { text: string };
-      if (text === "page 1") await s.write(1, add(`before ${text}`));
+      if (text === "page 1") return s.write(1, add(`before ${text}`)).then(() => false);
       return text === "page 2";
     },
     close() {},
@@ -418,13 +439,87 @@ onEach("and so has an agent's or code's among them, and one that an app makes as
   ]);
   expect((await s.read(1, "notes")).map(({ fields }) => fields?.text)).toEqual([
     "code 1",
+    "code 2",
+    "code 3",
     "before page 1",
     "page 1",
-    "code 2",
     "page 3",
-    "code 3",
   ]);
   await stop();
+});
+
+onEach("pages' writes, and an agent's or code's, are made in the order they were heard or asked for", async (start) => {
+  const { s, stop } = await start();
+  const link = hooksOf(s.store)!.links.seal(ROOT)!;
+  const socket = () => ({ data: { link, who: 1, docs: [] }, readyState: WebSocket.OPEN, send() {} }) as never;
+  const [a, b] = [socket(), socket()];
+  const byPage = async (ws: never, text: string) => s.websocket.message(ws, JSON.stringify(add(text)));
+  const texts = ["page a", "code", "page b", "page a again", "code again"];
+  await Promise.all(
+    texts.map((text) =>
+      text.startsWith("code") ? s.write(1, add(text)) : byPage(text.includes("a") && text !== "page b" ? a : b, text),
+    ),
+  );
+  expect((await s.read(1, "notes")).map(({ fields }) => fields?.text)).toEqual(texts);
+  await stop();
+});
+
+onEach(
+  "an app that hears a write may wait for a write by its own worker, and nothing else waits for it",
+  async (start) => {
+    const { s, stop } = await start();
+    const server = serving(s);
+    const page = await pageOn(server, `link=${ROOT}`);
+    const other = await pageOn(server, `link=${ROOT}`);
+    const asked = Promise.withResolvers<void>();
+    const work = asked.promise.then(() => s.write(1, add("by the worker"))); // begun before the page says anything
+    const heard: unknown[] = [];
+    const later = Promise.withResolvers<void>();
+    s.hear({
+      message(_ws, { mark }) {
+        heard.push(mark);
+        if (mark !== 1) return false;
+        void later.promise.then(() => s.write(1, add("left behind")));
+        asked.resolve();
+        return work.then(() => false);
+      },
+      close() {},
+    });
+    expect(await Promise.all([page.write(add("heard")), other.write(add("other"))])).toEqual([
+      expect.objectContaining({ done: 1 }),
+      expect.objectContaining({ done: 1 }),
+    ]);
+    const texts = async () => (await s.read(1, "notes")).map(({ fields }) => fields!.text);
+    const made = await texts();
+    expect(made.indexOf("by the worker")).toBeLessThan(made.indexOf("heard"));
+    // what a hearer left behind has no better place than anything else that is asked for
+    later.resolve();
+    await Promise.all([s.write(1, add("first")), s.write(1, add("second"))]);
+    await until(async () => (await texts()).includes("left behind"));
+    expect((await texts()).slice(made.length)[0]).toBe("first");
+    await stop();
+    await server.stop(true);
+  },
+);
+
+onEach("an app hears what a page says in the order it was said", async (start) => {
+  const { s, stop } = await start();
+  const server = serving(s);
+  const heard: unknown[] = [];
+  s.hear({
+    message(_ws, { n, fields }) {
+      heard.push(n ?? (fields as { text?: string })?.text);
+      return n === 2 ? Bun.sleep(5).then(() => true) : false;
+    },
+    close() {},
+  });
+  const page = await pageOn(server, `link=${ROOT}`);
+  const first = page.write(add("1"));
+  page.ws.send(JSON.stringify({ n: 2 }));
+  await Promise.all([first, page.write(add("3"))]);
+  expect(heard).toEqual(["1", 2, "3"]);
+  await stop();
+  await server.stop(true);
 });
 
 onEach(
@@ -588,6 +683,16 @@ async function twoServers() {
   const { postgresApp } = await loadPg();
   const schema = fresh();
   const own = new SQL(process.env.POSTGRES_URL!);
+  // what the first hears of the other can be held back, as it is when the network is slow
+  const held: (() => void)[] = [];
+  let isHeld = false;
+  const listen = own.listen.bind(own);
+  own.listen = (channel, heard, ...more) =>
+    listen(channel, (notice) => void (isHeld ? held.push(() => heard(notice)) : heard(notice)), ...more);
+  const hold = (is: boolean) => {
+    isHeld = is;
+    if (!is) for (const hear of held.splice(0)) hear();
+  };
   const a = await postgresApp(own, { notes: PG }, { schema, root: ROOT });
   const b = await postgresApp(sql, { notes: PG }, { schema, root: ROOT });
   await a.s.open(1, "notes");
@@ -597,7 +702,7 @@ async function twoServers() {
     await b.stop();
     await own.close();
   };
-  return { a: a.s, b: b.s, own, stop };
+  return { a: a.s, b: b.s, own, hold, stop };
 }
 const schemaOf = (s: Catboat) => (s.store as unknown as { schema: string }).schema;
 const revOn = (s: Catboat) => s.heard().find(({ doc }) => doc === "notes")!.rev;
@@ -689,6 +794,35 @@ pgTest("pages are asked after again only where a write that wasn't heard of may 
   await a.write(1, add("last"));
   await until(() => page.heard.at(-1)?.closed);
   expect(JSON.stringify(page.heard)).not.toContain("not for Sam");
+  await server.stop(true);
+  await stop();
+});
+
+pgTest("a page shut out by another server as a doc is read again for the next to open it isn't sent more", async () => {
+  const { a, b, hold, stop } = await twoServers();
+  const server = serving(a);
+  const { link, key } = await newMember(a, "Sam");
+  const page = await pageOn(server, link);
+  await page.open();
+  await a.write(1, add("before"));
+  await a.changed(); // the docs are read, and nothing is new
+  hold(true);
+  await b.write(1, add("meanwhile")); // so the doc isn't as that page has it, and is read again in turn
+  const hooks = hooksOf(a.store)!;
+  const { ask } = hooks;
+  let asked = 0;
+  hooks.ask = async (...of) => {
+    if (++asked === 2) {
+      await b.write(1, { doc: "members", kind: "a-member", key, fields: { replace: 1 } });
+      await b.write(1, add("after"));
+    }
+    return ask(...of);
+  };
+  await a.open(key, "notes");
+  expect(asked).toBeGreaterThan(1);
+  hold(false);
+  await until(() => page.heard.at(-1)?.closed);
+  expect(page.heard.map(({ fields, closed }) => fields?.text ?? closed).filter(Boolean)).toEqual(["before", 4401]);
   await server.stop(true);
   await stop();
 });
@@ -864,6 +998,113 @@ onEach("writes by code and by a page at once are each answered with their own", 
   await server.stop(true);
   await stop();
 });
+
+onEach("a view that fails for one person alone keeps nobody else who has the doc from being told", async (start) => {
+  const { s, stop } = await start();
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+  const sam = (await s.read(1, "members")).find((t) => t.fields?.name === "Sam")!;
+  const server = serving(s);
+  const page = await pageOn(server, `link=${ROOT}`);
+  const theirs = await pageOn(server, `link=${String(sam.fields!.path).split("/").pop()}`);
+  await page.open("uneven");
+  await theirs.open("uneven");
+  const textsOn = ({ docs }: Page) =>
+    [...docs.get("uneven")!.things.values()].map((fields) => (fields as { is: unknown }).is);
+  for (const text of ["not JSON", "nor this"]) {
+    expect(await page.write({ doc: "notes", kind: "a-note", fields: { text } })).toHaveProperty("done");
+    expect(textsOn(page)).toContain(text); // by the time it is answered
+  }
+  const byAgent = await s.write(1, { doc: "uneven", kind: "a-note", fields: { is: "by code" } });
+  expect(byAgent.filter(({ who }) => String(who) === "1").map(({ fields }) => fields)).toEqual([{ is: "by code" }]);
+  expect(error.mock.calls.filter(([said]) => String(said).startsWith("doc_uneven"))).toHaveLength(3); // once for each write
+  expect(textsOn(theirs)).toEqual([]);
+  await stop();
+  await server.stop(true);
+  error.mockRestore();
+});
+
+test("a page shut out by the app's own SQL, as another write is told, is sent nothing written after", async () => {
+  for (let ticks = 0; ticks <= 40; ticks++) {
+    const db = database(":memory:");
+    const { s } = app(db, { notes: LITE }, { root: ROOT });
+    await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+    const sam = (await s.read(1, "members")).find((t) => t.fields?.name === "Sam")!;
+    const server = serving(s);
+    const page = await pageOn(server, `link=${String(sam.fields!.path).split("/").pop()}`);
+    await page.open();
+    const writing = s.write(1, add("one"));
+    for (let i = 0; i < ticks; i++) await Promise.resolve();
+    db.run("update catboat_link set token = token || '-old' where member = ?", [sam.key]);
+    db.run("insert into note (text) values ('after')");
+    await s.changed();
+    await writing;
+    await until(() => page.heard.at(-1)?.closed);
+    expect(page.heard.some(({ fields }) => fields?.text === "after")).toBe(false);
+    await server.stop(true);
+    await s.drain();
+  }
+});
+
+onEach(
+  "what code changes just after a write is no part of its answer, and an agent is told what was",
+  async (start) => {
+    const { s, stop } = await start();
+    await s.write(1, add("one"));
+    await s.write(1, add("two"));
+    await s.open(1, "notes");
+    const store = s.store as LocalDocStore;
+    for (let ticks = 0; ticks <= 40; ticks += 2) {
+      const text = `edit ${ticks}`;
+      const writing = s.write(1, { doc: "notes", kind: "a-note", key: 1, fields: { text } });
+      for (let i = 0; i < ticks; i++) await Promise.resolve();
+      const by = store.mutate((on: any) => {
+        const sql = `update note set text = 'code ${ticks}' where id = 2`;
+        return on.unsafe ? on.unsafe(sql) : void on.run(sql);
+      });
+      expect((await writing).filter(({ doc }) => doc === "notes").map(({ key, fields }) => [key, fields])).toEqual([
+        [1, { text }],
+      ]);
+      await by;
+    }
+    await stop();
+  },
+);
+
+onEach("what a hook writes once the write it goes round is made is told with it", async (start) => {
+  const { s, stop } = await start();
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+  const { key } = (await s.read(1, "members")).find((t) => t.fields?.name === "Sam")!;
+  const rename = `update member set name = 'Kit' where id = ${key}`;
+  (s.store as LocalDocStore).around(((_me: unknown, _write: unknown, run: () => unknown, on: any) => {
+    const made = run();
+    return made instanceof Promise ? made.then(() => on.unsafe(rename)) : void on.run(rename);
+  }) as never);
+  await s.open(1, "members");
+  const told = await s.write(1, add("one"));
+  expect(told.filter(({ doc }) => doc === "members").map(({ fields }) => fields?.name)).toEqual(["Kit"]);
+  await stop();
+});
+
+onEach(
+  "a stop isn't held up by code that writes until it is told to stop, and tells what that writes",
+  async (start) => {
+    const { s, stop } = await start();
+    for (let i = 0; i < 40; i++) await s.open(100 + i, "notes"); // more than are told before a write is answered
+    let [isStopping, made] = [false, 0];
+    s.onStop(async () => {
+      isStopping = true;
+      await s.write(1, add("as it stops"));
+    });
+    const writing = (async () => {
+      while (!isStopping && made < 200) made += (await s.write(1, add(`busy ${made}`)), 1);
+    })();
+    await stop();
+    await writing;
+    expect(made).toBeLessThan(10);
+    expect(s.behind()).toBe(0);
+  },
+);
 
 onEach("a doc whose view reads a table that has gone keeps nobody from being told of another", async (start) => {
   const { s, stop } = await start();

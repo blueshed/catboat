@@ -4,8 +4,8 @@
 // Most docs are flat: no thing holds another, and only the parts that changed are compared. Where one does, the doc is compared
 // whole (`compare.ts`).
 import { both, compareSort, type DocAcross, type DocTexts, viewOf, type Who } from "../../store/store.ts";
-import { element, type Fields } from "../page/attrs.ts";
-import { holdsThings, type Thing } from "../read/json.ts";
+import { element, every, type Fields } from "../page/attrs.ts";
+import { holdsThings, name, type Thing } from "../read/json.ts";
 import {
   hashFields,
   type Part,
@@ -67,11 +67,58 @@ export function accept(o: OpenDoc, { told, parts }: Changes) {
   return told.map((said, i) => ({ who: o.who, doc: o.doc, ...said, ...(isLast(i) && { rev }) }));
 }
 
-/** What one write changed in a doc, as a page that had it open would be told. */
-export function changesAcross({ who, doc, before, after }: DocAcross): Told[] {
+/** Every field of the things that `changesAcross` says only some of. */
+const allFields = new WeakMap<Told, Fields | null>();
+/** The fields of a changed thing, all of them where they are known: an agent has none already, as a page has. */
+export const fieldsOf = (change: Told) => allFields.get(change) ?? change.fields;
+
+/** What one write changed in a doc, as a page that had it open would be told. Writes made one after another share `textsRead`, as what
+ * one left is what the next found. */
+export function changesAcross({ who, doc, before, after }: DocAcross, textsRead: TextsRead): Told[] {
+  const read = ({ count, texts }: DocTexts) =>
+    Array.from({ length: count }, (_, i) => readPart(texts?.get(i) ?? "[]", textsRead));
+  const [was, now] = [read(before), read(after)];
+  const mayNest = [...was, ...now].some(({ rows }) => rows.some((row) => holdsThings(row.fields)));
+  if (mayNest || was.length !== now.length) return changesAcrossWhole(who, doc, before, after);
+
+  const changed = [...now.keys()].filter((i) => was[i]!.state.textHash !== now[i]!.state.textHash);
+  const [thingsWere, things] = [was, now].map((parts) => new Map(changed.flatMap((i) => [...parts[i]!.things]))) as [
+    Part["things"],
+    Part["things"],
+  ];
+  // only what changed is looked at field by field
+  const hashChanged = (its: Part["things"], others: Part["things"]) => {
+    for (const [name, [hashes, row]] of its)
+      if (others.get(name)?.[0].hash !== hashes.hash) hashes.fields ??= hashRow(row.fields);
+  };
+  hashChanged(thingsWere, things);
+  hashChanged(things, thingsWere);
+  const [partsBefore, parts] = [was, now].map((its) => its.map((part) => part.state)) as [PartState[], PartState[]];
+  if (revOf(partsBefore) === revOf(parts)) return [];
+  const told = flatChanges(thingsIn(changed.map((i) => partsBefore[i]!)), things, after.sorted, partsBefore, parts);
+  const fieldsNow = (said: Said) => {
+    const { fields } = things.get(name(said))![1];
+    return fields == null ? null : (JSON.parse(fields) as Fields);
+  };
+  return sayOf(who, doc, told, revOf(parts), fieldsNow);
+}
+
+function changesAcrossWhole(who: Who, doc: string, before: DocTexts, after: DocTexts): Told[] {
   const read = ({ count, sorted, texts }: DocTexts) => readWhole(doc, count, sorted, texts, new Map());
   const [o] = openDoc(who, doc, read(before));
-  return accept(o, changesInWhole(o, read(after), after.sorted));
+  const now = read(after);
+  if (o.rev === now.rev) return [];
+  const { told } = changesInWhole(o, now, after.sorted);
+  const things = new Map(every(now.top).map(([thing]) => [name(thing), thing.fields]));
+  return sayOf(who, doc, told, now.rev, (said) => things.get(name(said)) ?? null);
+}
+
+function sayOf(who: Who, doc: string, told: Said[], rev: string, fieldsNow: (said: Said) => Fields | null): Told[] {
+  return told.map((said, i) => {
+    const change: Told = { who: both(who)[0], doc, ...said, ...(i === told.length - 1 && { rev }) };
+    if (said.some) allFields.set(change, fieldsNow(said));
+    return change;
+  });
 }
 
 /** What is new in the parts that were asked again (`dirty`). Answers null if the doc must be read whole: its view has more or
@@ -183,11 +230,13 @@ function addFieldHashes(part: Part, before?: PartState) {
   for (const [name, [hashes, { fields: text }]] of part.things) {
     const had = before?.things.get(name);
     if (had?.hash === hashes.hash) hashes.fields = had.fields;
-    else {
-      const fields = text == null ? null : (JSON.parse(text) as Fields);
-      hashes.fields = hashFields(fields, fields);
-    }
+    else hashes.fields = hashRow(text);
   }
+}
+
+function hashRow(text: string | null) {
+  const fields = text == null ? null : (JSON.parse(text) as Fields);
+  return hashFields(fields, fields);
 }
 
 const placesIn = (parts: PartState[]) => new Map(parts.flatMap((part) => [...(part.places ?? [])]));

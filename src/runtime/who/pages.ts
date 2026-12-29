@@ -73,13 +73,13 @@ export function createPages({ docStore, store, local, unavailable }: OnStore, { 
 
   /** Close every page that has been shut out since the pages were last checked. Docs have been read since then, and what they say
    * may have been written after: so this comes between the reading and the sending. Where that may hold a write
-   * that hasn't been heard of, another server's say, every page is asked after. */
-  async function closeShutOutSince(): Promise<void> {
-    const readAt = store.moments?.takeAsked();
+   * that hasn't been heard of, another server's say, every page is asked after. `readAt` is the moment they were read at, where
+   * that is known. */
+  async function closeShutOutSince(readAt?: string): Promise<void> {
     const what = isAllHeard(readAt) ? unchecked : EVERYTHING;
     if (!pages.size) return;
     if (isAny(what) && (await mayChange(what))) await checkAll().catch(retryAll);
-    else checkedAt = readAt;
+    else if (readAt) checkedAt = readAt;
   }
 
   /** Whether a page may still be sent what was just read for it. If not it is closed. */

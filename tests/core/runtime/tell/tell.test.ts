@@ -62,14 +62,14 @@ function start(answers: (typeof ANSWERS)[number], people: number, view = (_: num
 
 test.each(ANSWERS)("whoever wrote is told first, answered %s", async (answers) => {
   const { teller, told, marked } = start(answers, 3);
-  await teller.tell(wrote("item"), "2");
+  await teller.tellWrites(async () => ({ what: wrote("item"), writers: ["2"] }));
   expect(told).toEqual([[2, 1, 3]]);
   expect(marked).toEqual([wrote("item")]);
 });
 
 test("where many others are to be told, the write is answered before they are, and none is left out", async () => {
   const { teller, told, behind } = start("at once", 40, (i) => `doc_${i % 2}`);
-  await teller.tell(wrote("item"), 1);
+  await teller.tellWrites(async () => ({ what: wrote("item"), writers: [1] }));
   expect(told).toEqual([[1]]);
   await until(() => !behind.size, "everyone told");
   expect(told.flat().sort((a, b) => a - b)).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
@@ -77,7 +77,7 @@ test("where many others are to be told, the write is answered before they are, a
 
 test("a server that stops tells everyone first, those left for later too", async () => {
   const { teller, behind } = start("at once", 40);
-  await teller.tell(wrote("item"), 1);
+  await teller.tellWrites(async () => ({ what: wrote("item"), writers: [1] }));
   expect(behind.size).toBe(39);
   await teller.stop();
   expect(behind.size).toBe(0);

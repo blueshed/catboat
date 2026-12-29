@@ -18,20 +18,11 @@ export type Moments = ReturnType<typeof createMoments>;
 
 export function createMoments() {
   const heardOf = new Set<string>();
-  let lastAsked: string | undefined;
   return {
     /** Everyone watching has been told of this write. */
     heard(xid: string) {
       heardOf.add(xid);
       if (heardOf.size > REMEMBER) heardOf.delete(heardOf.values().next().value!);
-    },
-    /** The open docs were asked again, as they were at this moment. */
-    asked: (moment: string) => void (lastAsked = moment),
-    /** The moment the open docs were just asked at. It is said once, as a doc may be read otherwise the next time. */
-    takeAsked() {
-      const moment = lastAsked;
-      lastAsked = undefined;
-      return moment;
     },
     /** Whether every write that is over by `after`, and wasn't by `before`, has been heard of. */
     isAllHeard(before: string, after: string): boolean {
