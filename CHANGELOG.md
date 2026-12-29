@@ -10,8 +10,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 - **To upgrade from 0.5: put `await` before `s.read`, `s.write`, `s.open` and `s.list` wherever an app's own code calls them, in its
   tests and scripts too.** The guide lists every call that changed (A database is brought forward). The type check misses a
-  forgotten `await` on a write: the code goes on before the write is kept, and a refusal isn't thrown where it is caught, nor said
-  anywhere. So run Bun's type-aware lint (`typeAware = true` under `[lint]` in `bunfig.toml`), whose `no-floating-promises` finds it,
+  forgotten `await` on a write: the code goes on before the write is kept, and a refusal isn't thrown where it is caught: nothing
+  handles it, which ends the process. So run Bun's type-aware lint (`typeAware = true` under `[lint]` in `bunfig.toml`), whose `no-floating-promises` finds it,
   and the app's tests. An app that only starts and serves changes nothing.
 - **Writes that come at the same moment are told together.** All writes, by pages, agents and code, are made one at a time, in
   one order: as each was heard or asked for. Those that wait together are told once, so the open docs are asked once for
@@ -41,7 +41,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
   stops the start, before the store is changed. `CatboatOptions` gains `linkHost` (`tests/core/exports.txt`). The command that
   Blank shows for giving an agent its link has that name too.
 - An invitation past its end was still given to whoever made it, to copy, though it opened nothing. The doc `members` says `ended` in
-  place of its `path`, and the row offers another. It was so in 0.5.1 (reviews 140 and 141).
+  place of its `path` (which is null in JSON), and the row offers another. 0.5.1 had that fault too (reviews 140 and 141).
 - Review 133 read everything since 0.5.1. What it found is mended:
   - A server that stops makes every write it was already asked for, before it closes its store. Since the loop became async, those
     waiting behind another were refused, on PostgreSQL and on a store kept in a bucket (651).
@@ -52,12 +52,13 @@ What each version of catboat changes, newest first; how a line is written is [CL
     Since the loop became async the answer was empty, which an agent reads as nothing changed (654).
   - The migrations on an app's SQL, where that is a function with `migrations` on it, are run whichever features the app has. Files
     lost them since the features were joined by one contract, and the trail, undo and compute had before. They are run on
-    PostgreSQL too, which ran none: `PgAppSql` can have them, as `SQL` can. What `trail`, `undo` and `assemblies` answer as `sql` says that
+    PostgreSQL too, which ran none: `PgAppSql` can have them, as `SQL` can. One that was left out until now is run at the first start, so an
+    app whose own SQL has since done its work is tried on a copy first: the migration may be refused, and the start stops. What `trail`, `undo` and `assemblies` answer as `sql` says that
     it has them (655).
   - A Preview that is still being made as another assembly is approved isn't opened, as the app it shows is no longer (656).
-- **What may come between two steps of the core is looked at in every place where it waits, on all three kinds of store.** The list is in
+- **What may come between two steps of the core is looked at where it waits, on all three kinds of store.** The list is in
   [the contracts](docs/contracts.md) (5), each place with why it is right. Tests make another write, a telling, a page that comes or
-  goes, a stop or a lost connection happen at each question the core asks its store (`tests/core/app/postgres/overlaps.test.ts` and
+  goes, a stop or a lost connection happen at six of the questions that the core asks its store, those of reading, opening and writing docs (`tests/core/app/postgres/overlaps.test.ts` and
   `answered.test.ts`). It began with review 134. Mended, and new since 0.5.1:
   - On a store in a bucket, somebody who replaced their own link as another page opened was shut out, and a write just after a
     `store.mutate` was answered with nothing. What a write changed is now read in the write itself, and its page's new link goes with it,
@@ -88,26 +89,35 @@ What each version of catboat changes, newest first; how a line is written is [CL
   - On PostgreSQL, somebody whose link is in a table of the app's own, such as a customer, was shut out as they changed it
     themselves. 0.5.1 let them go on, and so it is again.
   - On PostgreSQL, a page whose session had ended by its time alone, with nothing written, was still sent what others changed, and so
-    was a customer's whose link the app's view `link` ends by the clock. Each is shut before the next change now, as on SQLite. It was
-    so in 0.5.1. For catboat's own sign-in this costs a write nothing: the server knows when the first session ends, and asks again
-    then, or once one is written. Where the view `link` reads the clock, each write asks one query more, for all the pages that are open;
-    and one page alone, as when it writes, is asked for as it was, which PostgreSQL answers sooner than a list of one.
+    was a customer's whose link the app's view `link` ends by the clock. Each is shut before the next change now, as on SQLite. 0.5.1
+    had that fault too. For catboat's own sign-in this costs a write nothing: the server knows when the first session ends, and asks again
+    then, or once one is written. Where the view `link` reads the clock, each telling asks for all the pages that are open together: one query
+    for the links of members, and up to two more where guests are among them, and again before it is sent if something was written meanwhile.
+    One page alone, as when it writes, is asked for as it was, which PostgreSQL answers sooner than a list of one.
     A `provider` of an app's own is asked for each page (`whoAsync`), and spares its writes that by the new `mayHaveEnded`.
+    `store.auth.findSession` answers when a session was `made` and last `used` too, which a stand-in for it in a test gives as well.
   - A Preview that settled as its draft was written again could count as one of the newer draft, which could then be approved unseen. A page
     says which draft it shows now, and an older one is told to preview it again. A page from before this version can't say, so once
-    its Preview has run it is told to load again. It was so in 0.5.1.
+    its Preview has run it is told to load again. 0.5.1 had that fault too.
   - On PostgreSQL, a member who was signing in as they were removed could make the removal fail, or their sign-in answer 500. The two wait
     for each other now, and the sign-in is answered 403. A row deleted from `member` by the app's own SQL failed too, if the member had
-    an account: their account and sessions go first now, as on SQLite.
+    an account: their account and sessions go first now, and nothing refuses it, as on SQLite. SQL of
+    another program, which takes no turn with the app's writes, may take them away as they sign in as well.
 - On PostgreSQL, a page that signed in with an account left its session, as its cookie has it, in the database while it read the app's
   code or had a Preview open, unless `LINK_KEY` was set. So a copy of the database could let somebody in, though the guide said that it
-  opens nothing. It was so in 0.5.1. A hash of the session is there now (`catboat_pass`, `catboat_preview`), and of each pass. No table
-  changes. A pass from before the upgrade opens nothing: a page that was open comes back, asks for another and loads again by itself. A
-  row that 0.5.1 left goes when its time is up and another pass is given. A provider of an app's own gives the hash by `hashed`.
+  opens nothing. 0.5.1 had that fault. A hash of the session is there now (`catboat_pass`, `catboat_preview`), and of each pass. No table
+  changes. A pass from before the upgrade opens nothing: a page that was open comes back, asks for another and loads again by itself, where it needs
+  that code again. A row that 0.5.1 left has the session still, and goes when its time is up and another pass is given, or, for a Preview's,
+  another Preview is made: the guide says how to be rid of it at once (Signing in with an account). A provider of an app's own gives the hash by `hashed`; one that
+  doesn't may have sessions of any form, `session:…` too.
+- Somebody who was invited again (`{ "rebind": 1 }`), to sign in with another account, could still be let in by the old one, if they were
+  signing in with it at that moment. Of 120 made to meet within a few milliseconds on PostgreSQL, 74 were. 0.5.1 had that fault too.
+  A session is made only while the account is still that member's. `AuthStore`'s `createSession` takes the account as a last argument.
 - `s.open` takes a third argument, `onOpened`, which has the doc's things before any change to them is told; `SnapshotStore`'s `commit`
-  takes a second, called as the commit is kept; and `waiting` is exported beside `migrations`. An app needs none of them.
+  takes a second, called as a commit that altered something is kept; and `waiting` is exported beside `migrations`. An app needs none of them.
 - Todos 660 and 661 are what else review 134 found: a bucket handed over as an upload fails, and compute's sources on PostgreSQL as they
   stop or move. Todo 662 is a deadlock, on PostgreSQL, of the sweep of files with SQL that makes views again: it was so in 0.5.1.
+  Todos 663 to 667 are what review 144 found of a page whose link or session goes as something else is under way.
 - The browser suite (`bun run test:browser`) uses every example and every assembly. Each example is started by its own `main.ts` on a
   new store, and a change made on one page is seen on a second. Each folder of `examples/assemblies/` is written in through
   Blank's door, seen in Preview, approved there and used, on SQLite; and on PostgreSQL, those with no SQL that is SQLite's alone
@@ -235,7 +245,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
   `tests/core/app/postgres/at-once.test.ts` holds it on both databases.
 - `openPostgresDocStore()` was one function of 850 lines. It now puts together the files of `src/store/postgres/`: a transaction,
   the views, asking them, the write, who a link is, who is present, the accounts, and what is told between servers, which
-  has tests that need no database (`tests/core/store/postgres/hear.test.ts`). What it asks PostgreSQL is what it asked (583, in part).
+  has tests that need no database (`tests/core/store/postgres/listen.test.ts`). What it asks PostgreSQL is what it asked (583, in part).
 - A store kept in a bucket is in files of its own, in `src/store/snapshot/`: which process has it (`lease.ts`), a bucket
   (`objects.ts`), and Google's (`google.ts`). `src/store/snapshot/snapshot.ts` is left with the store and its commits (568). The lease is
   tried without a store (`tests/core/store/snapshot/snapshot-lease.test.ts`). `catboat/snapshot` gives the names it gave.
@@ -244,11 +254,11 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - What a trial says of a view's cost is out of the core, in `src/store/sqlite/read/view-health.ts` (556), and what a view reads, from its SQL,
   is in `src/store/sqlite/read/view-parts.ts`, tried alone.
 - Compute is in files of its own, in `src/features/compute/`: what a formula reads (`cells.ts`), the formulas a write reaches
-  (`settle.ts`), a credential as it is given, and running the members' sources, which was one function of 256 lines
+  (`recalculate.ts`), a credential as it is given, and running the members' sources, which was one function of 256 lines
   (`run.ts`). `catboat/compute` gives the names it gave, and `tests/core/features/compute/compute-steps.test.ts` tries the parts alone.
 - A member's sources are a file for each kind, in `src/features/compute/sources/kinds/`, and `sources()`, a function of 327 lines, runs them (570).
 - What of catboat's own docs and tables goes no further is said once, in `src/features/history/catboat-docs.ts` and
-  `src/building/trial/catboat-tables.ts`: the trail, undo and a copy of the store each kept a list of their own (554). A test fails where `src/` makes a doc or a table that isn't said there.
+  `src/building/schema/catboat-tables.ts`: the trail, undo and a copy of the store each kept a list of their own (554). A test fails where `src/` makes a doc or a table that isn't said there.
 - What an assembly does, in words, is in a file of its own (`src/building/page/assembly-says.ts`), and so is the page Preview draws it in,
   with the policy that shuts it in (`src/building/page/preview-page.ts`). `an-assembly` draws the same row and the same Preview.
 - A cell's card is in files of its own: what a cell is and how it shows (`src/features/compute/page/card/cell-kinds.ts`, with tests of its own), its

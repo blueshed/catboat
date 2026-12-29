@@ -82,7 +82,8 @@ export type SnapshotStore = {
   /** Whether the store is no longer this process's. */
   readonly fenced: boolean;
   /** Make a change, all of it or none. It is made on a copy, and is done once the copy is uploaded and is `db`. Commits are made one
-   * at a time, in order. `onKept` is called as it is done, before anything can read `db`. */
+   * at a time, in order. `onKept` is called as it is done, before anything can read `db`, and only where the change
+   * altered something. The change is kept already, so if `onKept` throws, this is rejected for a change that isn't undone. */
   commit<T>(mutate: (db: Database) => T, onKept?: () => void): Promise<T>;
   /** Finish the commits that are waiting, take no more, and give the lease back. */
   release(): Promise<void>;

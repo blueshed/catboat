@@ -115,10 +115,13 @@ export default (settings: Record<string, string | undefined>): SignIn => ({
 - **A member's sign-in link becomes an invitation.** Opened, it sends the browser to `/sign-in`, and the account that signs
   in is that member's from then on. It works once, and ends after 7 days unopened, but for the owner's (`ROOT_TOKEN`). An
   account that is no member's is refused. Once ended it isn't given to anyone: `members` says `ended` in place of its `path`,
-  and `{ "replace": 1 }` gives another.
+  and `{ "replace": 1 }` gives another. (In JSON its `path` is there, and is `null`.)
 - **To invite someone again**, whoever may remove them writes `{ "rebind": 1 }` on their `a-member`: their account and
-  sessions go, and they have a new invitation.
-- **A session is one browser's.** The database keeps a hash of its cookie, so a copy of the database opens nothing. It ends
+  sessions go, and they have a new invitation. A sign-in with the old account that was under way makes no session.
+- **A session is one browser's.** The database keeps a hash of its cookie, so nobody comes in with a copy of that. (Links are in the
+  database as they are, unless `LINK_KEY` is set. And 0.5.1 on PostgreSQL, without `LINK_KEY`, wrote the cookie itself in the row of a
+  pass or a Preview: one that was left there stays until its time is up and another is made, or you delete the rows of
+  `catboat_pass` and `catboat_preview` with the server stopped. It signs somebody in only while that session lasts.) It ends
   8 hours after it began, or 30 minutes after it was last used: `app`'s `session: { hours, idleMinutes }` says otherwise.
   (`days` in place of `hours` has no idle limit unless `idleMinutes` is said.)
 - **Ending one.** `/out` ends this browser's. A member sees their own in `members`, each an `a-session`, and removes one to
@@ -145,8 +148,10 @@ it is if not.
 `catboat()` takes any of them, or a `Database`.
 
 - `s.store.mutate((db) => …)` changes tables outside a doc's write, in turn with the writes, and tells the open pages.
+  TypeScript has it on the store that you made or were given (`sqliteDocStore(…)`, or `postgresApp()`'s `store`), as `s.store` may be any.
 - Hooks round a write (`s.around`, `s.recorded`) are given the `db` to use. On a snapshot store that is the copy being
-  written, so use it and never one kept from outside.
+  written, so use it and never one kept from outside. On PostgreSQL the hooks are the store's own (`store.around`,
+  `store.recorded`), and are given the transaction.
 
 ## The trust network
 
@@ -232,7 +237,7 @@ one may not open it again. If an update stops at the start, the way on is a late
   copy.
 - **From 0.5 to 0.6, in code of your own that asks `s`.** The database is as it was, and so are an app's SQL, pages and door:
   an app that only starts and serves changes nothing. What `s` is asked of the store answers a promise on SQLite too, as it
-  did on PostgreSQL, so your routes and tests await it:
+  did by its `Async` names on PostgreSQL, so your routes and tests await it:
 
   | 0.5                                                                                  | 0.6                                                                    |
   | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
@@ -245,10 +250,14 @@ one may not open it again. If an update stops at the start, the way on is a late
   | `s.readAsync`, `openAsync`, `writeAsync`, `listAsync`, `changedAsync`                | the same without `Async`                                               |
   | `s.whoOfAsync`, `holdsAsync`, `calledAsync`, `hasViewAsync`, `hasAssembliesForAsync` | the same without `Async`                                               |
   | `s.whoAsync(link, agent)`                                                            | `s.whoHas(link, agent)`                                                |
-  - The `Async` names still work in 0.6, and go in 0.7.
+  - The `Async` names still work in 0.6, awaited as they were, and go in 0.7.
   - `s.who`, `s.current` and `heldPass` throw, and say what to write in their place. Asked without `await`, `s.who(link) == null`
     would never be true, and would let everyone in.
-  - TypeScript finds nearly every other call that lacks its `await`. In JavaScript, look for each name above.
+  - TypeScript finds nearly every other call that lacks its `await`, but not a write whose answer isn't used: Bun's type-aware lint
+    does. Refused, such a write is a rejection that nothing handles, which ends a process of Bun's. In JavaScript, look for each name above.
+  - A migration on an app's SQL, where that is a function with `migrations` on it, is run now whatever is on.
+    0.5 left it out with the trail, undo or compute, and always on PostgreSQL. So one whose work your SQL
+    has since done by other means may be refused, which stops the start: try it on a copy.
   - A `relay` (`catboat()`'s fourth argument) is waited for by the write it is told of. One that waits for a write of the same app
     stops them all, so it doesn't.
   - A provider of your own (`{ cookie, who, whoAsync? }`), `s.around`, `s.recorded` and `store.mutate` are as they were, but

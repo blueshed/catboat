@@ -2,7 +2,9 @@
 // its session and of each pass, so a copy of the database, or whoever reads it, comes in by none of it.
 import { expect } from "bun:test";
 
+import { catboat } from "../../../../src/features/people/catboat.ts";
 import type { SignIn } from "../../../../src/features/people/sign-in/sign-in.ts";
+import type { Socket } from "../../../../src/runtime/who/auth.ts";
 import { onPostgres, pgTest } from "../../../pg.ts";
 import { until } from "../../../until.ts";
 
@@ -114,3 +116,16 @@ for (const secret of ["", "a secret that is long enough for links"])
     },
     30_000,
   );
+
+pgTest("a session that a provider of the app's own calls `session:…` has a pass that works", async () => {
+  const { postgresApp } = await import("../../../../src/app/postgres/postgres.ts");
+  const { issuePgPass, keptOf, verifyPgPass } = await import("../../../../src/features/people/links/postgres/pass.ts");
+  const { store, stop } = await postgresApp(sql, "", { schema: fresh(), root: ROOT });
+  const session = "session:of-its-own";
+  const s = catboat(store, "", { cookie: "own", who: (it) => (it === session ? 1 : null) });
+  const link = keptOf(store, { link: session, guest: false } as Socket["data"]);
+  const { pass } = await issuePgPass(store, 1, link, "code");
+  expect(await verifyPgPass(store, s, pass, "code")).toEqual({ who: 1 });
+  await s.drain();
+  await stop();
+});

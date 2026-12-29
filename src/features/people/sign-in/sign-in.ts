@@ -98,8 +98,12 @@ export function signedInBy(store: Pick<DocStore, "auth">, signIn: SignIn, opts: 
     const publicId = randomBytes(8).toString("hex");
     const replaced = req.cookies.get("session") ?? "";
     const now = Date.now();
-    await store.auth.createSession(hash(session), publicId, member, now, ...endedBy(now), hash(replaced));
-    if (!(await findSession(session))) return isNobodys(); // the member was taken away meanwhile, and has no session
+    await store.auth.createSession(hash(session), publicId, member, now, ...endedBy(now), hash(replaced), {
+      issuer,
+      subject,
+    });
+    // the member was taken away meanwhile, or invited again to sign in with another account, and has no session
+    if (!(await findSession(session))) return isNobodys();
     req.cookies.delete({ name: "invited", path: "/" });
     setCookie(req, "session", session, maxAgeMs);
     return new Response(null, { status: 302, headers: { location: "/" } });

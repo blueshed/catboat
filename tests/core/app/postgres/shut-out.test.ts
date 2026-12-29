@@ -383,6 +383,60 @@ for (const [when, table] of [
     ),
   );
 
+for (const isFirst of [true, false])
+  pgTest(
+    `SQL of another program can take a member away as they sign in ${isFirst ? "for the first time" : "again"}, on PostgreSQL`,
+    () =>
+      onPg(
+        async (on) => {
+          const { s, schema } = on;
+          await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+          const sam = (await s.read(1, "members")).find((t) => t.fields?.name === "Sam")!;
+          const path = String(sam.fields!.path);
+          if (!isFirst) await signedIn(on, "sam", path);
+          const isWaiting = async () => {
+            const [row] = await sql`select count(*)::int as waiting from pg_stat_activity
+              where datname = current_database() and wait_event_type = 'Lock'`;
+            return (row as { waiting: number }).waiting > 0;
+          };
+          // it takes no turn with the app's writes, and has not kept what it did when the sign-in comes
+          const signing = await sql.begin(async (tx) => {
+            await tx.unsafe(`set local search_path to ${schema};
+              delete from catboat_link where member = ${sam.key}; delete from member where id = ${sam.key}`);
+            const answer = signedIn(on, "sam", isFirst ? path : undefined);
+            await until(isWaiting, "the sign-in waits for it");
+            return { answer };
+          });
+          expect(await signing.answer).toEqual({ status: 403, cookie: "" });
+        },
+        { signIn },
+      ),
+  );
+
+onEach(
+  "a member who is invited again as they sign in isn't let in by the account they had",
+  async (on) => {
+    const { s } = on;
+    await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+    const sam = async () => (await s.read(1, "members")).find((t) => t.fields?.name === "Sam")!;
+    const { key, fields } = await sam();
+    expect((await signedIn(on, "sam", String(fields!.path))).status).toBe(302);
+    // whose the account is has been asked, and its session is to be made
+    const { auth } = s.store;
+    const createSession = auth.createSession.bind(auth);
+    auth.createSession = async (...session) => {
+      auth.createSession = createSession;
+      await s.write(1, { doc: "members", kind: "a-member", key, fields: { rebind: 1 } });
+      return createSession(...session);
+    };
+    expect(await signedIn(on, "sam")).toEqual({ status: 403, cookie: "" });
+    // and the new invitation is for another account
+    expect((await signedIn(on, "sam's other", String((await sam()).fields!.path))).status).toBe(302);
+    expect((await signedIn(on, "sam")).status).toBe(403);
+  },
+  { signIn },
+);
+
 /** Do something once, as the core is next answered, before it hears the answer. */
 function atNext(s: Catboat, question: "write" | "read", then: () => unknown) {
   const hooks = hooksOf(s.store) as unknown as Record<string, (...asked: unknown[]) => unknown>;

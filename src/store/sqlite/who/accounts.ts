@@ -73,15 +73,16 @@ export function sqliteAuth(
           ]),
       );
     },
-    createSession: (tokenHash, sid, member, now, madeBefore, usedBefore, replaceTokenHash = "") =>
+    createSession: (tokenHash, sid, member, now, madeBefore, usedBefore, replaceTokenHash = "", account) =>
       run((db) => {
         db.run(`delete from catboat_session where made <= ? or used <= ? or token = ?`, [
           ...[madeBefore, usedBefore, replaceTokenHash],
         ]);
         db.run(
           `insert into catboat_session (token, member, made, used, sid)
-           select ?1, id, ?2, ?2, ?3 from member where id = ?4`,
-          [tokenHash, now, sid, member],
+           select ?1, id, ?2, ?2, ?3 from member where id = ?4 and (?5 is null
+             or exists (select 1 from catboat_account where issuer = ?5 and subject = ?6 and member = ?4))`,
+          [tokenHash, now, sid, member, account?.issuer ?? null, account?.subject ?? null],
         );
       }),
     deleteSession: (tokenHash) => run((db) => void db.run(`delete from catboat_session where token = ?`, [tokenHash])),

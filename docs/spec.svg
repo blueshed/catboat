@@ -63,7 +63,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="168" y="175">1 · The subscribe</text>
 <text class="xf" x="168" y="197">GET page, then WS { open, rev }</text>
 <text class="xf" x="168" y="212">names each &lt;catboat-doc&gt;</text>
-<text class="slug" x="168" y="239">subscribe</text>
+<rect class="todo-bg" x="134.8" y="230" width="66.4" height="18" rx="9"/>
+<text class="todo-t" x="168" y="239">todo 663</text>
 </g>
 <g class="app"><rect x="320" y="154" width="208" height="108" rx="9"/>
 <text class="h" x="424" y="175">5 · The web component</text>
@@ -110,7 +111,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="680" y="379">7 · The websocket</text>
 <text class="xf" x="680" y="401">/live auth &amp; catboat_present</text>
 <text class="xf" x="680" y="416">topic sub · routes msgs</text>
-<text class="slug" x="680" y="443">socket</text>
+<rect class="todo-bg" x="646.8" y="434" width="66.4" height="18" rx="9"/>
+<text class="todo-t" x="680" y="443">todo 667</text>
 </g>
 <g class="ls"><rect x="832" y="358" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="379">10 · The publish</text>
@@ -147,8 +149,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="936" y="527">9 · The delta</text>
 <text class="xf" x="936" y="549">touched tables → re-query parts</text>
 <text class="xf" x="936" y="564">→ per-(who, doc) hash of each field</text>
-<rect class="todo-bg" x="902.8" y="582" width="66.4" height="18" rx="9"/>
-<text class="todo-t" x="936" y="591">todo 659</text>
+<rect class="todo-bg" x="880.75" y="582" width="110.5" height="18" rx="9"/>
+<text class="todo-t" x="936" y="591">todos 659 · 665</text>
 </g>
 <g class="note"><rect x="1088" y="506" width="208" height="108" rx="9"/>
 <text class="nh" x="1192" y="528">Clock &amp; other writers</text>
@@ -283,8 +285,8 @@ svg>text.t{fill:#1F1F1E}
 <g class="side"><rect x="30" y="1140" width="410.6666666666667" height="94" rx="9"/>
 <text class="h" x="235.33333333333334" y="1162">Who and links <tspan class="slug">(who)</tspan></text>
 <text class="xf" x="235.33333333333334" y="1185">gates 1, 2, 7, 8, 10 · sign-in/guest links, AUTH, LINK_KEY</text>
-<rect class="todo-bg" x="202.13333333333333" y="1203" width="66.4" height="18" rx="9"/>
-<text class="todo-t" x="235.33333333333334" y="1212">todo 609</text>
+<rect class="todo-bg" x="161.18333333333334" y="1203" width="148.29999999999998" height="18" rx="9"/>
+<text class="todo-t" x="235.33333333333334" y="1212">todos 609 · 664 · 666</text>
 </g>
 <g class="side"><rect x="458.6666666666667" y="1140" width="410.6666666666667" height="94" rx="9"/>
 <text class="h" x="664" y="1162">The door <tspan class="slug">(door)</tspan></text>

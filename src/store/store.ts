@@ -89,7 +89,8 @@ export interface AuthStore {
   ): MaybePromise<{ member: number; sid: string; made: number; used: number } | null>;
   /** Note that a session is in use, unless that was noted since `staleBefore`. */
   touchSession(tokenHash: string, now: number, staleBefore?: number): Promise<void>;
-  /** Make a session, if the member is still there, and delete those that are over and the one it replaces. */
+  /** Make a session, if the member is still there, and `account`, where it is said, is still theirs: a member who is invited again
+   * has another. Those that are over are deleted, and so is the one it replaces. */
   createSession(
     tokenHash: string,
     sid: string,
@@ -98,6 +99,7 @@ export interface AuthStore {
     madeBefore: number,
     usedBefore: number,
     replaceTokenHash?: string,
+    account?: { issuer: string; subject: string },
   ): Promise<void>;
   deleteSession(tokenHash: string): Promise<void>;
   /** The member who signs in with this account, by who issued it and its name there. */

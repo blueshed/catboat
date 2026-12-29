@@ -32,6 +32,13 @@ async function invitedBy(tx: TransactionSQL, kept: string) {
   return found ? Number(found.who) : null;
 }
 
+/** Whether a member is still there. They can't be deleted before this transaction ends: SQL that isn't catboat's takes no turn with
+ * the writes, and may be deleting them now. It is asked before anything of theirs is locked, as each could wait for the other. */
+async function holdMember(tx: TransactionSQL, member: number) {
+  const held = (await tx`select 1 from member where id = ${member} for key share`) as unknown[];
+  return held.length > 0;
+}
+
 async function isMarked(tx: TransactionSQL, maxAgeMs: number, idleMs: number) {
   const [row] = (await tx`select max_age, idle from catboat_auth where mode = 'accounts'`) as {
     max_age: number | string;
@@ -84,15 +91,19 @@ export function postgresAuth(
         await tx`update catboat_session set used = ${now} where token = ${tokenHash} and used < ${staleBefore}`;
       }, WITHOUT_LOCK);
     },
-    createSession: (tokenHash, sid, member, now, madeBefore, usedBefore, replaceTokenHash = "") =>
+    createSession: (tokenHash, sid, member, now, madeBefore, usedBefore, replaceTokenHash = "", account) =>
       mutate(async (tx) => {
+        const isTheirs =
+          (await holdMember(tx, member)) &&
+          (!account || (await memberWith(tx, account.issuer, account.subject)) === member);
         await tx`
           delete from catboat_session
           where made <= ${madeBefore} or used <= ${usedBefore} or token = ${replaceTokenHash}
         `;
+        if (!isTheirs) return;
         await tx`
           insert into catboat_session (token, member, made, used, sid)
-          select ${tokenHash}, id, ${now}::bigint, ${now}::bigint, ${sid} from member where id = ${member}
+          values (${tokenHash}, ${member}, ${now}, ${now}, ${sid})
         `;
       }),
     deleteSession: (tokenHash) =>
@@ -106,7 +117,7 @@ export function postgresAuth(
         const existing = await memberWith(tx, issuer, subject);
         if (existing != null) return existing;
         const invited = await invitedBy(tx, seal(token)!);
-        if (invited == null) return null;
+        if (invited == null || !(await holdMember(tx, invited))) return null;
         await tx`insert into catboat_account (issuer, subject, member) values (${issuer}, ${subject}, ${invited})`;
         return invited;
       }),

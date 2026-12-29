@@ -30,7 +30,7 @@ const display = template(
 );
 
 /** Their name copies their link, if I may see it, its QR code shows it for a phone to scan, and ↻ replaces it. × removes them, if I
- * may, after asking. On my own row, ✎ changes my name, and ⇥ signs this browser out. An invitation past its end has only its ↻. */
+ * may, after asking. On my own row, ✎ changes my name, and ⇥ signs this browser out. An invitation past its end has no link to copy or show. */
 export class AMember extends Thing {
   // while the code is shown: the doc can't be used once its connection is lost, nor what is in it, so the code goes then
   #lost = new MutationObserver(() => this.doc?.inert && this.#code.close());

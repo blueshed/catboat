@@ -18,7 +18,8 @@ export type Provider = {
   /** The same, for a store on PostgreSQL. `tx` is a transaction that is already open. */
   whoAsync?(session: string, tx?: unknown): Promise<Who | null>;
   /** Whether a session that `whoAsync` found may be over, or somebody else's, after a write that changed these tables (`whole`, if
-   * they aren't known), or as its time is up. Without this, `whoAsync` is asked for every open page before each change. */
+   * they aren't known), or as its time is up. Without this, `whoAsync` is asked for every open page before each telling, and again
+   * before it is sent if something was written meanwhile. */
   mayHaveEnded?(what: { whole: boolean; tables: string[] }): boolean;
   /** End a session. Its pages are closed even if this fails. */
   out?(session: string): void | Promise<void>;
