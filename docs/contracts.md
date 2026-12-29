@@ -61,6 +61,9 @@ type Feature<Sql, Store> = {
 };
 ```
 
+On SQLite `serve` answers at once, as the start doesn't wait: what a promise answered there would be lost. On PostgreSQL it is waited
+for.
+
 It isn't new. `trail()` and `undo()` answered it already, on both databases, and `assemblies()` did but for wanting `remake`. An app
 can still call them by hand. What is new is that every feature is joined by it. `src/app/features.ts` makes and orders them for both
 databases, and is given how each is made on one (`src/app/parts.ts`, `src/app/postgres/postgres.ts`), where a public function of
@@ -111,8 +114,8 @@ being changed.
 2. **Whether compute is on depends on the app**, as an app may have a doc of its own called `cells`. SQLite knows as compute is made, and
    PostgreSQL only inside the start's transaction. So compute answers `on()` beside the two. Only what is served asks it (compute itself, the
    door and assemblies), and by then both databases know.
-3. **Files make their tables as their SQL is asked for**, on both databases, inside the start's transaction, so a start that fails
-   leaves none. A store from 0.3 has them by older names: they are copied into the new ones and dropped, as SQLite renames none while a
+3. **Files make their tables as their SQL is asked for**, on both databases, inside the start's transaction, so a start whose SQL fails
+   leaves none. (One that fails later, as it begins to serve, leaves what its SQL made, the app's migrations too.) A store from 0.3 has them by older names: they are copied into the new ones and dropped, as SQLite renames none while a
    view reads what isn't there. A store in a bucket has them made before the app's migrations as well, as it always did, and a migration may read
    them.
 4. **Assemblies need `remake` to serve**, which members make after them. No other feature does, so the app hands it over where it makes

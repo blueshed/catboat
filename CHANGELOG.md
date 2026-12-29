@@ -125,7 +125,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
   its table leaves out. It takes about 50 seconds more on GitHub.
 - Every feature joins an app by one contract, and one file has them in one order for both databases (`src/app/features.ts`): given the
   SQL so far, a feature answers it with its own around it, and what to do as the app is served. They were joined by name, in a file
-  for each database. Files' tables are made inside the start's transaction on SQLite too, so a start that fails leaves
+  for each database. Files' tables are made inside the start's transaction on SQLite too, so a start whose SQL fails leaves
   none. An app imports and gives what it did (`PostgresAppOptions` is written by way of `AppOptions`, and what `app()` answers is listed
   in another order). A test holds which part of the library imports which to the drawing in `docs/contracts.md`.
 - Building and the door know nothing of files. On PostgreSQL a Preview's pass is looked for where every pass is
