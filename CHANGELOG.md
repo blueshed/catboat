@@ -228,6 +228,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - `bun run verify` said 100% where PostgreSQL's tests were skipped, as Bun's coverage leaves out a file that no test loaded: 37
   files of `src/` were in no report, and a new file with no test would have passed. A run of all the tests (`tests/run.ts`) now
   says PostgreSQL wasn't tried, fails where any other file wasn't loaded, and ends with the names of the tests that failed.
+- Three tests hold on a slow machine too: one takes either right order where two writes made together may be told apart, a link's
+  time in another is 2 s and not 0.4, and a third, of hundreds of writes on PostgreSQL, is given two minutes.
 - The tests run side by side, as do the layers, each worker with a PostgreSQL database of its own, and as many workers as the
   server has connections for. `bun run test --changed` runs those a change reaches. A role a test tries a draft as has a pool
   of two connections, not ten: `postgres-trial.test.ts` alone held 101, more than PostgreSQL allows unless it is told.

@@ -163,7 +163,7 @@ onEach("a page is shut once its link is somebody else's, before it hears whose",
 onEach("a customer's page hears no more once their link's time is up, with nothing written to it", async (on) => {
   const [anns, bobs] = [await pageOn(on, "link=ann", "me"), await pageOn(on, "link=bob", "me")];
   await on.run(
-    `update customer set ends = ${on.schema ? "now() + interval '400 ms'" : "julianday('now') + 0.4 / 86400"} where id = 1`,
+    `update customer set ends = ${on.schema ? "now() + interval '2 s'" : "julianday('now') + 2.0 / 86400"} where id = 1`,
   );
   await on.s.write(1, add("before"));
   expect(await anns.next()).toMatchObject([{ fields: { notes: 1 } }]);
@@ -496,9 +496,14 @@ for (const stops of [false, true])
         expect(JSON.stringify(first.heard)).not.toContain("by");
         return;
       }
-      await until(() => first.heard.at(-1)?.closed && said(second.heard).includes(0) && said(sams.heard).includes(2));
+      const hasHeard = ({ heard }: typeof first, ...all: unknown[]) => all.every((one) => said(heard).includes(one));
+      await until(() => hasHeard(first, 4401) && hasHeard(second, 0, "by 2") && hasHeard(sams, 2), "all is told");
       expect(said(first.heard)).toEqual(["before", 4401]);
-      expect(said(second.heard)).toEqual(["before", "by 0", "by 2", 0]);
+      // a slow machine makes, and tells, the last of them after the first is answered
+      expect([
+        ["before", "by 0", "by 2", 0],
+        ["before", "by 0", 0, "by 2"],
+      ]).toContainEqual(said(second.heard));
       expect(said(sams.heard)).toEqual(["before", "by 0", "by 2", 2]);
     },
     accounts,

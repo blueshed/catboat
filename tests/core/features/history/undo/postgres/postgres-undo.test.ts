@@ -155,8 +155,15 @@ async function walker(s: Catboat, run: (text: string) => Promise<unknown>) {
 }
 type Walk = Awaited<ReturnType<typeof walker>>;
 
-/** One walk, on SQLite and, where there is one, on PostgreSQL. */
-function onBoth(name: string, walk: (w: Walk) => Promise<void>, undo: true | UndoOptions = true, compute = false) {
+/** One walk, on SQLite and, where there is one, on PostgreSQL.
+ * `limit` is how long it may take on PostgreSQL (ms), where that is longer than a test is given. */
+function onBoth(
+  name: string,
+  walk: (w: Walk) => Promise<void>,
+  undo: true | UndoOptions = true,
+  compute = false,
+  limit?: number,
+) {
   test(`${name}, on SQLite`, async () => {
     const db = database(":memory:");
     db.run(LITE_TABLES);
@@ -164,7 +171,7 @@ function onBoth(name: string, walk: (w: Walk) => Promise<void>, undo: true | Und
     await walk(await walker(s, async (text) => db.run(text)));
     db.close();
   });
-  pgTest(`${name}, on PostgreSQL`, async () => {
+  const onPg = async () => {
     const { postgresApp } = await loadPg();
     const schema = fresh();
     const { s, stop } = await postgresApp(sql, PG, { schema, root: "root-undo", undo, compute });
@@ -178,7 +185,8 @@ function onBoth(name: string, walk: (w: Walk) => Promise<void>, undo: true | Und
     } finally {
       await stop();
     }
-  });
+  };
+  pgTest(`${name}, on PostgreSQL`, onPg, limit);
 }
 
 onBoth("a member takes back what their agents did, told whose it is; an agent, its own alone", async (w) => {
@@ -510,4 +518,6 @@ onBoth(
   },
   true,
   true,
+  // hundreds of writes, one after another
+  120_000,
 );
