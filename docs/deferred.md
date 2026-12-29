@@ -13,7 +13,8 @@ decided against, it moves to [the archive](archive/deferred-closed.md) in the sa
   to 2 ms. Not built: asking only the docs that the changed row is in.
 - **Agents' writes that arrive together, told together.** Those that pages send are (`docs/contracts.md`, 5). A write by an
   agent, or by code (`s.write`), is told alone, so that it is answered with what it changed itself. On PostgreSQL that is one
-  asking of the open docs for each. Not built: telling several at once, which would have to say which of them each change is
+  asking of the open docs for each, and reading the written doc before and after it. With 40 at once and 58 pages open each takes
+  about 21 ms there, where 0.5.1 took 18: it made one while it told another, and could answer it with the other's change. Not built: telling several at once, which would have to say which of them each change is
   the answer to.
 
 **When:** an app with more than a few hundred pages open at once, a doc that many share, or many agents that write in the same moment.

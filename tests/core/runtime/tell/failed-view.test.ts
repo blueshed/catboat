@@ -90,11 +90,11 @@ test("a write kept is answered done, and the page of another view is told, thoug
   expect((await other()).fields).toEqual({ text: "not json" });
   expect(db.query(`select text from note`).get()).toEqual({ text: "not json" });
   expect(error).toHaveBeenCalledWith("doc_shout couldn't be asked:", MALFORMED);
-  expect(failed("doc_shout")).toBe(2);
+  expect(failed("doc_shout")).toBe(1);
   // the next write asks it again, and it is told what it missed
   const told = [await writer(say('{"y":2}')), await writer()];
   expect(told.map((m) => [m.doc, m.fields])).toContainEqual(["shout", { x: null, y: 2 }]);
-  expect(failed("doc_shout")).toBe(2);
+  expect(failed("doc_shout")).toBe(1);
 });
 
 test("a view that fails isn't stamped as asked: it stays behind until it reads again", async () => {

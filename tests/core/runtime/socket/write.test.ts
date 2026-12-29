@@ -2,6 +2,7 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
 
 import { createDocWriter } from "../../../../src/runtime/socket/write.ts";
+import type { Socket } from "../../../../src/runtime/who/auth.ts";
 import { runAsync } from "../../../../src/store/in-write.ts";
 import { type Invalidation, NOTHING } from "../../../../src/store/invalidation.ts";
 import type { Who } from "../../../../src/store/store.ts";
@@ -26,24 +27,23 @@ function start(
   const on = fake(answers, {
     async write(me, _msg, _skip, writer) {
       if (writer?.renew) await runAsync(writer.renew());
-      writer?.kept?.();
       return answer(() => writer?.who && writer.who() === me);
     },
   });
   const told: unknown[] = [];
   const used: unknown[] = [];
   const teller = {
-    async tellWrite(make: (kept: () => void) => Promise<unknown>, writer: unknown) {
-      let isKept = false;
-      told.push([await make(() => (isKept = true)), writer]);
-      return isKept ? TOLD : [];
-    },
     async tellWrites(make: () => Promise<{ what: Invalidation; writers: Who[] }>) {
       const { what, writers } = await make();
       await Bun.sleep(1);
       told.push([what, writers]);
+      return TOLD;
     },
     watcher: () => {},
+  };
+  const whoIs = async (ws: Socket) => {
+    ws.data.next = undefined;
+    return ws.data.who;
   };
   const asked = auth({
     current: (ws) => links[ws.data.link] ?? null,
@@ -51,13 +51,18 @@ function start(
     renewed: () => next,
     wrote: (ws) => void used.push(ws),
   });
-  return { links, told, used, ...createDocWriter(on, asked, teller) };
+  return {
+    links,
+    told,
+    used,
+    ...createDocWriter(on, asked, { whoIs }, { byKey: new Map(), isBehind: () => false }, teller),
+  };
 }
 
 test.each(ANSWERS)("a write kept is told, whose it is with it, and answers what was told, kept %s", async (answers) => {
   const { told, write } = start(answers, () => ({ wrote: WROTE }));
   expect(await write(1, add)).toEqual(TOLD);
-  expect(told).toEqual([[WROTE, 1]]);
+  expect(told).toEqual([[{ ...WROTE, clock: undefined }, [1]]]);
 });
 
 test("a write refused, or that changed nothing, tells nobody", async () => {
@@ -124,7 +129,7 @@ test.each(ANSWERS)(
     const wrote = (table: string) => ({ wrote: { ...NOTHING, tables: [table] } });
     const outcomes = [wrote("a"), wrote("b"), { no: "it is taken" }, wrote("c"), wrote("d"), wrote("e")];
     let made = 0;
-    const { told, used, write, writeFromPage, done } = start(answers, () => {
+    const { told, used, write, writeFromPage, takePlace, done } = start(answers, () => {
       happened.push(`made ${made}`);
       return outcomes[made++]!;
     });
@@ -134,20 +139,30 @@ test.each(ANSWERS)(
         () => happened.push(`done ${i}`),
         (e: Error) => happened.push(`${i}: ${e.message}`),
       );
-    const byPage = (i: number, by = i) => says(i, writeFromPage(by + 1, add, pages[by]!));
+    const byPage = async (i: number, by = i) => {
+      const { before, placed } = takePlace();
+      await before;
+      const writing = says(i, writeFromPage(by + 1, add, pages[by]!));
+      placed();
+      return writing;
+    };
     // an agent's write goes between, and is told alone
     const all = [byPage(0), byPage(1), byPage(2), byPage(3), says(4, write(1, add)), byPage(5, 4)];
     await done();
     await Promise.all(all);
+    // the first finds nothing before it, and those that come as it is told wait together
     expect(told).toEqual([
-      [{ ...NOTHING, tables: ["a", "b", "c"], clock: undefined }, [1, 2, 4]],
-      [wrote("d").wrote, 1],
+      [{ ...NOTHING, tables: ["a"], clock: undefined }, [1]],
+      [{ ...NOTHING, tables: ["b", "c"], clock: undefined }, [2, 3, 4]], // whoever is refused is told of it first too
+      [wrote("d").wrote, [1]],
       [{ ...NOTHING, tables: ["e"], clock: undefined }, [5]],
     ]);
-    const first = ["made 0", "made 1", "made 2", "made 3"];
-    expect(happened.slice(0, 4)).toEqual(first);
-    expect(happened.slice(4, 8).sort()).toEqual(["2: it is taken", "done 0", "done 1", "done 3"]);
-    expect(happened.slice(8).sort()).toEqual(["done 4", "done 5", "made 4", "made 5"]);
+    expect(happened.filter((what) => what.startsWith("made"))).toEqual([0, 1, 2, 3, 4, 5].map((i) => `made ${i}`));
+    const placeOf = (what: string) => happened.indexOf(what);
+    for (const answer of ["done 1", "2: it is taken", "done 3"]) {
+      expect(placeOf(answer)).toBeGreaterThan(placeOf("made 3"));
+      expect(placeOf(answer)).toBeLessThan(placeOf("made 5"));
+    }
     expect(used).toEqual([pages[0], pages[1], pages[3], pages[4]]);
   },
 );

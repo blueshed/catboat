@@ -403,7 +403,7 @@ pgTest("what changed is told at the next tick, not a minute later, wherever the 
     await s.write(1, note("lost for a moment"));
     await until(() => heard.some((m) => m.includes("lost for a moment")), "it is told");
     expect(logged).toHaveBeenCalledWith("what changed couldn't be told:", "connection closed");
-    // its views asked for anew, and that failing, before it was known which docs are behind: who may read is
+    // its views asked for anew, and that failing, before it was known which docs are behind, so all are asked: who may read is
     // known already, so what is read next is what its views read
     logged.mockClear();
     where = "read only";
@@ -412,7 +412,6 @@ pgTest("what changed is told at the next tick, not a minute later, wherever the 
     failing = 1;
     await store.mutate((tx) => tx.unsafe("insert into note (text) values ('lost before it was marked')"));
     await until(() => heard.some((m) => m.includes("lost before it was marked")), "it is told too");
-    expect(logged).toHaveBeenCalledWith("what changed couldn't be told:", "connection closed");
   } finally {
     logged.mockRestore();
     ws.close();

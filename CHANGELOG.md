@@ -26,17 +26,32 @@ What each version of catboat changes, newest first; how a line is written is [CL
     PostgreSQL too, which ran none: `PgAppSql` can have them, as `SQL` can. What `trail`, `undo` and `assemblies` answer as `sql` says that
     it has them (655).
   - A Preview that is still being made as another assembly is approved isn't opened, as the app it shows is no longer (656).
-- **Writes that pages send at the same moment are told together.** They are made one at a time, in the order they came, and a page
-  hears `done` only once everybody has been told, but the open docs are asked once for all of them. With 40 writes at once on
-  PostgreSQL and a doc of 100 things that 58 people have open, each takes about 3 ms, where 0.5.1 took 15 to 16. A write by
-  an agent or by code is made and told alone, so that it is answered with what it changed itself, and costs what it did.
+- **Writes that pages send at the same moment are told together.** All writes, by pages, agents and code, are made one at a time, in
+  one order: as each was heard or asked for. Those of pages that wait together are told once, so the open docs are asked once for
+  all of them, and a page hears `done` only after that. (With more than 32 docs open on SQLite, the rest are told just after, as
+  before.) A write by an agent or by code is made and told alone. Over real websockets, with 58
+  pages open on a doc of 100 things and 40 writes at once by pages, all are done on PostgreSQL in about 0.12 s, where 0.5.1 took about
+  0.8 s. On SQLite and in a bucket, and for one write at a time by a page, it is as it
+  was. Writes by agents and code are slower where the doc is read twice more, in a bucket and on PostgreSQL: by about a tenth one by
+  one, and 40 at once take about 0.2 s in a bucket, where 0.5.1 took 0.16 s, and about 0.85 s on PostgreSQL, where it took 0.73 s and
+  could answer one with another's change.
+- **`s.write` answers what the write itself changed** in the doc it was written to, where whoever wrote has it open: the doc is read
+  before and after, in the write's own transaction. It answered what was told next, which on PostgreSQL could be another server's
+  change, or one change told in two steps. What it answers of other docs is still what they were told.
+- **A view that fails keeps nobody from being told of the others**, though a table that it reads has gone. On SQLite and in a bucket no
+  page was told of any write from then on, while one of them had such a doc open.
+- **A page that is shut out is sent nothing written after it was.** The pages are checked again once the docs are read, before anything
+  is sent, and a page that opens a doc is too. One could be sent a last change, its own replaced link among it.
+- **A server that stops tells every open doc first**, those that a write left for a moment later too, and waits for the agents' calls it
+  has begun. A write asked for after that is refused, and says that nothing was written. `s.finish(work)` is new: a stop waits
+  for that work, as it does for a call at the door.
 - **What may come between two steps of the core is looked at in every place where it waits, on all three kinds of store.** The list is in
   [the contracts](docs/contracts.md) (5), each place with why it is right. Tests make another write, a telling, a page that comes or
   goes, a stop or a lost connection happen at each question the core asks its store (`tests/core/app/postgres/overlaps.test.ts` and
   `answered.test.ts`). It began with review 134. Mended, and new since 0.5.1:
   - On a store in a bucket, somebody who replaced their own link as another page opened was shut out, and a write just after a
-    `store.mutate` was answered with nothing. What a write changed, and its page's new link, now go with the write from the moment it is
-    kept, whichever telling comes first, on every kind of store (134, finding 1).
+    `store.mutate` was answered with nothing. What a write changed is now read in the write itself, and its page's new link goes with it,
+    whichever telling comes first, on every kind of store (134, finding 1).
   - A Preview could still open on the app as it was, where another assembly was approved as it was made (134, finding 5). A page could
     be told a change to a doc of its Preview before the doc.
   - A doc that was opened just as an approval made its view again, on SQLite or in a bucket, could be refused or lack a part.

@@ -55,11 +55,17 @@ async function inFull(app: Catboat, who: Who, doc: string, changed: Told[]) {
   if (!things) return changed.map(({ kind, key, fields }) => ({ kind, key, fields }));
   const now = every(things);
   const fieldsOf = new Map(now.map(([thing]) => [pair(thing.kind, thing.key), thing.fields]));
-  return changed.map(({ kind, key, fields, some }) => ({
-    kind,
-    key,
-    fields: some ? (fieldsOf.get(pair(kind, key)) ?? null) : fields,
-  }));
+  return changed.map(({ kind, key, fields, some }) => {
+    if (!some) return { kind, key, fields };
+    // the doc is read after the write, so where somebody has changed the same fields since, what this write made of them is said
+    const now = fieldsOf.get(pair(kind, key));
+    const isGone = ([name, value]: [string, unknown]) => value === null && now && !Object.hasOwn(now, name);
+    return {
+      kind,
+      key,
+      fields: Object.fromEntries(Object.entries({ ...now, ...fields }).filter((its) => !isGone(its))),
+    };
+  });
 }
 
 /** Why a write changed nothing. A person would see from the page; an agent is told, from what the doc has for it, so that it

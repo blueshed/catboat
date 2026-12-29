@@ -67,7 +67,7 @@ export function mcp(
     if (fault) return reply(message.id ?? null, { error: fault }, 400);
     // with no id it is a notification, which has no answer
     if (message.id === undefined) return new Response(null, { status: 202 });
-    return answerMessage(message, { who, link, origin }, isModern(req.headers));
+    return s.finish(() => answerMessage(message, { who, link, origin }, isModern(req.headers)));
   }
 
   async function answerMessage({ id, method, params }: Message, agent: Agent, modern: boolean) {

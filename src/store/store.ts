@@ -120,6 +120,10 @@ export type DocViewPart = {
 };
 
 type AskedDoc = { who: Who; doc: string };
+/** What a doc says, read whole: how many parts its view has, whether that has a `sort`, and the JSON text of each part. */
+export type DocTexts = { count: number; sorted: boolean; texts: Map<number, string> | undefined };
+/** A doc as a write found it and as it left it, with nothing of anybody else's between. */
+export type DocAcross = AskedDoc & { before: DocTexts; after: DocTexts };
 /** What a view says for several docs: the JSON text of each part, by whose doc it is (`docKey`) and then by the part's place. */
 export type Texts = Map<string, Map<number, string>>;
 
@@ -137,15 +141,14 @@ export type AskAgain = {
   onFailed: (e: Error) => void;
 };
 
-/** Who is making a write, and what is to be done as it is kept: before anything can read what it changed, or another telling
- * could come between the two. */
+/** Who is making a write, what it is to answer, and what is to be done as it is kept, before anything can read what it changed. */
 export type Writer = {
   /** Who that is now, by the link or session they came with. It is asked again as the write is made. */
   who?: (tx?: unknown) => MaybePromise<Who | null>;
   /** Give their page its new link, if the write replaced the one they came with. */
   renew?: (tx?: unknown) => Step<void>;
-  /** Hear that the write is kept. On PostgreSQL that is just before it is, as the other servers can read it at once. */
-  kept?: () => void;
+  /** Whether to read the doc just before the write and just after, as part of making it (`Outcome`'s `across`). */
+  reads?: boolean;
 };
 
 /** What sign-in links and sessions ask of a store (`src/features/people/`). A link that is `kept` is as the store keeps it, which
@@ -193,6 +196,15 @@ export type StoreHooks = {
   present: (who: Who, here: boolean) => Promise<void>;
   /** Write to a doc, and tell everyone watching but `skip`. */
   write: (me: Who, msg: Write, skip: Watcher, writer?: Writer) => Promise<Outcome>;
+  /** Where other servers write too, which writes a reading saw. Not there where every write is heard of before it can be read. */
+  moments?: {
+    /** The moment that `tx` reads the store at. */
+    now: (tx: unknown) => Promise<string>;
+    /** The moment that `askAgain` has just asked at, once. */
+    takeAsked: () => string | undefined;
+    /** Whether everyone watching was told of all that was written between two moments. */
+    isAllHeard: (before: string, after: string) => boolean;
+  };
   /** Whether an error is of the moment, and the same thing may work if it is asked again. */
   passing?: (e: unknown) => boolean;
   /** Forget what is known of the views, as they may have changed. */

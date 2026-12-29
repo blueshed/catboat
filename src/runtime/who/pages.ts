@@ -1,6 +1,6 @@
 // The pages open now, one for each websocket. This closes a page once its link or session no longer opens anything, before it
 // is told of another change; and it keeps, in the database, who is here (`present`), for an app's views to read.
-import { EVERYTHING } from "../../store/invalidation.ts";
+import { EVERYTHING, isAny, merge, NOTHING, written } from "../../store/invalidation.ts";
 import { both, type Who } from "../../store/store.ts";
 import { FencedError } from "../../store/write.ts";
 import type { OnStore } from "../store-kind.ts";
@@ -12,7 +12,7 @@ export const isGone = (ws: Socket) => ws.readyState > WebSocket.OPEN;
 
 export type Pages = ReturnType<typeof createPages>;
 
-export function createPages({ store, local, unavailable }: OnStore, { current, mayChange, shut }: Auth) {
+export function createPages({ docStore, store, local, unavailable }: OnStore, { current, mayChange, shut }: Auth) {
   const { presence } = store;
   // whoever was here when the last server stopped isn't now
   if (presence && local) local.db.run(`delete from catboat_present`);
@@ -35,18 +35,57 @@ export function createPages({ store, local, unavailable }: OnStore, { current, m
       // an app may let somebody in only while another is here, so when one page goes the rest are checked again
       do {
         someoneLeftMeanwhile = false;
-        const all = [...pages];
-        await store.read(async (tx) => {
-          for (const ws of all) if (!isGone(ws)) await check(ws, tx);
-        });
+        await checkAll();
         anyLeft ||= someoneLeftMeanwhile;
       } while (someoneLeftMeanwhile);
     } catch (e) {
-      for (const ws of [...pages]) closeToRetry(ws, e);
+      retryAll(e);
     } finally {
       isChecking = someoneLeftMeanwhile = false;
     }
     return anyLeft;
+  }
+
+  async function checkAll() {
+    unchecked = NOTHING;
+    const all = [...pages].filter((ws) => !isGone(ws));
+    await store.read(async (tx) => {
+      const [moment] = await Promise.all([store.moments?.now(tx), ...all.map((ws) => check(ws, tx))]);
+      checkedAt = moment;
+    });
+  }
+  const retryAll = (e: unknown) => {
+    for (const ws of [...pages]) closeToRetry(ws, e);
+  };
+
+  /** What was written since every page was last checked, as far as this process knows. */
+  let unchecked = NOTHING;
+  /** The moment that nobody was shut out at, where other servers write too. */
+  let checkedAt: string | undefined;
+  const unwatch = docStore.watch((tables, what) => void (unchecked = merge(unchecked, written(tables, what))));
+
+  /** Whether `unchecked` has everything that was written by the time the docs were read. */
+  function isAllHeard(readAt: string | undefined): boolean {
+    if (local) return local.touched.isUnchanged();
+    if (!store.moments) return true;
+    return !!checkedAt && !!readAt && store.moments.isAllHeard(checkedAt, readAt);
+  }
+
+  /** Close every page that has been shut out since the pages were last checked. Docs have been read since then, and what they say
+   * may have been written after: so this comes between the reading and the sending. Where that may hold a write
+   * that hasn't been heard of, another server's say, every page is asked after. */
+  async function closeShutOutSince(): Promise<void> {
+    const readAt = store.moments?.takeAsked();
+    const what = isAllHeard(readAt) ? unchecked : EVERYTHING;
+    if (!pages.size) return;
+    if (isAny(what) && (await mayChange(what))) await checkAll().catch(retryAll);
+    else checkedAt = readAt;
+  }
+
+  /** Whether a page may still be sent what was just read for it. If not it is closed. */
+  async function isStillIn(ws: Socket): Promise<boolean> {
+    if (!isGone(ws)) await check(ws);
+    return !isGone(ws);
   }
 
   /** Whose page a socket is, or null if its link or session no longer opens anything. A page whose own write replaced its link
@@ -63,7 +102,7 @@ export function createPages({ store, local, unavailable }: OnStore, { current, m
     return ws.data.link === link ? null : current(ws, tx);
   }
 
-  async function check(ws: Socket, tx: unknown): Promise<void> {
+  async function check(ws: Socket, tx?: unknown): Promise<void> {
     try {
       if ((await whoIs(ws, tx)) == null) ws.close(...shut);
     } catch (e) {
@@ -111,5 +150,16 @@ export function createPages({ store, local, unavailable }: OnStore, { current, m
     },
   };
 
-  return { whoIs, closeShutOut, closeToRetry, add, remove, closeAll, cameBy };
+  return {
+    whoIs,
+    isStillIn,
+    closeShutOut,
+    closeShutOutSince,
+    closeToRetry,
+    stop: unwatch,
+    add,
+    remove,
+    closeAll,
+    cameBy,
+  };
 }

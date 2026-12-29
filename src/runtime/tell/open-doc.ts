@@ -3,7 +3,7 @@
 //
 // Most docs are flat: no thing holds another, and only the parts that changed are compared. Where one does, the doc is compared
 // whole (`compare.ts`).
-import { both, compareSort, viewOf, type Who } from "../../store/store.ts";
+import { both, compareSort, type DocAcross, type DocTexts, viewOf, type Who } from "../../store/store.ts";
 import { element, type Fields } from "../page/attrs.ts";
 import { holdsThings, type Thing } from "../read/json.ts";
 import {
@@ -11,6 +11,7 @@ import {
   type Part,
   type PartState,
   readPart,
+  readWhole,
   revOf,
   type Row,
   type Texts,
@@ -18,7 +19,7 @@ import {
   type ThingHashes,
   type Whole,
 } from "../read/parts.ts";
-import { changedFields, nestedChanges, type NestedState, rememberNested, type Said } from "./compare.ts";
+import { changedFields, nestedChanges, type NestedState, rememberNested, type Said, type Told } from "./compare.ts";
 
 export type OpenDoc = {
   who: Who;
@@ -64,6 +65,13 @@ export function accept(o: OpenDoc, { told, parts }: Changes) {
   o.rev = rev;
   const isLast = (i: number) => i === told.length - 1;
   return told.map((said, i) => ({ who: o.who, doc: o.doc, ...said, ...(isLast(i) && { rev }) }));
+}
+
+/** What one write changed in a doc, as a page that had it open would be told. */
+export function changesAcross({ who, doc, before, after }: DocAcross): Told[] {
+  const read = ({ count, sorted, texts }: DocTexts) => readWhole(doc, count, sorted, texts, new Map());
+  const [o] = openDoc(who, doc, read(before));
+  return accept(o, changesInWhole(o, read(after), after.sorted));
 }
 
 /** What is new in the parts that were asked again (`dirty`). Answers null if the doc must be read whole: its view has more or

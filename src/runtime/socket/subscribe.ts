@@ -10,7 +10,7 @@ import { openDoc } from "../tell/open-doc.ts";
 import type { Publisher } from "../tell/publish.ts";
 import type { Teller } from "../tell/tell.ts";
 import type { Socket } from "../who/auth.ts";
-import { isGone } from "../who/pages.ts";
+import { isGone, type Pages } from "../who/pages.ts";
 
 /** How long (ms) a doc put in a page's HTML is remembered, for the page's websocket to open. */
 const REMEMBER_FILLED = 60_000;
@@ -25,6 +25,7 @@ export function createSubscriber(
   { local }: OnStore,
   { partsOf, readDoc }: Reader,
   openDocs: OpenDocs,
+  { isStillIn }: Pick<Pages, "isStillIn">,
   { deliverRead }: Pick<Publisher, "deliverRead">,
   teller: Pick<Teller, "catchUp" | "closeShutOutPages" | "inTurn" | "isBusy" | "startTicking">,
 ) {
@@ -54,6 +55,8 @@ export function createSubscriber(
   async function open(who: Who, doc: string, ws?: Socket, onOpened?: OnOpened): Promise<Opened | undefined> {
     const key = docKey(who, doc);
     const hasLeft = () => ws && isGone(ws);
+    // whose the page is was asked before the doc was read, and it may have been written since they were shut out
+    const isShutOut = async () => ws && !(await isStillIn(ws));
 
     function keepOpen(read: Whole): Opened {
       const [o, top] = openDoc(who, doc, read, byKey.get(key));
@@ -68,7 +71,7 @@ export function createSubscriber(
     await teller.catchUp();
     const writes = writeCount();
     const read = takeFilled(key) ?? (await readDoc(who, doc, textsRead));
-    if (hasLeft()) return;
+    if (await isShutOut()) return;
     const already = byKey.get(key);
     const isInStep = !already || (!teller.isBusy() && already.rev === read.rev);
     if (writeCount() === writes && isInStep) return keepOpen(read);
@@ -80,7 +83,7 @@ export function createSubscriber(
       if (byKey.has(key)) await teller.closeShutOutPages();
       const latest = await readDoc(who, doc);
       const [part] = await partsOf(viewOf(doc));
-      if (hasLeft()) return;
+      if (await isShutOut()) return;
       const other = byKey.get(key);
       if (other) await deliverRead(other, latest, !!part?.sort);
       if (hasLeft()) return;

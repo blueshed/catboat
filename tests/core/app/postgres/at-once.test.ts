@@ -89,7 +89,11 @@ onBoth("a page's writes are made in the order it sent them, each told before it 
   ann.heard.length = other.heard.length = 0;
   ann.say(...[1, 2, 3, 4].map((mark) => ({ ...add(`n${mark}`), mark })));
   await until(() => ann.heard.length === 8);
-  expect(ann.heard.map((m) => m.done ?? m.fields.text)).toEqual(["n1", 1, "n2", 2, "n3", 3, "n4", 4]);
+  const heard = ann.heard.map((m) => (m.done ?? m.fields.text) as string | number);
+  // those that wait together are told together
+  expect(heard.filter((one) => typeof one === "string")).toEqual(["n1", "n2", "n3", "n4"]);
+  expect(heard.filter((one) => typeof one === "number")).toEqual([1, 2, 3, 4]);
+  for (const mark of [1, 2, 3, 4]) expect(heard.indexOf(`n${mark}`)).toBeLessThan(heard.indexOf(mark));
   await until(() => other.heard.length === 4);
   expect(other.heard.map((m) => m.fields.text)).toEqual(["n1", "n2", "n3", "n4"]);
   await server.stop(true);

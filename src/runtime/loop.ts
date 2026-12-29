@@ -51,17 +51,18 @@ export function loop(
   const reader = createReader(on);
   const openDocs = createOpenDocs(on, reader);
   const pages = createPages(on, auth);
-  const publisher = createPublisher(openDocs, relay);
+  const publisher = createPublisher(openDocs, pages, relay);
   const teller = createTeller(on, openDocs, pages, publisher);
-  const subscriber = createSubscriber(on, reader, openDocs, publisher, teller);
-  const { write, writeFromPage, done: writesDone } = createDocWriter(on, auth, teller);
-  const sockets = createSockets(on, { auth, pages, publisher, subscriber, teller, writeFromPage });
+  const subscriber = createSubscriber(on, reader, openDocs, pages, publisher, teller);
+  const writer = createDocWriter(on, auth, pages, openDocs, teller);
+  const sockets = createSockets(on, { auth, pages, publisher, subscriber, teller, writer });
   const http = createRoutes(on, { auth, cameBy: pages.cameBy, fill: subscriber.fill, live: sockets.live });
 
   const onSqlite = (what: string) => {
     if (!on.sqlite) throw new Error(`${what} requires a store on SQLite`);
     return on.sqlite;
   };
+  const underWay = new Set<Promise<unknown>>();
   const atStop: (() => void | Promise<void>)[] = [];
 
   const s = {
@@ -72,8 +73,9 @@ export function loop(
     open: async (me: Who, doc: string, onOpened?: (things: Thing[]) => void) =>
       (await subscriber.open(me, doc, undefined, ({ top }) => onOpened?.(top)))!.top,
     close: subscriber.close,
-    /** Write to a doc as somebody. Answers what was told of it, or throws the app's reason for refusing. */
-    write,
+    /** Write to a doc as somebody. Answers what it changed in that doc, if they have it open, and what was told of the others as it was;
+     * or throws the app's reason for refusing. */
+    write: writer.write,
     /** Tell every page what code wrote straight to the database, not through a doc. */
     changed: teller.changed,
 
@@ -117,14 +119,22 @@ export function loop(
     closeAll: pages.closeAll,
     /** Do something when the server stops. */
     onStop: (f: () => void | Promise<void>) => void atStop.push(f),
-    /** Stop: answer what pages have said already, make the writes asked for, finish telling pages, then do what `onStop` was given, once. */
+    /** Do what the server, told to stop, is to wait for: an agent's call, which may read before it writes. */
+    async finish<T>(work: () => Promise<T>): Promise<T> {
+      const its = work();
+      underWay.add(its);
+      return its.finally(() => underWay.delete(its));
+    },
+    /** Stop: answer what pages and agents have said already, make the writes asked for, finish telling pages, then do what `onStop` was given, once. */
     drain: async () => {
       await sockets.done();
-      await writesDone();
+      while (underWay.size) await Promise.allSettled(underWay);
+      await writer.done();
       await teller.stop();
+      pages.stop();
       // one that fails keeps none of the others from stopping, nor the store from being let go
       const failed: unknown[] = [];
-      for (const stop of [...atStop.splice(0), () => store.close?.()])
+      for (const stop of [...atStop.splice(0), writer.done, writer.stop, () => store.close?.()])
         await Promise.try(stop).catch((e: unknown) => failed.push(e));
       if (failed.length) throw failed[0];
     },
