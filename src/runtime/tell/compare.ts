@@ -32,8 +32,8 @@ export type NestedState = { top?: string[]; things: Record<string, FieldHashes |
 
 export function rememberNested(top: Top): NestedState {
   const things: NestedState["things"] = {};
-  // a thing said twice is the first of the two
-  for (const [thing, { own }] of every(top)) things[name(thing)] ??= hashFields(thing.fields, own);
+  // a thing said twice is the last of the two, as the page draws them in this order on one element
+  for (const [thing, { own }] of every(top)) things[name(thing)] = hashFields(thing.fields, own);
   return top.nested ? { top: top.map(name), things } : { things };
 }
 

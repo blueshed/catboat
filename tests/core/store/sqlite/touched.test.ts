@@ -12,6 +12,7 @@ import { hashThing, revFrom } from "../../../../src/runtime/read/parts.ts";
 import type { Told } from "../../../../src/runtime/tell/compare.ts";
 import { health } from "../../../../src/store/sqlite/read/view-health.ts";
 import { trackChanges } from "../../../../src/store/sqlite/write/touched.ts";
+import type { LocalDocStore } from "../../../../src/store/store.ts";
 import { Unchanged } from "../../../../src/store/write.ts";
 import { alone } from "../../runtime/alone.ts";
 import { LISTS } from "../lists.ts";
@@ -576,5 +577,27 @@ test("a staging table of several rows, in a store with an FTS5 table: a no-op is
   const noted = await s.write(1, { doc: "board", kind: "a-note", fields: { text: "hello" } });
   expect(noted).toContainEqual(expect.objectContaining({ kind: "a-note", fields: { text: "hello" } }));
   expect(recorded).toHaveLength(2);
+  expect(behind(db, s)).toEqual([]);
+});
+
+test("a first write by code that isn't kept leaves the pages hearing of those after it", async () => {
+  const db = new Database(":memory:");
+  const s = alone(db, "", { people: 1 });
+  // the app's own come after the store is there
+  db.run(`create table word (id integer primary key, text text);
+    create view doc_words (who, doc, kind, key, fields) as
+      select m.id, 'words', 'a-word', w.id, json_object('text', w.text) from member m, word w;
+    create trigger add_word instead of insert on doc_words begin
+      insert into word (text) values (new.fields ->> 'text');
+    end;`);
+  const failing = (s.store as LocalDocStore).mutate(() => {
+    throw new Error("not this one");
+  });
+  expect(await failing.catch((e: Error) => e.message)).toBe("not this one");
+  await s.open(1, "words");
+  await s.write(1, { doc: "words", kind: "a-word", fields: { text: "by a page" } });
+  expect(behind(db, s)).toEqual([]);
+  db.run("insert into word (text) values ('by code')");
+  await s.changed();
   expect(behind(db, s)).toEqual([]);
 });

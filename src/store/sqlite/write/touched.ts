@@ -21,6 +21,8 @@ export function trackChanges(db: Database, watch = true) {
   const othersNow = () => db.query<{ data_version: number }, []>(`pragma data_version`).get()!.data_version;
 
   let shape = -1;
+  /** Whether the triggers were made in a transaction that is still open. They go if that isn't kept. */
+  let isUnkept = false;
   let others = othersNow();
   let watchedTables = new Set<string>();
   /** A virtual table is read by its own code and takes no trigger. If the store has one, the rows written to other tables are
@@ -51,6 +53,13 @@ export function trackChanges(db: Database, watch = true) {
       db.run(`delete from catboat_touched`);
     }
     shape = shapeNow();
+    isUnkept = db.inTransaction;
+  }
+
+  /** Say that a transaction is over. If it wasn't kept, triggers that were made in it are made again before the next write. */
+  function endTransaction(isKept: boolean) {
+    if (isUnkept && !isKept) shape = -1;
+    isUnkept = false;
   }
 
   function dropTriggers() {
@@ -136,6 +145,7 @@ export function trackChanges(db: Database, watch = true) {
     parts,
     startWrite,
     endWrite,
+    endTransaction,
     takeChanges,
     /** Whether nothing has been written since `takeChanges`. */
     isUnchanged: () =>

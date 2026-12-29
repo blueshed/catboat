@@ -137,6 +137,27 @@ test("a view that fails for everybody is asked no more until something it reads 
   expect(s.behind()).toBe(0);
 });
 
+test("a view that failed for a moment is asked again at the next write, whatever that is to", async () => {
+  for (const people of [1, 3]) {
+    const { s } = start(":memory:", people);
+    for (let who = 1; who <= people; who++) await s.open(who, "shout");
+    const hooks = hooksOf(s.store)!;
+    const { askAgain } = hooks;
+    // what PostgreSQL says of a question that took too long
+    const tooLong = Object.assign(new Error("canceling statement due to statement timeout"), { errno: "57014" });
+    hooks.passing = (e) => e === tooLong;
+    hooks.askAgain = async (views) => {
+      for (const { onFailed } of views) onFailed(tooLong);
+    };
+    await s.write(1, say('{"z":3}'));
+    expect(s.behind()).toBe(people);
+    hooks.askAgain = askAgain;
+    await (s.store as LocalDocStore).mutate((db) => void db.run("insert into other values (1)"));
+    await s.changed();
+    expect(s.behind()).toBe(0);
+  }
+});
+
 test("a view mended by a write while a turn waits is asked by that turn: none is left behind", async () => {
   const { s, page, failed } = start(":memory:", 40);
   const p2 = await page("2");

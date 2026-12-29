@@ -48,20 +48,20 @@ const PG = `create table pair (id serial primary key, text text not null, keep t
 
 type On = { s: Catboat; run: (text: string) => Promise<unknown>; stop: () => Promise<void> };
 
-function onEach(name: string, walk: (on: On) => Promise<void>) {
-  test(`${name}, on SQLite`, async () => walk(onSqlite()));
+function onEach(name: string, walk: (on: On) => Promise<void>, { lite, pg } = { lite: LITE, pg: PG }) {
+  test(`${name}, on SQLite`, async () => walk(onSqlite(lite)));
   test(`${name}, on a snapshot`, async () => {
-    const { s, store, stop } = await snapshotApp(memoryObjects().store, LITE, { root: ROOT, signals: false });
+    const { s, store, stop } = await snapshotApp(memoryObjects().store, lite, { root: ROOT, signals: false });
     await walk({ s, run: (text) => store.mutate((db) => void db.run(text)), stop });
   });
   pgTest(`${name}, on PostgreSQL`, async () => {
     const { postgresApp } = await loadPg();
-    const { s, store, stop } = await postgresApp(sql, PG, { schema: fresh(), root: ROOT });
+    const { s, store, stop } = await postgresApp(sql, pg, { schema: fresh(), root: ROOT });
     await walk({ s, run: (text) => store.mutate((tx) => tx.unsafe(text)), stop });
   });
 }
-function onSqlite(): On {
-  const { s } = app(database(":memory:"), LITE, { root: ROOT });
+function onSqlite(lite = LITE): On {
+  const { s } = app(database(":memory:"), lite, { root: ROOT });
   return { s, run: (text) => (s.store as LocalDocStore).mutate((db) => void db.run(text)), stop: s.drain };
 }
 
@@ -115,6 +115,13 @@ function pageOn(s: Catboat) {
   const say = async (message: object) => s.websocket.message(ws as never, JSON.stringify(message));
   return { ws: ws as never, sent, closed, say };
 }
+
+/** Hear what is published. A page hears only what is for it, and only while it is open. */
+const publishTo = async (s: Catboat, publish: (topic: string, text: string) => unknown) =>
+  (s.routes["/live"] as unknown as (...of: unknown[]) => unknown)(
+    Object.assign(new Request("http://localhost/live"), { cookies: new Bun.CookieMap("") }),
+    { publish, upgrade: () => true },
+  );
 
 onEach(
   "each of several writes at once is answered with its own, or with nothing where it can't be read",
@@ -180,7 +187,6 @@ test("whatever step the app's own SQL lands at, a page that it shuts out is sent
         { id: number },
       ];
       const sent: unknown[] = [];
-      const server = { publish: (topic: string, text: string) => void sent.push([topic, text]) };
       const pages: ReturnType<typeof pageOn>[] = [];
       for (const { id } of [sam, kit]) {
         const page = pageOn(s);
@@ -198,11 +204,7 @@ test("whatever step the app's own SQL lands at, a page that it shuts out is sent
         await page.say({ open: "pairs" });
         pages.push(page);
       }
-      // what is published is heard only by whom it is for, and only while their page is open
-      await (s.routes["/live"] as unknown as (...of: unknown[]) => unknown)(
-        Object.assign(new Request("http://localhost/live"), { cookies: new Bun.CookieMap("") }),
-        { ...server, upgrade: () => true },
-      );
+      await publishTo(s, (topic, text) => sent.push([topic, text]));
       const shut = (id: number) => `update catboat_link set token = token || '-old' where member = ${id};`;
       const first = goes === "it alone is" ? "" : shut(kit.id);
       const writing = run(`${first} insert into pair (text) values ('1')`);
@@ -218,29 +220,54 @@ test("whatever step the app's own SQL lands at, a page that it shuts out is sent
     }
 });
 
-pgTest(
-  "on PostgreSQL an answer has what a deferred trigger changes, and is whole after a change to the views",
-  async () => {
-    const { postgresApp } = await loadPg();
-    const defer = `create function settle() returns trigger language plpgsql as $$ begin
-      update pair set keep = 'final' where id = new.id and keep <> 'final';
-      update pair set text = '7' where id = 2 and text <> '7'; return null; end $$;
-    create constraint trigger settle after update on pair initially deferred for each row execute function settle();`;
-    const { s, store, stop } = await postgresApp(sql, `${PG} ${defer}`, { schema: fresh(), root: ROOT });
-    await store.mutate((tx) => tx.unsafe("insert into pair (text) values ('0'), ('0')"));
-    const ask = await agentOn(s);
-    const pair = (key: number, is: string, keep = "final") => ({ kind: "a-pair", key, fields: { is, keep } });
-    expect((await ask(1, "1")).things).toEqual([pair(1, "1"), pair(2, "7")] as never);
-    store.around(async (_me, _write, run, tx) => {
-      await tx.unsafe(PG_VIEW.replace("p.keep)", "upper(p.keep))"));
-      await tx.unsafe("select set_config('catboat.ddl', '1', true)");
-      await run();
-    });
-    expect((await ask(1, "2")).things).toEqual([pair(1, "2", "FINAL"), pair(2, "7", "FINAL")] as never);
-    expect((await s.read(1, "pairs")).flatMap(({ fields }) => fields!.keep ?? [])).toEqual(["FINAL", "FINAL"]);
-    await stop();
-  },
-);
+pgTest("on PostgreSQL what is left for the commit is done there, whether or not anybody is answered", async () => {
+  const { postgresApp } = await loadPg();
+  // each trigger relies on being deferred: the receipt settles the pair after the pair's own trigger is through with it, and a line may
+  // come before the receipt that it is of
+  const defer = `create table receipt (id integer primary key, pair integer not null);
+    create table line (receipt integer not null references receipt deferrable initially deferred);
+    create function prepare() returns trigger language plpgsql as $$ begin
+      if new.keep <> 'kept' then return null; end if;
+      insert into line values (new.id);
+      insert into receipt values (new.id, new.id);
+      update pair set keep = 'prepared' where id = new.id; return null; end $$;
+    create function settle() returns trigger language plpgsql as $$ begin
+      update pair set keep = 'paid' where id = new.pair; return null; end $$;
+    create constraint trigger prepare after update on pair initially deferred for each row execute function prepare();
+    create constraint trigger settle after insert on receipt initially deferred for each row execute function settle();`;
+  const { s, store, stop } = await postgresApp(sql, `${PG} ${defer}`, { schema: fresh(), root: ROOT });
+  await store.mutate((tx) => tx.unsafe("insert into pair (text) values ('0'), ('0'), ('0'), ('0')"));
+  const page = pageOn(s);
+  await page.say({ ...edit(1, "by a page"), mark: 1 });
+  await s.write(1, edit(2, "by code"));
+  const ask = await agentOn(s);
+  // an answer is of the write itself, from before that
+  const things = [{ kind: "a-pair", key: 3, fields: { is: "by an agent", keep: "kept" } }];
+  expect((await ask(3, "by an agent")).things).toEqual(things as never);
+  await s.open(1, "pairs");
+  await s.write(1, edit(4, "by code, open"));
+  expect(page.sent).toEqual([{ doc: "pairs", done: 1 }]);
+  const keep = (await s.read(1, "pairs")).flatMap(({ fields }) => fields!.keep ?? []);
+  expect(keep).toEqual(["paid", "paid", "paid", "paid"]);
+  await stop();
+});
+
+pgTest("on PostgreSQL an answer is whole after a change to the views in the write itself", async () => {
+  const { postgresApp } = await loadPg();
+  const { s, store, stop } = await postgresApp(sql, PG, { schema: fresh(), root: ROOT });
+  await store.mutate((tx) => tx.unsafe("insert into pair (text) values ('0'), ('0')"));
+  const ask = await agentOn(s);
+  await ask(1, "1");
+  store.around(async (_me, _write, run, tx) => {
+    await tx.unsafe(PG_VIEW.replace("p.keep)", "upper(p.keep))"));
+    await tx.unsafe("select set_config('catboat.ddl', '1', true)");
+    await run();
+  });
+  const pair = (key: number, is: string) => ({ kind: "a-pair", key, fields: { is, keep: "KEPT" } });
+  expect((await ask(1, "2")).things).toEqual([pair(1, "2"), pair(2, "0")] as never);
+  expect((await s.read(1, "pairs")).flatMap(({ fields }) => fields!.keep ?? [])).toEqual(["KEPT", "KEPT"]);
+  await stop();
+});
 
 onEach("an app that hears a write may wait for another by a promise of its own making", async ({ s, stop }) => {
   s.hear({
@@ -307,23 +334,171 @@ onEach("a stop asked for twice is one, and what a hook or a page writes meanwhil
   await stop();
 });
 
+/** What is in the pairs, by when it was added. */
+const pairs = async (s: Catboat) => (await s.read(1, "pairs")).flatMap(({ fields }) => fields!.is ?? []);
+
+onEach("an app that hears a write and answers nothing keeps it in its place", async ({ s, stop }) => {
+  s.hear({ message: () => undefined as never, close() {} });
+  const page = pageOn(s);
+  await Promise.all([page.say({ ...add("1"), mark: 1 }), s.write(1, add("2"))]);
+  expect(await pairs(s)).toEqual(["1", "2"]);
+  await stop();
+});
+
+/** Do something while the clock goes `ms` further, in steps, as what is waited for may begin a wait of its own. */
+async function whileClockGoes(ms: number, work: () => Promise<unknown>) {
+  jest.useFakeTimers();
+  try {
+    let isOver = false;
+    const working = work().finally(() => (isOver = true));
+    for (let at = 0; at < ms && !isOver; at += 500) {
+      await steps(100);
+      jest.advanceTimersByTime(500);
+    }
+    await steps(100);
+    return { isOver, working };
+  } finally {
+    jest.useRealTimers();
+  }
+}
+
+test("a stop waits for what its pages said, however slow the store is", async () => {
+  const { s, stop } = onSqlite();
+  const slow = Promise.withResolvers<void>();
+  const hooks = hooksOf(s.store)!;
+  const { write } = hooks;
+  hooks.write = async (...asked) => (await slow.promise, write(...asked));
+  const page = pageOn(s);
+  const said = [{ ...add("1"), mark: 1 }, { open: "pairs" }, { ...add("2"), mark: 2 }].map(page.say);
+  const { isOver, working } = await whileClockGoes(20_000, stop);
+  expect(isOver).toBe(false);
+  slow.resolve();
+  await Promise.all([working, ...said]);
+  expect([page.closed, page.sent.flatMap(({ done }) => done ?? [])]).toEqual([[], [1, 2]]);
+  expect(await pairs(s)).toEqual(["1", "2"]);
+});
+
 test("a stop doesn't wait for ever for an app that never answers what it hears", async () => {
   const { s, stop } = onSqlite();
   const error = spyOn(console, "error").mockImplementation(() => {});
-  s.hear({ message: (_ws, { mark }) => (mark === 1 ? new Promise<boolean>(() => {}) : false), close() {} });
-  const [page, other] = [pageOn(s), pageOn(s)];
-  void page.say({ ...add("1"), mark: 1 });
-  await other.say({ ...add("2"), mark: 2 });
-  jest.useFakeTimers();
-  const stopping = stop();
-  await steps(50);
-  jest.advanceTimersByTime(5_000);
-  jest.useRealTimers();
-  await stopping;
-  expect(error.mock.calls).toEqual([["the server stops with 1 of its pages' messages unanswered"]]);
-  expect(own((await s.read(1, "pairs")).map((t) => ({ ...t, who: 1, doc: "pairs" })))).toEqual([
-    [1, "2"],
-    [1, undefined],
-  ]);
+  s.hear({ message: (_ws, { app, mark }) => (app || mark === 1 ? new Promise(() => {}) : false), close() {} });
+  const [asks, writes, other] = [pageOn(s), pageOn(s), pageOn(s)];
+  s.onStop(() => void other.say({ app: "as it stops" }));
+  void asks.say({ app: "never" });
+  void asks.say({ ...add("behind it"), mark: 2 });
+  void writes.say({ ...add("never heard"), mark: 1 });
+  await other.say({ ...add("another's"), mark: 3 });
+  const { isOver, working } = await whileClockGoes(11_000, stop);
+  expect(isOver).toBe(true);
+  await working;
+  const late = "the app hasn't answered what its page said, and the server stops";
+  expect(error.mock.calls).toEqual(Array.from({ length: 3 }, () => ["a page couldn't be checked:", late]));
+  expect([asks.closed, writes.closed, other.closed]).toEqual([[1011], [1011], [1011]]);
+  expect(await pairs(s)).toEqual(["another's", "behind it"]);
   error.mockRestore();
 });
+
+onEach("what a page says as the last hook of a stop ends is done too, and a hook may wait for the rest", async (on) => {
+  const { s, stop } = on;
+  const { close } = hooksOf(s.store)!;
+  let last: unknown[] = [];
+  hooksOf(s.store)!.close = async () => {
+    last = await pairs(s);
+    await close?.();
+  };
+  s.hear({ message: (_ws, { app }) => (app ? Bun.sleep(5).then(() => true) : false), close() {} });
+  const page = pageOn(s);
+  s.onStop(async () => {
+    void s.write(1, add("1"));
+    await s.drain();
+    last = await pairs(s);
+    expect(last).toEqual(["1"]);
+    for (const message of [{ app: "slow" }, { open: "pairs" }, { ...add("2"), mark: 2 }]) void page.say(message);
+  });
+  await s.drain();
+  expect([last, page.closed, page.sent.at(-1)]).toEqual([["1", "2"], [], { doc: "pairs", done: 2 }]);
+  await stop();
+});
+
+// tasks that move from one table to another, whose views give them the same key in either: in the tables' order, sorted, and beside a
+// box that holds one of them
+const BOARD = (json: string, list: string, text: (words: string) => string) => {
+  const view = (name: string, sort: string, more = "") => {
+    const from = (table: string, done: number) =>
+      `select a.who, ${text(name)}, ${text("a-task")}, t.id, ${json}('name', t.name, 'done', ${done})${sort && ", t.at"}
+       from asks a cross join ${table} t`;
+    return `create view doc_${name} (who, doc, kind, key, fields${sort}) as
+      ${from("active", 0)} union all ${from("finished", 1)} ${more};`;
+  };
+  const box = `${json}('has', ${list}(${json}('kind', 'a-task', 'key', 3)))`;
+  return `create table active (id integer primary key, name text not null, at integer not null default 1);
+    create table finished (id integer primary key, name text not null, at integer not null default 0);
+    ${view("board", "")}
+    ${view("sorted", ", sort")}
+    ${view("boxed", "", `union all select who, ${text("boxed")}, ${text("a-box")}, 99, ${box} from asks`)}`;
+};
+
+onEach(
+  "a thing that moves from one table to another stays on a page that is open, with what the other says of it",
+  async ({ s, run, stop }) => {
+    const docs = ["board", "sorted", "boxed"];
+    // what a page has of each, from what it is sent as it opens it and what it is told after
+    const boards = new Map<string, Map<unknown, Record<string, unknown>>>();
+    const told: Told[] = [];
+    await publishTo(s, (_topic, text) => {
+      const change = JSON.parse(text) as Told;
+      told.push(change);
+      const { doc, key, fields, some } = change;
+      const board = boards.get(doc)!;
+      if (fields) board.set(key, { ...(some && board.get(key)), ...fields });
+      else board.delete(key);
+    });
+    const [ACTIVE, FINISHED] = [`into active (id, name)`, `into finished (id, name)`];
+    await run(`insert ${ACTIVE} values (1, 'one'), (2, 'two'), (3, 'three')`);
+    for (const doc of docs) {
+      const things = await s.open(1, doc);
+      boards.set(doc, new Map(things.map(({ key, fields }) => [key, { ...fields }])));
+    }
+    const isAsRead = async (when: string) => {
+      await s.changed();
+      for (const doc of docs) {
+        const read = (await s.read(1, doc)).map(({ key, fields }) => [key, fields]);
+        expect([when, doc, new Map(boards.get(doc))]).toEqual([when, doc, new Map(read as never)]);
+      }
+    };
+    // two in a row, the first to the table that the second moves a thing to, or from
+    for (let i = 10; i < 20; i++) {
+      await run(`insert ${FINISHED} values (${i}, 'x')`);
+      await run(`delete from active where id = 1; insert ${FINISHED} values (1, 'one, done')`);
+      await isAsRead(`moved, ${i}`);
+      await run(`insert ${ACTIVE} values (${i + 10}, 'x')`);
+      await run(`delete from finished where id = 1; insert ${ACTIVE} values (1, 'one')`);
+      await isAsRead(`moved back, ${i}`);
+    }
+    // and one that both tables have a while
+    for (const [gone, left] of [
+      ["active", "finished"],
+      ["finished", "active"],
+    ]) {
+      await run(`insert ${gone === "active" ? FINISHED : ACTIVE} values (2, 'two, in ${left}')`);
+      await isAsRead(`in ${left} too`);
+      told.length = 0;
+      await run(
+        `update active set name = name || '!' where id = 2; update finished set name = name || '!' where id = 2`,
+      );
+      await isAsRead(`changed in both`);
+      const once = told.filter(({ doc }) => doc !== "boxed").map(({ doc, key }) => [doc, key]);
+      expect(once.sort()).toEqual([
+        ["board", 2],
+        ["sorted", 2],
+      ]);
+      await run(`delete from ${gone} where id = 2`);
+      await isAsRead(`no longer in ${gone}`);
+    }
+    await stop();
+  },
+  {
+    lite: BOARD("json_object", "json_array", (words) => `'${words}'`),
+    pg: BOARD("jsonb_build_object", "jsonb_build_array", (words) => `'${words}'::text`),
+  },
+);

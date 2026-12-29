@@ -17,7 +17,7 @@ import type { DocWriter } from "./write.ts";
 
 /** The most docs one page may have open. */
 export const OPEN = 64;
-/** A server told to stop waits this long (ms) for the messages it has heard, as an app that hears one may never answer. */
+/** A server told to stop waits this long (ms) for an app to answer a message that it hears (`Hearer`), as it may never do. */
 const ANSWER_WITHIN = 5_000;
 
 type Parts = {
@@ -26,7 +26,7 @@ type Parts = {
   publisher: Pick<Publisher, "setServer">;
   subscriber: Pick<Subscriber, "open" | "close">;
   teller: Pick<Teller, "changed">;
-  writer: Pick<DocWriter, "writeFromPage" | "takePlace">;
+  writer: Pick<DocWriter, "writeFromPage" | "takePlace" | "done">;
 };
 
 /** Hears each page's messages before catboat does. If `message` answers true, the message was for it alone. */
@@ -61,6 +61,32 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
       if (!server.upgrade(req, { data })) return new Response(null, { status: 400 });
     });
 
+  let isStopping = false;
+  /** For each answer that an app takes its time over, what begins its limit as the server is told to stop. */
+  const limits = new Set<() => void>();
+
+  /** What an app answers in its own time. Fails where the server stops and it still hasn't: `ANSWER_WITHIN` after the writes asked
+   * for by then are made, as it may be waiting for one. */
+  async function inItsTime<T>(answer: PromiseLike<T>): Promise<T> {
+    const { promise: isLate, reject } = Promise.withResolvers<never>();
+    let timer: Timer | undefined;
+    let isOver = false;
+    const giveUp = () => reject(new Error("the app hasn't answered what its page said, and the server stops"));
+    const limit = () =>
+      void writer.done().then(() => {
+        if (!isOver) timer = setTimeout(giveUp, ANSWER_WITHIN);
+      });
+    limits.add(limit);
+    if (isStopping) limit();
+    try {
+      return await Promise.race([answer, isLate]);
+    } finally {
+      isOver = true;
+      clearTimeout(timer);
+      limits.delete(limit);
+    }
+  }
+
   /** Whether one of the hearers has answered a message. `wait` is given what each that takes its time is still to answer. */
   async function isAnswered(
     ws: Socket,
@@ -69,12 +95,14 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
     wait?: (answer: Promise<unknown>) => Promise<void>,
   ) {
     for (const hearer of hearers) {
-      let answer = hearer.message(ws, message, who);
-      // whatever isn't said at once, as a promise may be of another realm, or of an app's own making
-      if (typeof answer !== "boolean") {
-        answer = Promise.resolve(answer);
-        await wait?.(answer);
+      const said = hearer.message(ws, message, who);
+      // a promise may be of another realm, or of an app's own making, and an app that has nothing to say may answer nothing
+      if (typeof (said as PromiseLike<boolean> | undefined)?.then !== "function") {
+        if (said) return true;
+        continue;
       }
+      const answer = inItsTime(said as PromiseLike<boolean>);
+      await wait?.(answer);
       if (await answer) return true;
     }
     return false;
@@ -106,7 +134,7 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
       its.isHeldUp = true;
       placed();
       await what;
-      ({ before, placed } = takePlace());
+      ({ before, placed } = takePlace(true));
       await before;
     };
     let asked = pages.whoIs(ws);
@@ -177,15 +205,11 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
 
   return {
     live,
-    /** Settles once every message heard so far is answered, or they have had long enough. */
+    /** Settles once every message heard so far is answered. An app that hears one has only so long from now on. */
     async done() {
-      const { promise, resolve } = Promise.withResolvers<void>();
-      const timer = setTimeout(() => {
-        console.error(`the server stops with ${answering.size} of its pages' messages unanswered`);
-        resolve();
-      }, ANSWER_WITHIN);
-      await Promise.race([Promise.all(answering), promise]);
-      clearTimeout(timer);
+      if (!isStopping) for (const limit of limits) limit();
+      isStopping = true;
+      await Promise.all(answering);
     },
     /** Hear each page's messages before catboat does, and hear when each page goes. */
     hear: (hearer: Hearer) => void hearers.push(hearer),

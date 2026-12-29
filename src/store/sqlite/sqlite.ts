@@ -34,9 +34,14 @@ export function sqliteDocStore(db: Database, { secret }: SqliteDocStoreOptions =
 
   const mutate = <T>(work: (db: Database) => T): Promise<T> =>
     Promise.try(() => {
-      const { value, wrote } = db.transaction(() => executeWork(db, tracker, work))();
-      notify(wrote);
-      return value;
+      let done: ReturnType<typeof executeWork<T>> | undefined;
+      try {
+        done = db.transaction(() => executeWork(db, tracker, work))();
+      } finally {
+        tracker.endTransaction(!!done);
+      }
+      notify(done.wrote);
+      return done.value;
     });
 
   const store: LocalDocStore = {

@@ -59,6 +59,7 @@ function start(answers: (typeof ANSWERS)[number]) {
         did.push(["write", me, msg]);
       },
       takePlace: () => ({ before: Promise.resolve(), placed() {} }),
+      done: async () => {},
     },
   });
   const one = page(1);

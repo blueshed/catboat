@@ -242,11 +242,6 @@ export function createPgWriter(
       const before = writer?.reads ? await readDoc(tx, asked) : undefined;
       const meta = await inspectView(viewOf(write.doc), tx);
       let tables = await runWithHooks(tx, meta, me, write, { arounds, recorders });
-      // a trigger that is deferred would run as the write is kept, after it is read for its answer
-      if (writer?.reads && tables.length) {
-        await tx.unsafe("set constraints all immediate");
-        tables = await readTouched(tx);
-      }
       // an assembly that was approved may have changed any view. Approving it sets this (`src/building/postgres/assemblies.ts`)
       const [row] = (await tx`select coalesce(current_setting('catboat.ddl', true), '') as ddl`) as { ddl: string }[];
       const whole = row!.ddl === "1";
@@ -254,6 +249,8 @@ export function createPgWriter(
       if (writer?.renew && (await mayChangeLinks({ whole, tables }, tx))) await runAsync(writer.renew(tx));
       if (whole) tables = ["*"];
       if (!writer?.reads || !tables.length) return { tables };
+      // what the app left for the commit (`deferrable`) isn't done yet, and isn't in the answer. It isn't done early for that, as one
+      // trigger that relies on being deferred would then keep something else than it does where nobody is answered
       return { tables, across: { ...asked, before, after: await readDoc(tx, asked, whole) } };
     };
     try {

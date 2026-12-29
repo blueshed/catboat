@@ -19,25 +19,36 @@ What each version of catboat changes, newest first; how a line is written is [CL
   are asked once for all of them, and each is answered only after that. (With more than 32 docs open on SQLite, the rest are told
   just after, as before.) Over real websockets, with 58 pages open on a doc of 100 things and 40 of them writing at once, all are
   done on PostgreSQL in about 0.12 s, where 0.5.1 took about 0.9 s; 40 at once by code take about 0.25 s there, where it took about
-  0.9 s, and on SQLite about half of what they did. In a bucket both are about as they were. One write alone by an agent or by code
+  0.9 s. On SQLite, 40 at once by code take a third to a half of the time with 16 to 33 docs open; with more open it's about the same, or
+  up to about twice as long where they are for many different people. In a bucket both are about as they were. One write alone by an
+  agent or by code
   takes 0.5 to 1 ms more on SQLite and in a bucket, as the doc is read before and after it.
 - **An app that hears a page's write first (`s.hear`) may wait for any other write**, and only that write waits for the app: it takes
   its place once it has been heard. A write that the app waits for goes before it, by whatever part of the app it is made.
 - **`s.write` answers what the write itself changed** in the doc it was written to, where whoever wrote has it open: the doc is read
   before and after, as part of the write. It answered what was told next, which on PostgreSQL could be another server's
   change, or one change told in two steps. What code wrote straight to SQLite just before, and hasn't said (`s.changed()`), is told to the
-  pages with the write, and is no longer in its answer. On PostgreSQL what a deferred trigger does is in it. Where the doc can't be read just
+  pages with the write, and is no longer in its answer. On PostgreSQL what a deferred trigger does comes after, as the write is kept, and is no
+  longer in it: the pages are told of it, and an agent or code reads the doc again where that matters (678). Where the doc can't be read just
   then, `s.write` answers nothing of it, as before, and an agent is told that its write is kept and needn't be made again. What it answers of other docs is still what they were told, which may be of a write told
   with it too. An agent is answered with every field as its write left it, and no longer with what a later write made of the others.
 - **A view that fails keeps nobody from being told of the others**, though a table that it reads has gone. On SQLite and in a bucket no
   page was told of any write from then on, while one of them had such a doc open. Where it fails for one person alone, the others who
-  have the doc are told. One that fails is asked again only once something that it reads is written, and not at every write.
+  have the doc are told. One that fails is asked again only once something that it reads is written, and not at every write, unless what failed
+  may pass, such as a limit on time.
+- **A thing that moves from one table to another stays on the pages that are open**, where the view is a `union all` that gives it the same
+  key in either. A page could be told that it had gone, or go on showing what the table it left said of it, until the doc was opened again.
+  It happened on PostgreSQL in 0.5.1 too. A change to a thing that two parts of a sorted view give is told once, not twice (675).
+- **Pages go on hearing of what is written after a first write by code that fails**, on SQLite. Where the app's tables were made once the store
+  was open, and the first `s.store.mutate` failed, what was written to them later could go untold. In 0.5.1 too.
 - **A page that is shut out is sent nothing written after it was.** The pages are checked again once the docs are read, before anything
   is sent, and a page that opens a doc is too. One could be sent a last change, its own replaced link among it.
 - **A server that stops tells every open doc first**, those that a write left for a moment later too, and waits for the agents' calls it
   has begun. A write asked for once the app's own `onStop` is done is refused, and says that nothing was written. Code that writes until
   it is told to stop doesn't hold the stop up, and what an `onStop` writes is told too, as is what a page writes meanwhile. An app that never
-  answers a message it hears (`s.hear`) holds it up for 5 s at most. `s.drain()` called twice at once is one stop.
+  answers a message it hears (`s.hear`) holds it up for 5 s once the writes asked for by then are made, and its page comes back to the next
+  server. Nothing else has a limit: a write that was heard is waited for, however slow the store is. `s.drain()` called twice at once is
+  one stop, and an `onStop` that waits for it doesn't wait for itself.
 - A member's row shows their link as a QR code, in a dialog, for a phone that the link can't be pasted to: a button beside
   their name, where their link is shown and they are a person (`catboat/a-member`). A code that is shown is always of their link as
   it is: replaced, the new one is shown, and it is closed once they have no link, or the connection is lost, though it was closed and shown again just before. A Preview offers none,
@@ -128,7 +139,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - Todos 660 and 661 are what else review 134 found: a bucket handed over as an upload fails, and compute's sources on PostgreSQL as they
   stop or move. Todo 662 is a deadlock, on PostgreSQL, of the sweep of files with SQL that makes views again: it was so in 0.5.1.
   Todos 663, 664, 666, 668 and 669 are what else review 144 found of a page whose link or session goes as something else is under way.
-  Todos 670, 672 and 675 to 677 are what reviews 148 to 153 found that is rare, or was so in 0.5.1.
+  Todos 670, 672, 676 and 677 are what reviews 148 to 153 found that is rare, or was so in 0.5.1.
 - On PostgreSQL, what a store's `around` hook wrote after the write it goes round wasn't told, and a page whose link it replaced went on
   (665). 0.5.1 had that fault too.
 - The browser suite (`bun run test:browser`) uses every example and every assembly. Each example is started by its own `main.ts` on a

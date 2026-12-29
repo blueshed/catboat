@@ -69,6 +69,30 @@ test.each(ANSWERS)(
   },
 );
 
+test("a page that replaces its own link twice, as it is asked whose it is, is still its own", async () => {
+  const links: Record<string, Who> = { a: 1 };
+  const ann = page(1, { link: "a" });
+  const replaced = ["b", "c"];
+  const { pages } = start("later", links, {
+    async current(ws) {
+      const { link } = ws.data;
+      await Promise.resolve();
+      // each write is kept while the page is asked after by the link before
+      const next = replaced.shift();
+      if (next) {
+        delete links[link];
+        links[next] = 1;
+        ws.data.next = next;
+      }
+      return links[link] ?? null;
+    },
+  });
+  expect(await pages.whoIs(ann.ws)).toBe(1);
+  expect(ann.ws.data.link).toBe("c");
+  delete links.c;
+  expect(await pages.whoIs(ann.ws)).toBe(null);
+});
+
 test("when one page goes, those whose link asked it to be there are checked again, and what their going wrote is answered", async () => {
   const links: Record<string, Who> = { b: 2 };
   const { pages } = start("at once", links);

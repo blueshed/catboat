@@ -7,6 +7,8 @@
 //
 // `loop()` makes each part and gives it the ones it needs. Who is asking is `auth`. A feature that an app adds joins by `around`,
 // `recorded`, `hear` and `onStop`, by the store's `watch`, and by the `routes` it answers (`feature.ts`, and `docs/contracts.md`).
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import type { BunRequest } from "bun";
 
 import type { Around, DocStore, Recorded, Who } from "../store/store.ts";
@@ -73,16 +75,32 @@ export function loop(
   };
   const atStop: (() => void | Promise<void>)[] = [];
   let draining: Promise<void> | undefined;
+  /** Whether it is something given to `onStop` that asks. */
+  const inHook = new AsyncLocalStorage<true>();
   async function drain() {
+    await finish();
+    const hooks = atStop.map((stop) => () => inHook.run(true, stop));
+    // a page's write heard by the time that no more are taken is still made, though it waits behind what its page said before it
+    const last = [
+      () => sockets.done(),
+      writer.stop,
+      () => sockets.done(),
+      writer.done,
+      () => teller.stop(),
+      pages.stop,
+    ];
+    // one that fails keeps none of the others from stopping, nor the store from being let go
+    const failed: unknown[] = [];
+    for (const stop of [...hooks, ...last, () => store.close?.()])
+      await Promise.try(stop).catch((e: unknown) => failed.push(e));
+    if (failed.length) throw failed[0];
+  }
+  /** Answer what was said and asked for so far, and tell every page. */
+  async function finish() {
     await sockets.done();
     await allFinished(docStore);
     await writer.done();
     await teller.tellAll();
-    // one that fails keeps none of the others from stopping, nor the store from being let go
-    const failed: unknown[] = [];
-    for (const stop of [...atStop, writer.stop, writer.done, () => teller.stop(), pages.stop, () => store.close?.()])
-      await Promise.try(stop).catch((e: unknown) => failed.push(e));
-    if (failed.length) throw failed[0];
   }
 
   const s = {
@@ -141,8 +159,8 @@ export function loop(
     onStop: (f: () => void | Promise<void>) => void atStop.push(f),
     /** Stop: answer what pages and agents have said already, make the writes asked for, tell every page, then do what `onStop` was given.
      * What is asked for meanwhile, by that or by a page, is written and told too, and any write after it is refused. It is done once,
-     * however often it is called. */
-    drain: () => (draining ??= drain()),
+     * however often it is called. What `onStop` was given may call it too, and waits for all but the stop, which waits for that. */
+    drain: () => (inHook.getStore() ? finish() : (draining ??= drain())),
 
     page: http.page,
     /** The app's other routes, to spread into `Bun.serve({ routes: { ...s.page("/", page), ...s.routes } })`. */

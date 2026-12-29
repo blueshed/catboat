@@ -100,26 +100,26 @@ function changesAcross({ who, doc, before, after }: Required<DocAcross>, textsRe
   const mayNest = [...was, ...now].some(({ rows }) => rows.some((row) => holdsThings(row.fields)));
   if (mayNest || was.length !== now.length) return changesAcrossWhole(who, doc, before, after);
 
-  const changed = [...now.keys()].filter((i) => was[i]!.state.textHash !== now[i]!.state.textHash);
-  const [thingsWere, things] = [was, now].map((parts) => new Map(changed.flatMap((i) => [...parts[i]!.things]))) as [
-    Part["things"],
-    Part["things"],
-  ];
-  // only what changed is looked at field by field
-  const hashChanged = (its: Part["things"], others: Part["things"]) => {
-    for (const [name, [hashes, row]] of its)
-      if (others.get(name)?.[0].hash !== hashes.hash) hashes.fields ??= hashRow(row.fields);
-  };
-  hashChanged(thingsWere, things);
-  hashChanged(things, thingsWere);
   const [partsBefore, parts] = [was, now].map((its) => its.map((part) => part.state)) as [PartState[], PartState[]];
   if (revOf(partsBefore) === revOf(parts)) return [];
-  const told = flatChanges(thingsIn(changed.map((i) => partsBefore[i]!)), things, after.sorted, partsBefore, parts);
-  const fieldsNow = (said: Said) => {
-    const { fields } = things.get(name(said))![1];
-    return fields == null ? null : (JSON.parse(fields) as Fields);
+  const changesIn = (which: number[]): Told[] | null => {
+    const [thingsWere, things] = [was, now].map((its) => rowsIn(which.map((i) => its[i]!))) as [Rows, Rows];
+    // only what changed is looked at field by field
+    const hashChanged = (its: Rows, others: Rows) => {
+      for (const [name, [hashes, row]] of its)
+        if (others.get(name)?.[0].hash !== hashes.hash) hashes.fields ??= hashRow(row.fields);
+    };
+    hashChanged(thingsWere, things);
+    hashChanged(things, thingsWere);
+    const told = flatChanges(partsBefore, parts, things, [...thingsWere.keys()], after.sorted);
+    const fieldsNow = (said: Said) => {
+      const { fields } = things.get(name(said))![1];
+      return fields == null ? null : (JSON.parse(fields) as Fields);
+    };
+    return told && sayOf(who, doc, told, revOf(parts), fieldsNow);
   };
-  return sayOf(who, doc, told, revOf(parts), fieldsNow);
+  const all = [...now.keys()];
+  return changesIn(all.filter((i) => was[i]!.state.textHash !== now[i]!.state.textHash)) ?? changesIn(all)!;
 }
 
 function changesAcrossWhole(who: Who, doc: string, before: DocTexts, after: DocTexts): Told[] {
@@ -141,14 +141,14 @@ function sayOf(who: Who, doc: string, told: Said[], rev: string, fieldsNow: (sai
 }
 
 /** What is new in the parts that were asked again (`dirty`). Answers null if the doc must be read whole: its view has more or
- * fewer parts now, or a thing in it holds another. Many people can have the same doc, so an answer is kept in `workedOut` for
- * the next one whose doc changed in the same way. */
+ * fewer parts now, a thing in it holds another, or one is now as a part that wasn't asked again says it. Many people can have the
+ * same doc, so an answer is kept in `workedOut` for the next one whose doc changed in the same way. */
 export function changesInParts(
   o: OpenDoc,
   { count, sorted, dirty }: { count: number; sorted: boolean; dirty: number[] },
   texts: Texts,
   textsRead: TextsRead,
-  workedOut: Map<string, Said[]>,
+  workedOut: Map<string, Said[] | null>,
 ): Changes | null {
   if (o.parts.length !== count) return null;
   const changed = new Map<number, Part>();
@@ -166,13 +166,12 @@ export function changesInParts(
   const hashes = (its: PartState[]) => its.map((part) => part.textHash).join(",");
   const change = `${hashes(o.parts)} ${hashes(parts)}`;
   let told = workedOut.get(change);
-  if (!told) {
-    const before = thingsIn([...changed.keys()].map((i) => o.parts[i]!));
-    const now = new Map([...changed.values()].flatMap((part) => [...part.things]));
-    told = flatChanges(before, now, sorted, o.parts, parts);
+  if (told === undefined) {
+    const names = [...changed.keys()].flatMap((i) => [...o.parts[i]!.things.keys()]);
+    told = flatChanges(o.parts, parts, rowsIn([...changed.values()]), names, sorted);
     workedOut.set(change, told);
   }
-  return { told, parts };
+  return told && { told, parts };
 }
 
 /** What is new in a doc that was read again whole. */
@@ -180,10 +179,8 @@ export function changesInWhole(o: OpenDoc, now: Whole, sorted: boolean): Changes
   const parts = now.parts.map((part) => part.state);
   if (!o.nested && !now.mayNest && !now.top.nested) {
     now.parts.forEach((part, i) => addFieldHashes(part, o.parts[i]));
-    const things: Part["things"] = new Map();
-    for (const part of now.parts)
-      for (const [name, thing] of part.things) if (!things.has(name)) things.set(name, thing);
-    return { told: flatChanges(thingsIn(o.parts), things, sorted, o.parts, parts), parts };
+    const names = o.parts.flatMap((part) => [...part.things.keys()]);
+    return { told: flatChanges(o.parts, parts, rowsIn(now.parts), names, sorted)!, parts };
   }
 
   const [placeBefore, placeNow] = [placesIn(o.parts), placesIn(parts)];
@@ -194,21 +191,38 @@ export function changesInWhole(o: OpenDoc, now: Whole, sorted: boolean): Changes
   return { told, parts };
 }
 
-/** What is new in a flat doc, from the things that were in some of its parts (`before`) and those there `now`: first those gone,
- * then those new or changed, in the doc's order. */
+type Rows = Map<string, [ThingHashes, Row]>;
+/** The things of these parts, one that several of them say as `shownIn` finds it. */
+function rowsIn(parts: Part[]): Rows {
+  const rows: Rows = new Map();
+  for (const part of parts)
+    for (const [name, thing] of part.things) {
+      if (isAfter(rows.get(name)?.[1].sort, thing[1].sort)) continue;
+      rows.delete(name); // so that it comes where the last of them puts it
+      rows.set(name, thing);
+    }
+  return rows;
+}
+
+/** What is new in a flat doc, given the rows of the parts that changed (`now`) and the names that were in those (`names`): first those
+ * gone, then those new or changed, in the doc's order. Several parts may say one thing, as where it moves from one table to another,
+ * and it is then as `shownIn` finds it. Answers null where that is in a part whose rows aren't given. */
 function flatChanges(
-  before: Map<string, ThingHashes>,
-  now: Map<string, [ThingHashes, Row]>,
-  sorted: boolean,
   partsBefore: PartState[],
   parts: PartState[],
-): Said[] {
+  now: Rows,
+  names: Iterable<string>,
+  sorted: boolean,
+): Said[] | null {
   const told: Said[] = [];
-  for (const name of before.keys())
-    if (!now.has(name)) {
+  for (const name of new Set(names)) {
+    if (now.has(name)) continue;
+    const elsewhere = shownIn(parts, name);
+    if (!elsewhere) {
       const [kind, key] = JSON.parse(name) as [string, string | number];
       told.push({ kind, key, fields: null });
-    }
+    } else if (shownIn(partsBefore, name)!.hash !== elsewhere.hash) return null;
+  }
 
   // where each thing goes on the page, worked out only if one is new or has moved. Only elements are drawn there
   let drawn: { previous: Map<string, string | undefined>; last: string | undefined } | undefined;
@@ -226,8 +240,10 @@ function flatChanges(
   // in the doc's order, so that each is put after one that is already in its place
   for (const name of sorted ? namesIn(parts, sorted).filter((n) => now.has(n)) : now.keys()) {
     const [hashes, { kind, key, fields }] = now.get(name)!;
-    const had = before.get(name);
-    if (had?.hash === hashes.hash) continue;
+    const had = shownIn(partsBefore, name);
+    const shown = shownIn(parts, name)!;
+    if (had?.hash === shown.hash) continue;
+    if (shown.hash !== hashes.hash) return null;
     const thing = { kind, key, fields: fields == null ? null : (JSON.parse(fields) as Fields) };
     const said = changedFields(thing, had?.fields, hashes.fields);
     if (element(kind)) {
@@ -258,12 +274,27 @@ function hashRow(text: string | null) {
   return hashFields(fields, fields);
 }
 
-const placesIn = (parts: PartState[]) => new Map(parts.flatMap((part) => [...(part.places ?? [])]));
-const thingsIn = (parts: PartState[]) => new Map(parts.flatMap((part) => [...part.things]));
+/** A thing as a page shows it. One that several parts say is drawn once for each, in the doc's order, so the last of them stays. */
+function shownIn(parts: PartState[], name: string): ThingHashes | undefined {
+  let last: PartState | undefined;
+  for (const part of parts)
+    if (part.things.has(name) && !isAfter(last?.places?.get(name), part.places?.get(name))) last = part;
+  return last?.things.get(name);
+}
+const isAfter = (a: unknown, b: unknown) => compareSort(a, b) > 0;
+
+/** Where each thing stands, one that several parts say in the last of its places. */
+function placesIn(parts: PartState[]) {
+  const places = new Map<string, unknown>();
+  for (const part of parts)
+    for (const [name, place] of part.places ?? []) if (!isAfter(places.get(name), place)) places.set(name, place);
+  return places;
+}
 
 /** The names of a doc's things, in its order. */
 function namesIn(parts: PartState[], sorted: boolean) {
-  const names = parts.flatMap((part) => [...part.things.keys()]);
+  // one that several parts say is where the last of them puts it
+  const names = [...new Set(parts.flatMap((part) => [...part.things.keys()]).reverse())].reverse();
   if (!sorted) return names;
   const places = placesIn(parts);
   return names.sort((a, b) => compareSort(places.get(a), places.get(b)));

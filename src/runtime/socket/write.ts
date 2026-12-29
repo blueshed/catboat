@@ -84,9 +84,9 @@ export function createDocWriter(
 
   /** Give a write its place as it is asked for, though who asks may take long to know: so writes by pages, agents and code are made
    * in the order they were asked for. It goes on once `before` settles, and then says that it is `placed`. A write that has its place is
-   * made, though the server is told to stop meanwhile. */
-  function takePlace() {
-    if (isStopped) throw new OutOfReach("the server has stopped, and nothing was written");
+   * made, though the server is told to stop meanwhile, and so is one that has given it up to take it `again`. */
+  function takePlace(again = false) {
+    if (isStopped && !again) throw new OutOfReach("the server has stopped, and nothing was written");
     const { promise, resolve } = Promise.withResolvers<void>();
     const before = lastPlaced;
     lastPlaced = promise;
