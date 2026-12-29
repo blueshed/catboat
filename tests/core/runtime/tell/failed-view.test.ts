@@ -146,11 +146,13 @@ test("a view that failed for a moment is asked again at the next write, whatever
     // what PostgreSQL says of a question that took too long
     const tooLong = Object.assign(new Error("canceling statement due to statement timeout"), { errno: "57014" });
     hooks.passing = (e) => e === tooLong;
+    let asked = 0;
     hooks.askAgain = async (views) => {
-      for (const { onFailed } of views) onFailed(tooLong);
+      for (const { onFailed } of views) onFailed((asked++, tooLong));
     };
     await s.write(1, say('{"z":3}'));
-    expect(s.behind()).toBe(people);
+    // once, however many have it open, as each question may take as long again
+    expect([s.behind(), asked]).toEqual([people, 1]);
     hooks.askAgain = askAgain;
     await (s.store as LocalDocStore).mutate((db) => void db.run("insert into other values (1)"));
     await s.changed();

@@ -60,23 +60,24 @@ export function createOpenDocs({ store }: OnStore, { partsOf, rememberCount, kno
 
   /** Ask the database again for these docs, all as it is at one moment, and answer what is new in them. If a view fails, it may be
    * for one person alone, so each of its docs is asked by itself. The log says so once, those that fail are asked again once
-   * something that the view reads is written, or at the next write where what failed may pass, and the others go on. */
+   * something that the view reads is written, and the others go on. Where what failed may pass, all are asked again at the next
+   * write. */
   async function askAgain(docs: OpenDoc[]): Promise<News> {
     const told: Told[] = [];
     // each question is made only once the one before it is answered, so that it can put things back as that one left them
     function* questions() {
       for (const [view, its] of byView(docs)) {
-        // what passes, such as a limit on time, may be over by the next write, whatever that is to
-        const fail = (o: OpenDoc, e: Error) => void (store.passing?.(e) || failed.add(o));
         let error: Error | undefined;
         yield askView(view, its, told, (e) => {
           error = e;
           if (!saidToFail.has(view)) console.error(`${view} couldn't be asked:`, e.message);
           saidToFail.add(view);
         });
-        if (!error) continue;
-        if (its.length === 1) fail(its[0]!, error);
-        else for (const o of its) yield askView(view, [o], told, (e) => fail(o, e));
+        // what passes, such as a limit on time, may be over by the next write, whatever that is to. All its docs wait for that, as each
+        // asked by itself may take as long again, and hold up this write
+        if (!error || store.passing?.(error)) continue;
+        if (its.length === 1) failed.add(its[0]!);
+        else for (const o of its) yield askView(view, [o], told, (e) => void (store.passing?.(e) || failed.add(o)));
       }
     }
     const readAt = await store.askAgain(questions());

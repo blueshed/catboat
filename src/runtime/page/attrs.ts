@@ -47,6 +47,18 @@ export function every<T extends Held>(list: T[], into: [T, Split][] = []): [T, S
   return into;
 }
 
+/** These things as they are drawn, in one place. One that is said twice, as where two parts of a view give it, is one element: what
+ * the last of them says, where that one is. */
+export function drawnOnce<T extends Held>(things: T[]): T[] {
+  const byName = new Map<string, T>();
+  for (const thing of things) {
+    const name = `${thing.kind} ${thing.key}`;
+    byName.delete(name);
+    byName.set(name, thing);
+  }
+  return byName.size === things.length ? things : [...byName.values()];
+}
+
 const canBeAttribute = (name: string) => /^[a-z_][a-z0-9_-]*$/i.test(name);
 
 /** An element's attributes: its `key`, and each of the thing's own fields that has a value. HTML has no capitals in an

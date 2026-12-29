@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import type { CatboatDoc } from "catboat/doc";
 
+import { filled } from "../../../../../src/runtime/page/dom.ts";
 import { compareSort } from "../../../../../src/store/store.ts";
 import { enter, leave } from "../../../../dom.ts";
 import { alone } from "../../alone.ts";
@@ -163,6 +164,46 @@ test("a thing someone is in is never taken out of the page to be moved: the othe
   doc.hear({ kind: "an-item", key: 2, fields: { text: "2" }, after: null } as never);
   expect([order(), moved()]).toEqual([["2", "4", "3", "1"], ["2"]]);
   seen.disconnect();
+  doc.remove();
+});
+
+test("a thing said twice is one element, where and as the last says it, and goes as it is told so", async () => {
+  const thing = (key: number, text: string) => ({ kind: "an-item", key, fields: { text } });
+  const box = { kind: "a-box", key: 1, fields: { has: [thing(7, "a"), thing(8, "b"), thing(7, "c")] } };
+  const things = [thing(1, "direct"), thing(2, "other"), thing(1, "team"), box, thing(3, "last")];
+  const drawn = (within: Element) =>
+    [...within.children].map((el) => `${el.localName} ${el.getAttribute("key")} ${el.getAttribute("data-text")}`);
+  const top = ["an-item 2 other", "an-item 1 team", "a-box 1 null", "an-item 3 last"];
+  const held = ["an-item 8 b", "an-item 7 c"];
+
+  // as the page is served, which draws nothing again where it is up to date
+  const served = document.body.appendChild(document.createElement("div"));
+  served.innerHTML = await filled(`<catboat-doc doc="twice"></catboat-doc>`, () =>
+    Promise.resolve({ top: things, rev: "~1", parts: [], mayNest: true }),
+  );
+  expect(drawn(served.firstElementChild!)).toEqual(top);
+  expect(drawn(served.querySelector("a-box")!)).toEqual(held);
+  served.remove();
+
+  const doc = document.body.appendChild(document.createElement("catboat-doc")) as CatboatDoc;
+  doc.hear({ things } as never);
+  expect(drawn(doc)).toEqual(top);
+  expect(drawn(doc.querySelector("a-box")!)).toEqual(held);
+
+  // whoever is writing in it goes on, though the doc is told whole again
+  const its = doc.querySelector('[key="1"]')!;
+  its.innerHTML = "<input>";
+  const input = its.querySelector("input")!;
+  input.focus();
+  input.value = "half a wo";
+  doc.hear({ things: [thing(1, "direct"), thing(3, "last"), thing(1, "team")] } as never);
+  expect(drawn(doc)).toEqual(["an-item 3 last", "an-item 1 team"]);
+  expect([document.activeElement === input, input.value, doc.contains(input)]).toEqual([true, "half a wo", true]);
+
+  // every one of it goes, those of a page served by an earlier version too
+  doc.append(its.cloneNode(true));
+  doc.hear({ kind: "an-item", key: 1, fields: null } as never);
+  expect(drawn(doc)).toEqual(["an-item 3 last"]);
   doc.remove();
 });
 

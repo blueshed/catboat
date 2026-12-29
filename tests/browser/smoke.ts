@@ -872,6 +872,53 @@ async function testMemberQr(view: Bun.WebView) {
   }
 }
 
+/** A thing that somebody was given twice, by name and through a team, is on their page once, and goes as the second is taken
+ * back. */
+async function testGivenTwice(view: Bun.WebView) {
+  const { server, db, s } = lists(":memory:", 0, "foo");
+  db.run(`create table task (id integer primary key, title text);
+    create table direct (task integer);
+    create table team (task integer);
+    insert into task values (1, 'budget'), (2, 'other');`);
+  const from = (grant: string) =>
+    `select a.who, 'given', 'a-task', t.id, json_object('title', t.title) from asks a, task t join ${grant} g on g.task = t.id`;
+  db.run(`create view doc_given (who, doc, kind, key, fields) as ${from("direct")} union all ${from("team")}`);
+  const shown = () =>
+    view.evaluate<string>(`[...document.querySelectorAll("a-task")].map((el) => el.dataset.title).join()`);
+  try {
+    for (const grants of [
+      ["direct", "team"],
+      ["team", "direct"],
+    ]) {
+      db.run(`update task set title = 'other' where id = 2; delete from direct; delete from team;
+        insert into direct values (2), (1);
+        insert into team values (1);`);
+      await s.changed();
+      await view.navigate(`http://localhost:${server.port}/in/foo`);
+      await waitFor(() => view.evaluate(`Boolean(document.querySelector("catboat-doc:state(in)"))`), "lists' page");
+      await view.evaluate(`document.body.insertAdjacentHTML("beforeend", '<catboat-doc doc="given"></catboat-doc>')`);
+      await waitFor(async () => (await shown()) === "other,budget", "each task once");
+      for (const [i, grant] of grants.entries()) {
+        db.run(`delete from ${grant} where task = 1`);
+        await s.changed();
+        // told after it, so what was told of the first is there by then
+        db.run(`update task set title = 'other ${i}' where id = 2`);
+        await s.changed();
+        const left = i ? `other ${i}` : `other ${i},budget`;
+        await waitFor(
+          async () => (await shown()).includes(`other ${i}`),
+          `a task changed after ${grant} was taken back`,
+        );
+        assert((await shown()) === left, `with ${grant} taken back the page has ${await shown()}, not ${left}`);
+      }
+    }
+    console.log("  ✓ a thing given twice, on the page once, and gone as the second is taken back");
+  } finally {
+    await server.stop(true);
+    db.close();
+  }
+}
+
 /** What a person does with a page, and how it is known to be done, on their page and on another that is open. */
 type Use = {
   /** The page it is done on. */
@@ -1187,6 +1234,7 @@ async function main() {
     await testPreviewAgainAndMoved(view, dir);
     await testPreviewSettlesLate(view, dir);
     await testMemberQr(view);
+    await testGivenTwice(view);
     const postgres = process.env.POSTGRES_URL?.trim();
     if (postgres)
       await inSchema(postgres, (name, trialUrl) =>
@@ -1744,7 +1792,7 @@ async function main() {
     await testEveryExampleAndAssembly(pages, dir, postgres);
 
     const secs = ((performance.now() - t0) / 1000).toFixed(2);
-    console.log(`All ${postgres ? 15 : 13} Bun.WebView smoke checks passed in ${secs}s.`);
+    console.log(`All ${postgres ? 16 : 14} Bun.WebView smoke checks passed in ${secs}s.`);
   } finally {
     view.close();
     Bun.WebView.closeAll();

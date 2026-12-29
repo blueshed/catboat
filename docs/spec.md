@@ -74,6 +74,7 @@ One shared mapping builds elements from JSON both on the server (SSR) and in the
 - Each field that is not a thing or a list of things becomes a lowercase `data-<name>` attribute (strings, numbers, and booleans verbatim; objects and arrays serialized as JSON text; a `null` field has no attribute). Because fields always use `data-*`, no field can overwrite an HTML attribute.
 - A field whose value is a thing or list of things becomes nested child elements.
 - A `kind` that is not a valid custom-element name produces no element.
+- A thing that is said twice in one place, as where two parts of a view give it, is one element: what the last of them says, where that one is.
 
 ### 5. The web component
 

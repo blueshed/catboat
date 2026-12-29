@@ -6,7 +6,7 @@
 // used meanwhile.
 import type { PatchOp } from "../../store/patch.ts";
 import type { Said } from "../tell/compare.ts";
-import { attrs, element, type Fields, type Held, split } from "./attrs.ts";
+import { attrs, drawnOnce, element, type Fields, type Held, split } from "./attrs.ts";
 
 /** What the server sends: a change to one thing of a doc (`Said`), or one of these. */
 type Message = Said & {
@@ -288,7 +288,7 @@ export class CatboatDoc extends HTMLElement {
     const atTop = elements.find((el) => el.parentElement === this);
     if (!fields) {
       // gone from the top. Where another thing holds it, it goes when that one is told
-      atTop?.remove();
+      for (const el of elements) if (el.parentElement === this) el.remove();
       this.dispatchEvent(new Event("changed"));
       return this.#sayGone(kind, key);
     }
@@ -354,7 +354,8 @@ function draw(el: Element, key: string | number, fields: Fields, some?: 1, holds
 
 /** Draw these things inside an element, in this order, and take away any that are no longer there. An element already on the page
  * is used again, so that what somebody is doing in it isn't lost. */
-function drawInside(el: Element, things: Held[]) {
+function drawInside(el: Element, all: Held[]) {
+  const things = drawnOnce(all);
   const before = thingsIn(el);
   const byName = (els: Element[]) => new Map(els.map((c) => [`${c.localName} ${c.getAttribute("key")}`, c]));
   const here = byName(before);

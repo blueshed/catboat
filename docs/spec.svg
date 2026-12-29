@@ -111,8 +111,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="680" y="379">7 · The websocket</text>
 <text class="xf" x="680" y="401">/live auth &amp; catboat_present</text>
 <text class="xf" x="680" y="416">topic sub · routes msgs</text>
-<rect class="todo-bg" x="624.75" y="434" width="110.5" height="18" rx="9"/>
-<text class="todo-t" x="680" y="443">todos 672 · 680</text>
+<rect class="todo-bg" x="605.85" y="434" width="148.29999999999998" height="18" rx="9"/>
+<text class="todo-t" x="680" y="443">todos 672 · 680 · 685</text>
 </g>
 <g class="ls"><rect x="832" y="358" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="379">10 · The publish</text>
@@ -143,15 +143,15 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="680" y="527">8 · The triggers</text>
 <text class="xf" x="680" y="549">DocStore tx + INSTEAD OF</text>
 <text class="xf" x="680" y="564">triggers &amp; CHECK → touched</text>
-<rect class="todo-bg" x="586.95" y="582" width="186.1" height="18" rx="9"/>
-<text class="todo-t" x="680" y="591">todos 585 · 613 · 678 · 681</text>
+<rect class="todo-bg" x="649.95" y="582" width="60.1" height="18" rx="9"/>
+<text class="todo-t" x="680" y="591">5 todos</text>
 </g>
 <g class="ls"><rect x="832" y="506" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="527">9 · The delta</text>
 <text class="xf" x="936" y="549">touched tables → re-query parts</text>
 <text class="xf" x="936" y="564">→ per-(who, doc) hash of each field</text>
-<rect class="todo-bg" x="861.85" y="582" width="148.29999999999998" height="18" rx="9"/>
-<text class="todo-t" x="936" y="591">todos 659 · 679 · 682</text>
+<rect class="todo-bg" x="905.95" y="582" width="60.1" height="18" rx="9"/>
+<text class="todo-t" x="936" y="591">5 todos</text>
 </g>
 <g class="note"><rect x="1088" y="506" width="208" height="108" rx="9"/>
 <text class="nh" x="1192" y="528">Clock &amp; other writers</text>
