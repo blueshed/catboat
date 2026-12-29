@@ -58,7 +58,7 @@ export function sqliteDocStore(db: Database, { secret }: SqliteDocStoreOptions =
       if ("wrote" in outcome && outcome.wrote) {
         sayKept(writer);
         notify(outcome.wrote, skip);
-      }
+      } else if (appHooks.arounds.length) notify(tracker.takeChanges()); // a hook may have written, though the write changed nothing
       return outcome;
     },
   };

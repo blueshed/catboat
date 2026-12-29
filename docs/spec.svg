@@ -96,8 +96,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="168" y="379">2 · The query</text>
 <text class="xf" x="168" y="401">doc_&lt;name&gt;(who, doc)</text>
 <text class="xf" x="168" y="416">→ rows + optional sort</text>
-<rect class="todo-bg" x="112.75" y="434" width="110.5" height="18" rx="9"/>
-<text class="todo-t" x="168" y="443">todos 555 · 683</text>
+<rect class="todo-bg" x="134.8" y="434" width="66.4" height="18" rx="9"/>
+<text class="todo-t" x="168" y="443">todo 555</text>
 </g>
 <g class="ls"><rect x="320" y="358" width="208" height="108" rx="9"/>
 <text class="h" x="424" y="379">4 · The DOM</text>
@@ -141,8 +141,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="680" y="527">8 · The triggers</text>
 <text class="xf" x="680" y="549">DocStore tx + INSTEAD OF</text>
 <text class="xf" x="680" y="564">triggers &amp; CHECK → touched</text>
-<rect class="todo-bg" x="586.95" y="582" width="186.1" height="18" rx="9"/>
-<text class="todo-t" x="680" y="591">todos 585 · 613 · 678 · 681</text>
+<rect class="todo-bg" x="605.85" y="582" width="148.29999999999998" height="18" rx="9"/>
+<text class="todo-t" x="680" y="591">todos 585 · 613 · 678</text>
 </g>
 <g class="ls"><rect x="832" y="506" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="527">9 · The delta</text>
@@ -284,8 +284,8 @@ svg>text.t{fill:#1F1F1E}
 <g class="side"><rect x="30" y="1140" width="410.6666666666667" height="94" rx="9"/>
 <text class="h" x="235.33333333333334" y="1162">Who and links <tspan class="slug">(who)</tspan></text>
 <text class="xf" x="235.33333333333334" y="1185">gates 1, 2, 7, 8, 10 · sign-in/guest links, AUTH, LINK_KEY</text>
-<rect class="todo-bg" x="161.18333333333334" y="1203" width="148.29999999999998" height="18" rx="9"/>
-<text class="todo-t" x="235.33333333333334" y="1212">todos 609 · 666 · 670</text>
+<rect class="todo-bg" x="180.08333333333334" y="1203" width="110.5" height="18" rx="9"/>
+<text class="todo-t" x="235.33333333333334" y="1212">todos 609 · 666</text>
 </g>
 <g class="side"><rect x="458.6666666666667" y="1140" width="410.6666666666667" height="94" rx="9"/>
 <text class="h" x="664" y="1162">The door <tspan class="slug">(door)</tspan></text>

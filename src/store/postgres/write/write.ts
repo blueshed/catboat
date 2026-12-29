@@ -194,8 +194,8 @@ export function createPgWriter(
   }
 
   /** Do some work in a transaction that writes. `work` answers the tables that it changed. The other servers are told of them as it
-   * commits, and then everyone watching on this one but `skip`. */
-  async function inWrite<T extends { tables: string[] }>(
+   * commits, and then everyone watching on this one but `skip`, which is told too of what the app's hooks alone wrote (`isByHooks`). */
+  async function inWrite<T extends { tables: string[]; isByHooks?: boolean }>(
     work: (tx: TransactionSQL) => Promise<T>,
     { lock = true, skip }: { lock?: boolean; skip?: Watcher } = {},
   ): Promise<T> {
@@ -210,7 +210,7 @@ export function createPgWriter(
       if (done.tables.length) await tellServers(tx, done.tables);
       return done;
     });
-    tellWatchers(result.tables, skip);
+    tellWatchers(result.tables, result.isByHooks ? undefined : skip);
     return result;
   }
 
@@ -235,7 +235,7 @@ export function createPgWriter(
 
   /** Do one write to a doc. A refusal in the app's own words is an answer. Anything else that goes wrong is thrown. */
   async function commitWrite(me: Who, write: Write, skip: Watcher, writer?: Writer): Promise<Outcome> {
-    const work = async (tx: TransactionSQL): Promise<{ tables: string[]; across?: DocAcross }> => {
+    const work = async (tx: TransactionSQL): Promise<{ tables: string[]; isByHooks?: boolean; across?: DocAcross }> => {
       if (writer?.who && String(await writer.who(tx)) !== String(me)) throw new RevokedError();
       const asked = { who: both(me)[0], doc: write.doc };
       const before = writer?.reads ? await readDoc(tx, asked) : undefined;
@@ -247,14 +247,15 @@ export function createPgWriter(
       // asked as the pages' check asks it, or that would shut a page whose new link wasn't looked for here
       if (writer?.renew && (await mayChangeLinks({ whole, tables }, tx))) await runAsync(writer.renew(tx));
       if (whole) tables = ["*"];
+      if (!tables.length && arounds.length) return { tables: await readTouched(tx), isByHooks: true };
       if (!writer?.reads || !tables.length) return { tables };
       // what the app left for the commit (`deferrable`) isn't done yet, and isn't in the answer. It isn't done early for that, as one
       // trigger that relies on being deferred would then keep something else than it does where nobody is answered
       return { tables, across: { ...asked, before, after: await readDoc(tx, asked, whole) } };
     };
     try {
-      const { tables, across } = await inWrite(work, { skip });
-      if (!tables.length) return { wrote: null };
+      const { tables, isByHooks, across } = await inWrite(work, { skip });
+      if (!tables.length || isByHooks) return { wrote: null };
       return { wrote: tables.includes("*") ? EVERYTHING : { ...NOTHING, tables }, across };
     } catch (e) {
       if (isAppRefusal(e)) return { no: pgRefusal(e) };

@@ -39,6 +39,18 @@ async function holdMember(tx: TransactionSQL, member: number) {
   return held.length > 0;
 }
 
+/** Whether an account is still a member's. It stays so until this transaction ends, for the same reason. */
+async function holdAccount(
+  tx: TransactionSQL,
+  { issuer, subject }: { issuer: string; subject: string },
+  member: number,
+) {
+  const held = (await tx`
+    select 1 from catboat_account where issuer = ${issuer} and subject = ${subject} and member = ${member} for key share
+  `) as unknown[];
+  return held.length > 0;
+}
+
 async function isMarked(tx: TransactionSQL, maxAgeMs: number, idleMs: number) {
   const [row] = (await tx`select max_age, idle from catboat_auth where mode = 'accounts'`) as {
     max_age: number | string;
@@ -93,9 +105,7 @@ export function postgresAuth(
     },
     createSession: (tokenHash, sid, member, now, madeBefore, usedBefore, replaceTokenHash = "", account) =>
       mutate(async (tx) => {
-        const isTheirs =
-          (await holdMember(tx, member)) &&
-          (!account || (await memberWith(tx, account.issuer, account.subject)) === member);
+        const isTheirs = (await holdMember(tx, member)) && (!account || (await holdAccount(tx, account, member)));
         await tx`
           delete from catboat_session
           where made <= ${madeBefore} or used <= ${usedBefore} or token = ${replaceTokenHash}

@@ -21,6 +21,10 @@ What each version of catboat changes, newest first; how a line is written is [CL
 - On SQLite, pages go on hearing of changes after `s.store.mutate` in a transaction of the app's own that is rolled back (todo 688), and
   what code writes in `mutate`, or a sign-in, no longer fails where another connection writes in the middle: that one waits (todo 677).
 - On PostgreSQL a doc is told of what only a deferred trigger wrote to it (half of todo 678; the answer to the write is still from before).
+- Pages are told what an app's `around` hook wrote round a write that itself changes nothing, on SQLite in this process and on PostgreSQL. In a
+  bucket that isn't kept, as before (todo 681).
+- On PostgreSQL a view that was made again in work that wasn't kept is no longer read as it was there (todo 683), and an account that
+  another program's SQL is taking away makes no session (todo 670).
 - An agent whose doc can't be read before its write is told so in plain words, and the log has the database's own (todo 684).
 - **A page is sent only what its link opened as that was read.** The open docs are read, and the pages asked after, at one moment of the
   store, and all are told with no wait after it. A page whose session or link ends as the docs are read is closed, and no longer hears one

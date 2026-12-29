@@ -443,6 +443,35 @@ for (const isFirst of [true, false])
       ),
   );
 
+pgTest(
+  "SQL of another program can invite a member again as they sign in, and the old account makes no session, on PostgreSQL",
+  () =>
+    onPg(
+      async (on) => {
+        const { s, schema } = on;
+        await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+        const sam = (await s.read(1, "members")).find((t) => t.fields?.name === "Sam")!;
+        expect((await signedIn(on, "sam", String(sam.fields!.path))).status).toBe(302);
+        let isAnswered = false;
+        const isWaitingOrDone = async () => {
+          const [row] = await sql`select count(*)::int as waiting from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'`;
+          return isAnswered || (row as { waiting: number }).waiting > 0;
+        };
+        const signing = await sql.begin(async (tx) => {
+          await tx.unsafe(`set local search_path to ${schema};
+          delete from catboat_account where member = ${sam.key}; delete from catboat_session where member = ${sam.key}`);
+          const answer = signedIn(on, "sam").finally(() => (isAnswered = true));
+          await until(isWaitingOrDone, "the sign-in waits for it");
+          return { answer };
+        });
+        expect(await signing.answer).toEqual({ status: 403, cookie: "" });
+        expect(await sql.unsafe(`select 1 from ${schema}.catboat_session where member = ${sam.key}`)).toHaveLength(0);
+      },
+      { signIn },
+    ),
+);
+
 onEach(
   "a member who is invited again as they sign in isn't let in by the account they had",
   async (on) => {

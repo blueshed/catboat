@@ -66,8 +66,11 @@ export function createViews({ schema, runRead }: Schema) {
     if (!VIEW_NAME.test(view)) return null;
     if (known.has(view) && !(tx && changing.has(tx))) return known.get(view)!;
     const before = (tx ? versionSeen.get(tx) : undefined) ?? version;
-    const meta = await runRead((tx) => readView(tx, schema, view), tx);
-    if (before === version && !(tx && changing.has(tx))) known.set(view, meta);
+    const [meta, isKept] = await runRead(
+      async (its) => [await readView(its, schema, view), !(tx && (await hasReshaped(its)))] as const,
+      tx,
+    );
+    if (before === version && isKept && !(tx && changing.has(tx))) known.set(view, meta);
     return meta;
   }
 
@@ -211,6 +214,15 @@ async function planParts(
   }
   await tx.unsafe("set local enable_seqscan = on");
   return planned;
+}
+
+/** Whether this transaction has itself made or changed a table or a view, which nobody else sees unless it is kept. */
+async function hasReshaped(tx: TransactionSQL) {
+  const locks = (await tx`
+    select 1 from pg_locks
+    where pid = pg_backend_pid() and locktype = 'relation' and mode = 'AccessExclusiveLock' limit 1
+  `) as unknown[];
+  return locks.length > 0;
 }
 
 async function explain(tx: TransactionSQL, query: string) {

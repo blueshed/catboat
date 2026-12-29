@@ -6,6 +6,7 @@ import { app, database, snapshotApp } from "../../../../src/app/app.ts";
 import type { Catboat } from "../../../../src/runtime/loop.ts";
 import type { Told } from "../../../../src/runtime/tell/compare.ts";
 import { hooksOf, type LocalDocStore } from "../../../../src/store/store.ts";
+import { Unchanged } from "../../../../src/store/write.ts";
 import { loadPg, onPostgres, pgTest } from "../../../pg.ts";
 import { until } from "../../../until.ts";
 import { memoryObjects } from "../../store/snapshot/memory-objects.ts";
@@ -521,3 +522,60 @@ pgTest("on PostgreSQL a doc is told of what only a deferred trigger writes to it
   expect((await s.read(1, "tally"))[0]!.fields).toEqual({ n: 1 });
   await stop();
 });
+
+pgTest("on PostgreSQL a view that was made again in work that wasn't kept isn't read afterwards", async () => {
+  const { postgresApp } = await loadPg();
+  const { s, store, stop } = await postgresApp(sql, PG, { schema: fresh(), root: ROOT });
+  await store.mutate((tx) => tx.unsafe("insert into pair (text) values ('0')"));
+  const given = store.mutate(async (tx) => {
+    await tx.unsafe(PG_VIEW.replace("p.keep)", "upper(p.keep))"));
+    expect(await store.applyInTx(tx, 1, add("1"))).toBe(true);
+    throw new Error("not this");
+  });
+  expect(await given.catch(refusal)).toBe("not this");
+  expect((await s.read(1, "pairs")).flatMap(({ fields }) => fields!.keep ?? [])).toEqual(["kept"]);
+  await stop();
+});
+
+for (const [name, hooked] of [
+  [
+    "SQLite",
+    async () => {
+      const on = onSqlite();
+      (on.s.store as LocalDocStore).around((_me, _write, run, db) => {
+        run();
+        db.run("insert into pair (text) values ('by a hook')");
+      });
+      return on;
+    },
+  ],
+  [
+    "PostgreSQL",
+    async () => {
+      const { postgresApp } = await loadPg();
+      const { s, store, stop } = await postgresApp(sql, PG, { schema: fresh(), root: ROOT });
+      store.around(async (_me, _write, run, tx) => {
+        await run();
+        await tx.unsafe("insert into pair (text) values ('by a hook')");
+      });
+      return { s, stop, run: async () => {} };
+    },
+  ],
+] as [string, () => Promise<On>][])
+  (name === "SQLite" ? test : pgTest)(
+    `pages are told what an app's hook wrote round a write that changes nothing, on ${name}`,
+    async () => {
+      const { s, stop } = await hooked();
+      await s.open(1, "pairs");
+      const revNow = () => s.heard().find(({ doc }) => doc === "pairs")!.rev;
+      // the second as well: the look at each second may tell of one alone
+      for (const all of [["by a hook"], ["by a hook", "by a hook"]]) {
+        const before = revNow();
+        // whoever wrote is told, as ever, that nothing came of it
+        await expect(s.write(1, edit(99, "nobody's"))).rejects.toBeInstanceOf(Unchanged);
+        await until(() => revNow() !== before, "it is told");
+        expect((await s.read(1, "pairs")).flatMap(({ fields }) => fields!.is ?? [])).toEqual(all);
+      }
+      await stop();
+    },
+  );
