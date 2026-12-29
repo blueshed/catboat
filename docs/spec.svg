@@ -118,7 +118,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="936" y="379">10 · The publish</text>
 <text class="xf" x="936" y="401">per-(who, doc) topic fan-out</text>
 <text class="xf" x="936" y="416">→ changed fields / null + rev</text>
-<text class="slug" x="936" y="443">publish</text>
+<rect class="todo-bg" x="902.8" y="434" width="66.4" height="18" rx="9"/>
+<text class="todo-t" x="936" y="443">todo 668</text>
 </g>
 <g class="note"><rect x="1088" y="358" width="208" height="108" rx="9"/>
 <text class="nh" x="1192" y="380">Other subscribed pages</text>
@@ -231,8 +232,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="936" y="781">4 · The frame</text>
 <text class="xf" x="936" y="803">CSP srcdoc iframe · viewer copy</text>
 <text class="xf" x="936" y="818">postMessage relay · records seen</text>
-<rect class="todo-bg" x="880.75" y="836" width="110.5" height="18" rx="9"/>
-<text class="todo-t" x="936" y="845">todos 569 · 580</text>
+<rect class="todo-bg" x="861.85" y="836" width="148.29999999999998" height="18" rx="9"/>
+<text class="todo-t" x="936" y="845">todos 569 · 580 · 669</text>
 </g>
 <g class="note"><rect x="1088" y="760" width="208" height="108" rx="9"/>
 <text class="nh" x="1192" y="782">Agent in Preview</text>

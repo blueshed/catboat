@@ -110,6 +110,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
   that code again. A row that 0.5.1 left has the session still, and goes when its time is up and another pass is given, or, for a Preview's,
   another Preview is made: the guide says how to be rid of it at once (Signing in with an account). A provider of an app's own gives the hash by `hashed`; one that
   doesn't may have sessions of any form, `session:…` too.
+- A page whose link an app gave to somebody else stayed open, and was told of its first person's docs, their new link among them. It is
+  shut now, as one that came by a session was. 0.5.1 had that fault too.
 - Somebody who was invited again (`{ "rebind": 1 }`), to sign in with another account, could still be let in by the old one, if they were
   signing in with it at that moment. Of 120 made to meet within a few milliseconds on PostgreSQL, 74 were. 0.5.1 had that fault too.
   A session is made only while the account is still that member's. `AuthStore`'s `createSession` takes the account as a last argument.
@@ -117,7 +119,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
   takes a second, called as a commit that altered something is kept; and `waiting` is exported beside `migrations`. An app needs none of them.
 - Todos 660 and 661 are what else review 134 found: a bucket handed over as an upload fails, and compute's sources on PostgreSQL as they
   stop or move. Todo 662 is a deadlock, on PostgreSQL, of the sweep of files with SQL that makes views again: it was so in 0.5.1.
-  Todos 663 to 667 are what review 144 found of a page whose link or session goes as something else is under way.
+  Todos 663 to 669 are what review 144 found of a page whose link or session goes as something else is under way.
 - The browser suite (`bun run test:browser`) uses every example and every assembly. Each example is started by its own `main.ts` on a
   new store, and a change made on one page is seen on a second. Each folder of `examples/assemblies/` is written in through
   Blank's door, seen in Preview, approved there and used, on SQLite; and on PostgreSQL, those with no SQL that is SQLite's alone

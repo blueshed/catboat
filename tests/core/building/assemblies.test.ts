@@ -759,9 +759,9 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   // a doc opened is told whole, in one, as the server tells a page (`wholes`, by doc); heard here a thing at a time
   const wholes: string[] = [];
   const told = (m: Record<string, any>) => (m.things && wholes.push(m.doc), spread(m));
-  const socket = (link: string) =>
+  const socket = (link: string, who: string | number = 1) =>
     ({
-      data: { link, who: 1, docs: [] },
+      data: { link, who, docs: [] },
       send: (text: string) => sent.push(...told(JSON.parse(text))),
       close: () => sent.push({ closed: link }),
       subscribe() {},
@@ -779,7 +779,7 @@ test("a frame trying an assembly is fed from a copy of the store of its trier's 
   const links = (more: string) =>
     db.run(`drop view link; create view link (token, who, agent) as select * from member_links${more}`);
   links(` union all select 'guest', 'customer/1', 0`);
-  await s.websocket.message(socket("guest"), JSON.stringify({ try: 1, open: "notes" }));
+  await s.websocket.message(socket("guest", "customer/1"), JSON.stringify({ try: 1, open: "notes" }));
   expect(heard()).toEqual([{ try: 1, no: "an assembly is tried by a member" }]);
   links("");
 

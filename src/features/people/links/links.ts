@@ -5,8 +5,9 @@ import type { BunRequest } from "bun";
 
 import { here, secure } from "../../../runtime/routes.ts";
 import type { OnStore } from "../../../runtime/store-kind.ts";
-import type { Auth, AuthOn } from "../../../runtime/who/auth.ts";
+import type { Auth, AuthOn, Socket } from "../../../runtime/who/auth.ts";
 import { NO_LINK } from "../../../store/sqlite/who/seal.ts";
+import type { MaybePromise, Who } from "../../../store/store.ts";
 
 export const USES_ACCOUNTS = "This store uses accounts (AUTH): refusing to start in link mode";
 
@@ -50,6 +51,12 @@ export const signOutRoute =
     return new Response(null, { status: 303, headers: { location: "/" } });
   };
 
+/** Who a page's link or session is `now`, if that is still whoever the page was opened as. An app may give a link to somebody else. */
+export function ifSame({ data: { who } }: Socket, now: MaybePromise<Who | null>): MaybePromise<Who | null> {
+  if (now instanceof Promise) return now.then((it) => (String(it) === String(who) ? it : null));
+  return String(now) === String(who) ? now : null;
+}
+
 /** Lets people in by their links. With `guests`, a guest page takes one in its address too. */
 export const byLinks =
   (guests = true): AuthOn =>
@@ -65,7 +72,7 @@ export const byLinks =
         const kept = links.seal(token)!;
         return { me: await whoKept(kept), token, kept, isGuest: false };
       },
-      current: (ws, tx) => whoKept(ws.data.link, false, tx),
+      current: (ws, tx) => ifSame(ws, whoKept(ws.data.link, false, tx)),
       whoHas,
       mayChange: links.mayChangeLinks,
       renewed: links.ownToken,

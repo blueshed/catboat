@@ -6,7 +6,7 @@ import type { Auth, AuthOn, Socket, Visitor } from "../../../runtime/who/auth.ts
 import { LEASE_LOST } from "../../../runtime/who/close-codes.ts";
 import { ANYONE, type MaybePromise, type StoreHooks, type Who } from "../../../store/store.ts";
 import { FencedError, isPassing } from "../../../store/write.ts";
-import { createLinkLookup, linkInAddress, signOutRoute } from "../links/links.ts";
+import { createLinkLookup, ifSame, linkInAddress, signOutRoute } from "../links/links.ts";
 
 /** Says who each session is (`catboat/sign-in` makes one). It is asked at every message and before each change is sent, so it answers
  * from the store. What has to wait for another service is done in `routes`. */
@@ -94,11 +94,10 @@ export const byProvider =
     }
 
     /** A page stays open only while its session is still the same person's. */
-    function current({ data: { link, who, guest } }: Socket, tx?: unknown): MaybePromise<Who | null> {
+    function current(ws: Socket, tx?: unknown): MaybePromise<Who | null> {
+      const { link, guest } = ws.data;
       if (guest && !guests) return null;
-      const ifSame = (now: Who | null) => (String(now) === String(who) ? now : null);
-      const now = guest ? links.guestWhose(link, tx) : whoKept(link, tx);
-      return now instanceof Promise ? now.then(ifSame) : ifSame(now);
+      return ifSame(ws, guest ? links.guestWhose(link, tx) : whoKept(link, tx));
     }
 
     /** Tell the provider that a page's session was used. The write it was used for doesn't wait. */

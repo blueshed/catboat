@@ -152,6 +152,14 @@ onEach("a customer who changes their own link goes on, and their other page is s
   expect([await on.s.whoHas("ann"), await on.s.whoHas("third")]).toEqual([null, "customer/1"]);
 });
 
+onEach("a page is shut once its link is somebody else's, before it hears whose", async (on) => {
+  const [anns, bobs] = [await pageOn(on, "link=ann", "me"), await pageOn(on, "link=bob", "me")];
+  await on.run(`update customer set token = case id when 1 then 'fresh' else 'ann' end`);
+  await on.s.write(1, add("after"));
+  expect([await anns.next(), await bobs.next()]).toEqual([[{ closed: 4401 }], [{ closed: 4401 }]]);
+  expect([await on.s.whoHas("fresh"), await on.s.whoHas("ann")]).toEqual(["customer/1", "customer/2"]);
+});
+
 onEach("a customer's page hears no more once their link's time is up, with nothing written to it", async (on) => {
   const [anns, bobs] = [await pageOn(on, "link=ann", "me"), await pageOn(on, "link=bob", "me")];
   await on.run(
