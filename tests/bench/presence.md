@@ -9,7 +9,7 @@ The fault was reproduced on 0.3.12 and with the provider before the change below
 Sam replaces her own link. The store has kept the replacement. The page that asked must hear it
 so the browser can sign in again. Other pages on the old link must close before they hear it.
 
-1. In [`tell`](../../src/runtime/catboat.ts), Sam's page is known as `by`. The server checks open pages in the order they opened.
+1. In `tell`, as it was then, Sam's page is known as `by`. The server checks open pages in the order they opened.
 2. It reaches Fred first. His link has expired, so it closes his page. It was his last one.
 3. The close handler removes Fred from `present` and calls `tell()` inside the first call.
 4. The inner call has no `by`. It closes Sam's page on the old link before the outer call can give it the new one.
@@ -66,7 +66,7 @@ The server can combine requests to check who's present without queuing each depa
 close must still release its docs and any trial, and remove the person from `present` only when
 their last page goes.
 
-[`checkPages`](../../src/runtime/catboat.ts) uses two flags per store, `telling` and `pending`.
+`checkPages`, as it was then, uses two flags per store, `telling` and `pending`.
 
 1. Keep the writer's page (`by`) and the work this call came to do. Set `telling` while checking the pages.
 2. A last page closing during those checks updates `present` and sets `pending` in place of calling

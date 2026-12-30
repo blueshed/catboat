@@ -50,7 +50,7 @@ await expect(write(suyama, "orders", "an-order", null, { customer: "NOONE" })).r
 
 `bun run verify` checks the format, the lint and the types, and runs the tests, which must reach every line and function of
 what runs: an example's tests cover all of that example. Without `POSTGRES_URL` it skips PostgreSQL's tests. So after a change
-to a `postgres/` folder of `src/`, run `POSTGRES_URL=postgres://… bun run verify` too. Each test uses a schema of its own,
+to `src/postgres/` or a file of `src/` with `.pg` in its name, run `POSTGRES_URL=postgres://… bun run verify` too. Each test uses a schema of its own,
 and drops it.
 
 ## The walk

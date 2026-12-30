@@ -12,10 +12,10 @@ What each version of catboat changes, newest first; how a line is written is [CL
   and stores are as they were.
 - **Each feature says what it adds in one file, `feature.ts`**, and an app starts from a list of them (`src/app/features.ts`, and
   `features.pg.ts`). The core makes the list (`makeFeatures`) and names no feature.
-- Files of `src/` that were only read together are one file: 249 files are now 182, and most features are ten files or fewer.
+- Files of `src/` that were only read together are one file: 249 files are now 189, with those that say what a feature adds.
 - **What is new in a doc is worked out in one way.** The server keeps what a page was last told of each doc, as the text its view
   answered, and compares that with what the view says now: flat or with things inside things, told or answered to a write, by the same
-  code (`tell/compare.ts`). Before, it kept hashes, and had four ways. A write to a doc of 100 things held by another takes less than
+  code (`src/core/compare.ts`). Before, it kept hashes, and had four ways. A write to a doc of 100 things held by another takes less than
   half the time to tell (4 ms to 50 people, where it took 13 ms); other docs take about as long as they did. An open doc of 100 short
   things takes about a third of the memory once nothing is being written. One that only its own person sees takes about as much as its
   text is long, which is more than before where that is long: 200 KB for 100 texts of 2 KB, where it was 35 KB. While such docs are

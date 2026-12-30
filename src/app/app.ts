@@ -6,7 +6,7 @@
 //
 // The app's SQL is given as migrations, by name. Given as a string instead, or as a function of the store, it is run at every
 // start. `parts.ts` puts the features together, `settings.ts` has what is taken from the process, `snapshot-app.ts` starts an
-// app whose store is kept in a bucket, and `postgres/postgres.ts` one on PostgreSQL.
+// app whose store is kept in a bucket, and `app.pg.ts` one on PostgreSQL.
 import { type Database } from "bun:sqlite";
 
 import { type Migrations, type SQL } from "../core/store.ts";

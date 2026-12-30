@@ -178,47 +178,63 @@ Each example keeps its store beside its own code (`examples/lists/lists.sqlite`)
 Each file's opening lines say what it is. `package.json`'s `exports` say what `src/` gives (`catboat`, `catboat/mcp`,
 `catboat/thing`, `catboat/page.css`…), and an app imports by those names, wherever it is.
 
-`src/` is five modules, and one feature laid out by itself, `undo/`. It is read in this order, as each stands on those before it:
+`src/` is a core and features. Each is one folder with a plain name and no folder inside, holding all of its own: its page elements, its SQL,
+and its PostgreSQL half in files with `.pg` in their name. The core names no feature.
 
-| Module      | What it is                                                                                                | Start at                       |
-| ----------- | --------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `store/`    | A database, and what is asked of one: SQLite; PostgreSQL and a snapshot in a bucket stand on all the rest | `store.ts`, `sqlite/sqlite.ts` |
-| `runtime/`  | The runtime loop: a doc read, opened, written and told                                                    | `loop.ts`                      |
-| `features/` | What an app adds: people and how they come in, files, the door, the trail, compute. `catboat()` is here   | `people/catboat.ts`            |
-| `undo/`     | A member's changes undone and redone. PostgreSQL's half is beside SQLite's, with `.pg` in its name        | `undo.ts`                      |
-| `building/` | The building loop: an assembly written, tried on a copy, approved and made                                | `assemblies.ts`                |
-| `app/`      | All of it put together for an app, and a store moved to PostgreSQL                                        | `app.ts`                       |
+A feature that an app asks for by an option says what it adds in its `feature.ts`: its docs, routes and page elements, and how it is made at
+a start. `app/features.ts` lists them, in order, and a start makes that list; PostgreSQL's is `app/features.pg.ts`. How to add one is
+`docs/contracts.md`'s (section 4). Read a feature from its `feature.ts`, and the rest from here:
 
-They are ten layers, said in `tests/core/layers.ts`, each standing on those before it alone: the core (`store/`, but
-for `postgres/` and `snapshot/`, and `runtime/`), a snapshot in a bucket, people, files, history, compute, the door, building,
-an app, and PostgreSQL. The core runs by itself, everyone let through. `bun run layers` runs each layer's tests on a copy of
+| Folder                                         | What it is                                                                                                 | Start at                                                       |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `core/`                                        | The runtime loop: a doc read, opened, written and told; and what it asks of a store                        | `loop.ts`, `store.ts`                                          |
+| `sqlite/`, `postgres/`                         | A store on each                                                                                            | `sqlite.ts`, `postgres.ts`                                     |
+| `page/`                                        | The page's side of the loop: `<catboat-doc>`, and what every element is made with                          | `catboat-doc.ts`, `thing.ts`                                   |
+| `people/`                                      | How people come in, by a link or an account. `catboat()` is here                                           | `catboat.ts`                                                   |
+| `members/`                                     | Who they are, their links, and what each may do to the others                                              | `members.ts`                                                   |
+| `trail/`, `undo/`, `files/`                    | A record of who did what; changes taken back; files that a doc's things refer to                           | `feature.ts`                                                   |
+| `mcp/`                                         | The door: how an agent uses the app                                                                        | `feature.ts`                                                   |
+| `compute/`                                     | Compute put together, of the four below                                                                    | `feature.ts`                                                   |
+| `cells/`, `cell-cards/`, `sources/`, `needs/`  | Cells and formulas; how a page shows them; what brings a cell its value; what an assembly asks of a member | `cells.ts`, `cards.ts`, `sources.ts`, `needs.ts`               |
+| `assemblies/`                                  | The building loop put together, of the four below                                                          | `feature.ts`                                                   |
+| `trials/`, `preview/`, `approval/`, `browser/` | An assembly tried; looked at; made live; and the modules a page loads                                      | `trials.ts`, `preview.ts`, `approval.ts`, `browser-modules.ts` |
+| `snapshot/`                                    | A SQLite store kept in a bucket                                                                            | `snapshot.ts`                                                  |
+| `to-postgres/`                                 | A SQLite store moved to PostgreSQL                                                                         | `to-postgres.ts`                                               |
+| `app/`                                         | All of it put together for an app                                                                          | `app.ts`, `features.ts`                                        |
+
+They are ten layers, said in `tests/core/layers.ts`, each standing on those before it alone: the core (`core/`, `sqlite/` and
+`page/`), a snapshot in a bucket, people and members, files, history (the trail and undo), compute, the door, building, an app, and PostgreSQL.
+The core runs by itself, everyone let through. `bun run layers` runs each layer's tests on a copy of
 the repository that has nothing above it (`bun run layers core` the one), and the gate runs it. `tests/core/layout.test.ts` holds
-each file to its layer and to an opening line, and a folder to six files and five folders (`undo/` is one folder, with none inside). A test in `tests/core/` is in the
-folder of what it tests, and uses that and what it stands on: a store with that feature alone is made by the helper beside the
+each file to its layer and to an opening line, each folder to having none inside, and the imports between folders to the drawing in
+`docs/contracts.md`.
+
+`tests/core/` has a folder by the same name for each (`tests/core/undo/` for `src/undo/`; the core's is `tests/core/core/`), and a test there
+uses that and what it stands on: a store with that feature alone is made by the helper beside the
 tests (`household.ts` for people, `holding` for files, `keeping` for history, `computing` for compute, `growing` for building).
-Only `tests/core/app/` and PostgreSQL's use an example. A test in `tests/core/` itself is about the whole repository.
+Only `tests/core/app/` and PostgreSQL's (`*.pg.test.ts`) use an example. A test in `tests/core/` itself is about the whole repository.
 
 What the loop asks about who someone is, is one type, `Auth` (`src/core/who.ts`): `everyone` answers it for the core,
 and `byLinks` and `byProvider` in `src/people/`.
 
 The runtime loop's steps on the server (`docs/spec.md`) are in `src/core/`, and `loop()` puts them together:
 
-| Step                            | File                                                                                                    |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| 1, the subscribe                | `socket/subscribe.ts`                                                                                   |
-| 2 and 3, the query and its JSON | `read/query.ts`, `read/parts.ts` and `read/json.ts`                                                     |
-| 6, the write                    | `socket/write.ts`                                                                                       |
-| 7, the websocket                | `socket/socket.ts`, and the pages that are here in `who/pages.ts`                                       |
-| 8, the triggers                 | each database's own: `src/sqlite/write.ts`, `src/postgres/write.ts`                                     |
-| 9, the delta                    | `tell/delta.ts`, and how two readings of a doc are compared in `tell/open-doc.ts` and `tell/compare.ts` |
-| 10, the publish                 | `tell/publish.ts`, and when a write is told in `tell/tell.ts`                                           |
+| Step                            | File                                                                   |
+| ------------------------------- | ---------------------------------------------------------------------- |
+| 1, the subscribe                | `subscribe.ts`                                                         |
+| 2 and 3, the query and its JSON | `read.ts`                                                              |
+| 6, the write                    | `writing.ts`, and what a write is in `write.ts`                        |
+| 7, the websocket                | `socket.ts`, and the pages that are here in `who.ts`                   |
+| 8, the triggers                 | each database's own: `src/sqlite/write.ts`, `src/postgres/write.ts`    |
+| 9, the delta                    | `delta.ts`, and how two readings of a doc are compared in `compare.ts` |
+| 10, the publish                 | `tell.ts`, and when a write is told                                    |
 
-Phases 4, 5, 11 and 12 are the page's, in `src/page/` and `src/core/`: `attrs.ts` and `dom.ts` (shared with the server),
-`catboat-doc.ts` and `thing.ts`.
+Phases 4, 5, 11 and 12 are the page's, in `src/page/` (`catboat-doc.ts` and `thing.ts`), and in what the page shares with the server:
+`src/core/attrs.ts` and `patch.ts`.
 
 The loop is plain async: every store answers a promise, and the loop doesn't ask which store it has to read that answer. What
-is written from one server is kept one write at a time, in the order it was asked for (`socket/write.ts`), and told one telling at a
-time (`tell/turns.ts`).
+is written from one server is kept one write at a time, in the order it was asked for (`writing.ts`), and told one telling at a
+time (`tell.ts`).
 The one place that isn't async is what is kept inside a write, as SQLite's transaction can't wait: `src/core/in-write.ts`
 says why, and how it is written.
 

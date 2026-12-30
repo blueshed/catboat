@@ -8,7 +8,7 @@
 //   approveAssembly  an approval, whole: the write that approves it, and these around it
 //
 // Each is a generator, so that SQLite runs it inside a transaction that can't wait, and PostgreSQL waits at each step
-// (`src/core/in-write.ts`). What SQL is refused, and how a fault is told, is each database's own: `sql.ts`, `postgres/sql.ts`.
+// (`src/core/in-write.ts`). What SQL is refused, and how a fault is told, is each database's own: `sql.ts`, `sql.pg.ts`.
 import { every, type Fields } from "../core/attrs.ts";
 import { type Rows, type Step, waitFor } from "../core/in-write.ts";
 import { type MaybePromise, type Who } from "../core/store.ts";

@@ -207,6 +207,9 @@ A Preview's pass opens its copy of the app. SQLite keeps the copy with the pass.
 (`copiesByPass`, beside the passes), as another server may have it. So files needn't be told of Previews. The door shows an agent the
 images in a doc, and finds one half swept away as files do: by the store (`src/core/store.ts`).
 
+Below, building is `assemblies/`, `trials/`, `preview/`, `approval/` and `browser/`; compute is `compute/`, `cells/`, `cell-cards/`,
+`sources/` and `needs/`; and history is `trail/`. Within each of the first two the folders use one another, both ways in places.
+
 | Arrow                    | What it is, and why it stays                                                                                                                                                          |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | files → people           | Passes. A pass stands in for a link, so it is people's. People are the ground.                                                                                                        |
