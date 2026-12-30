@@ -90,4 +90,3 @@ These work as they are. Most are what is left of [review 112](archive/reviews/11
 - **646** (`apps`): The `Async` names (`readAsync`, `writeAsync` and the rest) go in 0.7.
 - **648** (`apps`): On SQLite a need is set up by statements that are right only in their order (`needs.sql`).
 - **650** (`apps`): `undoOptionsOf` is kept only as an app may import it. It goes with the next version that breaks something.
-- **699** (`apps`): A small new feature, with a table and a tool at the door, still changes about 17 files outside its folder, four of them the door's. So `src/` as a whole isn't yet an example to copy, though its flat folders and its layers are.

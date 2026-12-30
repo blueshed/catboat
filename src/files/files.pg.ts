@@ -15,6 +15,7 @@ import { type AskedFiles, askedFiles } from "./feature.ts";
 import filesTablesSql from "./files.pg.sql" with { type: "text" };
 import { addresses, fileRoutes, type FilesOptions, type Store } from "./files.ts";
 import type { FileStore } from "./record.ts";
+import { filePath } from "./tool.ts";
 
 /** Ensure `catboat_file` and `catboat_sweeping` exist in the active Postgres schema. */
 export async function postgresFileTables(tx: TransactionSQL) {
@@ -74,7 +75,7 @@ export const filesFeaturePg = {
         return evalAppSql(sql, tx);
       }),
       serve: (s: Catboat, store: PostgresDocStore) => postgresFiles(s, store, blobs, kept),
-      paths: (s: Catboat) => postgresFilePaths(s.store as PostgresDocStore),
+      tools: (s: Catboat) => [filePath(postgresFilePaths(s.store as PostgresDocStore))],
       store: blobs,
     };
   },

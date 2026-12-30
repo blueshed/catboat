@@ -1,5 +1,6 @@
 // How each tool is described to an agent (`tools/list`): what it is for, what it takes, and what it answers. What each does is
 // in `tools.ts`.
+import type { AgentTool } from "../core/feature.ts";
 
 const doc = { type: "string", description: "the doc's name, as list_docs gives it" };
 const kind = { type: "string", description: "the kind of thing, as read_doc shows it" };
@@ -98,26 +99,19 @@ const DOC_TOOLS = [
   }),
 ];
 
-const FILE_PATH = tool(
-  "file_path",
-  "Where to keep a file and read one, for a few minutes. PUT a file's bytes to `keep` (NAME is its name, as photo.jpg): the answer is its name as kept (`file:<sha256>.<ext>`), to write into a thing's field. GET `read` (NAME as returned by `keep`; DOC the doc that holds it).",
-  {},
-  { keep: string, read: string, until: string },
-  READ_ONLY,
-);
+export type Tool = ReturnType<typeof tool<string>>;
+/** The tools that read and write docs, which every app has. */
+export type DocToolName = (typeof DOC_TOOLS)[number]["name"];
 
-export type Tool = (typeof DOC_TOOLS)[number] | typeof FILE_PATH;
-export type ToolName = Tool["name"];
-
-const WRITE_TOOLS = new Set<ToolName>(["add_thing", "edit_thing", "remove_thing"]);
+const WRITE_TOOLS = new Set<DocToolName>(["add_thing", "edit_thing", "remove_thing"]);
 const TRIAL = {
   type: "string",
   description: "Private trial ID from the member's open Preview. Omit for live data.",
 };
 
-/** The tools an app's agents have. With `files`, one says where to keep and read them. With `trial`, a doc's tools can be used
- * in a Preview. With `openWorld`, a write may make the app call other servers, and its description says so. */
-export function describeTools({ files, trial, openWorld }: { files: boolean; trial: boolean; openWorld: boolean }) {
+/** The tools an app's agents have: those of docs, and those its features gave. With `trial`, a doc's tools can be used in a
+ * Preview. With `openWorld`, a write may make the app call other servers, and its description says so. */
+export function describeTools(given: AgentTool[], { trial, openWorld }: { trial: boolean; openWorld: boolean }) {
   const docTools = DOC_TOOLS.map((one): Tool => {
     const { inputSchema } = one;
     const described = trial
@@ -130,5 +124,5 @@ export function describeTools({ files, trial, openWorld }: { files: boolean; tri
       annotations: { ...one.annotations, openWorldHint: true },
     };
   });
-  return files ? [...docTools, FILE_PATH] : docTools;
+  return [...docTools, ...given.map((one) => tool(one.name, one.description, one.takes, one.answers, one.annotations))];
 }

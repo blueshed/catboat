@@ -31,6 +31,7 @@ flowchart TB
   building --> history
   building --> people
   door --> compute
+  door --> files
   files --> people
   to-postgres --> building
   to-postgres --> compute
@@ -59,7 +60,7 @@ building and within compute the folders use one another, both ways in places.
 
 ## 2. The contract a feature answers
 
-A feature is made from the SQL there is so far, and answers two things (`src/core/feature.ts`):
+A feature is made from the SQL there is so far, and answers up to three things (`src/core/feature.ts`):
 
 ```ts
 type Feature<Sql, Store> = {
@@ -67,8 +68,15 @@ type Feature<Sql, Store> = {
   sql?: Sql;
   /** Join the live app, by the loop's hooks, and answer the feature's routes if it has any. `store` is the app's. */
   serve?(s: Catboat, store: Store): MaybePromise<object | void>;
+  /** The tools that it gives an agent, where the app has the door. No two of an app's tools have one name. */
+  tools?(s: Catboat): AgentTool[];
 };
 ```
+
+**`tools` is how a feature is at the door.** Each tool says its name, what it takes and answers, and what it does for an agent, whose
+member's reach it has and no more (`AgentTool`, in `src/core/feature.ts`). The door asks every feature that was made, and names none
+of them, so a tool added later needs no change there. `file_path` is files' own (`src/files/tool.ts`). Two of one name stop the start.
+A Preview has none of them, as it has no files of its own.
 
 On SQLite `serve` answers at once, as the start doesn't wait: what a promise answered there would be lost. On PostgreSQL it is waited
 for.
@@ -109,7 +117,7 @@ are last (`tests/core/app/features.test.ts`).
 - **Compute** is before the trail and undo, as they keep what is written to its docs. It is served before undo, so that undo
   keeps what a write's formulas became.
 - **The trail and undo** are after every doc there is.
-- **Files and the door** have routes, and no view. The door is given what the others have.
+- **Files and the door** have routes, and no view. The door is given what the others have, their tools included.
 - **Members** aren't in the list. They run it: their own views, then the list's SQL, then their rules.
 
 Once served, a feature joins the loop by `s.around` (do something in place of a write, or about it), `s.recorded` (keep something in the
@@ -163,6 +171,7 @@ images in a doc, and finds one half swept away as files do: by the store (`src/c
 | files → people     | Passes. A pass stands in for a link, so it is people's. People are the ground.                                                                                                        |
 | building → people  | Members, the app opened on a copy, and passes. The same.                                                                                                                              |
 | door → compute     | One document, `compute/compute.md`, which an agent asks for by name. `briefing(…, true)` is an app's to call, and has to find it. No code is imported.                                |
+| door → files       | The tool `file_path`, for an app that makes its door by hand (`mcp()` takes where files are). The door that `app()` makes has it from files, as it has any feature's.                 |
 | building → door    | Two types: what building gives the door, a Preview found and the words for agents. No code is imported.                                                                               |
 | building → compute | An assembly may hold a `.needs.json` and change cells. Compute alone knows whether a need is right, and how the cells settle after a migration. Its page modules too, as below.       |
 | building → history | Page modules alone. `browser/browser-modules.ts` names every module that a page can import, so that they are in an app compiled to one file, and Preview's frame loads Undo's button. |
@@ -179,6 +188,7 @@ a doc is missing. Spread over the features, a forgotten `credentials` would be h
 | How a feature gets what another has | By `made`, what the features before it made, of which its own type says what it needs | Each need can be read in the feature that has it, with its type, and a test holds the order. Rejected: a registry that features put things in by a string, as catboat-slim's `ServerWiring` is, where neither is so.                                                     |
 | What makes the list                 | The app's own two files, one for each database                                        | Rejected: one list for both, as an app on SQLite would then load PostgreSQL's code; and features that add themselves as they are imported, as their order would be that of the imports.                                                                                  |
 | How a feature joins a Preview       | It says so as it is served (`onCopy`)                                                 | Rejected: giving building the list. An app put together by hand gives it none, and its Previews would lose undo and formulas without a word.                                                                                                                             |
+| How a feature gives an agent a tool | It answers it (`tools`), and the door asks each                                       | Rejected: a tool for each feature written in the door, as `file_path` was: one more changed four files there.                                                                                                                                                            |
 | Recording a write                   | In the write's own transaction                                                        | A write and its record stand or fall together. Rejected: keeping the record after the commit, as a crash between the two loses it.                                                                                                                                       |
 | Which features are on               | The list says                                                                         | Rejected: a table of capabilities. One question is asked, whether compute is on.                                                                                                                                                                                         |
 | Commands that describe themselves   | No                                                                                    | An agent has a few tools that write to any doc. What a doc takes is its view and triggers, which the agent reads in the doc `code`, and a refusal is in the trigger's own words. A description beside them would say each rule twice, and the two would drift.           |
@@ -190,7 +200,7 @@ agreed before the code, with a reason for each decision and what was rejected.
 
 ## 4. Adding a feature
 
-1. Write it in `src/<name>/`, one folder with none inside: what answers `{ sql, serve }`, its page elements, and PostgreSQL's half in
+1. Write it in `src/<name>/`, one folder with none inside: what answers `{ sql, serve, tools }`, its page elements, and PostgreSQL's half in
    `<name>.pg.ts`. It calls `onCopy` as it is served, if Previews are to have it. Its tests are in `tests/core/<name>/`.
 2. Say what it adds in `src/<name>/feature.ts`, and at the end of `<name>.pg.ts`.
 3. Put it in the two lists (`src/app/features.ts` and `src/app/features.pg.ts`), and give the app a way to ask for it (`AppOptions`,
@@ -198,6 +208,22 @@ agreed before the code, with a reason for each decision and what was rejected.
 4. Give it its layer (`tests/core/layers.ts`), and draw above what that layer newly imports.
 5. If it has a doc, add that to `src/trail/catboat-docs.ts`; if it has tables, to `src/approval/copy.ts`
    and to the move to PostgreSQL (`src/to-postgres/`). If it has page elements, add them to `src/browser/`.
+6. Give it its place in `CLAUDE.md`'s table of folders, and run `bun run exports`.
+
+So a feature with a doc, a table and a tool changes 11 files outside its own two folders, a line or two in each, and the CHANGELOG. Each stays because one
+list is read in one place:
+
+- **The two lists, and the test of them,** are the order that features are made in, which types can't hold.
+- **`AppOptions`** is what an app imports, and every option is read there.
+- **`trail/catboat-docs.ts` and `approval/copy.ts`** are what is kept private: fields that the trail leaves out, and tables that an
+  assembly's SQL may not read in a copy. They can't be told by the features that are on, as a store may still hold the rows of one
+  that was turned off, and that one would say nothing. A test fails if a doc or a table is missing.
+- **The two files of `to-postgres/`** are for a feature whose rows are to move, after those that they point at. The move warns of rows that it
+  leaves behind.
+- **`layers.ts`, `CLAUDE.md` and `exports.txt`** are the tests' and the reader's own lists of what there is.
+
+A page element changes three more: `package.json`, which names it for an app, and two in `browser/`, as an app compiled to one file
+has only what is imported by name.
 
 ## 5. What may come between two steps
 

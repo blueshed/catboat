@@ -1,8 +1,22 @@
 // What a feature is (`docs/contracts.md`), how the ones an app asks for are made, and what a feature uses beside the loop's own
 // hooks: a way to join each copy of the app too, and work done every hour while the app is up.
 import type { Catboat } from "./loop.ts";
-import type { MaybePromise } from "./store.ts";
+import type { MaybePromise, Who } from "./store.ts";
 import { logged } from "./write.ts";
+
+/** A tool that a feature gives an app's agents, beside those that read and write docs. It is for the live app: a Preview has none. */
+export type AgentTool = {
+  name: string;
+  description: string;
+  /** What it takes and what it answers, each a field's name and its JSON Schema. It needs all that it takes. */
+  takes: Record<string, object>;
+  answers: Record<string, object>;
+  /** Hints to an agent, as MCP names them: whether the tool only reads, say. */
+  annotations: object;
+  /** Use it for an agent: `who` is the member it works for, and `link` its own. The tool has that member's reach and no more, as it
+   * reads by `s.read(who, …)`, and writes by `s.write(who, write, undefined, link)`, which refuses a link that was replaced. */
+  use: (agent: { who: Who; link: string; origin: string }, args: Record<string, unknown>) => MaybePromise<object>;
+};
 
 /** What a feature answers, made from the app's SQL and that of the features before it. */
 export type Feature<Sql, Store> = {
@@ -10,6 +24,8 @@ export type Feature<Sql, Store> = {
   sql?: Sql;
   /** Join the live app, by the loop's hooks, and answer the feature's routes if it has any. `store` is the app's. */
   serve?(s: Catboat, store: Store): MaybePromise<object | void>;
+  /** The tools that it gives an agent, where the app has the door. No two of an app's tools have one name. */
+  tools?(s: Catboat): AgentTool[];
 };
 
 /** A feature that an app may ask for, as its folder's `feature.ts` says it. `make` answers it for one start, or `undefined` where

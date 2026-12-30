@@ -2,15 +2,17 @@
 //
 // This is the part that does the work. It is told which agent is asking and never sees a request, so a test can use it with no
 // server. A tool reads and writes docs just as a page does, through the same app, so an agent can do no more than the views and
-// triggers let its member do. How each tool is described to an agent is in `described.ts`.
+// triggers let its member do. How each tool is described to an agent is in `described.ts`. A
+// feature's own tools are given to it (`AgentTool`, `src/core/feature.ts`), and none is named here.
 import { every } from "../core/attrs.ts";
 import { readBounded } from "../core/bounded-body.ts";
 import { fieldsOf, isUnread } from "../core/delta.ts";
+import type { AgentTool } from "../core/feature.ts";
 import type { Catboat } from "../core/loop.ts";
 import type { Thing } from "../core/read.ts";
 import { openKept, type Store, type Who } from "../core/store.ts";
 import { FencedError, isPassing, logged, OutOfReach, RevokedError, Unchanged, type Write } from "../core/write.ts";
-import { describeTools, type Tool, type ToolName } from "./described.ts";
+import { describeTools, type DocToolName, type Tool } from "./described.ts";
 import type { AppInstructions } from "./instructions.ts";
 
 /** An agent: the member it works for, its link, and the address it knows this server by. */
@@ -22,9 +24,9 @@ type Trial = { t: Catboat; refuses: (name: string, doc: string) => boolean };
 /** Finds the Preview an agent's member has open by this id (a tool's `trial`). */
 export type Preview = (agent: Who, id: string) => Trial | undefined | Promise<Trial | undefined>;
 
-/** What an app has, beside its docs, for its agents to use: `mcp` (`./mcp.ts`) says what each is. */
-type Uses = {
-  file?: (who: Who, origin: string, link: string) => object | Promise<object>;
+/** What an app has, beside its docs, for its agents to use: `mcp` (`./mcp.ts`) says what each is. `tools` are its features'. */
+export type Uses = {
+  tools?: AgentTool[];
   store?: Store;
   preview?: Preview;
   openWorld: boolean;
@@ -39,10 +41,17 @@ const TRIAL_ENDED = "This trial ended or is unavailable. Ask the member to open 
 export type AgentTools = ReturnType<typeof agentTools>;
 
 /** The tools of the app `s`. */
-export function agentTools(s: Catboat, instructions: AppInstructions, { file, store, preview, openWorld }: Uses) {
-  const list = describeTools({ files: !!file, trial: !!preview, openWorld });
+export function agentTools(
+  s: Catboat,
+  instructions: AppInstructions,
+  { tools: given = [], store, preview, openWorld }: Uses,
+) {
+  const list = describeTools(given, { trial: !!preview, openWorld });
+  const twice = list.find(({ name }, at) => list.findIndex((one) => one.name === name) < at);
+  if (twice)
+    throw new Error(`two of this app's tools are called ${twice.name}, and an agent couldn't say which it means`);
 
-  const run: Record<ToolName, (call: Call) => Promise<object>> = {
+  const docTools: Record<DocToolName, (call: Call) => Promise<object>> = {
     async read_instructions({ app, agent, args }) {
       const text = await instructions.read(app, agent.who, args.name);
       return answer(text, { text });
@@ -63,11 +72,6 @@ export function agentTools(s: Catboat, instructions: AppInstructions, { file, st
     add_thing: write,
     edit_thing: write,
     remove_thing: write,
-
-    async file_path({ agent }) {
-      const addresses = await file!(agent.who, agent.origin, agent.link);
-      return answer(addresses, addresses);
-    },
   };
 
   async function write({ tool, app, agent, args }: Call) {
@@ -86,8 +90,13 @@ export function agentTools(s: Catboat, instructions: AppInstructions, { file, st
       args.trial === undefined ? { t: s, refuses: () => false } : await openTrial(agent, tool.name, args);
     const missing = tool.inputSchema.required.find((field) => args[field] == null);
     if (missing) throw new Error(`${tool.name} needs ${missing}`);
+    const feature = given.find((one) => one.name === name);
+    if (feature) {
+      const answered = await feature.use(agent, args);
+      return answer(answered, answered);
+    }
     try {
-      return await run[tool.name]({ tool, agent, app, refuses, args });
+      return await docTools[tool.name as DocToolName]({ tool, agent, app, refuses, args });
     } catch (e) {
       // a Preview that ended while it was used has lost its copy, which says so in the database's words
       if (app !== s && !(await preview!(agent.who, args.trial as string))) throw new Error(TRIAL_ENDED, { cause: e });
@@ -96,11 +105,11 @@ export function agentTools(s: Catboat, instructions: AppInstructions, { file, st
   }
 
   /** The Preview that a tool is to be used in. */
-  async function openTrial(agent: Agent, tool: ToolName, { trial, doc }: Record<string, unknown>): Promise<Trial> {
+  async function openTrial(agent: Agent, tool: string, { trial, doc }: Record<string, unknown>): Promise<Trial> {
     if (!preview) throw new Error("This app doesn't expose preview trials over MCP.");
     const found = await preview(agent.who, trial as string);
     if (!found) throw new Error(TRIAL_ENDED);
-    if (tool === "file_path" || (typeof doc === "string" && found.refuses(tool, doc)))
+    if (given.some((one) => one.name === tool) || (typeof doc === "string" && found.refuses(tool, doc)))
       throw new Error("That operation is unavailable in a trial.");
     return found;
   }
@@ -142,7 +151,7 @@ function writeAsked({ name, inputSchema }: Tool, args: Record<string, unknown>) 
 async function writeFor(
   { who, link }: Agent,
   { app, live }: { app: Catboat; live: Catboat },
-  tool: ToolName,
+  tool: string,
   write: Write,
 ) {
   const isAgent = (other: Who | null) => String(other) === String(who);
@@ -170,7 +179,7 @@ async function writeFor(
 
 /** Why a write changed nothing. A person would see from the page; an agent is told, from what the doc has for it, so that it
  * knows what to do next. */
-async function whyNothing(app: Catboat, who: Who, tool: ToolName, { doc, kind, key }: Write, things: Thing[]) {
+async function whyNothing(app: Catboat, who: Who, tool: string, { doc, kind, key }: Write, things: Thing[]) {
   if (!things.length && !(await app.list(who)).includes(doc))
     return `no doc called ${doc} is yours to write: see list_docs`;
   if (tool === "add_thing")

@@ -8,6 +8,7 @@ import type { Catboat } from "../core/loop.ts";
 import { madeAround, type SQL, type Store } from "../core/store.ts";
 import { files, type FilesOptions, paths } from "./files.ts";
 import { fileTables } from "./sqlite-files.ts";
+import { filePath } from "./tool.ts";
 
 export type AskedFiles = { files?: Store | ({ store: Store } & FilesOptions) };
 type Start = { sql: SQL; asked: AskedFiles };
@@ -27,8 +28,8 @@ export const filesFeature = {
         return typeof sql === "string" ? sql : sql(on);
       }),
       serve: (s: Catboat) => files(s, store, kept),
-      /** Where an agent keeps and reads files, and where `read_doc` finds an image. */
-      paths: (s: Catboat) => paths(s),
+      tools: (s: Catboat) => [filePath(paths(s))],
+      /** Where `read_doc` finds an image. */
       store,
     };
   },

@@ -5,7 +5,7 @@ How an agent reads and writes an app over MCP. A test runs the code and compares
 
 ## The parts, and which asks which
 
-- [`mcp`](../../src/mcp/mcp.ts) is the route. It checks the link and the message, and answers over HTTP.
+- [`mcp`](../../src/mcp/mcp.ts) is the route. It checks the link and the message, and answers over HTTP (in `endpoint.ts`).
 - [`AgentTools`](../../src/mcp/tools.ts) is the resource: the tools an agent has. It knows of no request.
 - [`AppInstructions`](../../src/mcp/instructions.ts) is what an agent is told of the app.
 - [`Store`](../../src/core/store.ts) is where the app's files are, so that an agent can be shown a picture.
