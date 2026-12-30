@@ -1,8 +1,8 @@
 // Undoes a change, or redoes one. It is done by writing to the app's own docs as the member who asked, so an undo can do only what they
 // may do themself.
-import { type InWrite, type Step, trackAdded, waitFor } from "../store/in-write.ts";
-import { type MaybePromise, type Who } from "../store/store.ts";
-import { isAppRefusal, isPassing, No, type Write } from "../store/write.ts";
+import { type InWrite, type Step, trackAdded, waitFor } from "../core/in-write.ts";
+import { type MaybePromise, type Who } from "../core/store.ts";
+import { isAppRefusal, isPassing, No, type Write } from "../core/write.ts";
 import { dropChange, dropGone, memberAndAgents, moveToKey, nextChange, type UndoStore, updateFields } from "./rows.ts";
 import {
   type Asked,

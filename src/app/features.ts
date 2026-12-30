@@ -1,5 +1,5 @@
 // Every feature an app can have, in the one order that they are made in, on either database. Each is made from the SQL there is so
-// far, and gives it back with its own around it (`Feature`, in `src/runtime/feature.ts`):
+// far, and gives it back with its own around it (`Feature`, in `src/core/feature.ts`):
 //
 //   assemblies   first, as what is live of them is the app's own SQL, and all the rest is to work on their docs too
 //   compute      next, as the trail and undo keep what is written to its docs
@@ -12,12 +12,12 @@
 //
 // Members aren't one of them: they run it all, between their own views, which it may read, and their rules.
 // `docs/contracts.md` says why it is so, and what was rejected.
-import type { ComputeOptions } from "../features/compute/compute.ts";
-import { type Briefing, briefing, mcp, type Preview } from "../features/door/mcp.ts";
-import type { FilesOptions, Store } from "../features/files/files.ts";
-import type { TrailOptions } from "../features/history/trail/trail.ts";
-import type { Feature } from "../runtime/feature.ts";
-import type { Catboat } from "../runtime/loop.ts";
+import type { ComputeOptions } from "../compute/compute.ts";
+import type { Feature } from "../core/feature.ts";
+import type { Catboat } from "../core/loop.ts";
+import type { FilesOptions, Store } from "../files/files.ts";
+import { type Briefing, briefing, mcp, type Preview } from "../mcp/mcp.ts";
+import type { TrailOptions } from "../trail/trail.ts";
 import type { UndoOptions } from "../undo/undo.ts";
 import type { AppOptions } from "./parts.ts";
 

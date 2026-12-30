@@ -8,33 +8,89 @@ What the parts of catboat's library promise each other. [The spec](spec.md) says
 
 ```mermaid
 flowchart TB
-  app["app: lists the features, and starts them"]
-  building["building: an assembly tried, previewed, approved"]
-  door["door: agents"]
+  app["app: the list of features, and the start"]
+  assemblies["assemblies: what an agent writes, and a person approves"]
+  trials["trials: tried on a copy"]
+  preview["preview: seen on a copy"]
+  approval["approval: made live"]
+  browser["browser: every module a page can load"]
+  mcp["mcp: agents"]
   files["files"]
-  compute["compute"]
+  compute["compute: cells, sources and needs, joined to an app"]
+  needs["needs: what an app needs of them"]
+  sources["sources: what the server brings in"]
+  cells["cells: values and formulas"]
+  cell-cards["cell-cards: cells on a page"]
+  trail["trail: who wrote what"]
   undo["undo"]
-  history["history: the trail"]
+  members["members: who is in"]
   people["people: who is asking"]
-  runtime["runtime: the loop. A doc read, written and told"]
-  store["store: SQLite, a snapshot of it, or PostgreSQL"]
-  app --> building
-  app --> door
-  app --> files
+  to-postgres["to-postgres: a store moved"]
+  snapshot["snapshot: a store in a bucket"]
+  core["core: the loop, and what a store is"]
+  app --> assemblies
   app --> compute
-  app --> undo
-  app --> history
+  app --> files
+  app --> mcp
+  app --> members
   app --> people
-  building --> door
-  building --> compute
-  building --> undo
-  building --> history
-  building --> people
-  door --> compute
-  undo --> history
+  app --> snapshot
+  app --> to-postgres
+  app --> trail
+  app --> undo
+  assemblies --> approval
+  assemblies --> browser
+  assemblies --> cell-cards
+  assemblies --> mcp
+  assemblies --> members
+  assemblies --> needs
+  assemblies --> people
+  assemblies --> preview
+  assemblies --> trials
+  trials --> approval
+  trials --> browser
+  trials --> members
+  trials --> needs
+  trials --> preview
+  preview --> approval
+  preview --> browser
+  preview --> cell-cards
+  preview --> mcp
+  preview --> members
+  preview --> needs
+  preview --> people
+  preview --> trials
+  preview --> undo
+  approval --> cells
+  approval --> compute
+  approval --> members
+  browser --> assemblies
+  browser --> cell-cards
+  browser --> members
+  browser --> needs
+  browser --> preview
+  browser --> sources
+  browser --> trail
+  browser --> undo
+  mcp --> compute
   files --> people
-  people --> runtime
-  runtime --> store
+  compute --> cells
+  compute --> needs
+  compute --> sources
+  needs --> cell-cards
+  needs --> cells
+  needs --> compute
+  sources --> cell-cards
+  sources --> cells
+  sources --> needs
+  undo --> trail
+  members --> people
+  to-postgres --> assemblies
+  to-postgres --> compute
+  to-postgres --> files
+  to-postgres --> members
+  to-postgres --> trail
+  people --> core
 ```
 
 An arrow is one part's code importing another's. People, the runtime and the store are the ground that features stand on. Every part
@@ -43,18 +99,18 @@ imports (`tests/core/layout.test.ts`), and section 2 says why each is there. A f
 
 ## 1. The boundaries already there
 
-| Boundary            | What it promises                                                                                                                                                                                                      | Where                          |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| A doc               | A document-relational mapping: the view `doc_…` maps rows to a document, and says who sees what of it; its triggers map each change back to rows, and say who may make it. People and agents go through the same two. | `docs/spec.md`, runtime 2, 8   |
-| The store           | `DocStore`, and the questions the loop asks of it (`StoreHooks`). Any answer may be a promise, as PostgreSQL's must be.                                                                                               | `src/store/store.ts`           |
-| Work inside a write | Written once, as a `Step`. SQLite runs it straight through, and PostgreSQL waits at each answer.                                                                                                                      | `src/store/in-write.ts`        |
-| Who is asking       | `Auth`. Where none is given, everybody is let in as one person.                                                                                                                                                       | `src/runtime/who/auth.ts`      |
-| What files ask      | `FileStore`, five things files need of either database, and `Store`, a folder or a bucket for the bytes.                                                                                                              | `src/features/files/record.ts` |
-| Layers              | Ten, each run with nothing above it.                                                                                                                                                                                  | `tests/core/layers.ts`         |
+| Boundary            | What it promises                                                                                                                                                                                                      | Where                        |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| A doc               | A document-relational mapping: the view `doc_…` maps rows to a document, and says who sees what of it; its triggers map each change back to rows, and say who may make it. People and agents go through the same two. | `docs/spec.md`, runtime 2, 8 |
+| The store           | `DocStore`, and the questions the loop asks of it (`StoreHooks`). Any answer may be a promise, as PostgreSQL's must be.                                                                                               | `src/core/store.ts`          |
+| Work inside a write | Written once, as a `Step`. SQLite runs it straight through, and PostgreSQL waits at each answer.                                                                                                                      | `src/core/in-write.ts`       |
+| Who is asking       | `Auth`. Where none is given, everybody is let in as one person.                                                                                                                                                       | `src/core/auth.ts`           |
+| What files ask      | `FileStore`, five things files need of either database, and `Store`, a folder or a bucket for the bytes.                                                                                                              | `src/files/record.ts`        |
+| Layers              | Ten, each run with nothing above it.                                                                                                                                                                                  | `tests/core/layers.ts`       |
 
 ## 2. The contract a feature answers
 
-A feature is made from the SQL there is so far, and answers two things (`src/runtime/feature.ts`):
+A feature is made from the SQL there is so far, and answers two things (`src/core/feature.ts`):
 
 ```ts
 type Feature<Sql, Store> = {
@@ -70,7 +126,7 @@ for.
 
 It isn't new. `trail()` and `undo()` answered it already, on both databases, and `assemblies()` did but for wanting `remake`. An app
 can still call them by hand. What is new is that every feature is joined by it. `src/app/features.ts` makes and orders them for both
-databases, and is given how each is made on one (`src/app/parts.ts`, `src/app/postgres/postgres.ts`), where a public function of
+databases, and is given how each is made on one (`src/app/parts.ts`, `src/app/app.pg.ts`), where a public function of
 another shape is fitted to it.
 
 ```mermaid
@@ -94,7 +150,7 @@ Once served, a feature joins the loop by `s.around` (do something in place of a 
 write's own transaction), `s.hear` (a page's messages), `s.store.watch` (which tables a commit changed), `s.onStop`, and `onCopy(s, …)`. On PostgreSQL the first two are the store's, as
 what they are handed is a connection.
 
-**`onCopy` (`src/runtime/feature.ts`) is how a feature is in Previews.** A Preview runs the app on a copy of its store, and formulas
+**`onCopy` (`src/core/feature.ts`) is how a feature is in Previews.** A Preview runs the app on a copy of its store, and formulas
 and undo work there. A feature that a copy has too says so as it is served (`onCopy(s, (copy) => …)`), and a Preview calls
 `joinCopy(s, copy)`. So building attaches no feature by name, on either database, and one added later is in Previews without building
 being changed.
@@ -134,7 +190,7 @@ being changed.
 
 A Preview's pass opens its copy of the app. SQLite keeps the copy with the pass. On PostgreSQL building says how to find one
 (`copiesByPass`, beside the passes), as another server may have it. So files needn't be told of Previews. The door shows an agent the
-images in a doc, and finds one half swept away as files do: by the store (`src/store/kept-file.ts`).
+images in a doc, and finds one half swept away as files do: by the store (`src/core/kept-file.ts`).
 
 | Arrow                    | What it is, and why it stays                                                                                                                                                    |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -171,16 +227,16 @@ agreed before the code, with a reason for each decision and what was rejected.
    served, if Previews are to have it.
 2. Give the app a way to ask for it (`AppOptions`, in `src/app/parts.ts`).
 3. Put it in the order (`src/app/features.ts`), and say how each database makes it (`src/app/parts.ts`,
-   `src/app/postgres/postgres.ts`).
+   `src/app/app.pg.ts`).
 4. Give it its layer (`tests/core/layers.ts`), and draw it above.
-5. If it has a doc, add that to `src/features/history/catboat-docs.ts`; if it has tables, to `src/building/schema/catboat-tables.ts`
+5. If it has a doc, add that to `src/trail/catboat-docs.ts`; if it has tables, to `src/approval/catboat-tables.ts`
    and to the move to PostgreSQL (`src/app/to-postgres/`).
 
 ## 5. What may come between two steps
 
 The loop is plain async, so wherever it waits, something else may go on: another write, a telling, somebody who comes or goes, an
 approval, a stop, or a connection lost. SQLite itself answers at once, but the loop waits for it as for any store, so this is so on all
-three. These are the places where it waits between two steps that belong together. `tests/core/app/postgres/overlaps.test.ts` and
+three. These are the places where it waits between two steps that belong together. `tests/core/app/overlaps.pg.test.ts` and
 `answered.test.ts` there make something else happen at five of the questions the loop asks its store, on each kind of store.
 
 **A write, its answer, and what pages are told**

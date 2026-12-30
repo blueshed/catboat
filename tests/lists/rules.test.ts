@@ -3,7 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 
 import { lists } from "../../examples/lists/server.ts";
-import { pageBy } from "../core/runtime/heard.ts";
+import { pageBy } from "../core/core/heard.ts";
 
 let stop: (() => unknown) | undefined;
 afterEach(() => stop?.());

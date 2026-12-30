@@ -8,14 +8,14 @@ import type { TransactionSQL } from "bun";
 import { type Catboat } from "catboat";
 import { folder, type Store } from "catboat/files";
 
-import { mcp } from "../../../src/features/door/mcp.ts";
-import { fileRoutes, paths } from "../../../src/features/files/files.ts";
-import * as keptFiles from "../../../src/features/files/kept-files.ts";
-import * as record from "../../../src/features/files/record.ts";
-import { sqliteFileStore } from "../../../src/features/files/sqlite/files.ts";
+import { fileRoutes, paths } from "../../../src/files/files.ts";
+import * as keptFiles from "../../../src/files/kept-files.ts";
+import * as record from "../../../src/files/record.ts";
+import { sqliteFileStore } from "../../../src/files/sqlite-files.ts";
+import { mcp } from "../../../src/mcp/mcp.ts";
 import { loadPg, onPostgres, pgTest } from "../../pg.ts";
 import { until } from "../../until.ts";
-import { holding } from "../features/files/held.ts";
+import { holding } from "../files/held.ts";
 import { ask, has, hearAfresh, heard, matchesClasses } from "./heard.ts";
 import { readUml } from "./mermaid.ts";
 
@@ -25,7 +25,7 @@ const { sql, fresh } = onPostgres();
 
 // a file's route makes its files, and they their record, so each is heard from as it is made
 const real = { ...keptFiles, ...record };
-await mock.module("../../../src/features/files/kept-files.ts", () => ({
+await mock.module("../../../src/files/kept-files.ts", () => ({
   ...keptFiles,
   keptFiles: ((s, store, its, options) =>
     ask(
@@ -34,14 +34,14 @@ await mock.module("../../../src/features/files/kept-files.ts", () => ({
       real.keptFiles(ask("Files", "Catboat", s), store, ask("Files", "FileStore", its), options),
     )) satisfies typeof real.keptFiles,
 }));
-await mock.module("../../../src/features/files/record.ts", () => ({
+await mock.module("../../../src/files/record.ts", () => ({
   ...record,
   recordIn: ((its) =>
     ask("Files", "FileRecord", real.recordIn(ask("FileRecord", "FileStore", its)))) satisfies typeof real.recordIn,
 }));
 afterAll(async () => {
-  await mock.module("../../../src/features/files/kept-files.ts", () => ({ keptFiles: real.keptFiles }));
-  await mock.module("../../../src/features/files/record.ts", () => ({ recordIn: real.recordIn }));
+  await mock.module("../../../src/files/kept-files.ts", () => ({ keptFiles: real.keptFiles }));
+  await mock.module("../../../src/files/record.ts", () => ({ recordIn: real.recordIn }));
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -142,8 +142,7 @@ test("files ask what their diagrams say, in that order, on SQLite", async () => 
 pgTest("and on PostgreSQL", async () => {
   hearAfresh();
   const { postgresApp } = await loadPg();
-  const { postgresFilePaths, postgresFileStore, postgresFileTables } =
-    await import("../../../src/features/files/postgres/files.ts");
+  const { postgresFilePaths, postgresFileStore, postgresFileTables } = await import("../../../src/files/files.pg.ts");
   const NOTES = `create table if not exists note (id serial primary key, text text, file text);
     create or replace view doc_notes (who, doc, kind, key, fields) as
       select a.who, 'notes', 'a-note', n.id, jsonb_build_object('text', n.text, 'file', n.file) from note n, asks a;

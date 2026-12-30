@@ -6,17 +6,17 @@
 //   serveParts   put each feature's routes on the server, and have it told of writes
 import type { Database } from "bun:sqlite";
 
-import { assemblies } from "../building/assemblies.ts";
-import { besides, compute, type ComputeOptions } from "../features/compute/compute.ts";
-import type { Briefing } from "../features/door/mcp.ts";
-import { files, type FilesOptions, fileTables, paths, type Store } from "../features/files/files.ts";
-import { trail, type TrailOptions } from "../features/history/trail/trail.ts";
-import { refuseLinkModeOnAccountStore } from "../features/people/catboat.ts";
-import { type Agent, agentDoor, checkKeys, members, type Options } from "../features/people/members/members.ts";
-import { sessionLimits, type SessionOptions, type SignIn } from "../features/people/sign-in/sign-in.ts";
-import { type Catboat } from "../runtime/loop.ts";
-import { markAccountsIn } from "../store/sqlite/who/accounts.ts";
-import { madeAround, type Migrations, type SQL } from "../store/store.ts";
+import { assemblies } from "../assemblies/assemblies.ts";
+import { besides, compute, type ComputeOptions } from "../compute/compute.ts";
+import { type Catboat } from "../core/loop.ts";
+import { madeAround, type Migrations, type SQL } from "../core/store.ts";
+import { files, type FilesOptions, fileTables, paths, type Store } from "../files/files.ts";
+import type { Briefing } from "../mcp/mcp.ts";
+import { type Agent, agentDoor, checkKeys, members, type Options } from "../members/members.ts";
+import { refuseLinkModeOnAccountStore } from "../people/catboat.ts";
+import { sessionLimits, type SessionOptions, type SignIn } from "../people/sign-in.ts";
+import { markAccountsIn } from "../sqlite/accounts.ts";
+import { trail, type TrailOptions } from "../trail/trail.ts";
 import { undo, type UndoOptions } from "../undo/undo.ts";
 import { makeFeatures } from "./features.ts";
 import { ROOT } from "./settings.ts";

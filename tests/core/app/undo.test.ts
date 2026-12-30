@@ -10,9 +10,9 @@ import { folder } from "catboat/files";
 
 import { write as writeLists } from "../../../examples/assemblies/lists.ts";
 import { blank } from "../../../examples/blank/server.ts";
-import { health } from "../../../src/store/sqlite/read/view-health.ts";
+import { health } from "../../../src/sqlite/view-health.ts";
 import { browser, drawn, enter, leave, part, sockets, until } from "../../dom.ts";
-import { memoryObjects } from "../store/snapshot/memory-objects.ts";
+import { memoryObjects } from "../snapshot/memory-objects.ts";
 import { PRIORITY_SQL, PRIORITY_TABLES, REDO, UNDO } from "../undo/priorities.ts";
 
 type WsMsg = {

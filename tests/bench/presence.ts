@@ -205,14 +205,14 @@ console.log(
 console.log("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
 for (const n of people ?? [16, 64, 256]) {
   for (const c of cases) {
-    // At most 32 docs besides the writer's are told before the answer (TOLD_BEFORE_ANSWER in src/runtime/tell/tell.ts).
+    // At most 32 docs besides the writer's are told before the answer (TOLD_BEFORE_ANSWER in src/core/tell.ts).
     if (c.half === "later" && n <= 33) continue;
     const runs: Awaited<ReturnType<typeof run>>[] = [];
     for (let i = 0; i < 5; i++) runs.push(await run(c, n));
     const { closed, received, immediate } = runs[0]!;
     if (runs.some((r) => r.immediate !== immediate)) throw new Error("provider counts varied");
     // later, the pages are checked once a turn of delayed delivery, and a turn gives way after 10 ms (TELL_FOR in
-    // src/runtime/tell/tell.ts): how many turns it takes is the machine's, so the fewest and most are said where they differ
+    // src/core/tell.ts): how many turns it takes is the machine's, so the fewest and most are said where they differ
     const spread = (k: "delayed" | "checks") => {
       const [least, most] = [Math.min(...runs.map((r) => r[k])), Math.max(...runs.map((r) => r[k]))];
       return least === most ? `${least}` : `${least}–${most}`;

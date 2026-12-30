@@ -1,5 +1,5 @@
 // The settings that an app takes from its process, where the app's own code gives none (`.env.example` says each).
-import type { SignIn } from "../features/people/sign-in/sign-in.ts";
+import type { SignIn } from "../people/sign-in.ts";
 
 /** Whether this is somebody's own machine: anywhere that NODE_ENV isn't `production`. A page is then read from disk each time
  * it is asked for, and the first member's link has a default. */

@@ -11,15 +11,8 @@ import { members } from "catboat/members";
 import { sessions } from "catboat/sign-in";
 import { sqliteDocStore } from "catboat/store";
 
-import {
-  browserOn,
-  GUEST_SQL,
-  GUEST_TABLES,
-  standIn,
-  start,
-  startGuestApp,
-} from "../features/people/sign-in/signing-in.ts";
-import { LISTED } from "../store/lists.ts";
+import { LISTED } from "../core/lists.ts";
+import { browserOn, GUEST_SQL, GUEST_TABLES, standIn, start, startGuestApp } from "../people/signing-in.ts";
 
 const stops: (() => unknown)[] = [];
 afterEach(async () => {

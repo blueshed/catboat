@@ -1,7 +1,7 @@
 // What an agent does at a door (`http://…/mcp/<link>`), as a script does it: call one of its tools, read what is live, and
 // propose an assembly for a person to try and approve.
 
-/** What a door answers a link that opens nothing with (`src/features/door/mcp.ts`). */
+/** What a door answers a link that opens nothing with (`src/mcp/mcp.ts`). */
 const NO_LINK = -32001;
 
 /** Call one MCP tool on a door: what it answers, a refusal (`isError`) among them. */

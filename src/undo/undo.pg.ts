@@ -1,15 +1,15 @@
 // Undo on PostgreSQL: what `src/undo/undo.ts` has for SQLite.
 import type { TransactionSQL } from "bun";
 
-import { onCopy } from "../runtime/feature.ts";
-import type { Catboat } from "../runtime/loop.ts";
-import { runAsync } from "../store/in-write.ts";
-import { evalAppSql, type PgAppSql } from "../store/postgres/migrations.ts";
-import type { PostgresDocStore } from "../store/postgres/postgres.ts";
-import { quoteName } from "../store/postgres/sql.ts";
-import { postgresInWrite, recordedByPg } from "../store/postgres/write/in-write.ts";
-import type { PgAround } from "../store/postgres/write/write.ts";
-import { madeAround, viewOf } from "../store/store.ts";
+import { onCopy } from "../core/feature.ts";
+import { runAsync } from "../core/in-write.ts";
+import type { Catboat } from "../core/loop.ts";
+import { madeAround, viewOf } from "../core/store.ts";
+import { postgresInWrite, recordedByPg } from "../postgres/in-write.ts";
+import { evalAppSql, type PgAppSql } from "../postgres/migrations.ts";
+import type { PostgresDocStore } from "../postgres/postgres.ts";
+import { quoteName } from "../postgres/sql.ts";
+import type { PgAround } from "../postgres/write.ts";
 import type { Again } from "./undo-or-redo.ts";
 import undoRulesSql from "./undo.pg.rules.sql" with { type: "text" };
 import undoTablesSql from "./undo.pg.sql" with { type: "text" };

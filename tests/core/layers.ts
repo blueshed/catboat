@@ -12,26 +12,16 @@ const ROOT = join(import.meta.dir, "../..");
  * the folder nearest to it, and a test in `tests/core/` of the layer of the folder it is named for: one in `tests/core/`
  * itself is about the whole repository, and is of none. */
 export const LAYERS: Record<string, string[]> = {
-  core: ["store", "runtime"],
-  snapshot: ["store/snapshot"],
-  people: ["features/people"],
-  files: ["features/files"],
-  history: ["features/history", "undo"],
-  compute: ["features/compute"],
-  door: ["features/door"],
-  building: ["building"],
+  core: ["core", "sqlite", "page"],
+  snapshot: ["snapshot"],
+  people: ["people", "members"],
+  files: ["files"],
+  history: ["trail", "undo"],
+  compute: ["cells", "cell-cards", "sources", "needs", "compute"],
+  door: ["mcp"],
+  building: ["approval", "trials", "preview", "assemblies", "browser"],
   app: ["app"],
-  postgres: [
-    "store/postgres",
-    "features/people/links/postgres",
-    "features/people/members/postgres",
-    "features/files/postgres",
-    "features/history/trail/postgres",
-    "features/compute/postgres",
-    "building/postgres",
-    "app/postgres",
-    "app/to-postgres",
-  ],
+  postgres: ["postgres", "to-postgres"],
 };
 
 /** The layer of a file, by its path from the repository's root; undefined where it is of none. What a feature has for PostgreSQL is

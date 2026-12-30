@@ -7,7 +7,7 @@ import { assemblies } from "catboat/assemblies";
 import { briefing, type Instructions, mcp } from "catboat/mcp";
 import { members } from "catboat/members";
 
-import skill from "../../../src/features/door/door.md" with { type: "text" };
+import skill from "../../../src/mcp/door.md" with { type: "text" };
 
 test("blank's door keeps assemblies.md inline, lists its references by name, and stays under budget", async () => {
   const { instructions: said, named } = briefing(assemblies.told, true) as Exclude<Instructions, string>;

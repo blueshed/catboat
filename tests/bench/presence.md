@@ -56,7 +56,7 @@ and with everyone still admitted.
 
 The two opening orders gave the same counts. With 128 leaving, each of the 128 who stayed was
 checked 129 times before the change and twice after it. Each departing page was checked once.
-All closes had run by the time `s.changed()` returned. [The test](../core/runtime/who/presence.test.ts)
+All closes had run by the time `s.changed()` returned. [The test](../core/core/presence.test.ts)
 holds the 256-page case to 384 calls.
 
 ## Let the caller finish checking the pages
@@ -77,14 +77,14 @@ their last page goes.
 4. Keep `by` throughout. Only the page that replaced its own link may follow it. A provider's
    refusal stands. Clear the flags in `finally` so an error cannot suppress later updates.
 5. Work out the delta and publish it once the checks have settled. Preserve the writer's answer
-   after publication and the synchronous result of `s.write()` that [the door](../../src/features/door/mcp.ts) uses.
+   after publication and the synchronous result of `s.write()` that [the door](../../src/mcp/mcp.ts) uses.
 
 Where each departure causes another, several passes may still be needed. The counts above also
 exclude the work of `hasPage`, which scans pages to tell whether a person has another one open.
 
 ## What the change tracker can do
 
-[`touched`](../../src/store/sqlite/write/touched.ts) records which tables changed. Asking `since()` consumes the notes
+[`touched`](../../src/sqlite/touched.ts) records which tables changed. Asking `since()` consumes the notes
 that `mark()` needs, and `still()` reports unrelated changes too. The `pending` flag says whether
 anyone's last page closed during this pass.
 

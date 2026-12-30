@@ -169,7 +169,7 @@ export async function leave() {
   pageGen++;
   const its = sockets.splice(0);
   for (const ws of its) ws.close();
-  // Wait for any in-flight HTTP module import from `src/building/page/code.ts` while happy-dom globals still exist;
+  // Wait for any in-flight HTTP module import from `src/preview/code.ts` while happy-dom globals still exist;
   // subsequent queued imports see the incremented `pageGen` and resolve as no-ops before teardown.
   while (imports.size) await Promise.allSettled([...imports]);
   // what the sockets closing sets going on the page ends while there is still a page: one that closed after it was gone

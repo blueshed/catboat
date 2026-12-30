@@ -3,11 +3,11 @@
 //
 // A change is undone only if the thing is still as its writer left it, so that nobody's later work is undone with it. What counts is
 // what the writer wrote. A field that the store sets by itself, such as the time of a change or a cell's result, doesn't.
-import type { doing } from "../features/history/trail/trail.ts";
-import type { Thing } from "../store/in-write.ts";
-import { deepEqual, diffPatch, guardedPatch, parsePointer, PatchError, type PatchOp } from "../store/patch.ts";
-import { type Who } from "../store/store.ts";
-import { No, type Write } from "../store/write.ts";
+import type { Thing } from "../core/in-write.ts";
+import { deepEqual, diffPatch, guardedPatch, parsePointer, PatchError, type PatchOp } from "../core/patch.ts";
+import { type Who } from "../core/store.ts";
+import { No, type Write } from "../core/write.ts";
+import type { doing } from "../trail/trail.ts";
 
 /** A change that can be undone, or redone, as a row of `catboat_undo`. What its data is depends on `op`:
  *
@@ -59,7 +59,7 @@ export const needsThing = ({ op }: Pick<Change, "op">, isUndo: boolean) => op ==
 
 export const parseFields = (json: string | null) => (JSON.parse(json ?? "{}") ?? {}) as Fields;
 
-/** The fields of a thing that its writer sets. Of a cell, one of a member's values or formulas (`src/features/compute/`), that is its formula, or its value if it has none, its type, and who may read
+/** The fields of a thing that its writer sets. Of a cell, one of a member's values or formulas (`src/cells/`), that is its formula, or its value if it has none, its type, and who may read
  * it. When it was set, and what its formula gives, change by themselves. */
 function writtenFields(doc: string, json: string | null): Fields {
   const fields = parseFields(json);

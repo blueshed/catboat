@@ -9,11 +9,11 @@
 // app whose store is kept in a bucket, and `postgres/postgres.ts` one on PostgreSQL.
 import { type Database } from "bun:sqlite";
 
-import { catboat } from "../features/people/catboat.ts";
-import { hostName } from "../features/people/links/links.ts";
-import { signedInBy } from "../features/people/sign-in/sign-in.ts";
-import { sqliteDocStore } from "../store/sqlite/sqlite.ts";
-import { type Migrations, type SQL } from "../store/store.ts";
+import { type Migrations, type SQL } from "../core/store.ts";
+import { catboat } from "../people/catboat.ts";
+import { hostName } from "../people/links.ts";
+import { signedInBy } from "../people/sign-in.ts";
+import { sqliteDocStore } from "../sqlite/sqlite.ts";
 import { type AppOptions, checkStart, partsGiven, prepareParts, serveParts } from "./parts.ts";
 import { chosen, SECRET } from "./settings.ts";
 

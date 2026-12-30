@@ -24,7 +24,7 @@ import { calendar } from "../../examples/calendar/server.ts";
 import { japan } from "../../examples/japan/server.ts";
 import { lists } from "../../examples/lists/server.ts";
 import { northwind } from "../../examples/northwind/server.ts";
-import { shown } from "../core/building/assemblies-harness.ts";
+import { shown } from "../core/assemblies/assemblies-harness.ts";
 
 /** Chrome alone can be made a phone here, touched by a finger. */
 const CHROME =
@@ -1078,7 +1078,7 @@ const BLANKS = [
 ];
 
 /** The Jobs app that `due` goes into, as an agent is given it. */
-const JOBS = `${import.meta.dir}/../../src/building/assemblies.md`;
+const JOBS = `${import.meta.dir}/../../src/assemblies/assemblies.md`;
 
 /** An app run by its `main.ts` as a person runs it, `use`d, and stopped. It says where it is, and nothing else. */
 async function run(name: string, env: Record<string, string>, use: (link: string, door: string) => Promise<void>) {

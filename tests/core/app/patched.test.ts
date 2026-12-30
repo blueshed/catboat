@@ -1,4 +1,4 @@
-// RFC 6902 JSON Patch, end to end (`tests/core/store/patch.test.ts` tries it alone): across `catboat`,
+// RFC 6902 JSON Patch, end to end (`tests/core/core/patch.test.ts` tries it alone): across `catboat`,
 // `DocStore`, snapshot store, WebSocket `/live`, `<catboat-doc>.patch()`, `Thing.patch()`, MCP `edit_thing`,
 // `trail`, and `assemblies`.
 import { Database } from "bun:sqlite";

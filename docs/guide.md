@@ -342,8 +342,8 @@ it.
 ## Compute
 
 `compute: true` in `app()`'s options gives each member cells beside the app's docs: values, formulas over them, and sources
-that bring values in. What they are, and how each is written, is [src/features/compute/compute.md](../src/features/compute/compute.md). What an app says it
-needs of them is [src/features/compute/needs/needs.md](../src/features/compute/needs/needs.md). Turning it on and showing it on a page is
+that bring values in. What they are, and how each is written, is [src/compute/compute.md](../src/compute/compute.md). What an app says it
+needs of them is [src/needs/needs.md](../src/needs/needs.md). Turning it on and showing it on a page is
 [the server](../.claude/skills/catboat/reference/server.md#compute). How it behaves:
 
 - **Its docs are `cells` and `credentials`** (and `needs`, in an app with assemblies). An app with a doc of its own by one of
@@ -389,7 +389,7 @@ or `LINK_KEY`.
 
 An app can be grown while it runs, an assembly at a time: SQL, web components and styles, written as one by a member or their
 agent, tried on a copy of the database, seen in Preview, and live once a person approves it. What each phase takes and gives
-is the [specification](spec.md#the-building-loop). What an assembly holds is [src/building/assemblies.md](../src/building/assemblies.md), which
+is the [specification](spec.md#the-building-loop). What an assembly holds is [src/assemblies/assemblies.md](../src/assemblies/assemblies.md), which
 an agent reads at the MCP endpoint. Blank is the app made for this, and
 [Grown from blank](../.claude/skills/catboat/reference/blank.md) has its server and the steps.
 
@@ -482,7 +482,7 @@ can step back through them. On the page, `<catboat-doc id="undo" doc="undo"></ca
 
 `/mcp/<token>`, by an agent's link, takes one JSON-RPC message to each POST, and keeps nothing between them. Its tools are
 `list_docs`, `read_doc`, `add_thing`, `edit_thing`, `remove_thing`, `read_instructions` and, with files, `file_path`. A write
-answers what changed in that doc. What an agent is told first is [src/features/door/door.md](../src/features/door/door.md), and an app adds
+answers what changed in that doc. What an agent is told first is [src/mcp/door.md](../src/mcp/door.md), and an app adds
 [its own words](../.claude/skills/catboat/reference/members-and-links.md#the-mcp-endpoints-instructions).
 
 For someone writing a client:

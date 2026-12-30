@@ -3,15 +3,15 @@
 // lost the lease, and as it stops.
 import type { Database } from "bun:sqlite";
 
-import { fileTables } from "../features/files/files.ts";
-import { catboat } from "../features/people/catboat.ts";
-import { hostName } from "../features/people/links/links.ts";
-import { signedInBy } from "../features/people/sign-in/sign-in.ts";
-import { type Catboat } from "../runtime/loop.ts";
-import { snapshotDocStore } from "../store/snapshot/doc-store.ts";
-import { type ObjectStore, openSnapshotStore, type SnapshotOptions } from "../store/snapshot/snapshot.ts";
-import { has } from "../store/sqlite/migrations.ts";
-import { type Migrations, type SQL } from "../store/store.ts";
+import { type Catboat } from "../core/loop.ts";
+import { type Migrations, type SQL } from "../core/store.ts";
+import { fileTables } from "../files/files.ts";
+import { catboat } from "../people/catboat.ts";
+import { hostName } from "../people/links.ts";
+import { signedInBy } from "../people/sign-in.ts";
+import { snapshotDocStore } from "../snapshot/doc-store.ts";
+import { type ObjectStore, openSnapshotStore, type SnapshotOptions } from "../snapshot/snapshot.ts";
+import { has } from "../sqlite/migrations.ts";
 import { type AppOptions, checkStart, type Parts, partsGiven, prepareParts, serveParts } from "./parts.ts";
 import { chosen, SECRET } from "./settings.ts";
 

@@ -7,17 +7,17 @@ import { tmpdir } from "node:os";
 import type { Catboat } from "catboat";
 import { folder, type Store } from "catboat/files";
 
-import * as instructions from "../../../src/features/door/instructions.ts";
-import { mcp } from "../../../src/features/door/mcp.ts";
-import * as tools from "../../../src/features/door/tools/tools.ts";
-import { every } from "../../../src/runtime/page/attrs.ts";
+import { every } from "../../../src/core/attrs.ts";
+import * as instructions from "../../../src/mcp/instructions.ts";
+import { mcp } from "../../../src/mcp/mcp.ts";
+import * as tools from "../../../src/mcp/tools.ts";
 import { loadPg, onPostgres, pgTest } from "../../pg.ts";
-import { household } from "../features/people/household.ts";
+import { household } from "../people/household.ts";
 import { ask, has, hearAfresh, heard, matchesClasses } from "./heard.ts";
 import { readUml } from "./mermaid.ts";
 
-const TOOLS = "../../../src/features/door/tools/tools.ts";
-const INSTRUCTIONS = "../../../src/features/door/instructions.ts";
+const TOOLS = "../../../src/mcp/tools.ts";
+const INSTRUCTIONS = "../../../src/mcp/instructions.ts";
 const uml = await readUml(new URL("../../../docs/uml/door.md", import.meta.url));
 const dir = mkdtempSync(`${tmpdir()}/catboat-uml-`);
 const { sql, fresh } = onPostgres();

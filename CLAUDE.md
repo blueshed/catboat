@@ -11,13 +11,13 @@ skill (`.claude/skills/catboat/`) and take its steps in order.
 
 An agent that comes in through an app's door (its MCP endpoint) is another reader, and has only what the door serves:
 
-- every app's door: `src/features/door/door.md`, in `read_instructions`, and `src/features/compute/compute.md` by name where the app keeps compute;
-- blank's too: `src/building/assemblies.md`, in `read_instructions`, and by name the `modelling-catboat` skill, the `catboat` skill's
-  query, writes, elements, page and patterns references (postgres too, on PostgreSQL) and `src/features/compute/needs/needs.md`.
+- every app's door: `src/mcp/door.md`, in `read_instructions`, and `src/compute/compute.md` by name where the app keeps compute;
+- blank's too: `src/assemblies/assemblies.md`, in `read_instructions`, and by name the `modelling-catboat` skill, the `catboat` skill's
+  query, writes, elements, page and patterns references (postgres too, on PostgreSQL) and `src/needs/needs.md`.
 
 So those are written for a reader who has nothing else, in JavaScript. What only the repository holds goes in their one
 paragraph that begins "In catboat's repository, ", which the door leaves out. The two readers' documents aren't merged. The
-tests run the app in `src/building/assemblies.md` (and `src/building/postgres/assemblies.pg.md`) as it is written.
+tests run the app in `src/assemblies/assemblies.md` (and `src/assemblies/assemblies.pg.md`) as it is written.
 
 ## How work is done here
 
@@ -77,7 +77,7 @@ tests run the app in `src/building/assemblies.md` (and `src/building/postgres/as
   ([nibrun.com/apps/catboat-cafe](https://nibrun.com/apps/catboat-cafe)) pins a source commit of `examples/cafe/`
   (imported when an app is created). Treat changes to `examples/cafe/` as changes to a public app: verify restart and
   SQLite upgrade compatibility (`.claude/skills/releasing-catboat/SKILL.md`, step 4) before recommending a new pin.
-- **A store is brought forward by migrations** (`src/store/sqlite/migrations.ts`), each run once, by its name, on stores that exist.
+- **A store is brought forward by migrations** (`src/sqlite/migrations.ts`), each run once, by its name, on stores that exist.
   macOS SQLite has `legacy_alter_table` on, so a rename there checks no view; Linux, where it runs live, checks every one.
   catboat turns it off, so both are as strict. A change to a store's shape is started on a copy of an old store before it
   goes live.
@@ -110,7 +110,7 @@ tests run the app in `src/building/assemblies.md` (and `src/building/postgres/as
 
 The tests are sorted by what they test: `tests/core`, `tests/lists`, `tests/cafe`,
 `tests/northwind`, `tests/japan`, `tests/calendar` and `tests/blank`, and each holds its own alone (core every line of `src/`, an example's all of that
-example). `tests/shinko` holds shinko's formula language (`src/features/compute/cells/shinko/`) with shinko's own tests, which
+example). `tests/shinko` holds shinko's formula language (`src/cells/formula.ts`) with shinko's own tests, which
 `bun run shinko <checkout>` brings with it. The page's side runs in happy-dom.
 
 ```bash
@@ -198,10 +198,10 @@ folder of what it tests, and uses that and what it stands on: a store with that 
 tests (`household.ts` for people, `holding` for files, `keeping` for history, `computing` for compute, `growing` for building).
 Only `tests/core/app/` and PostgreSQL's use an example. A test in `tests/core/` itself is about the whole repository.
 
-What the loop asks about who someone is, is one type, `Auth` (`src/runtime/who/auth.ts`): `everyone` answers it for the core,
-and `byLinks` and `byProvider` in `src/features/people/`.
+What the loop asks about who someone is, is one type, `Auth` (`src/core/auth.ts`): `everyone` answers it for the core,
+and `byLinks` and `byProvider` in `src/people/`.
 
-The runtime loop's steps on the server (`docs/spec.md`) are in `src/runtime/`, and `loop()` puts them together:
+The runtime loop's steps on the server (`docs/spec.md`) are in `src/core/`, and `loop()` puts them together:
 
 | Step                            | File                                                                                                    |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -209,18 +209,18 @@ The runtime loop's steps on the server (`docs/spec.md`) are in `src/runtime/`, a
 | 2 and 3, the query and its JSON | `read/query.ts`, `read/parts.ts` and `read/json.ts`                                                     |
 | 6, the write                    | `socket/write.ts`                                                                                       |
 | 7, the websocket                | `socket/socket.ts`, and the pages that are here in `who/pages.ts`                                       |
-| 8, the triggers                 | each database's own: `src/store/sqlite/write/write.ts`, `src/store/postgres/write/write.ts`             |
+| 8, the triggers                 | each database's own: `src/sqlite/write.ts`, `src/postgres/write.ts`                                     |
 | 9, the delta                    | `tell/delta.ts`, and how two readings of a doc are compared in `tell/open-doc.ts` and `tell/compare.ts` |
 | 10, the publish                 | `tell/publish.ts`, and when a write is told in `tell/tell.ts`                                           |
 
-Phases 4, 5, 11 and 12 are the page's, in `src/runtime/page/`: `attrs.ts` and `dom.ts` (shared with the server),
+Phases 4, 5, 11 and 12 are the page's, in `src/page/` and `src/core/`: `attrs.ts` and `dom.ts` (shared with the server),
 `catboat-doc.ts` and `thing.ts`.
 
 The loop is plain async: every store answers a promise, and the loop doesn't ask which store it has to read that answer. What
 is written from one server is kept one write at a time, in the order it was asked for (`socket/write.ts`), and told one telling at a
 time (`tell/turns.ts`).
-The one place that isn't async is what is kept inside a write, as SQLite's transaction can't wait: `src/store/in-write.ts`
+The one place that isn't async is what is kept inside a write, as SQLite's transaction can't wait: `src/core/in-write.ts`
 says why, and how it is written.
 
-A step is tried alone with a store that isn't one (`tests/core/runtime/fake.ts`), answering
-at once and later; what a page is told, with a store of its own and nothing else (`tests/core/runtime/alone.ts`).
+A step is tried alone with a store that isn't one (`tests/core/core/fake.ts`), answering
+at once and later; what a page is told, with a store of its own and nothing else (`tests/core/core/alone.ts`).

@@ -5,13 +5,13 @@ a diagram is changed with the code.
 
 ## The parts, and which asks which
 
-- [`fileRoutes`](../../src/features/files/files.ts) is the route. It finds who asks, and answers over HTTP.
-- [`Files`](../../src/features/files/kept-files.ts) is the resource. It keeps a file, gives one, and sweeps away those that nothing
+- [`fileRoutes`](../../src/files/files.ts) is the route. It finds who asks, and answers over HTTP.
+- [`Files`](../../src/files/kept-files.ts) is the resource. It keeps a file, gives one, and sweeps away those that nothing
   holds. It knows of no request.
-- [`FileRecord`](../../src/features/files/record.ts) is the record of who kept what, and of the files being swept.
-- [`FileStore`](../../src/features/files/record.ts) is what the parts above need of a database: SQLite has one, and PostgreSQL another.
-- [`Store`](../../src/store/store.ts) is where the bytes are: a folder, or a bucket.
-- [`Catboat`](../../src/runtime/loop.ts) is the runtime loop. It knows who asks, and which docs hold a file.
+- [`FileRecord`](../../src/files/record.ts) is the record of who kept what, and of the files being swept.
+- [`FileStore`](../../src/files/record.ts) is what the parts above need of a database: SQLite has one, and PostgreSQL another.
+- [`Store`](../../src/core/store.ts) is where the bytes are: a folder, or a bucket.
+- [`Catboat`](../../src/core/loop.ts) is the runtime loop. It knows who asks, and which docs hold a file.
 
 An arrow says what one part asks another for. `…` is where a part has more than is drawn.
 

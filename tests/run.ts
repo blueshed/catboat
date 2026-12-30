@@ -15,7 +15,7 @@ const ROOT = join(import.meta.dir, "..");
 /** Files no test loads, each with what tries it. */
 const ELSEWHERE = new Set([
   // a program of its own, which each test of a trial starts
-  "src/building/trial/trial-process.ts",
+  "src/trials/trial-process.ts",
 ]);
 
 /** Of the files of `src/`, those a run's coverage (`lcov`) hasn't got: PostgreSQL's, and others. One of types alone has nothing

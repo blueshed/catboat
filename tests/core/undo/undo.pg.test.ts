@@ -6,14 +6,14 @@ import { randomBytes } from "node:crypto";
 import { SQL } from "bun";
 
 import { app, database } from "../../../src/app/app.ts";
-import type { Catboat } from "../../../src/runtime/loop.ts";
-import type { Who } from "../../../src/store/store.ts";
+import type { Catboat } from "../../../src/core/loop.ts";
+import type { Who } from "../../../src/core/store.ts";
 import type { UndoOptions } from "../../../src/undo/undo.ts";
 
 const POSTGRES_URL = process.env.POSTGRES_URL;
 const pgTest = POSTGRES_URL ? test : test.skip;
 const sql = POSTGRES_URL ? new SQL(POSTGRES_URL) : (undefined as unknown as SQL);
-const loadPg = () => import("../../../src/app/postgres/postgres.ts");
+const loadPg = () => import("../../../src/app/app.pg.ts");
 
 const schemas: string[] = [];
 const fresh = () => {

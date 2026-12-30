@@ -10,7 +10,7 @@
 - [The MCP endpoint's instructions](#the-mcp-endpoints-instructions)
 
 Shown working in `examples/northwind/northwind.migration.sql` (`staff`, `us`, `link`, `doc_instructions`). catboat's own SQL for
-it is `src/features/people/members/members.sql` and `src/features/people/members/members.rules.sql`, and `asks` in `src/features/people/members/members.ts`.
+it is `src/members/members.sql` and `src/members/members.rules.sql`, and `asks` in `src/members/members.ts`.
 
 ## The members
 
@@ -83,7 +83,7 @@ it.
 
 ## The MCP endpoint's instructions
 
-An agent calls `read_instructions` first. It is told catboat's own (`src/features/door/door.md`), and then the app's, in two parts:
+An agent calls `read_instructions` first. It is told catboat's own (`src/mcp/door.md`), and then the app's, in two parts:
 
 1. **For whom it works**: the app's doc `instructions` (`doc_instructions`), the `text` of each thing, in order. It is read as
    the agent's own who (`agent/<id>`), so join `asks`, or a view made from it. Northwind's says whom you work for, who they

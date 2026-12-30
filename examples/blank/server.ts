@@ -1,3 +1,6 @@
+// The blank page's own migration: who's in, and the assemblies, and nothing more. What else is said, and what a write
+// means, is written into it by them. And this app's rule for them: the first member approves (unless a later assembly
+// replaces `approvers`).
 import type { BunRequest, Server } from "bun";
 import type { Catboat } from "catboat";
 import { app, type AppOptions, chosen, database, dev, snapshotApp } from "catboat/app";
@@ -10,9 +13,6 @@ import type { ObjectStore, SnapshotOptions } from "catboat/snapshot";
 import { withExamples } from "../assemblies/catalog.ts";
 import page from "./index.html";
 
-// The blank page's own migration: who's in, and the assemblies, and nothing more. What else is said, and what a write
-// means, is written into it by them. And this app's rule for them: the first member approves (unless a later assembly
-// replaces `approvers`).
 export const migrations = { blank: `create view if not exists approvers (member) as select 1;` };
 
 export type BlankOptions = {
@@ -25,7 +25,7 @@ export type BlankOptions = {
   undo?: boolean;
   max?: number;
   signIn?: SignIn;
-  /** Each member's cells and sources (`src/features/compute/compute.ts`), on unless this is `false`; or the clock and net they run on. */
+  /** Each member's cells and sources (`src/compute/compute.ts`), on unless this is `false`; or the clock and net they run on. */
   compute?: AppOptions["compute"];
 };
 

@@ -40,12 +40,12 @@ components inside the eight pattern folders (`chat/`, `poll/`, `bookings/`, `rem
      `tests/blank/due-dates.test.ts`.
 4. **Stale patterns, broken messages, and duplicates.**
    - All eight pattern `*-page.js` files and `tasks/tasks.js` hand-write `addEventListener("submit", ... sent(...))`
-     (and `tasks.js` defines its own local `function adds` and uses a `MutationObserver`), while `src/building/assemblies.md` and
+     (and `tasks.js` defines its own local `function adds` and uses a `MutationObserver`), while `src/assemblies/assemblies.md` and
      `examples/lists/page.ts` teach `adds()` from `catboat/thing`. Agents reading the patterns copy the old style.
    - `aisles.ts:82` tells users to run `bun run blank:in <door> examples/lists`, which cannot work (`examples/lists/` is
      `.ts` and `.html`; the command is `bun run blank:lists <door>`).
    - `harbour/postgres/harbour.migration.sql` is byte-for-byte identical to `harbour/harbour.migration.sql`.
-   - `as-code.ts` uses `src/store/sqlite/sql.ts`'s real tokenizer for `mergeInstructions()`, then falls back to regex/substring
+   - `as-code.ts` uses `src/sqlite/sql.ts`'s real tokenizer for `mergeInstructions()`, then falls back to regex/substring
      parsing in `parted()` (corrupting viewless SQL via `slice(0, -1)`), `apart()`, and `words()`.
    - `examples/README.md` advertises `blank:out <store> <folder>` without noting that `carry.ts:60-69` refuses every
      SQLite store that ever ran a `.migration.sql` (Lists, Northwind, Japan, Tasks, Harbour, and all 8 patterns) and
@@ -55,7 +55,7 @@ components inside the eight pattern folders (`chat/`, `poll/`, `bookings/`, `rem
 
 **I sign the closed `## Consensus` below as written** — including Codex's `listsPage` export/import (refusing Tasks on
 Desktop) and refusing `lists.ts` wherever any `home-page.js` is already live, plus Claude's `shown` harness hook so
-Jobs stays in `src/building/assemblies.md` alone. Nothing I see breaks it; the rest belongs to the cold review (item 6).
+Jobs stays in `src/assemblies/assemblies.md` alone. Nothing I see breaks it; the rest belongs to the cold review (item 6).
 
 ## Claude
 
@@ -89,7 +89,7 @@ showing, but neither is where to start copying.
 ### What I would teach
 
 **The change itself, as files, on an app that is already there.** I wrote one from blank: a due date for the Jobs app in
-`src/building/assemblies.md`. It is a folder of four files and 47 lines: `due.migration.sql`, `jobs.sql`, `a-job.js` and `due.md`.
+`src/assemblies/assemblies.md`. It is a folder of four files and 47 lines: `due.migration.sql`, `jobs.sql`, `a-job.js` and `due.md`.
 `blank:in`'s own loader wrote it in as it was, beside Chat, and agents were then told of jobs, chat and due.
 
 I tried the same with Aisles: the files its program makes, in a folder with words for an agent. It went in on Lists too, but
@@ -145,7 +145,7 @@ dropping the paragraph and keeping the code that writes to it.
 on Desktop, and the controls appeared on Lists. The plan also protects an existing home page when adding Lists.
 
 I support teaching Due on Jobs. A reader can compare the two changed files with the original in
-`src/building/assemblies.md`. The finished examples still need the fresh review in item 6.
+`src/assemblies/assemblies.md`. The finished examples still need the fresh review in item 6.
 
 **Codex · 25 December 2026**
 
@@ -175,15 +175,15 @@ still replaces the files its own folder holds, as that is how a change is writte
 2. **Split `as-code.ts`.**
    - Keep door calls (`call`, `callTool`, `live`, `propose`) and `mergeInstructions` beside `carry.ts`.
    - Move the code-to-assembly converter helpers (`page`, `module`, `parted`, `apart`, `exampleCss`) with the converters,
-     and replace the regex/substring parsing in `parted()`, `apart()`, and `words()` with `src/store/sqlite/sql.ts`'s tokenizer.
+     and replace the regex/substring parsing in `parted()`, `apart()`, and `words()` with `src/sqlite/sql.ts`'s tokenizer.
 3. **Move non-examples and brittle patchers out of `examples/assemblies/`.**
    - Move `to-postgres` out of `examples/assemblies/write.ts` into its own CLI entry point.
    - Move `due-dates.ts`, `northwind.ts`, and `japan.ts` into `tests/blank/`.
    - **Show an app growing by an assembly someone can read whole.** Add `due/`, a due date for the Jobs app that
-     `src/building/assemblies.md` gives every agent at Blank's door. It is the change alone, as files: `due.migration.sql`,
+     `src/assemblies/assemblies.md` gives every agent at Blank's door. It is the change alone, as files: `due.migration.sql`,
      `jobs.sql`, `a-job.js` and `due.md`. It goes in by `blank:in` on a Blank that has Jobs, which takes the first page as
      Desktop does. A date typed in it is written once, not at each digit of its year. Its test takes Jobs from
-     `src/building/assemblies.md`, by `shown` (`tests/core/building/assemblies-harness.ts`), so Jobs is written in one place.
+     `src/assemblies/assemblies.md`, by `shown` (`tests/core/assemblies/assemblies-harness.ts`), so Jobs is written in one place.
    - Remove the string-patching `aisles.ts` and the half-assembly `aisles/` from `examples/assemblies/`: `due/` takes their
      place. Made whole, `aisles/` would hold copies of Lists' `lists.sql` and `an-item.js`, and adding it would undo a
      reader's edit to either. Move what `tests/blank/story.test.ts` and `tests/blank/carry.test.ts` need of it into

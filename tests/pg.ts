@@ -11,7 +11,7 @@ export const POSTGRES_URL = process.env.POSTGRES_URL;
 export const pgTest = POSTGRES_URL ? test : test.skip;
 /** `catboat/postgres`, and Blank on it. */
 export const loadPg = async () => ({
-  ...(await import("../src/app/postgres/postgres.ts")),
+  ...(await import("../src/app/app.pg.ts")),
   ...(await import("../examples/blank/postgres.ts")),
 });
 

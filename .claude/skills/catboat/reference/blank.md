@@ -11,7 +11,7 @@
 - [Blank on PostgreSQL](#blank-on-postgresql)
 - [Moving a Blank from SQLite to PostgreSQL](#moving-a-blank-from-sqlite-to-postgresql)
 
-What an assembly may hold, by name, and how each file is written is `src/building/assemblies.md`'s. The MCP endpoint serves it in
+What an assembly may hold, by name, and how each file is written is `src/assemblies/assemblies.md`'s. The MCP endpoint serves it in
 `read_instructions`: call that first. What happens to one from writing to approval is `docs/spec.md`'s (The building loop).
 Shown working in `examples/assemblies/due/` and `tests/blank/due.test.ts`.
 
@@ -53,7 +53,7 @@ SKILL.md's steps are for an app in this repository. An assembly takes them so:
 
 ## Writing one from files
 
-An assembly kept as files is a folder. `examples/assemblies/due/` is one, a day for each job, on the app in `src/building/assemblies.md`:
+An assembly kept as files is a folder. `examples/assemblies/due/` is one, a day for each job, on the app in `src/assemblies/assemblies.md`:
 
 | Name | What it is |
 | --- | --- |

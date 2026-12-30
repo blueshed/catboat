@@ -29,7 +29,7 @@ test("every example HTML entrypoint bundles cleanly with no unexpected CSS or JS
       const res = await Bun.build({ entrypoints: [`${ROOT}${rel}`] });
       if (!res.success) issues.push(`${rel}: build failed`);
       for (const log of res.logs) {
-        // Bun's CSS parser does not yet recognise CustomStateSet `:state(...)`, which CatBoat uses in src/runtime/page/page.css.
+        // Bun's CSS parser does not yet recognise CustomStateSet `:state(...)`, which CatBoat uses in src/page/page.css.
         if (log.message.includes("Unsupported pseudo-class or pseudo-element 'state'")) continue;
         issues.push(`${rel}: [${log.level}] ${log.message}`);
       }
@@ -40,7 +40,7 @@ test("every example HTML entrypoint bundles cleanly with no unexpected CSS or JS
 
 test("every example and assembly CSS file resolves all fallback-free var(--*) custom properties", async () => {
   const [pageCss, blankCss] = await Promise.all([
-    Bun.file(`${ROOT}src/runtime/page/page.css`).text(),
+    Bun.file(`${ROOT}src/page/page.css`).text(),
     Bun.file(`${ROOT}examples/blank/blank.css`).text(),
   ]);
   const blankBase = new Set([...cssDefs(pageCss), ...cssDefs(blankCss)]);

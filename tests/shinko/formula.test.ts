@@ -8,8 +8,8 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { check, FormulaError, MAX_SOURCE, refs, run } from "../../src/features/compute/cells/shinko/formula.ts";
-import type { Json } from "../../src/features/compute/cells/shinko/formula.ts";
+import { check, FormulaError, MAX_SOURCE, refs, run } from "../../src/cells/formula.ts";
+import type { Json } from "../../src/cells/formula.ts";
 
 /** Run a formula; `values` are what its {references} hold, keyed as written. */
 const f = (source: string, values: Record<string, Json> = {}) => run(source, (ref) => values[ref]);

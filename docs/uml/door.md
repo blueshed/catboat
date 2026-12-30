@@ -5,11 +5,11 @@ How an agent reads and writes an app over MCP. A test runs the code and compares
 
 ## The parts, and which asks which
 
-- [`mcp`](../../src/features/door/mcp.ts) is the route. It checks the link and the message, and answers over HTTP.
-- [`AgentTools`](../../src/features/door/tools/tools.ts) is the resource: the tools an agent has. It knows of no request.
-- [`AppInstructions`](../../src/features/door/instructions.ts) is what an agent is told of the app.
-- [`Store`](../../src/store/store.ts) is where the app's files are, so that an agent can be shown a picture.
-- [`Catboat`](../../src/runtime/loop.ts) is the runtime loop. It reads and writes the docs, and knows whose a link is.
+- [`mcp`](../../src/mcp/mcp.ts) is the route. It checks the link and the message, and answers over HTTP.
+- [`AgentTools`](../../src/mcp/tools.ts) is the resource: the tools an agent has. It knows of no request.
+- [`AppInstructions`](../../src/mcp/instructions.ts) is what an agent is told of the app.
+- [`Store`](../../src/core/store.ts) is where the app's files are, so that an agent can be shown a picture.
+- [`Catboat`](../../src/core/loop.ts) is the runtime loop. It reads and writes the docs, and knows whose a link is.
 
 An arrow says what one part asks another for. `…` is where a part has more than is drawn.
 

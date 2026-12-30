@@ -9,13 +9,9 @@
 // All of that is written once, for both databases. Here is what SQLite needs, and PostgreSQL's is `undo.pg.ts`.
 import type { Database } from "bun:sqlite";
 
-import { OWN_DOCS } from "../features/history/catboat-docs.ts";
-import { onCopy } from "../runtime/feature.ts";
-import type { Catboat } from "../runtime/loop.ts";
-import { type InWrite, runSync, waitFor } from "../store/in-write.ts";
-import { has, migrations } from "../store/sqlite/migrations.ts";
-import { recordedBy, sqliteInWrite } from "../store/sqlite/write/in-write.ts";
-import { applyWithHooks } from "../store/sqlite/write/write.ts";
+import { onCopy } from "../core/feature.ts";
+import { type InWrite, runSync, waitFor } from "../core/in-write.ts";
+import type { Catboat } from "../core/loop.ts";
 import {
   type Around,
   isLocalDocStore,
@@ -24,8 +20,12 @@ import {
   type SQL,
   type SqliteDocStore,
   type Who,
-} from "../store/store.ts";
-import { type Write } from "../store/write.ts";
+} from "../core/store.ts";
+import { type Write } from "../core/write.ts";
+import { recordedBy, sqliteInWrite } from "../sqlite/in-write.ts";
+import { has, migrations } from "../sqlite/migrations.ts";
+import { applyWithHooks } from "../sqlite/write.ts";
+import { OWN_DOCS } from "../trail/catboat-docs.ts";
 import { keepChange, type UndoLimits } from "./keep.ts";
 import type { UndoStore } from "./rows.ts";
 import { type Again, aroundWrite } from "./undo-or-redo.ts";

@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 
 import { makeFeatures } from "../../../src/app/features.ts";
-import { folder } from "../../../src/features/files/files.ts";
+import { folder } from "../../../src/files/files.ts";
 
 test("each feature is made round the SQL of those before it, and served in that order, but assemblies last", () => {
   const named = (name: string) => (sql: string) => ({ name, sql: `${name}(${sql})` });
