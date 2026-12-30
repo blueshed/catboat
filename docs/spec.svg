@@ -63,8 +63,7 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="168" y="175">1 · The subscribe</text>
 <text class="xf" x="168" y="197">GET page, then WS { open, rev }</text>
 <text class="xf" x="168" y="212">names each &lt;catboat-doc&gt;</text>
-<rect class="todo-bg" x="134.8" y="230" width="66.4" height="18" rx="9"/>
-<text class="todo-t" x="168" y="239">todo 690</text>
+<text class="slug" x="168" y="239">subscribe</text>
 </g>
 <g class="app"><rect x="320" y="154" width="208" height="108" rx="9"/>
 <text class="h" x="424" y="175">5 · The web component</text>
@@ -111,8 +110,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="680" y="379">7 · The websocket</text>
 <text class="xf" x="680" y="401">/live auth &amp; catboat_present</text>
 <text class="xf" x="680" y="416">topic sub · routes msgs</text>
-<rect class="todo-bg" x="605.85" y="434" width="148.29999999999998" height="18" rx="9"/>
-<text class="todo-t" x="680" y="443">todos 672 · 680 · 685</text>
+<rect class="todo-bg" x="646.8" y="434" width="66.4" height="18" rx="9"/>
+<text class="todo-t" x="680" y="443">todo 680</text>
 </g>
 <g class="ls"><rect x="832" y="358" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="379">10 · The publish</text>
@@ -144,7 +143,7 @@ svg>text.t{fill:#1F1F1E}
 <text class="xf" x="680" y="549">DocStore tx + INSTEAD OF</text>
 <text class="xf" x="680" y="564">triggers &amp; CHECK → touched</text>
 <rect class="todo-bg" x="649.95" y="582" width="60.1" height="18" rx="9"/>
-<text class="todo-t" x="680" y="591">6 todos</text>
+<text class="todo-t" x="680" y="591">5 todos</text>
 </g>
 <g class="ls"><rect x="832" y="506" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="527">9 · The delta</text>

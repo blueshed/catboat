@@ -4,6 +4,7 @@ import type { Database } from "bun:sqlite";
 
 import { runSync } from "../core/in-write.ts";
 import { applyPatch, deepEqual } from "../core/patch.ts";
+import { textsIn } from "../core/read.ts";
 import {
   type Around,
   both,
@@ -132,12 +133,14 @@ export function executeWrite(
       const view = viewOf(write.doc);
       const parts = tracker.parts(view);
       const texts = askParts(from, view, parts, [...parts.keys()], [asked]).get(docKey(asked.who, asked.doc));
-      return { count: parts.length, texts };
+      return { said: textsIn(texts, parts.length), at: tracker.at() };
     } catch {
       return; // its view fails, which is said as it is told
     }
   };
-  const before = reads ? read(was.db, was.tracker) : undefined;
+  const last = reads?.last;
+  const isKnown = last && was.tracker.isStill(was.tracker.parts(viewOf(write.doc)), last.at);
+  const before = isKnown ? { said: last.said } : reads && read(was.db, was.tracker);
   const outcome = makeWrite(db, tracker, me, write, hooks);
   if (!reads || "no" in outcome || !outcome.wrote) return outcome;
   // where the views may be others now, what the first tracker knows is of those before

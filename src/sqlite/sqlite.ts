@@ -95,7 +95,15 @@ export function createHooks(
   const ask = (view: string, which: number[], docs: { who: Who; doc: string }[]) =>
     askParts(database(), view, partsOf(view), which, docs);
 
-  const now: Moment = { partsOf, ask, apart: (work) => runSync(work(now)) };
+  const now: Moment = {
+    get at() {
+      return tracker().at();
+    },
+    isStill: (parts, at) => tracker().isStill(parts, at),
+    partsOf,
+    ask,
+    apart: (work) => runSync(work(now)),
+  };
 
   return {
     ...writing,

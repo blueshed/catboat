@@ -220,6 +220,7 @@ export function postgresAssemblies(
         await background.end();
       });
       s.hear({
+        writes: false,
         message(ws, message, me) {
           return handleMessage(ws, message, me, { inPreview: previews.handle, codePassFor: codePasses.of });
         },

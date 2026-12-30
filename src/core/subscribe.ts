@@ -1,6 +1,6 @@
 // Opens a doc for a page. The doc is first put in the page's HTML as it is served (`fill`), then opened by the page's websocket
 // (`open`). From then on the page is told of each change, until it closes the doc. (`docs/spec.md`, runtime 1.)
-import { openDoc, type OpenDocs } from "./delta.ts";
+import { openDoc, type OpenDocs, type ToOpen, toOpen } from "./delta.ts";
 import type { Reader, Thing, Whole } from "./read.ts";
 import { docKey, type OnStore, type Who } from "./store.ts";
 import type { Publisher, Teller } from "./tell.ts";
@@ -26,7 +26,7 @@ export function createSubscriber(
   const { byKey, writeCount, readings } = openDocs;
 
   /** Docs put in pages' HTML, so that a page's websocket can open one without reading it again if nothing was written since. */
-  const filled = new Map<string, { writes: number; at: number; doc: Whole }>();
+  const filled = new Map<string, { writes: number; at: number; doc: ToOpen }>();
   const takeFilled = (key: string) => {
     const fill = filled.get(key);
     filled.delete(key);
@@ -37,10 +37,11 @@ export function createSubscriber(
   /** Read a doc to put in a page's HTML. */
   async function fill(who: Who, name: string): Promise<Whole> {
     const writes = writeCount();
-    const doc = await readDoc(who, name, readings);
+    // where nobody has a doc open, nothing would forget what those that are open share
+    const doc = await readDoc(who, name, byKey.size ? readings : undefined);
     const at = performance.now();
     for (const [key, old] of filled) if (at - old.at > REMEMBER_FILLED) filled.delete(key);
-    filled.set(docKey(who, name), { writes, at, doc });
+    filled.set(docKey(who, name), { writes, at, doc: toOpen(doc) });
     return doc;
   }
 
@@ -52,7 +53,7 @@ export function createSubscriber(
     // whose the page is was asked before the doc was read, and it may have been written since they were shut out
     const isShutOut = async () => ws && !(await isStillIn(ws));
 
-    function keepOpen(read: Whole): Opened {
+    function keepOpen(read: ToOpen): Opened {
       byKey.set(key, openDoc(who, doc, read, byKey.get(key)));
       teller.startTicking();
       const opened = { top: read.top, rev: read.rev };
@@ -63,7 +64,7 @@ export function createSubscriber(
     if (hasLeft()) return;
     await teller.catchUp();
     const writes = writeCount();
-    const read = takeFilled(key) ?? (await readDoc(who, doc, readings));
+    const read = takeFilled(key) ?? toOpen(await readDoc(who, doc, readings));
     if (await isShutOut()) return;
     const already = byKey.get(key);
     const isInStep = !already || (!teller.isBusy() && already.rev === read.rev);
@@ -78,7 +79,7 @@ export function createSubscriber(
       const other = byKey.get(key);
       if (other) await deliverRead(other, latest);
       if (hasLeft()) return;
-      return keepOpen(latest);
+      return keepOpen(toOpen(latest));
     });
   }
 

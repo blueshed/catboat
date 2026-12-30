@@ -129,6 +129,7 @@ export function assemblies(db: Database, sql: SQL, { timeout = 5_000 }: { timeou
 
       const codePasses = createCodePasses(s);
       s.hear({
+        writes: false,
         message(ws, message, me) {
           return handleMessage(ws, message, me, { inPreview: previews.handle, codePassFor: codePasses.of });
         },

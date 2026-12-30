@@ -13,7 +13,7 @@ import type { DocWriter } from "./writing.ts";
 
 /** The most docs one page may have open. */
 export const OPEN = 64;
-/** A server told to stop waits this long (ms) for an app to answer a message that it hears (`Hearer`), as it may never do. */
+/** A server told to stop waits this long (ms) for an app to answer the messages that it hears (`Hearer`), as it may never do. */
 const ANSWER_WITHIN = 5_000;
 
 type Parts = {
@@ -27,6 +27,8 @@ type Parts = {
 
 /** Hears each page's messages before catboat does. If `message` answers true, the message was for it alone. */
 export type Hearer = {
+  /** False if it is to hear no writes. A page's write then waits for nothing on its account. */
+  writes?: false;
   message: (ws: Socket, m: Record<string, unknown>, me: Who) => boolean | Promise<boolean>;
   close: (ws: Socket) => void;
 };
@@ -38,6 +40,8 @@ type Heard = {
   /** Whether it waits for more than the store to say whose the page is. */
   isHeldUp: boolean;
   isOver: Promise<void>;
+  /** Settles once it is answered, and is gone by then. */
+  answered?: Promise<void>;
 };
 
 export function createSockets(on: OnStore, { auth, pages, publisher, subscriber, teller, writer }: Parts) {
@@ -57,30 +61,39 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
       if (!server.upgrade(req, { data })) return new Response(null, { status: 400 });
     });
 
-  let isStopping = false;
-  /** For each answer that an app takes its time over, what begins its limit as the server is told to stop. */
-  const limits = new Set<() => void>();
+  /** For each answer that an app takes its time over, what gives up waiting for it. */
+  const waits = new Set<() => void>();
+  /** Whether a server told to stop has waited as long as it does. */
+  let isTooLate = false;
 
-  /** What an app answers in its own time. Fails where the server stops and it still hasn't: `ANSWER_WITHIN` after the writes asked
-   * for by then are made, as it may be waiting for one. */
+  /** What an app answers in its own time. Fails where the server stops and it still hasn't. */
   async function inItsTime<T>(answer: PromiseLike<T>): Promise<T> {
     const { promise: isLate, reject } = Promise.withResolvers<never>();
-    let timer: Timer | undefined;
-    let isOver = false;
     const giveUp = () => reject(new Error("the app hasn't answered what its page said, and the server stops"));
-    const limit = () =>
-      void writer.done().then(() => {
-        if (!isOver) timer = setTimeout(giveUp, ANSWER_WITHIN);
-      });
-    limits.add(limit);
-    if (isStopping) limit();
+    waits.add(giveUp);
+    if (isTooLate) setTimeout(giveUp); // what it has ready is still taken
     try {
       return await Promise.race([answer, isLate]);
     } finally {
-      isOver = true;
-      clearTimeout(timer);
-      limits.delete(limit);
+      waits.delete(giveUp);
     }
+  }
+
+  /** Settles once every message heard so far is answered. For all that an app takes its time over it has `ANSWER_WITHIN` together, from
+   * when the writes asked for by now are made, as it may be waiting for one. */
+  async function done() {
+    let timer: Timer | undefined;
+    let isOver = false;
+    const giveUp = () => {
+      isTooLate = true;
+      for (const its of waits) its();
+    };
+    void writer.done().then(() => {
+      if (!isOver) timer = setTimeout(giveUp, ANSWER_WITHIN);
+    });
+    await Promise.all(answering);
+    isOver = true;
+    clearTimeout(timer);
   }
 
   /** Whether one of the hearers has answered a message. `wait` is given what each that takes its time is still to answer. */
@@ -88,9 +101,10 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
     ws: Socket,
     message: Message,
     who: Who,
+    its = hearers,
     wait?: (answer: Promise<unknown>) => Promise<void>,
   ) {
-    for (const hearer of hearers) {
+    for (const hearer of its) {
       const said = hearer.message(ws, message, who);
       // a promise may be of another realm, or of an app's own making, and an app that has nothing to say may answer nothing
       if (typeof (said as PromiseLike<boolean> | undefined)?.then !== "function") {
@@ -122,10 +136,11 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
 
   /** Give a page's write its place as it is heard. It keeps that only while the store says whose the page is: where it has to wait for
    * a hearer, or for what the page said before it (`previous`), the writes behind it go on, as what it waits for may be one of them,
-   * and it takes its place after. What a page wrote before it went is still made. Answers the write, or undefined if there is none to
-   * answer. */
+   * and it takes its place after. An app that hears writes may answer one itself, so it hears each once all before it are answered. What a
+   * page wrote before it went is still made. Answers the write, or undefined if there is none to answer. */
   async function placeWrite(ws: Socket, message: Message & Write, its: Heard, previous?: Heard) {
     let { before, placed } = takePlace();
+    const hearWrites = hearers.filter(({ writes }) => writes !== false);
     const wait = async (what: Promise<unknown>) => {
       its.isHeldUp = true;
       placed();
@@ -136,13 +151,14 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
     let asked = pages.whoIs(ws);
     try {
       await Promise.allSettled([before, asked]);
-      if (previous?.isHeldUp) {
-        await wait(previous.isOver);
+      const first = hearWrites.length ? previous?.answered : previous?.isHeldUp ? previous.isOver : undefined;
+      if (first) {
+        await wait(first);
         asked = pages.whoIs(ws); // it may be otherwise by now
       }
       const who = await asked;
       if (who == null) return void ws.close(...auth.shut);
-      if (await isAnswered(ws, message, who, wait)) return;
+      if (await isAnswered(ws, message, who, hearWrites, wait)) return;
       const made = writeFromPage(who, message, ws);
       made.catch(() => {}); // it is answered in its turn, and may fail before that
       return { made };
@@ -201,12 +217,7 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
 
   return {
     live,
-    /** Settles once every message heard so far is answered. An app that hears one has only so long from now on. */
-    async done() {
-      if (!isStopping) for (const limit of limits) limit();
-      isStopping = true;
-      await Promise.all(answering);
-    },
+    done,
     /** Hear each page's messages before catboat does, and hear when each page goes. */
     hear: (hearer: Hearer) => void hearers.push(hearer),
     /** What `Bun.serve` needs to answer websockets. */
@@ -231,8 +242,12 @@ export function createSockets(on: OnStore, { auth, pages, publisher, subscriber,
         );
         lastHeard.set(ws, its);
         lastMessage.set(ws, heard);
+        its.answered = heard;
         answering.add(heard);
-        void heard.finally(() => answering.delete(heard));
+        void heard.finally(() => {
+          its.answered = undefined;
+          answering.delete(heard);
+        });
         return heard;
       },
       close(ws: Socket) {

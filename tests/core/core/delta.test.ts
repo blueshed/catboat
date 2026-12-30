@@ -2,9 +2,9 @@
 // in each open doc.
 import { afterAll, expect, spyOn, test } from "bun:test";
 
-import { createOpenDocs, type OpenDoc, openDoc } from "../../../src/core/delta.ts";
+import { createOpenDocs, type OpenDoc, openDoc, toOpen } from "../../../src/core/delta.ts";
 import { createReader } from "../../../src/core/read.ts";
-import { EVERYTHING, NOTHING } from "../../../src/core/store.ts";
+import { EVERYTHING, type Moment, NOTHING } from "../../../src/core/store.ts";
 import { ANSWERS, fake } from "./fake.ts";
 
 const error = spyOn(console, "error").mockImplementation(() => {});
@@ -35,7 +35,7 @@ function start(answers: (typeof ANSWERS)[number], views: Views) {
   const query = createReader(on);
   const docs = createOpenDocs(on, query);
   const open = async (who: number, doc: string) => {
-    const o = openDoc(who, doc, await query.readDoc(who, doc, docs.readings));
+    const o = openDoc(who, doc, toOpen(await query.readDoc(who, doc, docs.readings)));
     docs.byKey.set(JSON.stringify([String(who), doc]), o);
     asked.length = 0;
     return o;
@@ -167,4 +167,30 @@ test("a doc is as it was until what is new in it is kept", async () => {
   expect([news!.told[0]!.fields, o.rev, docs.isBehind(o)]).toEqual([{ n: 2 }, rev, true]);
   expect(await ask([o])).toEqual(news!.told);
   expect([o.rev, docs.isBehind(o)]).toEqual([news!.told[0]!.rev!, false]);
+});
+
+test("a doc is known to say what it was told only where the parts that weren't asked say the same still", async () => {
+  const { on, docs, asked, open } = start("at once", { doc_list: { list: [["a-list", 1, {}]], item: [] } });
+  const o = await open(1, "list");
+  const tellAt = async (at: string, isStill: Moment["isStill"]) => {
+    await docs.markStale({ ...NOTHING, tables: ["list"] });
+    await on.store.atOneMoment(
+      (moment) => {
+        const its: Moment = { ...moment, at, isStill, apart: (work) => moment.apart(() => work(its)) };
+        return docs.askAgain(its, [o]);
+      },
+      (news) => news.forEach(({ keep }) => keep()),
+    );
+  };
+  o.at = "first";
+  await tellAt("second", (parts, at) => at === "first" && parts.every(({ reads }) => reads!.has("item")));
+  expect([asked, o.at]).toEqual([["list"], "second"]);
+  // `item` was written, and that is still to be told
+  await tellAt("third", () => false);
+  expect([asked, o.at]).toEqual([["list", "list"], undefined]);
+  // what its writer's own write read isn't asked for
+  const left = JSON.stringify([["a-list", 1, JSON.stringify({ name: "Shop" })]]);
+  o.left = { said: [left, "[]"], at: "written" };
+  await tellAt("fourth", (_parts, at) => at === "written");
+  expect([asked.length, o.said[0], o.at]).toEqual([2, left, "written"]);
 });

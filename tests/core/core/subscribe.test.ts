@@ -1,6 +1,6 @@
 // The subscribe, alone: what a page was served with is what its socket opens, unless something was written meanwhile; and a
 // doc that two pages have is told of together.
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 
 import { createOpenDocs } from "../../../src/core/delta.ts";
 import { waitFor } from "../../../src/core/in-write.ts";
@@ -9,7 +9,7 @@ import { docKey, NOTHING } from "../../../src/core/store.ts";
 import { createSubscriber, type Opened } from "../../../src/core/subscribe.ts";
 import { createPublisher, createTeller } from "../../../src/core/tell.ts";
 import { isGone, type Socket } from "../../../src/core/who.ts";
-import { ANSWERS, fake, page } from "./fake.ts";
+import { ANSWERS, fake, page, pass } from "./fake.ts";
 
 /** A list of one item, whose words are `says.text`; each time it is asked is counted. */
 function start(answers: (typeof ANSWERS)[number]) {
@@ -68,6 +68,30 @@ test.each(ANSWERS)(
     expect(docs.byKey.size).toBe(0);
   },
 );
+
+/** Whether something is still kept once nothing else is done. */
+async function isKept(what: WeakRef<object>) {
+  for (let i = 0; i < 20 && what.deref(); i++) {
+    await new Promise((next) => setImmediate(next));
+    Bun.gc(true);
+  }
+  return what.deref() !== undefined;
+}
+
+test("a page that is only looked at leaves its docs' text once, and what was read to compare is let go", async () => {
+  const { subscriber } = start("later");
+  const partOf = async (doc: string) => new WeakRef((await subscriber.fill(1, doc)).parts[0]!);
+  expect(await isKept(await partOf("list"))).toBe(false);
+  // while a doc is open its reading is kept for the next to ask, and no longer than that
+  jest.useFakeTimers();
+  await subscriber.open(1, "list");
+  const part = await partOf("list/2");
+  expect(await isKept(part)).toBe(true);
+  subscriber.close(1, ["list"]);
+  await pass(1000);
+  jest.useRealTimers();
+  expect(await isKept(part)).toBe(false);
+});
 
 test.each(ANSWERS)("what was written since a page was served is asked again, answered %s", async (answers) => {
   const { says, subscriber, wrote } = start(answers);

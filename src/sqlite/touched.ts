@@ -5,12 +5,15 @@
 // `data_version`), and after either one, any doc may be different.
 import type { Database } from "bun:sqlite";
 
-import { type Invalidation, isAny, merge, NOTHING } from "../core/store.ts";
+import { type DocViewPart, type Invalidation, isAny, isSteady, merge, NOTHING } from "../core/store.ts";
 import { quote } from "./sql.ts";
 import { type Part, partQueries, tablesRead } from "./view-parts.ts";
 
 const OPS = ["insert", "update", "delete"];
 const text = (words: string) => `'${words.replaceAll("'", "''")}'`;
+
+/** Counts what is written to any store in this process, so that no two of its moments have the same number. */
+let times = 0;
 
 export type ChangeTracker = ReturnType<typeof trackChanges>;
 
@@ -109,6 +112,9 @@ export function trackChanges(db: Database, watch = true) {
   watchTables();
   /** What was written before the write that is being made now, and not taken yet. */
   let earlier = NOTHING;
+  /** When each table was last found to have been written, and when any of them may have been. */
+  const writtenAt = new Map<string, number>();
+  let allWrittenAt = ++times;
 
   /** Everything written since this was last called. */
   function takeChanges(): Invalidation {
@@ -121,6 +127,9 @@ export function trackChanges(db: Database, watch = true) {
     const latest = { whole: isReshaped || others !== othersBefore, blind: false, tables: rows.map((r) => r.name) };
     const all = merge(earlier, latest);
     earlier = NOTHING;
+    times++;
+    if (all.whole) allWrittenAt = times;
+    for (const table of all.tables) writtenAt.set(table, times);
     return all;
   }
 
@@ -151,18 +160,29 @@ export function trackChanges(db: Database, watch = true) {
     return [];
   }
 
+  /** Whether nothing has been written since `takeChanges`. */
+  const isUnchanged = () =>
+    !isAny(earlier) &&
+    !db.query(`select 1 from catboat_touched limit 1`).get() &&
+    othersNow() === others &&
+    shapeNow() === shape &&
+    hasTriggers();
+
   return {
     parts,
     startWrite,
     endWrite,
     takeChanges,
-    /** Whether nothing has been written since `takeChanges`. */
-    isUnchanged: () =>
-      !isAny(earlier) &&
-      !db.query(`select 1 from catboat_touched limit 1`).get() &&
-      othersNow() === others &&
-      shapeNow() === shape &&
-      hasTriggers(),
+    isUnchanged,
+    /** The moment that it is now, for `isStill`. It isn't known where something written hasn't been taken yet, or nothing notes that. */
+    at: () => (watch && isUnchanged() ? times : undefined),
+    /** Whether these parts of a view say what they said at another moment. */
+    isStill: (parts: DocViewPart[], at: unknown) => {
+      const isSince = (time = 0) => time > (at as number);
+      const isWritten = () =>
+        isSince(allWrittenAt) || parts.some(({ reads }) => reads!.values().some((t) => isSince(writtenAt.get(t))));
+      return at !== undefined && watch && isSteady(parts) && isUnchanged() && !isWritten();
+    },
     /** Whether another connection has written since `takeChanges`. */
     othersWrote: () => earlier.whole || othersNow() !== others,
   };

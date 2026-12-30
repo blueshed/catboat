@@ -29,7 +29,7 @@ export function handleMessage(
   { inPreview, codePassFor }: SocketHandlers,
 ): boolean | Promise<boolean> {
   if (message.try != null) return inPreview(ws, message, me).then(() => true);
-  if (message.open !== "code") return false; // at once, so that a page's write keeps its place
+  if (message.open !== "code") return false;
   return codePassFor(ws, me).then((codePass) => {
     ws.send(JSON.stringify({ codePass }));
     return false;

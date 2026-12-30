@@ -3,8 +3,9 @@
 import type { Fields } from "./attrs.ts";
 import { difference, everyField, type Said, type Told } from "./compare.ts";
 import { type Step, waitFor } from "./in-write.ts";
-import { createReadings, type Reader, type Readings, textsIn, type Whole } from "./read.ts";
+import { createReadings, type Reader, type Readings, type Thing, type Whole } from "./read.ts";
 import {
+  type At,
   both,
   couldChange,
   type DocAcross,
@@ -97,13 +98,20 @@ export function createOpenDocs({ store }: OnStore, { partsOf, rememberCount, kno
   function* askView(at: Moment, view: string, docs: OpenDoc[]): Step<News[]> {
     const parts = yield* waitFor(at.partsOf(view));
     rememberCount(view, parts);
+    // what the write that is being told has read already isn't read again
+    const isAsLeft = ({ left }: OpenDoc) => !!left && !!at.isStill?.(parts, left.at);
+    const asked = docs.filter((o) => !isAsLeft(o));
     const isStale = (o: OpenDoc, i: number) => o.stale.has(i) || o.said.length !== parts.length;
-    const which = [...parts.keys()].filter((i) => docs.some((o) => isStale(o, i)));
-    const texts = yield* waitFor(at.ask(view, which, docs));
+    const which = [...parts.keys()].filter((i) => asked.some((o) => isStale(o, i)));
+    const others = parts.filter((_, i) => !which.includes(i));
+    const texts = asked.length ? yield* waitFor(at.ask(view, which, asked)) : undefined;
     return docs.map((o) => {
-      const its = texts.get(docKey(o.who, o.doc));
+      if (!asked.includes(o)) return newsOf(o, o.left!, readings);
+      const its = texts!.get(docKey(o.who, o.doc));
       const said = [...parts.keys()].map((i) => (which.includes(i) ? (its?.get(i) ?? "[]") : o.said[i]!));
-      return newsOf(o, said, readings);
+      // a part that isn't asked may have been written too, and that not be told yet
+      const isAllNow = !others.length || at.isStill?.(others, o.at);
+      return newsOf(o, { said, at: isAllNow ? at.at : undefined }, readings);
     });
   }
 
@@ -129,6 +137,10 @@ export type OpenDoc = {
   view: string;
   /** What its page was last told: the text of each part. */
   said: string[];
+  /** When it said that, and nothing else. */
+  at?: At;
+  /** What it said just after the write that is being told, if that read it. */
+  left?: DocTexts;
   rev: string;
   /** The parts that a write may have changed since. */
   stale: Set<number>;
@@ -142,26 +154,30 @@ export type News = { o: OpenDoc; told: Told[]; keep: () => void };
 /** The text of each part of a doc. */
 export const textsOf = (now: Whole) => now.parts.map((part) => part.text);
 
+/** What a doc is opened from: what it says, and its top-level things. */
+export type ToOpen = { said: string[]; rev: string; top: Thing[] };
+export const toOpen = (read: Whole): ToOpen => ({ said: textsOf(read), rev: read.rev, top: read.top });
+
 /** Open a doc that was just read. `already` is the same doc, if another of this person's pages has it open. */
-export const openDoc = (who: Who, doc: string, now: Whole, already?: OpenDoc): OpenDoc => ({
+export const openDoc = (who: Who, doc: string, now: ToOpen, already?: OpenDoc): OpenDoc => ({
   who: both(who)[0],
   doc,
   view: viewOf(doc),
-  said: textsOf(now),
+  said: now.said,
   rev: now.rev,
   stale: new Set(),
   pages: (already?.pages ?? 0) + 1,
 });
 
 /** What is new in a doc, given what each part of its view says now, as it is sent. Nothing of the doc is changed until it is kept. */
-export function newsOf(o: OpenDoc, said: string[], readings: Readings): News {
+export function newsOf(o: OpenDoc, { said, at }: DocTexts, readings: Readings): News {
   const isSame = said.length === o.said.length && said.every((text, i) => text === o.said[i]);
-  if (isSame) return { o, told: [], keep: () => void (o.stale = new Set()) };
+  if (isSame) return { o, told: [], keep: () => void Object.assign(o, { at, stale: new Set() }) };
   const now = readings.toCompare(said);
   return {
     o,
     told: toldOf(o.who, o.doc, readings.toCompare(o.said), now),
-    keep: () => void Object.assign(o, { said: textsOf(now), rev: now.rev, stale: new Set() }),
+    keep: () => void Object.assign(o, { said: textsOf(now), at, rev: now.rev, stale: new Set() }),
   };
 }
 
@@ -201,9 +217,9 @@ export function answerTo(across: DocAcross | undefined, others: Told[], readings
   const { who, doc, before, after } = across;
   try {
     if (before && after) {
-      const read = ({ count, texts }: DocTexts) => readings.toCompare(textsIn(texts, count));
-      const now = read(after);
-      const told = toldOf(both(who)[0], doc, read(before), now);
+      const now = readings.toCompare(after.said);
+      // whoever asked may do as they like with it, and the reading is the pages' too
+      const told = structuredClone(toldOf(both(who)[0], doc, readings.toCompare(before.said), now));
       for (const change of told) if (change.some) allFields.set(change, everyField(now, change));
       return [...told, ...others];
     }

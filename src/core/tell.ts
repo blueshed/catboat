@@ -159,8 +159,11 @@ export function createTeller(
     ticker = undefined;
   }
   function tick() {
-    if (!openDocs.byKey.size || unavailable()) return stopTicking();
     openDocs.readings.forget();
+    if (!openDocs.byKey.size || unavailable()) {
+      openDocs.readings.forget(); // and the last of them, as nothing will do it later
+      return stopTicking();
+    }
     const clock = Date.now() - lastMinute >= MINUTE;
     if (clock) lastMinute = Date.now();
     void safely(async () => {
@@ -275,7 +278,7 @@ export function createPublisher(
   return {
     deliver,
     /** Send what is new in one doc that has just been read whole. */
-    deliverRead: (o: OpenDoc, now: Whole) => deliver([o], () => waitFor([newsOf(o, textsOf(now), readings)])),
+    deliverRead: (o: OpenDoc, now: Whole) => deliver([o], () => waitFor([newsOf(o, { said: textsOf(now) }, readings)])),
     /** The server whose pages these are, known once the first page comes in. */
     setServer: (s: typeof server) => void (server = s),
   };

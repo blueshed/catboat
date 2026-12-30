@@ -15,8 +15,7 @@ Most need two things to meet at one moment, or an app to do something unusual.
 - **613** (`triggers`): Where a view gives one thing keyed `1` and another keyed `"1"`, a write to one changes both.
 - **696** (`write`): On SQLite, what an app's `around` hook wrote before a write that is then refused is kept. On PostgreSQL and in a bucket it goes with the write.
 - **660** (`write`): A server that is handing its bucket over answers a write as failed where an upload meets a passing error. It doesn't try again, though it could, and the write may have been kept.
-- **678** (`triggers`): On PostgreSQL the answer to a write leaves out what a deferred trigger did. The pages are told of it.
-- **682** (`delta`): The answer to a write can hold a change of somebody else's, made between the two readings of the doc by code that takes no turn (`lock: false`) or by another program.
+- **682** (`delta`): The answer to a write can hold a change of somebody else's, made between the two readings of the doc by code that takes no turn (`lock: false`) or by another program. On PostgreSQL it can be any other server's, where a table that was written has a deferred trigger.
 - **659** (`delta`): Where a write is kept and the connection is lost before it is told, whoever wrote it isn't answered with what changed in other docs. The pages hear a second later.
 - **691** (`publish`): A page that is sent only the first of two changes, as its connection fails between them, can stay behind if the second is then taken back.
 - **692** (`delta`): Where one part of a view gives a thing twice, and the two swap what they say, no page is told.
@@ -24,10 +23,7 @@ Most need two things to meet at one moment, or an app to do something unusual.
 - **694** (`triggers`): On SQLite, what `mutate` writes inside a transaction of the app's own is told before it is kept. If the app rolls back, the pages show what never was until the doc next changes.
 - **695** (`triggers`): On SQLite, after a rollback that took catboat's triggers away, some tables can be taken to have theirs still. Writes to those tables are then told to nobody.
 - **693** (`triggers`): In a bucket, what code writes with `s.db.run` outside `mutate` is shown to the pages and lost at the next start.
-- **690** (`subscribe`): An app that is only looked at, with no socket open and nothing written, keeps in memory the text of each doc it has filled a page with.
-- **672** (`socket`): What an app's own hearer (`s.hear`) answers a write with can arrive before the answer to an earlier write.
 - **680** (`socket`): An app's second hearer is still told a write of somebody who was shut out while the first hearer was at work. The store refuses the write itself.
-- **685** (`socket`): A hearer that never answers holds a stop up for 5 s for each message that is waiting, not once.
 - **676** (`door`): Agents that call without a pause keep `s.drain()` waiting, where the app doesn't refuse new calls first.
 
 ### Who somebody is

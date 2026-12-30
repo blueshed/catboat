@@ -53,6 +53,7 @@ export function createViews({ schema, runRead }: Schema) {
   let version = 0;
   const known = new Map<string, ViewMeta | null>();
   let linkTables: Set<string> | null | undefined;
+  let goingOn: Set<string> | undefined;
   /** For a transaction that sees the store as it was when it began: the version then. */
   const versionSeen = new WeakMap<object, number>();
   /** The transactions that have changed the views themselves, which nobody else sees yet. */
@@ -88,6 +89,14 @@ export function createViews({ schema, runRead }: Schema) {
     return !linkTables || tables.some((table) => linkTables.has(table));
   }
 
+  /** Whether more may be written as a write of these is kept: one of them has a trigger that can be left until then (`deferrable`). */
+  async function mayGoOn(tables: string[], tx: TransactionSQL) {
+    const before = version;
+    const found = goingOn ?? (await tablesLeft(tx, schema));
+    if (before === version) goingOn = found;
+    return tables.some((table) => found.has(table));
+  }
+
   /** How each doc view is asked, in words. (`src/sqlite/view-health.ts` says what for.) */
   const health = (only?: ReadonlySet<string>): Promise<string> =>
     runRead(async (tx) => {
@@ -109,12 +118,14 @@ export function createViews({ schema, runRead }: Schema) {
   return {
     inspectView,
     mayChangeLinks,
+    mayGoOn,
     health,
     /** Forget what is known, as the views may have changed. */
     invalidate: () => {
       version++;
       known.clear();
       linkTables = undefined;
+      goingOn = undefined;
     },
     /** Note that a transaction has changed the views, so that what it asks of one is looked at afresh, and not kept. */
     changedIn: (tx: object) => void changing.add(tx),
@@ -243,6 +254,16 @@ async function tablesOfLinks(tx: TransactionSQL, schema: string): Promise<Set<st
   // no page comes by those
   const { clock } = analyzePgPlan(withoutTable(plan, "catboat_link"), "", functions);
   return reads && !clock ? tables.union(reads) : null;
+}
+
+/** The tables with a trigger of the app's that can be left until the end of the transaction. */
+async function tablesLeft(tx: TransactionSQL, schema: string): Promise<Set<string>> {
+  const rows = (await tx`
+    select distinct c.relname as name from pg_trigger t
+    join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = ${schema} and t.tgdeferrable and not t.tgisinternal
+  `) as { name: string }[];
+  return new Set(rows.map(({ name }) => name));
 }
 
 /** A plan without the steps that read one table. */

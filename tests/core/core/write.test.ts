@@ -3,6 +3,7 @@ import { afterAll, expect, spyOn, test } from "bun:test";
 
 import { isUnread } from "../../../src/core/delta.ts";
 import { runAsync } from "../../../src/core/in-write.ts";
+import { createReadings } from "../../../src/core/read.ts";
 import { type DocAcross, type Invalidation, NOTHING, type Who } from "../../../src/core/store.ts";
 import type { Socket } from "../../../src/core/who.ts";
 import { FencedError, No, type Outcome, RevokedError, Unchanged, type Write } from "../../../src/core/write.ts";
@@ -56,7 +57,7 @@ function start(
     links,
     told,
     used,
-    ...createDocWriter(on, asked, { whoIs }, { byKey: new Map() }, teller),
+    ...createDocWriter(on, asked, { whoIs }, { byKey: new Map(), readings: createReadings() }, teller),
   };
 }
 

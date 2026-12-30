@@ -160,8 +160,9 @@ it is if not.
   `store.recorded`), and are given the transaction.
 - `s.hear({ message, close })` hears each page's messages before catboat does. While `message` takes its time over a page's
   write, other writes are made before it, and one written as `async` counts as taking its time though it waits for nothing. So
-  answer `false` at once, from a function that isn't `async`, for each message that isn't yours. One that never answers holds
-  a stop up for 5 s.
+  answer `false` at once, from a function that isn't `async`, for each message that isn't yours. A page's write is heard once all that
+  the page said before it is answered, so what you send in answer comes in order. A hearer of other messages says `writes: false`,
+  and then a page's writes are made and told together. However many are never answered, a stop is held up for 5 s.
 
 ## The trust network
 

@@ -4,10 +4,11 @@ import { expect, jest, spyOn, test } from "bun:test";
 
 import { app, database, snapshotApp } from "../../../src/app/app.ts";
 import type { Told } from "../../../src/core/compare.ts";
+import { isUnread } from "../../../src/core/delta.ts";
 import type { Catboat } from "../../../src/core/loop.ts";
 import { hooksOf, type LocalDocStore } from "../../../src/core/store.ts";
 import { Unchanged } from "../../../src/core/write.ts";
-import { loadPg, onPostgres, pgTest } from "../../pg.ts";
+import { loadPg, onPostgres, pgTest, slowed } from "../../pg.ts";
 import { until } from "../../until.ts";
 import { memoryObjects } from "../snapshot/memory-objects.ts";
 
@@ -221,7 +222,7 @@ test("whatever step the app's own SQL lands at, a page that it shuts out is sent
     }
 });
 
-pgTest("on PostgreSQL what is left for the commit is done there, whether or not anybody is answered", async () => {
+pgTest("on PostgreSQL what is left for the commit is done there, and is in the answer", async () => {
   const { postgresApp } = await loadPg();
   // each trigger relies on being deferred: the receipt settles the pair after the pair's own trigger is through with it, and a line may
   // come before the receipt that it is of
@@ -236,17 +237,26 @@ pgTest("on PostgreSQL what is left for the commit is done there, whether or not 
       update pair set keep = 'paid' where id = new.pair; return null; end $$;
     create constraint trigger prepare after update on pair initially deferred for each row execute function prepare();
     create constraint trigger settle after insert on receipt initially deferred for each row execute function settle();`;
-  const { s, store, stop } = await postgresApp(sql, `${PG} ${defer}`, { schema: fresh(), root: ROOT });
+  let isDown = false;
+  const reads = slowed(sql, (how) => {
+    if (isDown && how === "read only") throw new Error("not now");
+  });
+  const { s, store, stop } = await postgresApp(reads, `${PG} ${defer}`, { schema: fresh(), root: ROOT });
   await store.mutate((tx) => tx.unsafe("insert into pair (text) values ('0'), ('0'), ('0'), ('0')"));
   const page = pageOn(s);
   await page.say({ ...edit(1, "by a page"), mark: 1 });
   await s.write(1, edit(2, "by code"));
   const ask = await agentOn(s);
-  // an answer is of the write itself, from before that
-  const things = [{ kind: "a-pair", key: 3, fields: { is: "by an agent", keep: "kept" } }];
+  const things = [{ kind: "a-pair", key: 3, fields: { is: "by an agent", keep: "paid" } }];
   expect((await ask(3, "by an agent")).things).toEqual(things as never);
   await s.open(1, "pairs");
-  await s.write(1, edit(4, "by code, open"));
+  const told = await s.write(1, edit(4, "by code, open"));
+  expect(told.map(({ key, fields }) => [key, fields])).toEqual([[4, { is: "by code, open", keep: "paid" }]]);
+  // what can't be read once it is kept is kept all the same, and nothing is said of it
+  isDown = true;
+  const unread = await s.write(1, edit(2, "again"));
+  isDown = false;
+  expect([own(unread), isUnread(unread)]).toEqual([[], true]);
   expect(page.sent).toEqual([{ doc: "pairs", done: 1 }]);
   const keep = (await s.read(1, "pairs")).flatMap(({ fields }) => fields!.keep ?? []);
   expect(keep).toEqual(["paid", "paid", "paid", "paid"]);
@@ -338,6 +348,28 @@ onEach("a stop asked for twice is one, and what a hook or a page writes meanwhil
 /** What is in the pairs, by when it was added. */
 const pairs = async (s: Catboat) => (await s.read(1, "pairs")).flatMap(({ fields }) => fields!.is ?? []);
 
+onEach("what an app answers a write with comes after the answers to those before it", async ({ s, stop }) => {
+  const heard: unknown[] = [];
+  s.hear({
+    message(ws, { mark }) {
+      heard.push(mark);
+      if (Number(mark) % 2) ws.send(JSON.stringify({ done: mark }));
+      return Number(mark) % 2 === 1;
+    },
+    close() {},
+  });
+  // one that hears no writes is given none
+  const others: unknown[] = [];
+  s.hear({ writes: false, message: (_ws, { app, mark }) => (others.push(app ?? mark), !!app), close() {} });
+  const page = pageOn(s);
+  await Promise.all([0, 1, 2, 3, 4, 5].map((mark) => page.say({ ...add(String(mark)), mark })));
+  await page.say({ app: "mine" });
+  expect(page.sent.map(({ done }) => done)).toEqual([0, 1, 2, 3, 4, 5]);
+  expect([heard, others]).toEqual([[0, 1, 2, 3, 4, 5, undefined], ["mine"]]);
+  expect(await pairs(s)).toEqual(["0", "2", "4"]);
+  await stop();
+});
+
 onEach("an app that hears a write and answers nothing keeps it in its place", async ({ s, stop }) => {
   s.hear({ message: () => undefined as never, close() {} });
   const page = pageOn(s);
@@ -389,7 +421,8 @@ test("a stop doesn't wait for ever for an app that never answers what it hears",
   void asks.say({ ...add("behind it"), mark: 2 });
   void writes.say({ ...add("never heard"), mark: 1 });
   await other.say({ ...add("another's"), mark: 3 });
-  const { isOver, working } = await whileClockGoes(11_000, stop);
+  // three wait for an answer, one after another, and the stop waits as long for them all as for one
+  const { isOver, working } = await whileClockGoes(6_000, stop);
   expect(isOver).toBe(true);
   await working;
   const late = "the app hasn't answered what its page said, and the server stops";

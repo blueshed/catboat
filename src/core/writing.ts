@@ -3,7 +3,6 @@
 import type { Told } from "./compare.ts";
 import { answerTo, type OpenDocs } from "./delta.ts";
 import { waitFor } from "./in-write.ts";
-import { createReadings } from "./read.ts";
 import { docKey, merge, NOTHING, type OnStore, type Who, type Writer } from "./store.ts";
 import { type Teller, turns } from "./tell.ts";
 import type { Auth, Pages, Socket } from "./who.ts";
@@ -28,7 +27,7 @@ export function createDocWriter(
   { store }: OnStore,
   { whoHas, current, renewed, wrote }: Pick<Auth, "whoHas" | "current" | "renewed" | "wrote">,
   { whoIs }: Pick<Pages, "whoIs">,
-  { byKey }: Pick<OpenDocs, "byKey">,
+  { byKey, readings }: Pick<OpenDocs, "byKey" | "readings">,
   { tellWrites, watcher }: Pick<Teller, "tellWrites" | "watcher">,
 ) {
   // a write waits its turn, and its link may stop working meanwhile, so the store asks who is writing as it makes the write
@@ -125,7 +124,6 @@ export function createDocWriter(
   /** Make the first of these writes, one after another, tell everybody of them once, and then answer each. One that is refused is
    * answered then too, as what it was refused for may be what one before it changed. */
   async function writeSome(together: Asked[]) {
-    const readings = createReadings();
     const answers: ((told: Told[]) => void)[] = [];
     const told = await tellWrites(async () => {
       const writers: Who[] = [];
@@ -134,13 +132,15 @@ export function createDocWriter(
       do {
         const { who, msg, writer, isAnswered, resolve, reject } = together.shift()!;
         // the doc is read with the write, as what is told of it may be of another write too
-        const reads = isAnswered && byKey.has(docKey(who, msg.doc));
+        const open = isAnswered ? byKey.get(docKey(who, msg.doc)) : undefined;
         writers.push(who);
         try {
           validateWrite(msg);
-          const made = await make(who, msg, { ...(await writer()), reads });
+          const made = await make(who, msg, { ...(await writer()), reads: open && { last: open.left ?? open } });
           what = merge(what, made.wrote);
+          if (open) open.left = made.across?.after;
           answers.push((told) => {
+            if (open) open.left = undefined;
             const others = isAnswered ? told.filter((its) => docKey(its.who, its.doc) !== docKey(who, msg.doc)) : [];
             resolve(answerTo(made.across, others, readings));
           });
