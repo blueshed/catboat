@@ -3,8 +3,7 @@ import { doing } from "../features/history/trail/trail.ts";
 import { type InWrite, type Step, type Thing, trackAdded, waitFor } from "../store/in-write.ts";
 import { both, type Who } from "../store/store.ts";
 import { type Write } from "../store/write.ts";
-import { dropGone, type UndoStore } from "./removed-things.ts";
-import { isThing, memberAndAgents, setAside, thingValues, updateFields } from "./rows.ts";
+import { dropGone, isThing, memberAndAgents, setAside, thingValues, type UndoStore, updateFields } from "./rows.ts";
 import { type Change, parseFields, patchesOf, pickNamedFields } from "./rules.ts";
 
 /** The most that is kept for a member and their agents together, in bytes. A change of a cell of 5 MiB is about 20, as it has the cell

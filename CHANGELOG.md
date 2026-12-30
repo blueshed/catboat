@@ -8,7 +8,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 - Undo is one folder with none inside, `src/undo/`, and its tests are `tests/core/undo/`: one feature laid out by itself, to see how the
   rest of `src/` would read so. PostgreSQL's half is beside SQLite's, with `.pg` in its name. Only where its files are has changed: an app
-  imports the same names, and stores are as they were.
+  imports the same names, and stores are as they were. What happens to changes when their thing is removed is with the
+  other work on their rows (`rows.ts`), as neither is read without the other.
 - **What is new in a doc is worked out in one way.** The server keeps what a page was last told of each doc, as the text its view
   answered, and compares that with what the view says now: flat or with things inside things, told or answered to a write, by the same
   code (`tell/compare.ts`). Before, it kept hashes, and had four ways. A write to a doc of 100 things held by another takes less than

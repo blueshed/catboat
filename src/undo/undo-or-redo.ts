@@ -3,8 +3,7 @@
 import { type InWrite, type Step, trackAdded, waitFor } from "../store/in-write.ts";
 import { type MaybePromise, type Who } from "../store/store.ts";
 import { isAppRefusal, isPassing, No, type Write } from "../store/write.ts";
-import { dropGone, type UndoStore } from "./removed-things.ts";
-import { dropChange, memberAndAgents, moveToKey, nextChange, updateFields } from "./rows.ts";
+import { dropChange, dropGone, memberAndAgents, moveToKey, nextChange, type UndoStore, updateFields } from "./rows.ts";
 import {
   type Asked,
   cannotAnyMore,

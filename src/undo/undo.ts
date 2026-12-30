@@ -27,7 +27,7 @@ import {
 } from "../store/store.ts";
 import { type Write } from "../store/write.ts";
 import { keepChange, type UndoLimits } from "./keep.ts";
-import type { UndoStore } from "./removed-things.ts";
+import type { UndoStore } from "./rows.ts";
 import { type Again, aroundWrite } from "./undo-or-redo.ts";
 import rules from "./undo.rules.sql" with { type: "text" };
 import tables from "./undo.sql" with { type: "text" };
