@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
-import { layered, layerOf, LAYERS } from "./layers.ts";
+import { LAYER_OF, layered, layerOf, LAYERS } from "./layers.ts";
 
 const ROOT = join(import.meta.dir, "../..");
 const code = layered().filter((path) => path.endsWith(".ts") && layerOf(path));
@@ -32,19 +32,22 @@ test("no layer asks anything of one that stands on it, nor do its tests", async 
   expect(wrong).toEqual([]);
 });
 
-test("a part of the library imports another only where docs/contracts.md draws it", async () => {
+test("a layer imports another only where docs/contracts.md draws it", async () => {
   const [drawing] = /```mermaid\n[\s\S]*?```/.exec(await Bun.file(join(ROOT, "docs/contracts.md")).text())!;
-  // every folder of src/, but for what everything stands on
-  const partOf = (path: string) => /^src\/([\w-]+)\//.exec(path)?.[1];
-  const isGround = (part: string) => ["core", "sqlite", "postgres", "page"].includes(part);
+  // a feature's PostgreSQL half is drawn with the rest of it, the store on PostgreSQL with the core, and the move to it by itself
+  const partOf = (path: string) => {
+    const folder = /^src\/([\w-]+)\//.exec(path)?.[1];
+    if (!folder || folder === "to-postgres") return folder;
+    return folder === "postgres" ? "core" : LAYER_OF.get(folder);
+  };
   const drawn = [...drawing.matchAll(/^ *([\w-]+) --> ([\w-]+)$/gm)].flatMap(([, from, to]) =>
-    isGround(to!) ? [] : [`${from} --> ${to}`],
+    to === "core" ? [] : [`${from} --> ${to}`],
   );
   const imported = new Set<string>();
   for (const path of code)
     for (const asked of await importsOf(path)) {
       const [from, to] = [partOf(path), partOf(asked)];
-      if (from && to && from !== to && !isGround(to)) imported.add(`${from} --> ${to}`);
+      if (from && to && from !== to && to !== "core") imported.add(`${from} --> ${to}`);
     }
   expect([...imported].sort()).toEqual(drawn.sort());
 });

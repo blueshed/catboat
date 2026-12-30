@@ -1,8 +1,8 @@
 // A page's Preview as both databases hold it, over a store that says what each asks of it. What each makes is tested in
-// `assemblies-page.test.ts` and `postgres-assemblies.test.ts`.
+// `../assemblies/assemblies-page.test.ts` and `../assemblies/assemblies.pg.test.ts`.
 import { expect, spyOn, test } from "bun:test";
 
-import { moduleRoutes } from "../../../src/browser/browser-modules.ts";
+import { moduleRoutes } from "../../../src/assemblies/routes.ts";
 import type { Rows } from "../../../src/core/in-write.ts";
 import type { Catboat } from "../../../src/core/loop.ts";
 import { createPreviews, type Preview } from "../../../src/preview/preview.ts";

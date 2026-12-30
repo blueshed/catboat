@@ -9,7 +9,7 @@ import { Glob } from "bun";
 const ROOT = join(import.meta.dir, "../..");
 
 /** The layers, each standing on those before it, and the folders of `src/` that are its. A file is of the layer that names
- * the folder nearest to it, and a test in `tests/core/` of the layer of the folder it is named for: one in `tests/core/`
+ * the folder it is in, and a test in `tests/core/` of the layer of the folder it is named for: one in `tests/core/`
  * itself is about the whole repository, and is of none. */
 export const LAYERS: Record<string, string[]> = {
   core: ["core", "sqlite", "page"],
@@ -24,18 +24,18 @@ export const LAYERS: Record<string, string[]> = {
   postgres: ["postgres", "to-postgres"],
 };
 
+/** The layer of each folder of `src/`. */
+export const LAYER_OF = new Map(
+  Object.entries(LAYERS).flatMap(([layer, folders]) => folders.map((folder) => [folder, layer] as const)),
+);
+
 /** The layer of a file, by its path from the repository's root; undefined where it is of none. What a feature has for PostgreSQL is
  * beside the rest of it, with `.pg` in its name. */
 export function layerOf(path: string): string | undefined {
   const within = /^(?:src|tests\/core)\/(.*)$/.exec(path)?.[1];
   if (within === undefined) return;
   if (/\.pg\.[^/]+$/.test(within)) return "postgres";
-  let nearest: { layer: string; folder: string } | undefined;
-  for (const [layer, folders] of Object.entries(LAYERS))
-    for (const folder of folders)
-      if (within.startsWith(`${folder}/`) && !(nearest && nearest.folder.length > folder.length))
-        nearest = { layer, folder };
-  return nearest?.layer;
+  return LAYER_OF.get(/^([^/]+)\//.exec(within)?.[1] ?? "");
 }
 
 /** What every layer has: what runs its tests, stores of older versions, and the documents its door serves. */

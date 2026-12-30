@@ -1,8 +1,8 @@
 // What is wrong with an assembly's files, its scripts and its needs, before its SQL is tried. Nothing in them is run. They are
 // checked with the files already live, as they will be on the page together, and a fault that was live before isn't held
 // against the assembly.
-import { BROWSER_SOURCES, PUBLIC_MODULES, sourceOf } from "../browser/browser-modules.ts";
-import { COMPUTE_MODULES } from "../browser/public-modules.ts";
+import { BROWSER_SOURCES, sourceOf } from "../browser/browser-modules.ts";
+import { COMPUTE_MODULES, PUBLIC_MODULES } from "../browser/public-modules.ts";
 import { checkNeeds } from "../needs/needs.ts";
 import { tryFormulas } from "../needs/try-formulas.ts";
 

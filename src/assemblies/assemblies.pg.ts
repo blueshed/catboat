@@ -7,7 +7,6 @@ import postgresRef from "../../.claude/skills/catboat/reference/postgres.md" wit
 import { approveAssembly, isApproval } from "../approval/approval.ts";
 import { sweepTrialSchemas } from "../approval/copy.pg.ts";
 import { explainPg, FileError, migratePg } from "../approval/sql.pg.ts";
-import { FILE_AT_VERSION, handleMessage, moduleRoutes } from "../browser/browser-modules.ts";
 import { type AppFeature, hourly, optionsOf } from "../core/feature.ts";
 import { runAsync } from "../core/in-write.ts";
 import type { Catboat } from "../core/loop.ts";
@@ -28,6 +27,7 @@ import pgGuideMd from "./assemblies.pg.md" with { type: "text" };
 import assembliesRulesSql from "./assemblies.pg.rules.sql" with { type: "text" };
 import assembliesViewsSql from "./assemblies.pg.sql" with { type: "text" };
 import assembliesTablesSql from "./assemblies.pg.tables.sql" with { type: "text" };
+import { FILE_AT_VERSION, handleMessage, moduleRoutes } from "./routes.ts";
 
 /** A file of the example in the words: its name in backquotes, a colon, and its SQL in a fence. */
 const SQL_FILE = /^`([a-z.]+)`[^\n]*:\n\n```sql\n([\s\S]*?)```\n*/gm;

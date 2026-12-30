@@ -9,93 +9,42 @@ What the parts of catboat's library promise each other. [The spec](spec.md) says
 ```mermaid
 flowchart TB
   app["app: the list of features, and the start"]
-  assemblies["assemblies: what an agent writes, and a person approves"]
-  trials["trials: tried on a copy"]
-  preview["preview: seen on a copy"]
-  approval["approval: made live"]
-  browser["browser: every module a page can load"]
-  mcp["mcp: agents"]
+  building["building: assemblies, trials, preview, approval, browser"]
+  door["door: mcp"]
+  compute["compute: compute, cells, cell-cards, sources, needs"]
+  history["history: trail, undo"]
   files["files"]
-  compute["compute: cells, sources and needs, joined to an app"]
-  needs["needs: what an app needs of them"]
-  sources["sources: what the server brings in"]
-  cells["cells: values and formulas"]
-  cell-cards["cell-cards: cells on a page"]
-  trail["trail: who wrote what"]
-  undo["undo"]
-  members["members: who is in"]
-  people["people: who is asking"]
+  people["people: people, members"]
   to-postgres["to-postgres: a store moved"]
   snapshot["snapshot: a store in a bucket"]
-  core["core: the loop, and what a store is"]
-  app --> assemblies
+  core["core: core, page, and a store on each database"]
+  app --> building
+  app --> door
   app --> compute
+  app --> history
   app --> files
-  app --> mcp
-  app --> members
   app --> people
-  app --> snapshot
   app --> to-postgres
-  app --> trail
-  app --> undo
-  assemblies --> approval
-  assemblies --> browser
-  assemblies --> cell-cards
-  assemblies --> mcp
-  assemblies --> members
-  assemblies --> needs
-  assemblies --> people
-  assemblies --> preview
-  assemblies --> trials
-  trials --> approval
-  trials --> browser
-  trials --> members
-  trials --> needs
-  trials --> preview
-  preview --> approval
-  preview --> browser
-  preview --> cell-cards
-  preview --> mcp
-  preview --> members
-  preview --> needs
-  preview --> people
-  preview --> trials
-  preview --> undo
-  approval --> cells
-  approval --> compute
-  approval --> members
-  browser --> assemblies
-  browser --> cell-cards
-  browser --> members
-  browser --> needs
-  browser --> preview
-  browser --> sources
-  browser --> trail
-  browser --> undo
-  mcp --> compute
+  app --> snapshot
+  building --> door
+  building --> compute
+  building --> history
+  building --> people
+  door --> compute
   files --> people
-  compute --> cells
-  compute --> needs
-  compute --> sources
-  needs --> cell-cards
-  needs --> cells
-  needs --> compute
-  sources --> cell-cards
-  sources --> cells
-  sources --> needs
-  undo --> trail
-  members --> people
-  to-postgres --> assemblies
+  to-postgres --> building
   to-postgres --> compute
+  to-postgres --> history
   to-postgres --> files
-  to-postgres --> members
-  to-postgres --> trail
+  to-postgres --> people
   people --> core
 ```
 
-An arrow is one part's code importing another's. People, the runtime and the store are the ground that features stand on. Every part
-uses the last two, so only people's arrow is drawn to them. The arrows between the rest are all there are: a test compares them with the
-imports (`tests/core/layout.test.ts`), and section 2 says why each is there. A feature with no arrow to another doesn't know of it.
+Each part is a layer (`tests/core/layers.ts`), but that a feature's PostgreSQL half is drawn with the rest of it, the store on PostgreSQL with the
+core, and the move to it by itself. An arrow is one part's code importing another's. People and the core are the ground that features stand on.
+Every part uses the core, so only people's arrow is drawn to it. The arrows between the rest are all there are: a test compares them with the
+imports (`tests/core/layout.test.ts`), and section 2 says why each is there. A part with no arrow to another doesn't know of it. Within
+building and within compute the folders use one another, both ways in places.
 
 ## 1. The boundaries already there
 
@@ -141,8 +90,10 @@ type AppFeature<Name extends string, Start, Made> = {
 ```
 
 `Start` is what this feature needs of a start, and no more: the database, the SQL so far (`sql`), what the app asked for (`asked`), and what the
-features before it made (`made`). The lists are `src/app/features.ts` and, for PostgreSQL, `src/app/features.pg.ts`. The types hold each
-list to giving every feature what it needs, and `makeFeatures` (`src/core/feature.ts`) makes a list, knowing none of them.
+features before it made (`made`). The lists are `src/app/features.ts` and, for PostgreSQL, `src/app/features.pg.ts`. The types check that
+what a feature takes from the others is of the right form, and that it allows for one the app hasn't asked for. They don't check the order: a list in
+another order compiles, and a feature then goes without what comes after it. Tests hold the order (`tests/core/app/features.test.ts`, and
+`features.pg.test.ts` there). `makeFeatures` (`src/core/feature.ts`) makes a list, knowing none of them.
 
 ```mermaid
 flowchart LR
@@ -207,18 +158,15 @@ A Preview's pass opens its copy of the app. SQLite keeps the copy with the pass.
 (`copiesByPass`, beside the passes), as another server may have it. So files needn't be told of Previews. The door shows an agent the
 images in a doc, and finds one half swept away as files do: by the store (`src/core/store.ts`).
 
-Below, building is `assemblies/`, `trials/`, `preview/`, `approval/` and `browser/`; compute is `compute/`, `cells/`, `cell-cards/`,
-`sources/` and `needs/`; and history is `trail/`. Within each of the first two the folders use one another, both ways in places.
-
-| Arrow                    | What it is, and why it stays                                                                                                                                                          |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| files → people           | Passes. A pass stands in for a link, so it is people's. People are the ground.                                                                                                        |
-| building → people        | Members, the app opened on a copy, and passes. The same.                                                                                                                              |
-| door → compute           | One document, `compute/compute.md`, which an agent asks for by name. `briefing(…, true)` is an app's to call, and has to find it. No code is imported.                                |
-| building → door          | Two types: what building gives the door, a Preview found and the words for agents. No code is imported.                                                                               |
-| building → compute       | An assembly may hold a `.needs.json` and change cells. Compute alone knows whether a need is right, and how the cells settle after a migration. Its page modules too, as below.       |
-| building → history, undo | Page modules alone. `browser/browser-modules.ts` names every module that a page can import, so that they are in an app compiled to one file, and Preview's frame loads Undo's button. |
-| undo → history           | What a write does (`doing`), as the trail says it, and which of catboat's own docs can't be undone (`trail/catboat-docs.ts`).                                                         |
+| Arrow              | What it is, and why it stays                                                                                                                                                          |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| files → people     | Passes. A pass stands in for a link, so it is people's. People are the ground.                                                                                                        |
+| building → people  | Members, the app opened on a copy, and passes. The same.                                                                                                                              |
+| door → compute     | One document, `compute/compute.md`, which an agent asks for by name. `briefing(…, true)` is an app's to call, and has to find it. No code is imported.                                |
+| building → door    | Two types: what building gives the door, a Preview found and the words for agents. No code is imported.                                                                               |
+| building → compute | An assembly may hold a `.needs.json` and change cells. Compute alone knows whether a need is right, and how the cells settle after a migration. Its page modules too, as below.       |
+| building → history | Page modules alone. `browser/browser-modules.ts` names every module that a page can import, so that they are in an app compiled to one file, and Preview's frame loads Undo's button. |
+| undo → trail       | Both are history. What a write does (`doing`), as the trail says it, and which of catboat's own docs can't be undone (`trail/catboat-docs.ts`).                                       |
 
 History knows the names of catboat's eight docs (`trail/catboat-docs.ts`), to leave private fields out. It is one table, and a test fails if
 a doc is missing. Spread over the features, a forgotten `credentials` would be harder to see _(inferred)_.
@@ -228,7 +176,7 @@ a doc is missing. Spread over the features, a forgotten `credentials` would be h
 | Topic                               | Decision                                                                              | Why, and what was rejected                                                                                                                                                                                                                                               |
 | ----------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | The contract's shape                | What the public functions answer already                                              | An app put together by hand goes on working, and no public function has to change. Rejected: a new contract of `tables`, `rules`, `serve` and `preview`. It is tidier alone, but each public function would be kept as a wrapper around it, or go in a breaking release. |
-| How a feature gets what another has | By `made`, what the features before it made, of which its own type says what it needs | Each need can be read in the feature that has it, and the types refuse a list that doesn't meet it. Rejected: a registry that features put things in by a string, as catboat-slim's `ServerWiring` is, where a need that nothing meets is found as it runs.              |
+| How a feature gets what another has | By `made`, what the features before it made, of which its own type says what it needs | Each need can be read in the feature that has it, with its type, and a test holds the order. Rejected: a registry that features put things in by a string, as catboat-slim's `ServerWiring` is, where neither is so.                                                     |
 | What makes the list                 | The app's own two files, one for each database                                        | Rejected: one list for both, as an app on SQLite would then load PostgreSQL's code; and features that add themselves as they are imported, as their order would be that of the imports.                                                                                  |
 | How a feature joins a Preview       | It says so as it is served (`onCopy`)                                                 | Rejected: giving building the list. An app put together by hand gives it none, and its Previews would lose undo and formulas without a word.                                                                                                                             |
 | Recording a write                   | In the write's own transaction                                                        | A write and its record stand or fall together. Rejected: keeping the record after the commit, as a crash between the two loses it.                                                                                                                                       |
@@ -247,7 +195,7 @@ agreed before the code, with a reason for each decision and what was rejected.
 2. Say what it adds in `src/<name>/feature.ts`, and at the end of `<name>.pg.ts`.
 3. Put it in the two lists (`src/app/features.ts` and `src/app/features.pg.ts`), and give the app a way to ask for it (`AppOptions`,
    in `src/app/parts.ts`).
-4. Give it its layer (`tests/core/layers.ts`), and draw it above.
+4. Give it its layer (`tests/core/layers.ts`), and draw above what that layer newly imports.
 5. If it has a doc, add that to `src/trail/catboat-docs.ts`; if it has tables, to `src/approval/copy.ts`
    and to the move to PostgreSQL (`src/to-postgres/`). If it has page elements, add them to `src/browser/`.
 
@@ -256,7 +204,7 @@ agreed before the code, with a reason for each decision and what was rejected.
 The loop is plain async, so wherever it waits, something else may go on: another write, a telling, somebody who comes or goes, an
 approval, a stop, or a connection lost. SQLite itself answers at once, but the loop waits for it as for any store, so this is so on all
 three. These are the places where it waits between two steps that belong together. `tests/core/app/overlaps.pg.test.ts` and
-`answered.test.ts` there make something else happen at five of the questions the loop asks its store, on each kind of store.
+`answered.pg.test.ts` there make something else happen at five of the questions the loop asks its store, on each kind of store.
 
 **A write, its answer, and what pages are told**
 

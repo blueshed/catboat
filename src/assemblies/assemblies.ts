@@ -15,7 +15,6 @@ import type { Database } from "bun:sqlite";
 import { approveAssembly, isApproval } from "../approval/approval.ts";
 import { type Remake, remakeOn } from "../approval/copy.ts";
 import { migrate, whatIsRepeated } from "../approval/sql.ts";
-import { FILE_AT_VERSION, handleMessage, moduleRoutes } from "../browser/browser-modules.ts";
 import { runSync } from "../core/in-write.ts";
 import { type Catboat } from "../core/loop.ts";
 import { migrationsOn, type SQL, type Who } from "../core/store.ts";
@@ -31,6 +30,7 @@ import { createTrials } from "../trials/trials.ts";
 import { told, words } from "./agent-docs.ts";
 import rules from "./assemblies.rules.sql" with { type: "text" };
 import views from "./assemblies.sql" with { type: "text" };
+import { FILE_AT_VERSION, handleMessage, moduleRoutes } from "./routes.ts";
 import { assemblyTables } from "./tables.ts";
 
 // An app compiled to one file (`bun build --compile`) tries an assembly by running itself again with this set. That process
@@ -153,4 +153,4 @@ assemblies.words = words;
 assemblies.told = (compute: boolean) => told(words, compute);
 export { served, told } from "./agent-docs.ts";
 export type { Remake } from "../approval/copy.ts";
-export { preflightRetainedUpgrade } from "./tables.ts";
+export { preflightRetainedUpgrade } from "./carry.ts";
