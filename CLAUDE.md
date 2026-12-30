@@ -65,8 +65,8 @@ tests run the app in `src/assemblies/assemblies.md` (and `src/assemblies/assembl
   and reviews say what changed and why. They don't quote Peter or anyone else, say whose word a change was made
   on, or record how a conversation went: praise, frustration, a mistake owned up to, a disagreement. A commit
   carries no `Co-Authored-By` or other attribution line, and a pull request no "Generated with" line: who made
-  catboat is the README's to say. A review's findings are named by its number (review 026, finding 2), not by
-  what its reviewer said.
+  catboat is the README's to say. A mend is told by what was wrong, not by the
+  report that found it, which is gone by then.
 - **Nothing is deployed directly from this repository's `main`, though public presets pin it.** Railway deploys run
   from the blank template (`blueshed/blank`), which a release moves; the Nibrun `catboat-cafe` preset
   ([nibrun.com/apps/catboat-cafe](https://nibrun.com/apps/catboat-cafe)) pins a source commit of `examples/cafe/`
@@ -107,19 +107,19 @@ By two passes, each a skill that is a plain file any reviewer reads, Claude, Cod
 [red pass](.claude/skills/red-pass/SKILL.md) finds what is wrong, and the [green pass](.claude/skills/green-pass/SKILL.md) what
 can be taken away. There is no other way of reviewing here.
 
-- **Peter agrees to each pass before it starts**: what is reviewed, which pass, and by whom. That a step is finished is a reason to ask, not
-  to start.
+- **Both are part of finishing a step**, and nobody is asked before they start. Pushes and releases are still on Peter's word.
 - **A pass covers one finished step**, never the whole of catboat: a commit or a range of them, or one feature's folder. A spec has a
   red pass before it is built.
 - **Each step has one red pass and one green**, on the finished commit, where `bun run verify` passes with PostgreSQL and without.
 - **A reviewer didn't write what they review.**
-- **Each review has a number of its own.** Where several run at once, whoever asks for them gives each its number. A reviewer writes
-  that one file and no other, and changes nobody else's words.
-- **Whoever is building settles what was found**: each finding is mended, made a todo with its `phase`, or declined with why. The CHANGELOG
-  says which, by the review's number. A finding is closed when its "Closes when" is true, whichever way that was done. A green pass's
-  changes are made after a red pass's mends.
-- **Mends have one look**, at the mends alone, by a reviewer who didn't write them, in a short review that names the one it answers. That ends the
-  step. No pass is run again to see whether it now comes back clean: what the look finds is mended or made a todo.
+- **A report is for whoever is building, and goes once it is dealt with.** It is `red-<agent>.md` or `green-<agent>.md` at the root of the
+  repository, never committed (`.gitignore`), and has no number. A reviewer writes that one file and no other. A pass that finds nothing
+  leaves no file, and says so in its reply.
+- **Whoever is building settles what was found.** What is mended leaves a test that fails without the mend. What isn't is a line in
+  `docs/open.md`, or is declined, and the commit message says why. A finding is closed when its "Closes when" is true, whichever way that was done.
+  A green pass's changes are made after a red pass's mends, and need no new test where the tests there are hold what the code does.
+- **Mends have one look**, at the mends alone, by a reviewer who didn't write them. Then the reports are deleted, and the step is finished.
+  No pass is run again to see whether it now comes back clean: what the look finds is mended or goes in `docs/open.md`.
 
 ## The tests and the stores
 

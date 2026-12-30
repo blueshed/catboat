@@ -1,17 +1,17 @@
 ---
 name: green-pass
 argument-hint: "[range | path ...]"
-description: Reviews one finished step of catboat that works, for what can be taken away, joined or made plainer or quicker, changing nothing that it does. Says whether it is fit to be copied, tries each change in a temporary copy, and writes a numbered review in feedback/. Use when asked for a green pass, or whether catboat's code or an example could be smaller, simpler, quicker or better to copy.
+description: Reviews one finished step of catboat that works, for what can be taken away, joined or made plainer or quicker, changing nothing that it does. Says whether it is fit to be copied, tries each change in a temporary copy, and writes a temporary report, green-AGENT.md. Use when asked for a green pass, or whether catboat's code or an example could be smaller, simpler, quicker or better to copy.
 ---
 
 # Green pass: what can go
 
 Any reviewer follows this, Claude, Codex or Gemini. It takes code that works and asks what could be taken away. It changes nothing that
 the code does, adds no feature, and gives nothing in `docs/spec.md` another meaning. What is wrong is the
-[red pass](../red-pass/SKILL.md)'s: if `bun run verify` fails, stop, and say so. When a pass runs, who runs it, how a review is numbered and what
-follows it are [CLAUDE.md](../../../CLAUDE.md#a-finished-step-is-reviewed)'s.
+[red pass](../red-pass/SKILL.md)'s: if `bun run verify` fails, stop, and say so. When a pass runs, who runs it, and what becomes
+of its report are [CLAUDE.md](../../../CLAUDE.md#a-finished-step-is-reviewed)'s.
 
-**A pass changes nothing but its own review.** Each change is tried in a temporary copy outside the repository, and suggested: whoever is building
+**A pass changes nothing but its own report**, `green-<agent>.md` at the root of the repository, which is never committed. Each change is tried in a temporary copy outside the repository, and suggested: whoever is building
 decides. What was made for the pass is taken away at its end.
 
 ## What it covers
@@ -28,7 +28,7 @@ decides. What was made for the pass is taken away at its end.
 2. **Read it whole, as it is now**: `CLAUDE.md`, `docs/contracts.md` for what was chosen and rejected, then every file covered.
 3. **Follow an ordinary change through it**: where it was expected to go, and each file it has to touch.
 4. **Write down the straight answer**, below.
-5. **Only then** read the diff, `CHANGELOG.md`, `todo.jsonl`, `docs/deferred.md` and earlier reviews.
+5. **Only then** read the diff, `CHANGELOG.md`, `docs/open.md` and `docs/deferred.md`.
 6. **Look for what can go:**
    - **Taken away:** code that nothing calls, an option nothing uses, a rule or trigger that another makes needless, a test that says what
      another says, words said twice or no longer so.
@@ -44,15 +44,15 @@ decides. What was made for the pass is taken away at its end.
 Would we publish this as an example of how to write software? It is asked of the whole feature or example, what was there before the step
 included, and answered yes or no. It is about the code, not the idea. Say what is worth copying.
 
-- **If it is no**, show the simpler design, tried. Writing it again is a step of its own, which gets its own passes. A todo records it, and its `note`
-  says that the answer is no. What that holds up is the [releasing-catboat](../releasing-catboat/SKILL.md) skill's (Before).
+- **If it is no**, show the simpler design, tried. Writing it again is a step of its own, which gets its own passes. A line in `docs/open.md` says that
+  the answer is no, and of what, until it is done. What that holds up is the [releasing-catboat](../releasing-catboat/SKILL.md) skill's (Before).
 - **Where an ordinary change has to touch a file that shouldn't know of it**, the answer is no.
 - **How long a file is says where to look.** It isn't a reason for the answer.
 
-## The review
+## The report
 
 ```markdown
-# Review NNN: green pass over <what>, at `<sha>`
+# Green pass over <what>, at `<sha>`
 
 By <agent>, <date>. **Covered.** What was read. **Before.** Tests, lines and files, and times if they are the point.
 
@@ -78,7 +78,8 @@ What looks as if it could go and shouldn't, and why, in a line each.
 **High** takes away a whole concept or file. **Medium** makes several places simpler, or something measurably quicker. Anything less isn't worth a
 plan. Six at the most, the best first.
 
-**Clean is a good answer.** Where there is no High or Medium, the review says what was covered and gives the straight answer, in a few lines. What was
+**Clean is a good answer.** Where there is no High or Medium, no file is left, and the reply says what was covered and gives the straight answer, in a few
+lines. What was
 turned down isn't suggested again, unless something has changed.
 
 End the reply with `Reviewed <what> through <sha>`, and `+ working tree` if it was dirty.

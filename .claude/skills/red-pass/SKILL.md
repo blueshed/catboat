@@ -1,16 +1,16 @@
 ---
 name: red-pass
 argument-hint: "[diff | spec] [range | path ...]"
-description: Reviews one finished step of catboat, or a spec before it is built, for what is wrong - correctness, lost writes, who sees what, both databases, documents that say what isn't so. Probes failures with throwaway scripts, tries each fix in a temporary copy, and writes a numbered review in feedback/. Use when asked for a red pass, or to review a commit, a range, files, a spec or a plan of catboat.
+description: Reviews one finished step of catboat, or a spec before it is built, for what is wrong - correctness, lost writes, who sees what, both databases, documents that say what isn't so. Probes failures with throwaway scripts, tries each fix in a temporary copy, and writes a temporary report, red-AGENT.md. Use when asked for a red pass, or to review a commit, a range, files, a spec or a plan of catboat.
 ---
 
 # Red pass: what is wrong
 
 Any reviewer follows this, Claude, Codex or Gemini. It finds what is wrong. What works and could be simpler is the
-[green pass](../green-pass/SKILL.md)'s. When a pass runs, who runs it, how a review is numbered and what follows it are
+[green pass](../green-pass/SKILL.md)'s. When a pass runs, who runs it, and what becomes of its report are
 [CLAUDE.md](../../../CLAUDE.md#a-finished-step-is-reviewed)'s.
 
-**A pass changes nothing but its own review.** Not `src/`, tests, documents or `todo.jsonl`. A fix is tried in a temporary copy outside the
+**A pass changes nothing but its own report**, `red-<agent>.md` at the root of the repository, which is never committed. Not `src/`, tests or documents. A fix is tried in a temporary copy outside the
 repository and suggested: whoever is building decides what to do, and how. Probes, copies, stores and schemas made for the pass are
 taken away at its end. A probe runs on `:memory:` or a store of its own, never on one that is there.
 
@@ -44,6 +44,7 @@ taken away at its end. A probe runs on `:memory:` or a store of its own, never o
    - a store from an older version, opened: `tests/before/` has some. `examples/cafe/` is a public app too, whose stores are brought forward
 5. **Check the documents.** `README.md`, `CLAUDE.md`, `docs/`, the skills, `CHANGELOG.md`, and what the door serves (`src/mcp/door.md`,
    `src/assemblies/assemblies.md` and `.pg.md`, `src/compute/compute.md`, `src/needs/needs.md`) say what the code does.
+   What `docs/open.md` has already isn't found again.
    `tests/core/exports.txt` changes only where the CHANGELOG says so.
 
 ## A spec, before it is built
@@ -58,12 +59,12 @@ There is no code to run, so try in a temporary copy only what it rests on.
 - Do its tests say what must not happen, for each role?
 - Does it agree with `docs/contracts.md`, and with itself? What was rejected there stays so, unless something has changed.
 
-## The review
+## The report
 
 Mark each finding **reproduced**, with what the probe did, or **[reasoned]**, from reading alone.
 
 ```markdown
-# Review NNN: red pass over <what>, at `<sha>`
+# Red pass over <what>, at `<sha>`
 
 By <agent>, <date>. **Method.** What was covered and read, what was probed and on which stores, and what `bun run verify` said.
 
@@ -83,7 +84,7 @@ One line each: what somebody let in could do if they meant harm, and nobody woul
 
 ## Limits, not findings
 
-What `docs/guide.md`, `docs/deferred.md` and `docs/contracts.md` say already, where a reader of this might ask.
+What `docs/open.md`, `docs/guide.md`, `docs/deferred.md` and `docs/contracts.md` say already, where a reader of this might ask.
 ```
 
 - **P1**: a wrong answer, lost data, a page left behind without a word, somebody seeing what isn't theirs, or a store that won't open. It is
@@ -96,10 +97,10 @@ server, loses data, shows what is hidden, or can be done by somebody with no lin
 
 **"Closes when" is what is held to, and the suggestion is only that.** A fix tried on one path may be wrong on another.
 
-**Clean is a good answer.** Where no P1 or P2 is found, the review says what was covered and that it is clean, in a few lines. Don't look for
+**Clean is a good answer.** Where nothing is found, no file is left, and the reply says what was covered and that it is clean, in a few lines. Don't look for
 something to fill it with, nor for a failure that no caller, browser or database can bring about.
 
 **A look at mends** asks of each finding whether its "Closes when" is now true, however that was done, and whether the mend broke anything. It
-reads what changed since the review, and no more.
+reads what changed since the report, and no more.
 
 End the reply with `Reviewed <what> through <sha>`, and `+ working tree` if it was dirty.

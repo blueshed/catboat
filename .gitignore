@@ -3,6 +3,8 @@ node_modules
 .env.*
 !.env.example
 coverage
+/red-*.md
+/green-*.md
 /skills
 *.sqlite*
 .DS_Store

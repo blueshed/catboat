@@ -28,13 +28,13 @@ What a version is, its CHANGELOG, its tag, and the archive's rules are
 - The last verify run on `main`, on Linux, passed (`gh run list --branch main --limit 1`). Linux's SQLite is not
   macOS's, and a test can pass on one alone. What isn't pushed yet can be run on Linux first, in Docker
   ([CLAUDE.md](../../../CLAUDE.md#the-tests-and-the-stores)).
-- `## [Unreleased]` in `CHANGELOG.md` has lines. Every review in `feedback/` (and `feedback/archive/`) is mended,
-  made a todo or declined, and the CHANGELOG says which.
+- `## [Unreleased]` in `CHANGELOG.md` has lines. `docs/open.md` has been read: say how many faults it holds, and any that this version made.
+  No `red-*.md` or `green-*.md` is left at the root, as each is deleted once it is dealt with.
 - Each step that the version holds has had its red and its green pass, and its mends their one look
   ([CLAUDE.md](../../../CLAUDE.md#a-finished-step-is-reviewed)): a version is made after its reviews, not patched after them. What was
   written since that is more than a mend is a step of its own. If a pass is still to come, say so, and wait.
-- No "no" stands (`green-pass`, The straight answer), in a review in `feedback/` or in the `note` of an open todo.
-  The todo doesn't settle it: the release waits until the work is written again and reviewed. Where one stands, say what
+- No "no" stands (`green-pass`, The straight answer) in `docs/open.md`.
+  Being on the list doesn't settle it: the release waits until the work is written again and reviewed. Where one stands, say what
   it is of, and wait. Only Peter can release with it standing, told so, and the CHANGELOG then says what was left.
 - What blank's door says has been read as it is served. If one of them changed since the last tag (`git diff v<last> -- …`),
   start blank on a store of its own in the scratchpad, ask its door for `read_instructions`, and read it whole as an agent with
