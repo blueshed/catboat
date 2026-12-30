@@ -12,6 +12,9 @@ What each version of catboat changes, newest first; how a line is written is [CL
   and stores are as they were.
 - **Each feature says what it adds in one file, `feature.ts`**, and an app starts from a list of them (`src/app/features.ts`, and
   `features.pg.ts`). The core makes the list (`makeFeatures`) and names no feature.
+- A finished step is reviewed by two passes, in place of the `reviewing-catboat` skill's five lenses: the `red-pass` skill finds what is
+  wrong, and `green-pass` what can be taken away. Each runs once for a step, and mends have one look (`CLAUDE.md`, A finished step is
+  reviewed). Reviews are still numbered in `feedback/`, and what isn't mended is still a todo.
 - Files of `src/` that were only read together are one file: 249 files are now 189, with those that say what a feature adds.
 - **What is new in a doc is worked out in one way.** The server keeps what a page was last told of each doc, as the text its view
   answered, and compares that with what the view says now: flat or with things inside things, told or answered to a write, by the same

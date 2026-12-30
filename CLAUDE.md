@@ -32,7 +32,7 @@ tests run the app in `src/assemblies/assemblies.md` (and `src/assemblies/assembl
   A copy is how they drift.
 - **Code here is copied, by people and by agents, so all of it is fit to copy.** Whoever changes an example or a module
   answers for the whole of what they leave, what was there before included; what a review asks of it is the
-  `reviewing-catboat` skill's (The straight answer). A change to an example or a public API starts from a blank file: the
+  `green-pass` skill's (The straight answer). A change to an example or a public API starts from a blank file: the
   lines a newcomer should copy, then compared with what is there. Each rule is written once, where a reader would look for
   it. A new feature is proved in `tests/`, and an upgrade that one store needs stays with that store: neither goes in
   `examples/lists`. `src/` never names an example, in its code or its comments.
@@ -58,11 +58,9 @@ tests run the app in `src/assemblies/assemblies.md` (and `src/assemblies/assembl
   moved is made to work from where it now is.
 - **`feedback/` is reviews, and only reviews.** A review is `feedback/NNN-<commit>.md`, numbered continuously across
   `feedback/` and `feedback/archive/` (a new review takes the next number after the highest in either folder), naming
-  who wrote it and the commit it reviewed. What it found is mended or made a todo, and the CHANGELOG says which.
-  What a "no" to its straight answer holds up is the `releasing-catboat` skill's (Before).
+  who wrote it and the commit it reviewed. What a "no" to its straight answer holds up is the `releasing-catboat` skill's (Before).
   `feedback/` keeps the last review, and any with something found that is neither yet, or a "no" that stands; the rest are
-  in `feedback/archive/` (flat). How to review is the `reviewing-catboat` skill
-  (`.claude/skills/reviewing-catboat/SKILL.md`, a plain file any reviewer reads, Claude or Gemini). Specs, stories and design notes are in `docs/`, and in
+  in `feedback/archive/` (flat). How a step comes to be reviewed is [below](#a-finished-step-is-reviewed). Specs, stories and design notes are in `docs/`, and in
   `docs/movie/` the films' page (`index.html`), words and posters: the films themselves (`*.mp4`) aren't in the
   repository, so the page plays them only where they have been put beside it.
 - **Commits, pushes and deploys are on Peter's word**, each time. Work lands on `main`.
@@ -105,6 +103,26 @@ tests run the app in `src/assemblies/assemblies.md` (and `src/assemblies/assembl
   person's approval is the gate. A refusal is added only when something went wrong without it.
 - **Others work in this tree.** `bun fmt` is given its files by name, never run bare (it rewrites files that
   aren't yours). Branches are compared in a `git worktree` outside the repo, never by `git stash`.
+
+## A finished step is reviewed
+
+By two passes, each a skill that is a plain file any reviewer reads, Claude, Codex or Gemini: the
+[red pass](.claude/skills/red-pass/SKILL.md) finds what is wrong, and the [green pass](.claude/skills/green-pass/SKILL.md) what
+can be taken away. There is no other way of reviewing here.
+
+- **Peter agrees to each pass before it starts**: what is reviewed, which pass, and by whom. That a step is finished is a reason to ask, not
+  to start.
+- **A pass covers one finished step**, never the whole of catboat: a commit or a range of them, or one feature's folder. A spec has a
+  red pass before it is built.
+- **Each step has one red pass and one green**, on the finished commit, where `bun run verify` passes with PostgreSQL and without.
+- **A reviewer didn't write what they review.**
+- **Each review has a number of its own.** Where several run at once, whoever asks for them gives each its number. A reviewer writes
+  that one file and no other, and changes nobody else's words.
+- **Whoever is building settles what was found**: each finding is mended, made a todo with its `phase`, or declined with why. The CHANGELOG
+  says which, by the review's number. A finding is closed when its "Closes when" is true, whichever way that was done. A green pass's
+  changes are made after a red pass's mends.
+- **Mends have one look**, at the mends alone, by a reviewer who didn't write them, in a short review that names the one it answers. That ends the
+  step. No pass is run again to see whether it now comes back clean: what the look finds is mended or made a todo.
 
 ## The tests and the stores
 

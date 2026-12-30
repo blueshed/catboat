@@ -28,12 +28,12 @@ What a version is, its CHANGELOG, its tag, and the `feedback/` and `todo.jsonl` 
 - The last verify run on `main`, on Linux, passed (`gh run list --branch main --limit 1`). Linux's SQLite is not
   macOS's, and a test can pass on one alone. What isn't pushed yet can be run on Linux first, in Docker
   ([CLAUDE.md](../../../CLAUDE.md#the-tests-and-the-stores)).
-- `## [Unreleased]` in `CHANGELOG.md` has lines. Every review in `feedback/` (and `feedback/archive/`) is mended or
-  made a todo, and the CHANGELOG says which.
-- What the version holds has been reviewed (`reviewing-catboat`), and the review mended: a version is made after
-  its review, not patched after it. Mends since the review are small and said in the CHANGELOG; anything larger
-  waits for another review. If a review is still to come, say so, and wait.
-- No "no" stands (`reviewing-catboat`, The straight answer), in a review in `feedback/` or in the `note` of an open todo.
+- `## [Unreleased]` in `CHANGELOG.md` has lines. Every review in `feedback/` (and `feedback/archive/`) is mended,
+  made a todo or declined, and the CHANGELOG says which.
+- Each step that the version holds has had its red and its green pass, and its mends their one look
+  ([CLAUDE.md](../../../CLAUDE.md#a-finished-step-is-reviewed)): a version is made after its reviews, not patched after them. What was
+  written since that is more than a mend is a step of its own. If a pass is still to come, say so, and wait.
+- No "no" stands (`green-pass`, The straight answer), in a review in `feedback/` or in the `note` of an open todo.
   The todo doesn't settle it: the release waits until the work is written again and reviewed. Where one stands, say what
   it is of, and wait. Only Peter can release with it standing, told so, and the CHANGELOG then says what was left.
 - What blank's door says has been read as it is served. If one of them changed since the last tag (`git diff v<last> -- …`),

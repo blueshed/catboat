@@ -37,7 +37,7 @@ An app grown from a running Blank over its MCP endpoint has no local test tree: 
 [Grown from blank](reference/blank.md) instead of steps 4, 8 and `bun test`.
 
 In a checkout, run `bun test tests/<app>` after each step, and `bun run verify` before handing it over; go on only when it
-passes. Handed over, it is reviewed (`reviewing-catboat`, its `diff` lens).
+passes. How it is then reviewed is `CLAUDE.md`'s (A finished step is reviewed).
 
 **The map** (step 1) is one picture of the docs. Each is a box named as its route (`orders`, `order/<id>`), with
 its kinds, who reads it, who writes what, and the rules in a line each. Arrows show how one leads to another. The
