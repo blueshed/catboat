@@ -33,7 +33,7 @@ It holds:
   tag, and `@types/bun`.
 - `tsconfig.json`: this repository's, and `node_modules/catboat/src/*.d.ts`, without which a type check doesn't know `.sql` and
   `.md` imports.
-- `.env.example`: Blank's settings alone: `ROOT_TOKEN`, `WRITER_TOKEN`, `LINK_KEY`, `AUTH`, `TRAIL`, `PORT`, `BLANK`, `POSTGRES_URL`,
+- `.env.example`: Blank's settings alone: `ROOT_TOKEN`, `WRITER_TOKEN`, `LINK_KEY`, `LINK_HOST`, `AUTH`, `TRAIL`, `PORT`, `BLANK`, `POSTGRES_URL`,
   `POSTGRES_SCHEMA`, `POSTGRES_TRIAL_URL`, `FILES`, `S3_*`, `GCS_BUCKET`, `GCS_PREFIX`, `SWEEP_FILES`, `NODE_ENV`.
 - `.gitignore`: `node_modules`, `.env`, `*.sqlite*`, `files`.
 - `README.md`: starting it, giving an agent its way in, and Railway, Google Cloud and Nibrun. `railway.md`, `google.md` and

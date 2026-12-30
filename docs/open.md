@@ -2,7 +2,7 @@
 
 What catboat does wrong, and what could be simpler. What it leaves out on purpose is in [deferred.md](deferred.md).
 
-Each line is a todo: its number, the phase of the [spec](spec.md) it is in, and what is so. A new one takes the next number, which is 704. One that
+Each line is a todo: its number, the phase of the [spec](spec.md) it is in, and what is so. A new one takes the next number, which is 706. One that
 is done goes from here in the commit that does it, with a test that fails without the mend. The numbers up to 698 are told at length, with how each might be
 mended, in [the archive](archive/todo-open-0.6.jsonl).
 
@@ -26,6 +26,8 @@ Most need two things to meet at one moment, or an app to do something unusual.
 - **693** (`triggers`): In a bucket, what code writes with `s.db.run` outside `mutate` is shown to the pages and lost at the next start.
 - **680** (`socket`): An app's second hearer is still told a write of somebody who was shut out while the first hearer was at work. The store refuses the write itself.
 - **676** (`door`): Agents that call without a pause keep `s.drain()` waiting, where the app doesn't refuse new calls first.
+- **704** (`socket`): A page that goes on talking can keep `s.drain()` waiting up to three times over, as it asks three times for what has been heard so far to be answered. It is so only where an app calls `s.drain()` itself with pages connected.
+- **705** (`write`): On PostgreSQL, where code writes for a page (`s.write(me, message, page)`) and that write replaces the page's own link, the code is told that the doc couldn't be read, if a table that was written has a deferred trigger. The write is kept, and the page goes on with its new link.
 
 ### Who somebody is
 

@@ -6,7 +6,9 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
-This is to be 0.6.0. It says what changes for an app; [each change as it was made](docs/archive/changelog-0.6-in-full.md) is in the archive.
+## [0.6.0] - 2026-12-30
+
+This says what changes for an app; [each change as it was made](docs/archive/changelog-0.6-in-full.md) is in the archive.
 
 ### To upgrade from 0.5
 
@@ -15,6 +17,7 @@ This is to be 0.6.0. It says what changes for an app; [each change as it was mad
   a refusal of it then ends the process, so run Bun's type-aware lint as well. An app that only starts and serves changes nothing.
 - `s.who`, `s.current` and `heldPass` throw, and say what to write in their place. The `Async` names still work, and go in 0.7.
 - A migration on SQL that is a function now runs whatever features the app has, and on PostgreSQL. Try it on a copy first.
+- 0.5 opens a store again after 0.6.0 has.
 
 ### What is new
 
@@ -29,10 +32,10 @@ This is to be 0.6.0. It says what changes for an app; [each change as it was mad
 ### What behaves differently
 
 - Writes that come together are told together. On PostgreSQL, 40 people writing at once with 58 pages open take about 0.12 s, where it was 0.9 s.
-  A write by code to a doc that its writer has open takes about twice as long there as in 0.5.1: for a doc of 300 things about 9 ms, where it was 4.5 ms, and
-  ten asked for at once 65 ms, where they were 28 ms. On SQLite it takes about as long as it did.
-- `s.write` answers what that write itself changed. What other code wrote just before is told to the pages, and isn't in the answer. That is what the
-  time above buys: the doc is read before the write and after it, where 0.5.1 read it once and could answer with somebody else's change.
+- `s.write` answers what that write itself changed. What other code wrote just before is told to the pages, and isn't in the answer.
+- On PostgreSQL that costs time. When your own code calls `s.write` on a doc that the writer has open, the write takes about twice as long as in 0.5.1:
+  about 9 ms for a doc of 300 things, where it was 4.5 ms, and 65 ms for ten asked for at once, where it was 28 ms. The doc is read before the write
+  and after it, where 0.5.1 read it once and could answer with somebody else's change. On SQLite it takes about as long as it did.
 - Things that a view's `sort` puts in one place now go by kind and key, so they may show in another order than they did. Give each a place of
   its own to choose.
 - A thing that a view gives twice is one element on the page. One that moves between two tables of a `union all` stays on it.
@@ -65,4 +68,5 @@ This is to be 0.6.0. It says what changes for an app; [each change as it was mad
   draws which layer uses which.
 - A feature gives an agent tools of its own (`tools`), and the door names none, so a new one needs no change there. Two
   tools of one name stop the start, and so does one that takes a `trial`. `mcp()` is called as it was, and an app has the same tools (699).
-- [What is open](docs/open.md) is one short list. The changelog is short again, and the long one is archived.
+- [What is open](docs/open.md) is one short list, and the last review added two rare faults to it (704, 705).
+  The changelog is short again, and the long one is archived.

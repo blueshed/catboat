@@ -248,7 +248,7 @@ one may not open it again. If an update stops at the start, the way on is a late
   views in place — leaving those assembly views missing even if you start 0.5.0 again. Always roll back from the pre-upgrade
   copy.
 - **From 0.5 to 0.6, in code of your own that asks `s`.** The database is as it was, and so are an app's SQL, pages and door:
-  an app that only starts and serves changes nothing. What `s` is asked of the store answers a promise on SQLite too, as it
+  an app that only starts and serves changes nothing, and 0.5 opens its database again. What `s` is asked of the store answers a promise on SQLite too, as it
   did by its `Async` names on PostgreSQL, so your routes and tests await it:
 
   | 0.5                                                                                  | 0.6                                                                    |

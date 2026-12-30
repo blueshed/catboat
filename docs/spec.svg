@@ -76,8 +76,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="680" y="175">6 · The write</text>
 <text class="xf" x="680" y="197">write event / &lt;form&gt; submit</text>
 <text class="xf" x="680" y="212">→ { doc, kind, key, fields, mark }</text>
-<rect class="todo-bg" x="624.75" y="230" width="110.5" height="18" rx="9"/>
-<text class="todo-t" x="680" y="239">todos 660 · 696</text>
+<rect class="todo-bg" x="605.85" y="230" width="148.29999999999998" height="18" rx="9"/>
+<text class="todo-t" x="680" y="239">todos 660 · 696 · 705</text>
 </g>
 <g class="ls"><rect x="832" y="154" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="175">11 · The DOM change</text>
@@ -110,8 +110,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="680" y="379">7 · The websocket</text>
 <text class="xf" x="680" y="401">/live auth &amp; catboat_present</text>
 <text class="xf" x="680" y="416">topic sub · routes msgs</text>
-<rect class="todo-bg" x="646.8" y="434" width="66.4" height="18" rx="9"/>
-<text class="todo-t" x="680" y="443">todo 680</text>
+<rect class="todo-bg" x="624.75" y="434" width="110.5" height="18" rx="9"/>
+<text class="todo-t" x="680" y="443">todos 680 · 704</text>
 </g>
 <g class="ls"><rect x="832" y="358" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="379">10 · The publish</text>
