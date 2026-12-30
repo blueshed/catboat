@@ -45,7 +45,8 @@ tests run the app in `src/assemblies/assemblies.md` (and `src/assemblies/assembl
   workload grows. A change doesn't wait on a baseline from it, and the gate doesn't run it; what scale would
   build is deferred (`docs/deferred.md`, A). Run it to look. Tests hold behaviour and deterministic counts.
 - **Every commit carries its CHANGELOG line**, under `## [Unreleased]`, in plain words: what changed and
-  why, said of the code. A version, on Peter's word, puts them under its number and date, with `package.json`'s
+  why, said of the code. It is a line or two, and says what changes for an app before what changes in
+  the repository: how it was found and tried is the commit message's. A version, on Peter's word, puts them under its number and date, with `package.json`'s
   `version` and a tag `v<number>`. How a version is released, to the blank template and public presets too, is the
   `releasing-catboat` skill (`.claude/skills/releasing-catboat/SKILL.md`). What isn't done is a todo, a line in
   [`docs/open.md`](docs/open.md): its number, its phase (`docs/spec.md`), and what is so, in plain words. Nothing is "not yet" without one.

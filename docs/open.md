@@ -61,8 +61,7 @@ Most need two things to meet at one moment, or an app to do something unusual.
 
 ## Could be simpler
 
-These work as they are. Together they are what is left of [review 112](archive/reviews/112-873564c.md), which wouldn't publish `src/` as a whole as an
-example of how to write software. The code has since been laid out by feature, and hasn't been judged again.
+These work as they are. Most are what is left of [review 112](archive/reviews/112-873564c.md), of `src/` as a whole before 0.5.0.
 
 - **546** (`apps`): Compute, the trail and undo each take the app's SQL only to add their rules to its end. Each could give its rules, and members put them together.
 - **548** (`apps`): `members()` does some of compute's work: it looks for compute's table, makes its index and encrypts its credentials.
