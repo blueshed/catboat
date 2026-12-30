@@ -1,20 +1,21 @@
-// Undo and redo. With each write, what it takes to undo it is kept in the same transaction (`changes/keep.ts`). A write to the doc
-// `undo`, `{"step": "undo"}` or `{"step": "redo"}`, then undoes the last change, or redoes the next (`changes/undo-or-redo.ts`), by
-// writing to the app's own docs as the member who asked. The rules of what can be undone are in `changes/rules.ts`.
+// Undo and redo. With each write, what it takes to undo it is kept in the same transaction (`keep.ts`). A write to the doc
+// `undo`, `{"step": "undo"}` or `{"step": "redo"}`, then undoes the last change, or redoes the next (`undo-or-redo.ts`), by
+// writing to the app's own docs as the member who asked. The rules of what can be undone are in `rules.ts`.
 //
 //   const u = undo(db, sql);
 //   const { s } = app(db, u.sql, { root });
 //   u.serve(s);
 //
-// All of that is written once, for both databases. Here is what SQLite needs, and PostgreSQL's is `postgres/undo.ts`.
+// All of that is written once, for both databases. Here is what SQLite needs, and PostgreSQL's is `undo.pg.ts`.
 import type { Database } from "bun:sqlite";
 
-import { onCopy } from "../../../runtime/feature.ts";
-import type { Catboat } from "../../../runtime/loop.ts";
-import { type InWrite, runSync, waitFor } from "../../../store/in-write.ts";
-import { has, migrations } from "../../../store/sqlite/migrations.ts";
-import { recordedBy, sqliteInWrite } from "../../../store/sqlite/write/in-write.ts";
-import { applyWithHooks } from "../../../store/sqlite/write/write.ts";
+import { OWN_DOCS } from "../features/history/catboat-docs.ts";
+import { onCopy } from "../runtime/feature.ts";
+import type { Catboat } from "../runtime/loop.ts";
+import { type InWrite, runSync, waitFor } from "../store/in-write.ts";
+import { has, migrations } from "../store/sqlite/migrations.ts";
+import { recordedBy, sqliteInWrite } from "../store/sqlite/write/in-write.ts";
+import { applyWithHooks } from "../store/sqlite/write/write.ts";
 import {
   type Around,
   isLocalDocStore,
@@ -23,12 +24,11 @@ import {
   type SQL,
   type SqliteDocStore,
   type Who,
-} from "../../../store/store.ts";
-import { type Write } from "../../../store/write.ts";
-import { OWN_DOCS } from "../catboat-docs.ts";
-import { keepChange, type UndoLimits } from "./changes/keep.ts";
-import type { UndoStore } from "./changes/removed-things.ts";
-import { type Again, aroundWrite } from "./changes/undo-or-redo.ts";
+} from "../store/store.ts";
+import { type Write } from "../store/write.ts";
+import { keepChange, type UndoLimits } from "./keep.ts";
+import type { UndoStore } from "./removed-things.ts";
+import { type Again, aroundWrite } from "./undo-or-redo.ts";
 import rules from "./undo.rules.sql" with { type: "text" };
 import tables from "./undo.sql" with { type: "text" };
 

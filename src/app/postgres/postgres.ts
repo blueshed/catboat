@@ -7,7 +7,6 @@ import { postgresCompute } from "../../features/compute/postgres/compute.ts";
 import type { FilesOptions, Store } from "../../features/files/files.ts";
 import { postgresFilePaths, postgresFiles, postgresFileTables } from "../../features/files/postgres/files.ts";
 import { postgresTrail } from "../../features/history/trail/postgres/trail.ts";
-import { postgresUndo } from "../../features/history/undo/postgres/undo.ts";
 import { catboat } from "../../features/people/catboat.ts";
 import { hostName } from "../../features/people/links/links.ts";
 import type { Options } from "../../features/people/members/members.ts";
@@ -21,6 +20,7 @@ import { type Catboat } from "../../runtime/loop.ts";
 import { evalAppSql, type PgAppSql } from "../../store/postgres/migrations.ts";
 import { openPostgresDocStore, type PostgresDocStore } from "../../store/postgres/postgres.ts";
 import { madeAround, type Migrations } from "../../store/store.ts";
+import { postgresUndo } from "../../undo/undo.pg.ts";
 import { makeFeatures } from "../features.ts";
 import type { AppOptions } from "../parts.ts";
 import { chosen, ROOT, SECRET } from "../settings.ts";
@@ -125,7 +125,7 @@ export async function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, optio
 export { postgresAssemblies, type PostgresAssembliesOptions } from "../../building/postgres/assemblies.ts";
 export { postgresFiles, postgresFileTables } from "../../features/files/postgres/files.ts";
 export { postgresTrail } from "../../features/history/trail/postgres/trail.ts";
-export { postgresUndo } from "../../features/history/undo/postgres/undo.ts";
+export { postgresUndo } from "../../undo/undo.pg.ts";
 export { postgresMembers, type PostgresMembersOptions } from "../../features/people/members/postgres/members.ts";
 export {
   openPostgresDocStore,

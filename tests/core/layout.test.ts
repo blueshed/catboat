@@ -9,6 +9,8 @@ import { layered, layerOf, LAYERS } from "./layers.ts";
 const ROOT = join(import.meta.dir, "../..");
 const code = layered().filter((path) => path.endsWith(".ts") && layerOf(path));
 const order = Object.keys(LAYERS);
+/** The features that are laid out by themselves (`CLAUDE.md`, The files in `src/`). */
+const BY_FEATURE = new Set(["src/undo"]);
 /** Where a file stands among the layers: an example, which is an app, with `app`, and what opens PostgreSQL for a test with it. */
 const place = (path: string) =>
   order.indexOf(path.startsWith("examples/") ? "app" : path === "tests/pg.ts" ? "postgres" : layerOf(path)!);
@@ -50,7 +52,7 @@ test("a part of the library imports another only where docs/contracts.md draws i
   expect([...imported].sort()).toEqual(drawn.sort());
 });
 
-test("a folder of src/ holds a few files and a few folders", () => {
+test("a feature laid out by itself is one folder, with none inside; elsewhere a folder holds a few of each", () => {
   const holds = new Map<string, Set<string>>();
   for (const path of code.filter((path) => path.startsWith("src/")))
     for (let at = path; at !== "src"; at = dirname(at)) {
@@ -60,7 +62,9 @@ test("a folder of src/ holds a few files and a few folders", () => {
   const full = [...holds].flatMap(([folder, its]) => {
     const files = [...its].filter((path) => path.endsWith(".ts")).length;
     const folders = its.size - files;
-    return files > 6 || folders > 5 ? `${folder}: ${files} files, ${folders} folders` : [];
+    if (folder === "src") return [];
+    const isFull = BY_FEATURE.has(folder) ? folders > 0 : files > 6 || folders > 5;
+    return isFull ? `${folder}: ${files} files, ${folders} folders` : [];
   });
   expect(full).toEqual([]);
 });

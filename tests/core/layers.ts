@@ -16,7 +16,7 @@ export const LAYERS: Record<string, string[]> = {
   snapshot: ["store/snapshot"],
   people: ["features/people"],
   files: ["features/files"],
-  history: ["features/history"],
+  history: ["features/history", "undo"],
   compute: ["features/compute"],
   door: ["features/door"],
   building: ["building"],
@@ -27,7 +27,6 @@ export const LAYERS: Record<string, string[]> = {
     "features/people/members/postgres",
     "features/files/postgres",
     "features/history/trail/postgres",
-    "features/history/undo/postgres",
     "features/compute/postgres",
     "building/postgres",
     "app/postgres",
@@ -35,10 +34,12 @@ export const LAYERS: Record<string, string[]> = {
   ],
 };
 
-/** The layer of a file, by its path from the repository's root; undefined where it is of none. */
+/** The layer of a file, by its path from the repository's root; undefined where it is of none. What a feature has for PostgreSQL is
+ * beside the rest of it, with `.pg` in its name. */
 export function layerOf(path: string): string | undefined {
   const within = /^(?:src|tests\/core)\/(.*)$/.exec(path)?.[1];
   if (within === undefined) return;
+  if (/\.pg\.[^/]+$/.test(within)) return "postgres";
   let nearest: { layer: string; folder: string } | undefined;
   for (const [layer, folders] of Object.entries(LAYERS))
     for (const folder of folders)

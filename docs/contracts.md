@@ -13,7 +13,8 @@ flowchart TB
   door["door: agents"]
   files["files"]
   compute["compute"]
-  history["history: trail, undo"]
+  undo["undo"]
+  history["history: the trail"]
   people["people: who is asking"]
   runtime["runtime: the loop. A doc read, written and told"]
   store["store: SQLite, a snapshot of it, or PostgreSQL"]
@@ -21,13 +22,16 @@ flowchart TB
   app --> door
   app --> files
   app --> compute
+  app --> undo
   app --> history
   app --> people
   building --> door
   building --> compute
+  building --> undo
   building --> history
   building --> people
   door --> compute
+  undo --> history
   files --> people
   people --> runtime
   runtime --> store
@@ -132,14 +136,15 @@ A Preview's pass opens its copy of the app. SQLite keeps the copy with the pass.
 (`copiesByPass`, beside the passes), as another server may have it. So files needn't be told of Previews. The door shows an agent the
 images in a doc, and finds one half swept away as files do: by the store (`src/store/kept-file.ts`).
 
-| Arrow              | What it is, and why it stays                                                                                                                                                    |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| files → people     | Passes. A pass stands in for a link, so it is people's. People are the ground.                                                                                                  |
-| building → people  | Members, the app opened on a copy, and passes. The same.                                                                                                                        |
-| door → compute     | One document, `compute.md`, which an agent asks for by name. `briefing(…, true)` is an app's to call, and has to find it. No code is imported.                                  |
-| building → door    | Two types: what building gives the door, a Preview found and the words for agents. No code is imported.                                                                         |
-| building → compute | An assembly may hold a `.needs.json` and change cells. Compute alone knows whether a need is right, and how the cells settle after a migration. Its page modules too, as below. |
-| building → history | Page modules alone. `browser-modules.ts` names every module that a page can import, so that they are in an app compiled to one file, and Preview's frame loads Undo's button.   |
+| Arrow                    | What it is, and why it stays                                                                                                                                                    |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| files → people           | Passes. A pass stands in for a link, so it is people's. People are the ground.                                                                                                  |
+| building → people        | Members, the app opened on a copy, and passes. The same.                                                                                                                        |
+| door → compute           | One document, `compute.md`, which an agent asks for by name. `briefing(…, true)` is an app's to call, and has to find it. No code is imported.                                  |
+| building → door          | Two types: what building gives the door, a Preview found and the words for agents. No code is imported.                                                                         |
+| building → compute       | An assembly may hold a `.needs.json` and change cells. Compute alone knows whether a need is right, and how the cells settle after a migration. Its page modules too, as below. |
+| building → history, undo | Page modules alone. `browser-modules.ts` names every module that a page can import, so that they are in an app compiled to one file, and Preview's frame loads Undo's button.   |
+| undo → history           | What a write does (`doing`), as the trail says it, and which of catboat's own docs can't be undone (`catboat-docs.ts`).                                                         |
 
 History knows the names of catboat's eight docs (`catboat-docs.ts`), to leave private fields out. It is one table, and a test fails if
 a doc is missing. Spread over the features, a forgotten `credentials` would be harder to see _(inferred)_.
@@ -162,7 +167,7 @@ agreed before the code, with a reason for each decision and what was rejected.
 
 ## 4. Adding a feature
 
-1. Write it in `src/features/<name>/`, answering `{ sql, serve }`, with PostgreSQL's half in `postgres/`. It calls `onCopy` as it is
+1. Write it in `src/<name>/`, one folder with none inside, answering `{ sql, serve }`, with PostgreSQL's half in `<name>.pg.ts`. It calls `onCopy` as it is
    served, if Previews are to have it.
 2. Give the app a way to ask for it (`AppOptions`, in `src/app/parts.ts`).
 3. Put it in the order (`src/app/features.ts`), and say how each database makes it (`src/app/parts.ts`,

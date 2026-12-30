@@ -1,5 +1,5 @@
 -- The changes that can be undone (`undone = 0`), and those that were and can be redone (`undone = 1`), each made in the same transaction
--- as the write. `changes/rules.ts` says what is in `undo_data` and `redo_data`. This is run before the app's own SQL, and
+-- as the write. `rules.ts` says what is in `undo_data` and `redo_data`. This is run before the app's own SQL, and
 -- `undo.rules.sql` after it.
 create table if not exists catboat_undo (
   id integer primary key autoincrement,

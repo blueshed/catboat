@@ -47,7 +47,7 @@ const imports = Promise.all([
   import("../../runtime/page/shell/said.ts"),
   import("./code.ts"),
   import("../../features/people/members/page/the-members.ts"),
-  import("../../features/history/undo/page/the-undo.ts"),
+  import("../../undo/the-undo.ts"),
 ]);
 
 let isReported = false;

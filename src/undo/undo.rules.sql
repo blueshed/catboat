@@ -23,7 +23,7 @@ select s.who, s.undo, s.redo, l.doc, n.doc,
   ) s left join catboat_undo l on l.id = s.lastId left join catboat_undo n on n.id = s.nextId;
 
 -- The doc `undo`, which has one thing in it, and none until there is something to undo. A write of `{"step": "undo"}` or
--- `{"step": "redo"}` undoes the change `lastId` or redoes `nextId` (`changes/undo-or-redo.ts`), and these triggers mark it. A write may
+-- `{"step": "redo"}` undoes the change `lastId` or redoes `nextId` (`undo-or-redo.ts`), and these triggers mark it. A write may
 -- also say which `id` it means, and is refused if another change comes first by then.
 create view if not exists doc_undo (who, doc, kind, key, fields) as
 select who, 'undo', 'the-undo', cast(who as text), json_object('undo', undo, 'redo', redo, 'last', last, 'next', next,

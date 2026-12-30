@@ -19,7 +19,6 @@ import theCells from "../../features/compute/page/the-cells.ts" with { type: "by
 import theCredentials from "../../features/compute/page/the-credentials.ts" with { type: "bytes" };
 import theNeeds from "../../features/compute/page/the-needs.ts" with { type: "bytes" };
 import aWrite from "../../features/history/trail/page/a-write.ts" with { type: "bytes" };
-import theUndo from "../../features/history/undo/page/the-undo.ts" with { type: "bytes" };
 import aLink from "../../features/people/members/page/a-link.ts" with { type: "bytes" };
 import aMember from "../../features/people/members/page/a-member.ts" with { type: "bytes" };
 import theMembers from "../../features/people/members/page/the-members.ts" with { type: "bytes" };
@@ -32,6 +31,7 @@ import sha256 from "../../runtime/page/shell/sha256.ts" with { type: "bytes" };
 import thing from "../../runtime/page/thing.ts" with { type: "bytes" };
 import patch from "../../store/patch.ts" with { type: "bytes" };
 import sql from "../../store/sqlite/sql.ts" with { type: "bytes" };
+import theUndo from "../../undo/the-undo.ts" with { type: "bytes" };
 import anAssembly from "../page/an-assembly.ts" with { type: "bytes" };
 import assemblySays from "../page/assembly-says.ts" with { type: "bytes" };
 import code from "../page/code.ts" with { type: "bytes" };
@@ -81,7 +81,7 @@ export const BROWSER_SOURCES: Record<string, string> = {
   "/features/compute/page/the-credentials.ts": utf8.decode(theCredentials),
   "/features/people/members/page/the-members.ts": utf8.decode(theMembers),
   "/features/compute/page/the-needs.ts": utf8.decode(theNeeds),
-  "/features/history/undo/page/the-undo.ts": utf8.decode(theUndo),
+  "/undo/the-undo.ts": utf8.decode(theUndo),
   "/runtime/page/thing.ts": utf8.decode(thing),
 };
 

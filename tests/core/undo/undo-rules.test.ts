@@ -1,4 +1,4 @@
-// The rules of undo (`src/features/history/undo/changes/rules.ts`), with no store.
+// The rules of undo (`src/undo/rules.ts`), with no store.
 import { expect, test } from "bun:test";
 
 import { No } from "catboat";
@@ -16,7 +16,7 @@ import {
   pickNamedFields,
   readAsked,
   updaterForOtherFields,
-} from "../../../../../src/features/history/undo/changes/rules.ts";
+} from "../../../src/undo/rules.ts";
 
 const change = (over: Partial<Change>): Change => ({
   ...{

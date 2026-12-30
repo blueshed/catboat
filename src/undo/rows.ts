@@ -1,6 +1,6 @@
 // The changes that can be undone or redone, as rows of `catboat_undo`, read and written inside one write.
-import { type InWrite, type Step, type Thing, waitFor } from "../../../../store/in-write.ts";
-import { both, type Who } from "../../../../store/store.ts";
+import { type InWrite, type Step, type Thing, waitFor } from "../store/in-write.ts";
+import { both, type Who } from "../store/store.ts";
 import { type Change, type NamedFields, updaterForOtherFields } from "./rules.ts";
 
 /** A condition that finds the changes some people made to one thing. `thingValues` gives its values, which are `$1` to `$5`. */

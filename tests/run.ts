@@ -27,7 +27,7 @@ export async function untried(lcov: string, sources: string[], read: (path: stri
   for (const path of sources) {
     if (loaded.has(path) || ELSEWHERE.has(path)) continue;
     if (!typescript.transformSync(await read(path)).trim()) continue;
-    missing[/\/(to-)?postgres\//.test(path) ? "postgres" : "others"].push(path);
+    missing[/\/(to-)?postgres\/|\.pg\./.test(path) ? "postgres" : "others"].push(path);
   }
   return missing;
 }

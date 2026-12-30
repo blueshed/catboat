@@ -11,13 +11,13 @@ import { besides, compute, type ComputeOptions } from "../features/compute/compu
 import type { Briefing } from "../features/door/mcp.ts";
 import { files, type FilesOptions, fileTables, paths, type Store } from "../features/files/files.ts";
 import { trail, type TrailOptions } from "../features/history/trail/trail.ts";
-import { undo, type UndoOptions } from "../features/history/undo/undo.ts";
 import { refuseLinkModeOnAccountStore } from "../features/people/catboat.ts";
 import { type Agent, agentDoor, checkKeys, members, type Options } from "../features/people/members/members.ts";
 import { sessionLimits, type SessionOptions, type SignIn } from "../features/people/sign-in/sign-in.ts";
 import { type Catboat } from "../runtime/loop.ts";
 import { markAccountsIn } from "../store/sqlite/who/accounts.ts";
 import { madeAround, type Migrations, type SQL } from "../store/store.ts";
+import { undo, type UndoOptions } from "../undo/undo.ts";
 import { makeFeatures } from "./features.ts";
 import { ROOT } from "./settings.ts";
 

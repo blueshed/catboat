@@ -16,9 +16,9 @@ import type { ComputeOptions } from "../features/compute/compute.ts";
 import { type Briefing, briefing, mcp, type Preview } from "../features/door/mcp.ts";
 import type { FilesOptions, Store } from "../features/files/files.ts";
 import type { TrailOptions } from "../features/history/trail/trail.ts";
-import type { UndoOptions } from "../features/history/undo/undo.ts";
 import type { Feature } from "../runtime/feature.ts";
 import type { Catboat } from "../runtime/loop.ts";
+import type { UndoOptions } from "../undo/undo.ts";
 import type { AppOptions } from "./parts.ts";
 
 /** How a database makes each, from the SQL so far and what the app asked. `Trail` and `Undo` are what that database's answer, as

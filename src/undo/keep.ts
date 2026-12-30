@@ -1,8 +1,8 @@
 // Keeps what it takes to undo each write, and to redo it, in the same transaction as the write.
-import { type InWrite, type Step, type Thing, trackAdded, waitFor } from "../../../../store/in-write.ts";
-import { both, type Who } from "../../../../store/store.ts";
-import { type Write } from "../../../../store/write.ts";
-import { doing } from "../../trail/trail.ts";
+import { doing } from "../features/history/trail/trail.ts";
+import { type InWrite, type Step, type Thing, trackAdded, waitFor } from "../store/in-write.ts";
+import { both, type Who } from "../store/store.ts";
+import { type Write } from "../store/write.ts";
 import { dropGone, type UndoStore } from "./removed-things.ts";
 import { isThing, memberAndAgents, setAside, thingValues, updateFields } from "./rows.ts";
 import { type Change, parseFields, patchesOf, pickNamedFields } from "./rules.ts";

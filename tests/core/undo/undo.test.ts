@@ -5,10 +5,10 @@ import { expect, test } from "bun:test";
 import { No, Unchanged } from "catboat";
 import { attachUndo, undo, undoOptionsOf } from "catboat/undo";
 
-import { joinCopy } from "../../../../../src/runtime/feature.ts";
-import type { Catboat } from "../../../../../src/runtime/loop.ts";
-import { household } from "../../people/household.ts";
-import { keeping } from "../keeping.ts";
+import { joinCopy } from "../../../src/runtime/feature.ts";
+import type { Catboat } from "../../../src/runtime/loop.ts";
+import { keeping } from "../features/history/keeping.ts";
+import { household } from "../features/people/household.ts";
 import { PRIORITY_SQL, PRIORITY_TABLES, REDO, UNDO } from "./priorities.ts";
 
 test("add -> edit -> remove -> undo x3 -> redo x3 with key reassignment, done restoration, and redo tail clearing", async () => {

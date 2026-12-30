@@ -10,10 +10,10 @@ import { app, database } from "../../../../../src/app/app.ts";
 import { CELL_NAME, MAX_VALUE } from "../../../../../src/features/compute/cells/cells.ts";
 import { type Net } from "../../../../../src/features/compute/sources/credentials/safe-fetch.ts";
 import type { Timers } from "../../../../../src/features/compute/sources/timers.ts";
-import type { UndoOptions } from "../../../../../src/features/history/undo/undo.ts";
 import type { Catboat } from "../../../../../src/runtime/loop.ts";
 import { sealer } from "../../../../../src/store/sqlite/who/seal.ts";
 import type { SqliteDocStore } from "../../../../../src/store/store.ts";
+import type { UndoOptions } from "../../../../../src/undo/undo.ts";
 import { until, untilMoved } from "../../../../until.ts";
 
 const POSTGRES_URL = process.env.POSTGRES_URL;

@@ -1,8 +1,8 @@
 // People in a store that keeps what they did, for the tests of the trail and of undo, and of the layers above.
 import { trail, type TrailOptions } from "../../../../src/features/history/trail/trail.ts";
-import { undo, type UndoOptions } from "../../../../src/features/history/undo/undo.ts";
 import type { Catboat } from "../../../../src/features/people/catboat.ts";
 import type { SQL } from "../../../../src/store/store.ts";
+import { undo, type UndoOptions } from "../../../../src/undo/undo.ts";
 import { household, type HouseholdOptions, storeAt } from "../people/household.ts";
 
 type Keeping = HouseholdOptions & {

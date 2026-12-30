@@ -178,21 +178,22 @@ Each example keeps its store beside its own code (`examples/lists/lists.sqlite`)
 Each file's opening lines say what it is. `package.json`'s `exports` say what `src/` gives (`catboat`, `catboat/mcp`,
 `catboat/thing`, `catboat/page.css`…), and an app imports by those names, wherever it is.
 
-`src/` is five modules, and is read in this order, as each stands on those before it:
+`src/` is five modules, and one feature laid out by itself, `undo/`. It is read in this order, as each stands on those before it:
 
-| Module      | What it is                                                                                                       | Start at                       |
-| ----------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `store/`    | A database, and what is asked of one: SQLite; PostgreSQL and a snapshot in a bucket stand on all the rest        | `store.ts`, `sqlite/sqlite.ts` |
-| `runtime/`  | The runtime loop: a doc read, opened, written and told                                                           | `loop.ts`                      |
-| `features/` | What an app adds: people and how they come in, files, the door, the trail and undo, compute. `catboat()` is here | `people/catboat.ts`            |
-| `building/` | The building loop: an assembly written, tried on a copy, approved and made                                       | `assemblies.ts`                |
-| `app/`      | All of it put together for an app, and a store moved to PostgreSQL                                               | `app.ts`                       |
+| Module      | What it is                                                                                                | Start at                       |
+| ----------- | --------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `store/`    | A database, and what is asked of one: SQLite; PostgreSQL and a snapshot in a bucket stand on all the rest | `store.ts`, `sqlite/sqlite.ts` |
+| `runtime/`  | The runtime loop: a doc read, opened, written and told                                                    | `loop.ts`                      |
+| `features/` | What an app adds: people and how they come in, files, the door, the trail, compute. `catboat()` is here   | `people/catboat.ts`            |
+| `undo/`     | A member's changes undone and redone. PostgreSQL's half is beside SQLite's, with `.pg` in its name        | `undo.ts`                      |
+| `building/` | The building loop: an assembly written, tried on a copy, approved and made                                | `assemblies.ts`                |
+| `app/`      | All of it put together for an app, and a store moved to PostgreSQL                                        | `app.ts`                       |
 
-The five modules are ten layers, said in `tests/core/layers.ts`, each standing on those before it alone: the core (`store/`, but
+They are ten layers, said in `tests/core/layers.ts`, each standing on those before it alone: the core (`store/`, but
 for `postgres/` and `snapshot/`, and `runtime/`), a snapshot in a bucket, people, files, history, compute, the door, building,
 an app, and PostgreSQL. The core runs by itself, everyone let through. `bun run layers` runs each layer's tests on a copy of
 the repository that has nothing above it (`bun run layers core` the one), and the gate runs it. `tests/core/layout.test.ts` holds
-each file to its layer and to an opening line, and a folder to six files and five folders. A test in `tests/core/` is in the
+each file to its layer and to an opening line, and a folder to six files and five folders (`undo/` is one folder, with none inside). A test in `tests/core/` is in the
 folder of what it tests, and uses that and what it stands on: a store with that feature alone is made by the helper beside the
 tests (`household.ts` for people, `holding` for files, `keeping` for history, `computing` for compute, `growing` for building).
 Only `tests/core/app/` and PostgreSQL's use an example. A test in `tests/core/` itself is about the whole repository.

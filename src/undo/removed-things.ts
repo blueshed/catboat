@@ -1,6 +1,6 @@
 // What happens to the changes that can be undone when the thing they are of is removed.
-import { type InWrite, type Step, type Thing, waitFor } from "../../../../store/in-write.ts";
-import type { MaybePromise } from "../../../../store/store.ts";
+import { type InWrite, type Step, type Thing, waitFor } from "../store/in-write.ts";
+import type { MaybePromise } from "../store/store.ts";
 import { canComeBack, dropChange, isThing, memberAndAgents, thingValues } from "./rows.ts";
 import type { Change } from "./rules.ts";
 

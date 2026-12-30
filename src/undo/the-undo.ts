@@ -1,7 +1,7 @@
 // `<the-undo>`: the buttons Undo and Redo, for a member's doc `undo` (`catboat/undo`). Cmd+Z or Ctrl+Z does the same as Undo, and with
 // Shift, or by Ctrl+Y, the same as Redo. In a text field the keys are left to the browser, which undoes what was typed. If the change is
 // an agent's, the button says so.
-import { define, template, Thing } from "../../../../runtime/page/thing.ts";
+import { define, template, Thing } from "../runtime/page/thing.ts";
 
 const display = template(
   `<button part="undo" type="button" disabled>Undo</button>` +

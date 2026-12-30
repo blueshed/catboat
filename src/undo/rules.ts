@@ -3,11 +3,11 @@
 //
 // A change is undone only if the thing is still as its writer left it, so that nobody's later work is undone with it. What counts is
 // what the writer wrote. A field that the store sets by itself, such as the time of a change or a cell's result, doesn't.
-import type { Thing } from "../../../../store/in-write.ts";
-import { deepEqual, diffPatch, guardedPatch, parsePointer, PatchError, type PatchOp } from "../../../../store/patch.ts";
-import { type Who } from "../../../../store/store.ts";
-import { No, type Write } from "../../../../store/write.ts";
-import type { doing } from "../../trail/trail.ts";
+import type { doing } from "../features/history/trail/trail.ts";
+import type { Thing } from "../store/in-write.ts";
+import { deepEqual, diffPatch, guardedPatch, parsePointer, PatchError, type PatchOp } from "../store/patch.ts";
+import { type Who } from "../store/store.ts";
+import { No, type Write } from "../store/write.ts";
 
 /** A change that can be undone, or redone, as a row of `catboat_undo`. What its data is depends on `op`:
  *
