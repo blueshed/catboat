@@ -143,7 +143,7 @@ svg>text.t{fill:#1F1F1E}
 <text class="xf" x="680" y="549">DocStore tx + INSTEAD OF</text>
 <text class="xf" x="680" y="564">triggers &amp; CHECK → touched</text>
 <rect class="todo-bg" x="649.95" y="582" width="60.1" height="18" rx="9"/>
-<text class="todo-t" x="680" y="591">5 todos</text>
+<text class="todo-t" x="680" y="591">6 todos</text>
 </g>
 <g class="ls"><rect x="832" y="506" width="208" height="108" rx="9"/>
 <text class="h" x="936" y="527">9 · The delta</text>

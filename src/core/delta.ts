@@ -3,9 +3,8 @@
 import type { Fields } from "./attrs.ts";
 import { difference, everyField, type Said, type Told } from "./compare.ts";
 import { type Step, waitFor } from "./in-write.ts";
-import { createReadings, type Reader, type Readings, type Thing, type Whole } from "./read.ts";
+import { createReadings, type Reader, type Readings, type Whole } from "./read.ts";
 import {
-  type At,
   both,
   couldChange,
   type DocAcross,
@@ -138,7 +137,7 @@ export type OpenDoc = {
   /** What its page was last told: the text of each part. */
   said: string[];
   /** When it said that, and nothing else. */
-  at?: At;
+  at?: unknown;
   /** What it said just after the write that is being told, if that read it. */
   left?: DocTexts;
   rev: string;
@@ -154,12 +153,8 @@ export type News = { o: OpenDoc; told: Told[]; keep: () => void };
 /** The text of each part of a doc. */
 export const textsOf = (now: Whole) => now.parts.map((part) => part.text);
 
-/** What a doc is opened from: what it says, and its top-level things. */
-export type ToOpen = { said: string[]; rev: string; top: Thing[] };
-export const toOpen = (read: Whole): ToOpen => ({ said: textsOf(read), rev: read.rev, top: read.top });
-
 /** Open a doc that was just read. `already` is the same doc, if another of this person's pages has it open. */
-export const openDoc = (who: Who, doc: string, now: ToOpen, already?: OpenDoc): OpenDoc => ({
+export const openDoc = (who: Who, doc: string, now: Pick<OpenDoc, "said" | "rev">, already?: OpenDoc): OpenDoc => ({
   who: both(who)[0],
   doc,
   view: viewOf(doc),

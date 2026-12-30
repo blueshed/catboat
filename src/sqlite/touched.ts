@@ -156,6 +156,9 @@ export function trackChanges(db: Database, watch = true) {
     const isPassedThrough = ([name, ops]: [string, Set<string>]) =>
       ops.has("insert") && ops.has("delete") && !db.query(`select 1 from main.${quote(name)} limit 1`).get();
     if (![...opsByTable].every(isPassedThrough)) return [...opsByTable.keys()];
+    // though it isn't known that the table was empty before, so what reads it isn't sure to say what it did
+    times++;
+    for (const name of opsByTable.keys()) writtenAt.set(name, times);
     db.run(`delete from catboat_touched`);
     return [];
   }

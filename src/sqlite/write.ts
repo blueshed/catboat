@@ -138,9 +138,8 @@ export function executeWrite(
       return; // its view fails, which is said as it is told
     }
   };
-  const last = reads?.last;
-  const isKnown = last && was.tracker.isStill(was.tracker.parts(viewOf(write.doc)), last.at);
-  const before = isKnown ? { said: last.said } : reads && read(was.db, was.tracker);
+  const isKnown = reads && was.tracker.isStill(was.tracker.parts(viewOf(write.doc)), reads.at);
+  const before = isKnown ? { said: reads.said } : reads && read(was.db, was.tracker);
   const outcome = makeWrite(db, tracker, me, write, hooks);
   if (!reads || "no" in outcome || !outcome.wrote) return outcome;
   // where the views may be others now, what the first tracker knows is of those before

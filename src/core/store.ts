@@ -122,10 +122,8 @@ export type DocViewPart = {
 };
 
 type AskedDoc = { who: Who; doc: string };
-/** Which moment of a store something was read at, as that store says it. Undefined where it can't. */
-export type At = unknown;
-/** What a doc says, read whole: the JSON text of each part of its view. */
-export type DocTexts = { said: string[]; at?: At };
+/** What a doc says, read whole: the JSON text of each part of its view; and which moment of the store that was, where the store can say. */
+export type DocTexts = { said: string[]; at?: unknown };
 /** A doc as a write found it and as it left it, with nothing of anybody else's between. One is undefined where the view failed then. */
 export type DocAcross = AskedDoc & { before?: DocTexts; after?: DocTexts };
 /** What a view says for several docs: the JSON text of each part, by whose doc it is (`docKey`) and then by the part's place. */
@@ -136,9 +134,9 @@ export const isSteady = (parts: DocViewPart[]) => parts.every(({ reads, clock })
 
 /** A store as it is at one moment, whatever is written meanwhile. */
 export type Moment = {
-  at?: At;
-  /** Whether these parts of a view say what they said at another moment. It answers so only where it is sure. */
-  isStill?: (parts: DocViewPart[], at: At) => boolean;
+  at?: unknown;
+  /** Whether these parts of a view say what they said at an earlier moment. It answers so only where it is sure. */
+  isStill?: (parts: DocViewPart[], at: unknown) => boolean;
   /** The transaction it is seen in, for what else is asked in it. */
   tx?: unknown;
   partsOf: (view: string) => MaybePromise<DocViewPart[]>;
@@ -153,9 +151,9 @@ export type Writer = {
   who?: (tx?: unknown) => MaybePromise<Who | null>;
   /** Give their page its new link, if the write replaced the one they came with. */
   renew?: (tx?: unknown) => Step<void>;
-  /** To read the doc just before the write and just after, as part of making it (`Outcome`'s `across`). `last` is what it said when
-   * it was last read: where nothing that it reads was written since, that is what it said before, and it isn't read again. */
-  reads?: { last?: DocTexts };
+  /** To read the doc just before the write and just after, as part of making it (`Outcome`'s `across`): what it said when it was last
+   * read. A store that is sure that nothing it reads was written since takes that for the first reading. */
+  reads?: DocTexts;
 };
 
 /** What sign-in links and sessions ask of a store (`src/people/`). A link that is `kept` is as the store keeps it, which

@@ -10,7 +10,6 @@ import { isPassing, type Write } from "../core/write.ts";
 import { sealer } from "../sqlite/seal.ts";
 import { createQueries } from "./ask.ts";
 import { createListener } from "./listen.ts";
-import { createMoments, type PgMoment, SEEN, seenIn } from "./moments.ts";
 import { createPresence } from "./presence.ts";
 import { checkIdent, createSchema } from "./sql.ts";
 import { installPgTriggers } from "./touched.ts";
@@ -112,8 +111,7 @@ export async function openPostgresDocStore(
   const views = createViews(on);
   const queries = createQueries(on, views, seal);
   const listener = await createListener(sql, { channel, instance, listen }, views.invalidate);
-  const moments = createMoments();
-  const writer = createPgWriter(on, views, queries, listener, seal, moments, channel);
+  const writer = createPgWriter(on, views, queries, listener, seal, channel);
   const presence = createPresence(on, writer, { instance, heartbeatMs });
 
   let isClosed = false;
@@ -145,16 +143,14 @@ export async function openPostgresDocStore(
   const partsOf = async (view: string, tx?: unknown) => (await views.inspectView(view, tx))?.parts ?? [];
 
   /** The store as `tx` sees it, which is as it was when that began. `seesNow` says so of a transaction. */
-  const momentIn = (tx: TransactionSQL, now: PgMoment, seesNow: (tx: TransactionSQL) => void): Moment => {
+  const momentIn = (tx: TransactionSQL, seesNow: (tx: TransactionSQL) => void): Moment => {
     seesNow(tx);
     return {
       tx,
-      at: now,
-      isStill: (parts, at) => moments.isStill(parts, at, now),
       partsOf: (view) => partsOf(view, tx),
       ask: (view, which, docs) => queries.askParts(view, which, docs, tx),
       // in a savepoint, as PostgreSQL answers nothing more in a transaction once something in it has failed
-      apart: (work) => tx.savepoint((sp) => runAsync(work(momentIn(sp, now, seesNow)))),
+      apart: (work) => tx.savepoint((sp) => runAsync(work(momentIn(sp, seesNow)))),
     };
   };
 
@@ -174,8 +170,8 @@ export async function openPostgresDocStore(
     atOneMoment: async (work, then) =>
       then(
         await sql.begin("read only isolation level repeatable read", async (tx) => {
-          const now = seenIn(await tx.unsafe(`${on.setup}; ${SEEN}`));
-          return runAsync(work(momentIn(tx, now, views.snapshot())));
+          await tx.unsafe(on.setup);
+          return runAsync(work(momentIn(tx, views.snapshot())));
         }),
       ),
     list: queries.list,

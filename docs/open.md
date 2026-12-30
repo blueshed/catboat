@@ -2,7 +2,7 @@
 
 What catboat does wrong, and what could be simpler. What it leaves out on purpose is in [deferred.md](deferred.md).
 
-Each line is a todo: its number, the phase of the [spec](spec.md) it is in, and what is so. A new one takes the next number, which is 703. One that
+Each line is a todo: its number, the phase of the [spec](spec.md) it is in, and what is so. A new one takes the next number, which is 704. One that
 is done goes from here in the commit that does it, with a test that fails without the mend. The numbers up to 698 are told at length, with how each might be
 mended, in [the archive](archive/todo-open-0.6.jsonl).
 
@@ -22,6 +22,7 @@ Most need two things to meet at one moment, or an app to do something unusual.
 - **697** (`delta`): A thing whose `fields` become NULL goes from an open page, though it is there when the page is loaded again.
 - **694** (`triggers`): On SQLite, what `mutate` writes inside a transaction of the app's own is told before it is kept. If the app rolls back, the pages show what never was until the doc next changes.
 - **695** (`triggers`): On SQLite, after a rollback that took catboat's triggers away, some tables can be taken to have theirs still. Writes to those tables are then told to nobody.
+- **703** (`triggers`): On SQLite, a write that adds a row to a table and then takes all its rows away is said to have changed nothing, though there were some before. No page is told until the doc next changes.
 - **693** (`triggers`): In a bucket, what code writes with `s.db.run` outside `mutate` is shown to the pages and lost at the next start.
 - **680** (`socket`): An app's second hearer is still told a write of somebody who was shut out while the first hearer was at work. The store refuses the write itself.
 - **676** (`door`): Agents that call without a pause keep `s.drain()` waiting, where the app doesn't refuse new calls first.

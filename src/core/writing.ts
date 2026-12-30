@@ -136,7 +136,7 @@ export function createDocWriter(
         writers.push(who);
         try {
           validateWrite(msg);
-          const made = await make(who, msg, { ...(await writer()), reads: open && { last: open.left ?? open } });
+          const made = await make(who, msg, { ...(await writer()), reads: open?.left ?? open });
           what = merge(what, made.wrote);
           if (open) open.left = made.across?.after;
           answers.push((told) => {

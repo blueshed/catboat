@@ -2,7 +2,7 @@
 // in each open doc.
 import { afterAll, expect, spyOn, test } from "bun:test";
 
-import { createOpenDocs, type OpenDoc, openDoc, toOpen } from "../../../src/core/delta.ts";
+import { createOpenDocs, type OpenDoc, openDoc, textsOf } from "../../../src/core/delta.ts";
 import { createReader } from "../../../src/core/read.ts";
 import { EVERYTHING, type Moment, NOTHING } from "../../../src/core/store.ts";
 import { ANSWERS, fake } from "./fake.ts";
@@ -35,7 +35,8 @@ function start(answers: (typeof ANSWERS)[number], views: Views) {
   const query = createReader(on);
   const docs = createOpenDocs(on, query);
   const open = async (who: number, doc: string) => {
-    const o = openDoc(who, doc, toOpen(await query.readDoc(who, doc, docs.readings)));
+    const now = await query.readDoc(who, doc, docs.readings);
+    const o = openDoc(who, doc, { said: textsOf(now), rev: now.rev });
     docs.byKey.set(JSON.stringify([String(who), doc]), o);
     asked.length = 0;
     return o;

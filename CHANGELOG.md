@@ -21,25 +21,25 @@ This is to be 0.6.0. It says what changes for an app; [each change as it was mad
 - A member's row shows their link as a QR code, for a phone.
 - `LINK_HOST`, or `linkHost`, gives links a host name that other machines can open. `address(path)` in `catboat/thing` makes one.
 - The doc `members` says `ended` for an invitation that is past its end, and the row offers another.
-- `s.hear` may wait for another write of the app. One that says `writes: false` hears no writes, and those of a page are then told together. Where
-  an app hears them, each waits until those before it are answered, so what the app answers comes in order (672).
+- `s.hear` may wait for another write of the app. In an app that has one, a page's write is heard once those before it
+  are answered, so what the app answers comes in order (672).
 - `s.open` takes `onOpened`, a snapshot store's `commit` can be told of a change that is kept, and a provider of your own can have `mayHaveEnded`
   and `hashed`. `AuthStore`'s `createSession` takes the account. An app that doesn't use these changes nothing.
 
 ### What behaves differently
 
 - Writes that come together are told together. On PostgreSQL, 40 people writing at once with 58 pages open take about 0.12 s, where it was 0.9 s.
-  One write by code, to a doc of theirs that is open, takes as long as it did but for 0.03 ms on SQLite and up to 0.7 ms on PostgreSQL. Ten asked for at once
-  on PostgreSQL take about half as long again.
+  A write by code to a doc that its writer has open takes about twice as long there as in 0.5.1: for a doc of 300 things about 9 ms, where it was 4.5 ms, and
+  ten asked for at once 65 ms, where they were 28 ms. On SQLite it takes about as long as it did.
 - `s.write` answers what that write itself changed. What other code wrote just before is told to the pages, and isn't in the answer. That is what the
-  time above is for: each such write is read by itself, where several were told, and answered, from one reading.
+  time above buys: the doc is read before the write and after it, where 0.5.1 read it once and could answer with somebody else's change.
 - Things that a view's `sort` puts in one place now go by kind and key, so they may show in another order than they did. Give each a place of
   its own to choose.
 - A thing that a view gives twice is one element on the page. One that moves between two tables of a `union all` stays on it.
 - A view that fails keeps nobody from being told of the others.
 - A database or bucket that can't be reached is answered with `503`, and nobody is signed out by it.
-- A server that stops makes every write it has heard, and tells it, first. An `s.hear` that never answers holds the stop up for 5 s, however many
-  messages it leaves (685).
+- A server that stops makes every write it has heard, and tells it, first. It waits for an `s.hear` for as long as that goes on answering what was said before
+  the stop, and gives up after 5 s without an answer, however many messages that leaves (685).
 - On PostgreSQL a provider of your own is asked about each open page at each telling. One that makes a query for each takes about 37 ms for 200
   pages, where it took 9. On SQLite, an `auth` of your own that answers with a promise can't be asked then, and closes the page.
 - An open doc of short things takes less memory, and one of long texts more: 200 KB for 100 texts of 2 KB, where it was 35 KB.
@@ -59,8 +59,8 @@ This is to be 0.6.0. It says what changes for an app; [each change as it was mad
   open, and no numbered reviews.
 - `catboat/postgres` loads none of what starts an app on SQLite, so it can be built as CommonJS. An app
   on PostgreSQL compiled to one file tries an assembly, where it started a second time. A start asks once where files are kept.
-- Code's write to an open doc reads it once, not three times (in a bucket, still three). A page that is only looked at keeps less of its docs in memory (690). On PostgreSQL
-  a write is answered with what a deferred trigger did (678).
+- On SQLite code's write to an open doc reads it once, not three times. A page that is only looked at keeps less of its docs in memory (690). On PostgreSQL a
+  write is answered with what a deferred trigger did, in whichever schema (678).
 - What brings a 0.3 store's assemblies forward is one file (`src/assemblies/carry.ts`), and so are their routes (`routes.ts`). `docs/contracts.md`
   draws which layer uses which.
 - A feature gives an agent tools of its own (`tools`), and the door names none, so a new one needs no change there. Two

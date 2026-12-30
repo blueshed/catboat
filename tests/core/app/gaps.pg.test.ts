@@ -5,7 +5,9 @@ import { expect, jest, spyOn, test } from "bun:test";
 import { app, database, snapshotApp } from "../../../src/app/app.ts";
 import type { Told } from "../../../src/core/compare.ts";
 import { isUnread } from "../../../src/core/delta.ts";
+import { waitFor } from "../../../src/core/in-write.ts";
 import type { Catboat } from "../../../src/core/loop.ts";
+import { hearsNoWrites } from "../../../src/core/socket.ts";
 import { hooksOf, type LocalDocStore } from "../../../src/core/store.ts";
 import { Unchanged } from "../../../src/core/write.ts";
 import { loadPg, onPostgres, pgTest, slowed } from "../../pg.ts";
@@ -222,6 +224,76 @@ test("whatever step the app's own SQL lands at, a page that it shuts out is sent
     }
 });
 
+/** Sam's page, with the pairs open, and what it is sent while it is. */
+async function samsPage(s: Catboat) {
+  await s.write(1, { doc: "members", kind: "a-member", fields: { name: "Sam" } });
+  const { key, fields } = (await s.read(1, "members")).find((t) => t.fields?.name === "Sam")!;
+  const page = pageOn(s);
+  const ws = page.ws as { data: object; readyState: number };
+  Object.assign(ws.data, { who: key, link: hooksOf(s.store)!.links.seal(String(fields!.path).split("/").pop()!) });
+  s.websocket.open(page.ws);
+  await page.say({ open: "pairs" });
+  const told: string[] = [];
+  await publishTo(s, (topic, text) => {
+    if (topic === JSON.stringify([String(key), "pairs"]) && ws.readyState === WebSocket.OPEN) told.push(text);
+  });
+  /** Take the link away, and then write as Sam. */
+  const shutOut = async (run: On["run"]) => {
+    await run(`delete from catboat_link where member = ${Number(key)}`);
+    await s.write(Number(key), add("SECRET"));
+  };
+  return { ...page, told, shutOut };
+}
+
+onEach("a page is sent nothing that code wrote to its doc after it was shut out", async ({ s, run, stop }) => {
+  for (let [n, isTold] = [0, false]; !isTold; n++) {
+    const { told, closed, shutOut } = await samsPage(s);
+    const writing = run("insert into pair (text) values ('before')").then(() => s.changed());
+    void writing.then(() => (isTold = true));
+    await steps(n);
+    // on PostgreSQL what is waited for isn't a step
+    if ("sql" in s.store) isTold = n > 20;
+    await Promise.all([writing, shutOut(run)]);
+    await until(() => closed.length, `shut out, at step ${n}`);
+    expect([n, told.join().includes("SECRET")]).toEqual([n, false]);
+    await run("delete from member where id <> 1");
+  }
+  await stop();
+});
+
+pgTest("nor by a telling that began before that, on PostgreSQL", async () => {
+  const { postgresApp } = await loadPg();
+  const schema = fresh();
+  const { s, store, stop } = await postgresApp(sql, PG, { schema, root: ROOT });
+  const run = (text: string) => store.mutate((tx) => tx.unsafe(text));
+  const { told, closed, shutOut } = await samsPage(s);
+  const [begun, goOn] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const hooks = hooksOf(s.store)!;
+  const { atOneMoment } = hooks;
+  hooks.atOneMoment = (work, then) => {
+    hooks.atOneMoment = atOneMoment;
+    return atOneMoment(function* (at) {
+      yield* waitFor((at.tx as typeof sql)`select 1 from member`);
+      begun.resolve();
+      yield* waitFor(goOn.promise);
+      return yield* work(at);
+    }, then);
+  };
+  await run("insert into pair (text) values ('before')");
+  await begun.promise;
+  const shutting = shutOut(run);
+  await until(
+    async () => (await sql.unsafe(`select 1 from ${schema}.pair where text = 'SECRET'`)).length,
+    "it is written",
+  );
+  goOn.resolve();
+  await shutting;
+  await until(() => closed.length, "shut out");
+  expect(told.join()).toContain("before");
+  expect(told.join()).not.toContain("SECRET");
+  await stop();
+});
+
 pgTest("on PostgreSQL what is left for the commit is done there, and is in the answer", async () => {
   const { postgresApp } = await loadPg();
   // each trigger relies on being deferred: the receipt settles the pair after the pair's own trigger is through with it, and a line may
@@ -239,7 +311,9 @@ pgTest("on PostgreSQL what is left for the commit is done there, and is in the a
     create constraint trigger settle after insert on receipt initially deferred for each row execute function settle();`;
   let isDown = false;
   const reads = slowed(sql, (how) => {
-    if (isDown && how === "read only") throw new Error("not now");
+    if (!isDown || !String(how).startsWith("read only")) return;
+    isDown = false; // the first is of the answer, and the next of what the pages are told
+    throw new Error("not now");
   });
   const { s, store, stop } = await postgresApp(reads, `${PG} ${defer}`, { schema: fresh(), root: ROOT });
   await store.mutate((tx) => tx.unsafe("insert into pair (text) values ('0'), ('0'), ('0'), ('0')"));
@@ -255,7 +329,6 @@ pgTest("on PostgreSQL what is left for the commit is done there, and is in the a
   // what can't be read once it is kept is kept all the same, and nothing is said of it
   isDown = true;
   const unread = await s.write(1, edit(2, "again"));
-  isDown = false;
   expect([own(unread), isUnread(unread)]).toEqual([[], true]);
   expect(page.sent).toEqual([{ doc: "pairs", done: 1 }]);
   const keep = (await s.read(1, "pairs")).flatMap(({ fields }) => fields!.keep ?? []);
@@ -348,6 +421,51 @@ onEach("a stop asked for twice is one, and what a hook or a page writes meanwhil
 /** What is in the pairs, by when it was added. */
 const pairs = async (s: Catboat) => (await s.read(1, "pairs")).flatMap(({ fields }) => fields!.is ?? []);
 
+pgTest("what a trigger of another schema's leaves for the commit is in the answer too, on PostgreSQL", async () => {
+  const { postgresApp } = await loadPg();
+  const [schema, other] = [fresh(), fresh()];
+  await sql.unsafe(`create schema ${other}; create table ${other}.receipt (pair integer not null)`);
+  const receipts = `create function receive() returns trigger language plpgsql as $$ begin
+      insert into ${other}.receipt values (new.id); return null; end $$;
+    create trigger receive after insert on pair for each row execute function receive();
+    create function settle() returns trigger language plpgsql as $$ begin
+      update ${schema}.pair set keep = 'paid' where id = new.pair; return null; end $$;
+    create constraint trigger settle after insert on ${other}.receipt initially deferred for each row execute function settle();`;
+  const { s, stop } = await postgresApp(sql, `${PG} ${receipts}`, { schema, root: ROOT });
+  await s.open(1, "pairs");
+  const told = await s.write(1, add("bought"));
+  expect(told.map(({ fields }) => fields)).toEqual([{ is: "bought", keep: "paid" }]);
+  await stop();
+});
+
+pgTest("an agent whose link is replaced as its write is kept isn't answered with what came after", async () => {
+  const { postgresApp } = await loadPg();
+  const late = `create function late() returns trigger language plpgsql as $$ begin return null; end $$;
+    create constraint trigger late after update on pair initially deferred for each row execute function late();`;
+  let asKept: (() => Promise<unknown>) | undefined;
+  const schema = fresh();
+  const reads = slowed(sql, async (how) => {
+    if (!asKept || !String(how).startsWith("read only")) return;
+    if (!(await sql.unsafe(`select 1 from ${schema}.pair where text = 'mine'`)).length) return;
+    const work = asKept;
+    asKept = undefined;
+    await work();
+  });
+  const { s, store, stop } = await postgresApp(reads, `${PG} ${late}`, { schema, root: ROOT });
+  await store.mutate((tx) => tx.unsafe("insert into pair (text) values ('0')"));
+  const ask = await agentOn(s);
+  await ask(1, "first");
+  asKept = () =>
+    store.mutate((tx) =>
+      tx.unsafe(
+        `update catboat_link set token = 'another' where label = 'ada'; insert into pair (text) values ('SECRET')`,
+      ),
+    );
+  const text = "it was written, and needn't be again, but pairs couldn't be read to say what changed";
+  expect(await ask(1, "mine")).toEqual({ text, isError: false, things: [] });
+  await stop();
+});
+
 onEach("what an app answers a write with comes after the answers to those before it", async ({ s, stop }) => {
   const heard: unknown[] = [];
   s.hear({
@@ -360,7 +478,7 @@ onEach("what an app answers a write with comes after the answers to those before
   });
   // one that hears no writes is given none
   const others: unknown[] = [];
-  s.hear({ writes: false, message: (_ws, { app, mark }) => (others.push(app ?? mark), !!app), close() {} });
+  s.hear(hearsNoWrites({ message: (_ws, { app, mark }) => (others.push(app ?? mark), !!app), close() {} }));
   const page = pageOn(s);
   await Promise.all([0, 1, 2, 3, 4, 5].map((mark) => page.say({ ...add(String(mark)), mark })));
   await page.say({ app: "mine" });
@@ -429,6 +547,37 @@ test("a stop doesn't wait for ever for an app that never answers what it hears",
   expect(error.mock.calls).toEqual(Array.from({ length: 3 }, () => ["a page couldn't be checked:", late]));
   expect([asks.closed, writes.closed, other.closed]).toEqual([[1011], [1011], [1011]]);
   expect(await pairs(s)).toEqual(["another's", "behind it"]);
+  error.mockRestore();
+});
+
+test("a stop waits for as long as an app goes on answering what was said before it", async () => {
+  const { s, stop } = onSqlite();
+  s.hear({ message: () => new Promise((resolve) => setTimeout(resolve, 1000, false)), close() {} });
+  const page = pageOn(s);
+  const marks = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+  const { isOver, working } = await whileClockGoes(20_000, () => {
+    for (const mark of marks) void page.say({ ...add(String(mark)), mark });
+    return stop();
+  });
+  expect(isOver).toBe(true);
+  await working;
+  expect([page.closed, page.sent.map(({ done }) => done)]).toEqual([[], marks]);
+  expect(await pairs(s)).toEqual(marks.map(String));
+});
+
+test("but no longer for what it never answers because a page goes on talking", async () => {
+  const { s, stop } = onSqlite();
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  s.hear({ message: (_ws, { app }) => (app === "never" ? new Promise(() => {}) : true), close() {} });
+  const [stuck, talks] = [pageOn(s), pageOn(s)];
+  const { isOver, working } = await whileClockGoes(7_000, () => {
+    void stuck.say({ app: "never" });
+    const talking = setInterval(() => void talks.say({ app: "more" }), 500);
+    return stop().finally(() => clearInterval(talking));
+  });
+  expect(isOver).toBe(true);
+  await working;
+  expect([stuck.closed, talks.closed]).toEqual([[1011], []]);
   error.mockRestore();
 });
 

@@ -23,7 +23,6 @@ import { isAppRefusal, type Outcome, RevokedError, type Write } from "../core/wr
 import type { sealer } from "../sqlite/seal.ts";
 import type { createQueries } from "./ask.ts";
 import type { Listener } from "./listen.ts";
-import { type Moments, type PgMoment, SEEN, seenIn } from "./moments.ts";
 import { lockSchema, quoteName, type Schema } from "./sql.ts";
 import { installPgTriggers, readTouched } from "./touched.ts";
 import { bindWho, type ColKind, type createViews, parseIntWho, type ViewMeta } from "./views.ts";
@@ -118,6 +117,17 @@ function bindKey(kind: ColKind, key: string | number): { val: unknown; pred: str
   return { val: String(key), pred: "key = $4::text" };
 }
 
+/** Whether more may be written as this transaction is kept: a table that it wrote to, in whichever schema, has a trigger that can be left
+ * until then (`deferrable`). It holds a lock on each until it is over, which says which those are. */
+async function mayGoOn(tx: TransactionSQL) {
+  const [row] =
+    (await tx`select case when exists (select 1 from pg_trigger where tgdeferrable and not tgisinternal) then exists (
+      select 1 from pg_trigger t join pg_locks l on l.relation = t.tgrelid
+      where t.tgdeferrable and not t.tgisinternal and l.pid = pg_backend_pid() and l.mode = 'RowExclusiveLock')
+    else false end as is`) as { is: boolean }[];
+  return row!.is;
+}
+
 const CHECK_FAILED = "23514";
 
 /** What to tell the person whose write was refused. */
@@ -131,17 +141,15 @@ export function pgRefusal(e: unknown): string {
 
 /** What writes to the store: a doc (`commitWrite`), or something that isn't in one (`mutate`). */
 export function createPgWriter(
-  { sql, schema, setup, runRead }: Schema,
+  { sql, schema, setup }: Schema,
   {
     inspectView,
     mayChangeLinks,
-    mayGoOn,
     changedIn,
-  }: Pick<ReturnType<typeof createViews>, "inspectView" | "mayChangeLinks" | "mayGoOn" | "changedIn">,
+  }: Pick<ReturnType<typeof createViews>, "inspectView" | "mayChangeLinks" | "changedIn">,
   { askParts }: Pick<ReturnType<typeof createQueries>, "askParts">,
   { tellWatchers, tellServers }: Pick<Listener, "tellWatchers" | "tellServers">,
   { seal, sealed }: Pick<ReturnType<typeof sealer>, "seal" | "sealed">,
-  moments: Moments,
   channel: string,
 ) {
   const arounds: PgAround[] = [];
@@ -200,7 +208,7 @@ export function createPgWriter(
   /** Do some work in a transaction that writes. `work` answers the tables that it changed. The other servers are told of them as it
    * commits, and then everyone watching on this one but `skip`, which is told too of what the app's hooks alone wrote (`isByHooks`). */
   async function inWrite<T extends { tables: string[]; isByHooks?: boolean }>(
-    work: (tx: TransactionSQL, now: PgMoment) => Promise<T>,
+    work: (tx: TransactionSQL) => Promise<T>,
     { lock = true, skip }: { lock?: boolean; skip?: Watcher } = {},
   ): Promise<T> {
     // a trigger may need to make a sign-in link, and PostgreSQL hasn't the secret to encrypt one, so it is given some to take
@@ -208,9 +216,9 @@ export function createPgWriter(
     const result = await sql.begin(async (tx) => {
       await tx.unsafe(`set local lock_timeout = '10s'`);
       if (lock) await lockSchema(tx, schema);
-      const now = seenIn(await tx.unsafe(`${setup}; ${SEEN}`));
+      await tx.unsafe(setup);
       await tx`select set_config('catboat.in_write', '1', true), set_config('catboat.fresh_tokens', ${freshLinks}, true), set_config('catboat.sealed', ${sealed ? "1" : "0"}, true)`;
-      const done = await work(tx, now);
+      const done = await work(tx);
       if (done.tables.length) await tellServers(tx, done.tables);
       return done;
     });
@@ -224,7 +232,6 @@ export function createPgWriter(
   async function readDoc(
     tx: TransactionSQL,
     { who, doc }: AskedDoc,
-    at?: PgMoment,
     isReshaped = false,
   ): Promise<DocTexts | undefined> {
     let read: DocTexts | undefined;
@@ -233,49 +240,47 @@ export function createPgWriter(
       if (isReshaped) changedIn(tx);
       const parts = (await inspectView(viewOf(doc), tx))?.parts ?? [];
       const texts = await askParts(viewOf(doc), [...parts.keys()], [{ who, doc }], tx);
-      read = { said: textsIn(texts.get(docKey(who, doc)), parts.length), at };
+      read = { said: textsIn(texts.get(docKey(who, doc)), parts.length) };
     });
     await reading.catch(() => {});
     return read;
   }
-  /** Read a doc once the write is kept. */
-  const readKept = (asked: AskedDoc) =>
-    runRead(async (tx) => readDoc(tx, asked, seenIn(await tx.unsafe(SEEN)))).catch(() => undefined);
+  /** Read a doc once the write is kept, if it is still `me` who writes at that moment. */
+  const readKept = (asked: AskedDoc, me: Who, writer: Writer) =>
+    sql
+      .begin("read only isolation level repeatable read", async (tx) => {
+        await tx.unsafe(setup);
+        if (writer.who && String(await writer.who(tx)) !== String(me)) return;
+        return readDoc(tx, asked);
+      })
+      .catch(() => undefined);
 
   /** Do one write to a doc. A refusal in the app's own words is an answer. Anything else that goes wrong is thrown. */
   async function commitWrite(me: Who, write: Write, skip: Watcher, writer?: Writer): Promise<Outcome> {
     const asked = { who: both(me)[0], doc: write.doc };
-    type Done = { tables: string[]; isByHooks?: boolean; across?: DocAcross; goesOn?: boolean; own?: string | null };
-    const work = async (tx: TransactionSQL, now: PgMoment): Promise<Done> => {
+    type Done = { tables: string[]; isByHooks?: boolean; across?: DocAcross; goesOn?: boolean };
+    const work = async (tx: TransactionSQL): Promise<Done> => {
       if (writer?.who && String(await writer.who(tx)) !== String(me)) throw new RevokedError();
+      const before = writer?.reads && (await readDoc(tx, asked));
       const meta = await inspectView(viewOf(write.doc), tx);
-      const last = writer?.reads?.last;
-      const isKnown = last && meta && moments.isStill(meta.parts, last.at, now);
-      const before = isKnown ? { said: last.said } : writer?.reads && (await readDoc(tx, asked));
       let tables = await runWithHooks(tx, meta, me, write, { arounds, recorders });
       // an assembly that was approved may have changed any view. Approving it sets this (`src/assemblies/assemblies.pg.ts`)
-      const [row] = (await tx`select coalesce(current_setting('catboat.ddl', true), '') as ddl,
-        pg_current_snapshot()::text as seen, pg_current_xact_id_if_assigned()::text as own`) as (PgMoment & {
-        ddl: string;
-      })[];
-      const { ddl, seen, own } = row!;
-      const whole = ddl === "1";
+      const [row] = (await tx`select coalesce(current_setting('catboat.ddl', true), '') as ddl`) as { ddl: string }[];
+      const whole = row!.ddl === "1";
       // asked as the pages' check asks it, or that would shut a page whose new link wasn't looked for here
       if (writer?.renew && (await mayChangeLinks({ whole, tables }, tx))) await runAsync(writer.renew(tx));
       if (whole) tables = ["*"];
       if (!tables.length && arounds.length) return { tables: await readTouched(tx), isByHooks: true };
-      const goesOn = !whole && (await mayGoOn(tables, tx));
-      const done = { tables, goesOn, own: whole || goesOn ? null : own };
-      if (!writer?.reads || !tables.length) return done;
+      if (!writer?.reads || !tables.length) return { tables };
+      const goesOn = !whole && (await mayGoOn(tx));
       // what the app left for the commit (`deferrable`) isn't done yet, so the doc is read after that. It isn't done early, as one
       // trigger that relies on being deferred would then keep something else than it does where nobody is answered
-      const after = goesOn ? undefined : await readDoc(tx, asked, whole ? undefined : { seen, own }, whole);
-      return { ...done, across: { ...asked, before, after } };
+      const after = goesOn ? undefined : await readDoc(tx, asked, whole);
+      return { tables, goesOn, across: { ...asked, before, after } };
     };
     try {
-      const { tables, isByHooks, across, goesOn, own } = await inWrite(work, { skip });
-      if (own) moments.wrote(own, tables);
-      if (across && goesOn) across.after = await readKept(asked);
+      const { tables, isByHooks, across, goesOn } = await inWrite(work, { skip });
+      if (across && goesOn) across.after = await readKept(asked, me, writer!);
       if (!tables.length || isByHooks) return { wrote: null };
       return { wrote: tables.includes("*") ? EVERYTHING : { ...NOTHING, tables }, across };
     } catch (e) {

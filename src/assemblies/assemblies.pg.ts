@@ -10,6 +10,7 @@ import { explainPg, FileError, migratePg } from "../approval/sql.pg.ts";
 import { type AppFeature, hourly, optionsOf } from "../core/feature.ts";
 import { runAsync } from "../core/in-write.ts";
 import type { Catboat } from "../core/loop.ts";
+import { hearsNoWrites } from "../core/socket.ts";
 import { madeAround, type Who } from "../core/store.ts";
 import type { Socket } from "../core/who.ts";
 import { No } from "../core/write.ts";
@@ -219,16 +220,17 @@ export function postgresAssemblies(
         previews.stop();
         await background.end();
       });
-      s.hear({
-        writes: false,
-        message(ws, message, me) {
-          return handleMessage(ws, message, me, { inPreview: previews.handle, codePassFor: codePasses.of });
-        },
-        close(ws) {
-          codePasses.end(ws);
-          previews.close(ws);
-        },
-      });
+      s.hear(
+        hearsNoWrites({
+          message(ws, message, me) {
+            return handleMessage(ws, message, me, { inPreview: previews.handle, codePassFor: codePasses.of });
+          },
+          close(ws) {
+            codePasses.end(ws);
+            previews.close(ws);
+          },
+        }),
+      );
 
       const readPg = reading(sql, store.schema);
       return moduleRoutes(s, {

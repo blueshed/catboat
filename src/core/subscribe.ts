@@ -1,6 +1,6 @@
 // Opens a doc for a page. The doc is first put in the page's HTML as it is served (`fill`), then opened by the page's websocket
 // (`open`). From then on the page is told of each change, until it closes the doc. (`docs/spec.md`, runtime 1.)
-import { openDoc, type OpenDocs, type ToOpen, toOpen } from "./delta.ts";
+import { openDoc, type OpenDocs, textsOf } from "./delta.ts";
 import type { Reader, Thing, Whole } from "./read.ts";
 import { docKey, type OnStore, type Who } from "./store.ts";
 import type { Publisher, Teller } from "./tell.ts";
@@ -12,6 +12,9 @@ const REMEMBER_FILLED = 60_000;
 /** A doc just opened: its top-level things, and its `rev`. */
 export type Opened = { top: Thing[]; rev: string };
 type OnOpened = (doc: Opened) => void;
+/** What a doc is opened from. The reading itself has more, which would be kept with it. */
+type ToOpen = Opened & { said: string[] };
+const toOpen = (read: Whole): ToOpen => ({ said: textsOf(read), rev: read.rev, top: read.top });
 
 export type Subscriber = ReturnType<typeof createSubscriber>;
 

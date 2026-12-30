@@ -17,6 +17,7 @@ import { type Remake, remakeOn } from "../approval/copy.ts";
 import { migrate, whatIsRepeated } from "../approval/sql.ts";
 import { runSync } from "../core/in-write.ts";
 import { type Catboat } from "../core/loop.ts";
+import { hearsNoWrites } from "../core/socket.ts";
 import { migrationsOn, type SQL, type Who } from "../core/store.ts";
 import { isGone, type Socket } from "../core/who.ts";
 import { No, type Write } from "../core/write.ts";
@@ -128,16 +129,17 @@ export function assemblies(db: Database, sql: SQL, { timeout = 5_000 }: { timeou
       tryWaiting();
 
       const codePasses = createCodePasses(s);
-      s.hear({
-        writes: false,
-        message(ws, message, me) {
-          return handleMessage(ws, message, me, { inPreview: previews.handle, codePassFor: codePasses.of });
-        },
-        close(ws) {
-          codePasses.end(ws);
-          previews.close(ws);
-        },
-      });
+      s.hear(
+        hearsNoWrites({
+          message(ws, message, me) {
+            return handleMessage(ws, message, me, { inPreview: previews.handle, codePassFor: codePasses.of });
+          },
+          close(ws) {
+            codePasses.end(ws);
+            previews.close(ws);
+          },
+        }),
+      );
 
       return moduleRoutes(s, {
         isCodePass: async (codePass) => !!(await whosePass(s, codePass, "code")),
