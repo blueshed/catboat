@@ -2,7 +2,7 @@
 
 What catboat does wrong, and what could be simpler. What it leaves out on purpose is in [deferred.md](deferred.md).
 
-Each line is a todo: its number, the phase of the [spec](spec.md) it is in, and what is so. A new one takes the next number, which is 699. One that
+Each line is a todo: its number, the phase of the [spec](spec.md) it is in, and what is so. A new one takes the next number, which is 701. One that
 is done goes from here in the commit that does it, with a test that fails without the mend. The numbers up to 698 are told at length, with how each might be
 mended, in [the archive](archive/todo-open-0.6.jsonl).
 
@@ -41,12 +41,13 @@ Most need two things to meet at one moment, or an app to do something unusual.
 
 - **617** (`component`): One doc that can't be read stops its whole page from being served, with a 500. Over a socket the other docs go on.
 - **621** (`dom`): An address with a broken `%` in it stops a page's routing.
+- **700** (`component`): The page's styles for the parts of catboat's own elements (`catboat-doc ::part(row)`, `name`, `words` and others) reach an app's elements inside a doc too, where they have parts by the same names.
 - **612** (`component-again`): In Lists, Undo can share a list with the wrong person: where somebody a list was shared with changes their name and another member takes it, undoing the end of the sharing shares it with the second.
 
 ### Compute
 
-- **611** (`apps`): Where compute or undo was off as a member was taken away, their cells stay in the store. A formula over every member (`/*/x`) still counts them.
-- **616** (`apps`): A formula can make more than a million characters or parts in one step, by `replaceAll`, `replace`, `flat` or `flatMap`. It is mended in shinko, and brought here.
+- **611** (`apps`): Where compute was off as a member was taken away, their cells and credentials stay in the store, and a formula over every member (`/*/x`) still counts the cells. Where undo was off, what it kept of their changes stays.
+- **616** (`apps`): A formula can make more than a million characters or parts in one step, by `replaceAll`, `replace`, `flat` or `flatMap`. It isn't mended yet. The mend goes in shinko, and is then brought here.
 - **627** (`apps`): Where a source's question changes and the server then stops, nobody is told that the post for the first question may have been charged for.
 - **628** (`apps`): Two ends of a post are told wrongly: an answer that came and couldn't be kept is said never to have come, and a post whose place was taken by another source that is since gone says nothing.
 - **661** (`apps`): From reading, not seen: on PostgreSQL, as compute's sources stop or move to another server, a write may be logged as failed, or two servers may ask at once.
@@ -75,9 +76,10 @@ These work as they are. Most are what is left of [review 112](archive/reviews/11
 - **561** (`apps`): `src/preview/code.ts` holds two things that only tests use.
 - **566** (`trail`): The trail keeps a table to give its view one number, which could be written into the view.
 - **569** (`frame`): SHA-256 is written by hand, as a page on plain http has none.
-- **575** (`apps`): Some 400 lines bring a 0.3 store's assemblies to 0.4 by patterns. When they can go is Peter's to decide.
+- **575** (`apps`): Some 480 lines (`src/assemblies/carry.ts`) bring a 0.3 store's assemblies to 0.4, by patterns. When they can go is Peter's to decide.
 - **577** (`trial`): Importing `catboat/assemblies` runs a trial and ends the program where `CATBOAT_TRIAL=1` is set.
-- **580 and 647** (`frame`): `<an-assembly>` is a row and its Preview in one element, some 300 lines. Preview could be an element of its own.
+- **580** (`frame`): Preview could be an element of its own, which an assembly's row opens.
+- **647** (`dom`): `<an-assembly>` is a row and its Preview in one element, some 300 lines whose states have to be kept in mind together. It goes with 580.
 - **581** (`trial`): A start checks that catboat's own documents are laid out as it expects, which a test could do.
 - **583** (`apps`): PostgreSQL has a second copy of most rules in SQL. Some could be one text for both.
 - **585** (`triggers`): On PostgreSQL what a view reads is taken from the words of `explain`. If a later version words it another way, pages would stop hearing of writes, and nothing would say so.
@@ -88,3 +90,4 @@ These work as they are. Most are what is left of [review 112](archive/reviews/11
 - **646** (`apps`): The `Async` names (`readAsync`, `writeAsync` and the rest) go in 0.7.
 - **648** (`apps`): On SQLite a need is set up by statements that are right only in their order (`needs.sql`).
 - **650** (`apps`): `undoOptionsOf` is kept only as an app may import it. It goes with the next version that breaks something.
+- **699** (`apps`): A small new feature, with a table and a tool at the door, still changes about 17 files outside its folder, four of them the door's. So `src/` as a whole isn't yet an example to copy, though its flat folders and its layers are.

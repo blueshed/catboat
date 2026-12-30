@@ -2,7 +2,9 @@
 import { expect } from "bun:test";
 
 import { FEATURES } from "../../../src/app/features.ts";
-import { pgTest } from "../../pg.ts";
+import { onPostgres, pgTest } from "../../pg.ts";
+
+const { sql, fresh } = onPostgres();
 
 pgTest("PostgreSQL's list of features is SQLite's", async () => {
   // loaded here, as without PostgreSQL its code is to be loaded by no test
@@ -10,4 +12,18 @@ pgTest("PostgreSQL's list of features is SQLite's", async () => {
   const said = (list: readonly { name: string; isServedLast?: true }[]) =>
     list.map(({ name, isServedLast }) => [name, isServedLast]);
   expect(said(FEATURES_PG)).toEqual(said(FEATURES));
+});
+
+pgTest("where files are kept is asked once, as the app starts", async () => {
+  const { postgresApp } = await import("../../../src/app/app.pg.ts");
+  let asked = 0;
+  const files = {
+    get store() {
+      asked++;
+      return { file: () => ({}) } as never;
+    },
+  };
+  const { stop } = await postgresApp(sql, "", { schema: fresh(), root: "foo", secret: "", files });
+  await stop();
+  expect(asked).toBe(1);
 });

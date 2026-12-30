@@ -18,7 +18,8 @@ import { sessionLimits, type SessionOptions, type SignIn } from "../people/sign-
 import { markAccountsIn } from "../sqlite/accounts.ts";
 import type { TrailOptions } from "../trail/trail.ts";
 import type { UndoOptions } from "../undo/undo.ts";
-import { FEATURES, featuresGiven } from "./features.ts";
+import { FEATURES } from "./features.ts";
+import { featuresGiven } from "./given.ts";
 import { ROOT } from "./settings.ts";
 
 export type AppOptions = Partial<Options> & {

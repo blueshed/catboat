@@ -1,5 +1,6 @@
 // Static, bundle, CSS-variable, dialog-policy, and CLI checks across `src/` and `examples/`.
 import { expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
 
 import { Glob } from "bun";
 
@@ -173,4 +174,11 @@ test("no file of src/ or examples/ uses a Bun macro, which Bun refuses to run fo
     const text = await Bun.file(`${ROOT}${file}`).text();
     expect(() => noMacros.transformSync(text), `${file} uses a Bun macro`).not.toThrow();
   }
+});
+
+test("each skill is where every agent looks for one: .agents/skills links to all of .claude/skills, and to nothing gone", async () => {
+  const its = (at: string) =>
+    [...new Glob("*/SKILL.md").scanSync({ cwd: `${ROOT}${at}`, followSymlinks: true })].sort();
+  expect(its(".agents/skills")).toEqual(its(".claude/skills"));
+  expect(readdirSync(`${ROOT}.agents/skills`).length).toBe(its(".claude/skills").length);
 });

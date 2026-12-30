@@ -221,13 +221,14 @@ They are ten layers, said in `tests/core/layers.ts`, each standing on those befo
 `page/`), a snapshot in a bucket, people and members, files, history (the trail and undo), compute, the door, building, an app, and PostgreSQL.
 The core runs by itself, everyone let through. `bun run layers` runs each layer's tests on a copy of
 the repository that has nothing above it (`bun run layers core` the one), and the gate runs it. `tests/core/layout.test.ts` holds
-each file to its layer and to an opening line, each folder to having none inside, and the imports between folders to the drawing in
+each file to its layer and to an opening line, each folder to having none inside, and the imports between layers to the drawing in
 `docs/contracts.md`.
 
-`tests/core/` has a folder by the same name for each (`tests/core/undo/` for `src/undo/`; the core's is `tests/core/core/`), and a test there
-uses that and what it stands on: a store with that feature alone is made by the helper beside the
+`tests/core/` has a folder by the same name for most (`tests/core/undo/` for `src/undo/`; the core's is `tests/core/core/`). Cells are tested in
+`tests/core/compute/`, and `browser/` in `tests/core/assemblies/` and `tests/core/preview/`. A test
+in a folder uses its feature and what that stands on: a store with that feature alone is made by the helper beside the
 tests (`household.ts` for people, `holding` for files, `keeping` for history, `computing` for compute, `growing` for building).
-Only `tests/core/app/` and PostgreSQL's (`*.pg.test.ts`) use an example. A test in `tests/core/` itself is about the whole repository.
+Only `tests/core/app/` and PostgreSQL's (`*.pg.test.ts`, and all in `tests/core/postgres/` and `tests/core/to-postgres/`) use an example. A test in `tests/core/` itself is about the whole repository.
 
 What the loop asks about who someone is, is one type, `Auth` (`src/core/who.ts`): `everyone` answers it for the core,
 and `byLinks` and `byProvider` in `src/people/`.

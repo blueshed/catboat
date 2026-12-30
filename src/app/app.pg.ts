@@ -20,7 +20,7 @@ import { sessionLimits, signedInBy } from "../people/sign-in.ts";
 import type { PgAppSql } from "../postgres/migrations.ts";
 import { openPostgresDocStore, type PostgresDocStore } from "../postgres/postgres.ts";
 import { FEATURES_PG } from "./features.pg.ts";
-import { featuresGiven } from "./features.ts";
+import { featuresGiven } from "./given.ts";
 import type { AppOptions } from "./parts.ts";
 import { chosen, ROOT, SECRET } from "./settings.ts";
 

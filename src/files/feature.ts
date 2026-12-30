@@ -20,15 +20,16 @@ export const filesFeature = {
   make({ sql, asked }) {
     const kept = askedFiles(asked);
     if (!kept) return undefined;
+    const { store } = kept;
     return {
       sql: madeAround(sql, (on: Database) => {
         fileTables(on);
         return typeof sql === "string" ? sql : sql(on);
       }),
-      serve: (s: Catboat) => files(s, kept.store, kept),
+      serve: (s: Catboat) => files(s, store, kept),
       /** Where an agent keeps and reads files, and where `read_doc` finds an image. */
       paths: (s: Catboat) => paths(s),
-      store: kept.store,
+      store,
     };
   },
 } satisfies AppFeature<"files", Start, unknown>;

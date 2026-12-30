@@ -282,7 +282,7 @@ test("everyone's cell of a name is gathered by a pattern, by member, and kept up
   expect((await cells(s, 1)).all).toEqual({ 1: 3 });
 });
 
-test("a path reads a cell, the cells below it, or into what a cell above it holds; beside it by ./ and ../features/", async () => {
+test("a path reads a cell, the cells below it, or into what a cell above it holds; beside it by ./ and ../", async () => {
   const { s, db } = start();
   await add(s, 1, { name: "cart/milk", json: "2" });
   await add(s, 1, { name: "cart/eggs", json: "3" });

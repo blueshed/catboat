@@ -67,14 +67,15 @@ export const filesFeaturePg = {
   make({ sql, asked }) {
     const kept = askedFiles(asked);
     if (!kept) return undefined;
+    const blobs = kept.store;
     return {
       sql: madeAround(sql, async (tx: TransactionSQL) => {
         await postgresFileTables(tx);
         return evalAppSql(sql, tx);
       }),
-      serve: (s: Catboat, store: PostgresDocStore) => postgresFiles(s, store, kept.store, kept),
+      serve: (s: Catboat, store: PostgresDocStore) => postgresFiles(s, store, blobs, kept),
       paths: (s: Catboat) => postgresFilePaths(s.store as PostgresDocStore),
-      store: kept.store,
+      store: blobs,
     };
   },
 } satisfies AppFeature<"files", { sql: PgAppSql; asked: AskedFiles }, unknown>;

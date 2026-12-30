@@ -1,4 +1,4 @@
-// An agent's tools, used with no server and no request (`tools/tools.ts`): what each answers, and what it says to an agent that
+// An agent's tools, used with no server and no request (`src/mcp/tools.ts`): what each answers, and what it says to an agent that
 // asks wrongly.
 import { expect, test } from "bun:test";
 
