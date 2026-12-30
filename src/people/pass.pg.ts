@@ -1,13 +1,13 @@
-// Passes on PostgreSQL (`src/people/pass.ts` says what one is). Each is a row of the store, so whichever server is
+// Passes on PostgreSQL (`src/people/links.ts` says what one is). Each is a row of the store, so whichever server is
 // asked, of those that share the database, can say who it was given to. A row has only a hash of its pass, and of the session of a
 // page that signed in with an account, so neither can be used by whoever reads the database.
 import { createHash, randomBytes } from "node:crypto";
 
-import type { Socket } from "../core/auth.ts";
 import type { Catboat } from "../core/loop.ts";
 import { hooksOf, type Who } from "../core/store.ts";
+import type { Socket } from "../core/who.ts";
 import type { PostgresDocStore } from "../postgres/postgres.ts";
-import { reading } from "../postgres/transaction.ts";
+import { reading } from "../postgres/sql.ts";
 import { hashedOn } from "./provider.ts";
 
 type PassScope = "file" | "code";

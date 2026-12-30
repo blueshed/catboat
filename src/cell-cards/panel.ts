@@ -2,7 +2,7 @@
 // parts, opens a doc and says what came of something.
 //
 // A panel opens over the page, no taller than the window: its list alone scrolls, between its heading and the buttons at its
-// foot. Its dialogs are as the page's own are (`page.css`): the button that does the thing is furthest right, in blue, or in
+// foot. Its dialogs are as the page's own are (`page/page.css`): the button that does the thing is furthest right, in blue, or in
 // red where it can't be undone.
 import "../page/catboat-doc.ts";
 import type { CatboatDoc } from "../page/catboat-doc.ts";

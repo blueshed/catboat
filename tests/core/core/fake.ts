@@ -2,10 +2,17 @@
 // nothing else. A step that asks more than it says fails, naming what it asked.
 import { jest } from "bun:test";
 
-import { type Auth, everyone, type Socket } from "../../../src/core/auth.ts";
 import { runAsync } from "../../../src/core/in-write.ts";
-import type { OnStore } from "../../../src/core/store-kind.ts";
-import type { DocStore, LocalDocStore, Moment, SqliteDocStore, StoreHooks, Who } from "../../../src/core/store.ts";
+import type {
+  DocStore,
+  LocalDocStore,
+  Moment,
+  OnStore,
+  SqliteDocStore,
+  StoreHooks,
+  Who,
+} from "../../../src/core/store.ts";
+import { type Auth, everyone, type Socket } from "../../../src/core/who.ts";
 
 /** Whether a store answers at once, as SQLite does, or later, as PostgreSQL does: a step is tried on both. */
 export const ANSWERS = ["at once", "later"] as const;

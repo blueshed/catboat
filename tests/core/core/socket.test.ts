@@ -1,8 +1,8 @@
 // The websocket, alone: who is let in, what each message does, and what it answers.
 import { afterAll, expect, spyOn, test } from "bun:test";
 
-import type { Socket } from "../../../src/core/auth.ts";
 import { createSockets, OPEN } from "../../../src/core/socket.ts";
+import type { Socket } from "../../../src/core/who.ts";
 import { FencedError, RevokedError } from "../../../src/core/write.ts";
 import { ANSWERS, auth, fake, page } from "./fake.ts";
 

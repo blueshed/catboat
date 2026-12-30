@@ -2,20 +2,18 @@
 // write is made on a copy of the database, and the copy is uploaded before anyone reads from it.
 import type { Database } from "bun:sqlite";
 
-import type { Invalidation } from "../core/invalidation.ts";
-import { registerHooks, type SqliteDocStore, type StoreHooks, type Watcher } from "../core/store.ts";
+import { type Invalidation, registerHooks, type SqliteDocStore, type StoreHooks, type Watcher } from "../core/store.ts";
 import type { Outcome } from "../core/write.ts";
 import { sqliteAuth } from "../sqlite/accounts.ts";
-import { createHooks } from "../sqlite/hooks.ts";
 import { enforceEncrypted } from "../sqlite/links.ts";
 import { linkOpens, seals } from "../sqlite/seal.ts";
-import type { SqliteDocStoreOptions } from "../sqlite/sqlite.ts";
+import { createHooks, type SqliteDocStoreOptions } from "../sqlite/sqlite.ts";
 import { type ChangeTracker, trackChanges } from "../sqlite/touched.ts";
-import { createWatchers } from "../sqlite/watchers.ts";
 import {
   type AppHooks,
   appHooksOf,
   checkStillAllowed,
+  createWatchers,
   executeWork,
   executeWrite,
   markPresent,

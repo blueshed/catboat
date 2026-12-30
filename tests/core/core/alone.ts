@@ -2,9 +2,9 @@
 // app's views, and pages that hear them.
 import type { Database } from "bun:sqlite";
 
-import { type AuthOn, everyone } from "../../../src/core/auth.ts";
 import { loop, type LoopOptions } from "../../../src/core/loop.ts";
 import type { Who } from "../../../src/core/store.ts";
+import { type AuthOn, everyone } from "../../../src/core/who.ts";
 import { sqliteDocStore } from "../../../src/sqlite/sqlite.ts";
 
 /** The loop on a store with this many people in `member`, numbered from 1, and with an app's `sql`. */

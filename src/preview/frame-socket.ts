@@ -1,5 +1,5 @@
 // The `WebSocket` of a page in Preview's frame. The frame can't reach the server, so this sends to the page that holds it, which
-// passes it on (`an-assembly.ts`). It takes the place of the browser's own before any doc asks for a socket (`frame.ts`).
+// passes it on (`assemblies/an-assembly.ts`). It takes the place of the browser's own before any doc asks for a socket (`frame.ts`).
 // Each message has the mark of the drawing it is of (`data-draw`), so that none from an earlier one is taken for this one's.
 
 const drawing = () => document.documentElement.dataset.draw;

@@ -1,16 +1,10 @@
 // Opens a doc for a page. The doc is first put in the page's HTML as it is served (`fill`), then opened by the page's websocket
 // (`open`). From then on the page is told of each change, until it closes the doc. (`docs/spec.md`, runtime 1.)
-import type { Socket } from "./auth.ts";
-import type { OpenDocs } from "./delta.ts";
-import type { Thing } from "./json.ts";
-import { openDoc } from "./open-doc.ts";
-import { isGone, type Pages } from "./pages.ts";
-import { type Whole } from "./parts.ts";
-import type { Publisher } from "./publish.ts";
-import type { Reader } from "./query.ts";
-import type { OnStore } from "./store-kind.ts";
-import { docKey, type Who } from "./store.ts";
-import type { Teller } from "./tell.ts";
+import { openDoc, type OpenDocs } from "./delta.ts";
+import type { Reader, Thing, Whole } from "./read.ts";
+import { docKey, type OnStore, type Who } from "./store.ts";
+import type { Publisher, Teller } from "./tell.ts";
+import { isGone, type Pages, type Socket } from "./who.ts";
 
 /** How long (ms) a doc put in a page's HTML is remembered, for the page's websocket to open. */
 const REMEMBER_FILLED = 60_000;

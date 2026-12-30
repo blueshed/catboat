@@ -171,7 +171,7 @@ select a.who, 'credentials'::text, 'a-credential'::text, k.name,
 from asks a join catboat_compute_credential k on k.who = a.member::text
 where a.who not like 'compute/%';
 
--- `value` comes here sealed: the server seals it once it has checked it (`postgres/compute.ts`).
+-- `value` comes here sealed: the server seals it once it has checked it (`compute.pg.ts`).
 create or replace function catboat_doc_credentials_write() returns trigger language plpgsql as $$
 declare
   asking record;

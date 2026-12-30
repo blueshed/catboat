@@ -1,24 +1,23 @@
-// A copy of a SQLite store, in memory, for an assembly to be made live on: for its trial (`trials.ts`), and for each Preview
-// of it (`src/preview/preview-copies.ts`).
+// A copy of a SQLite store, in memory, for an assembly to be made live on: for its trial (`trials/trials.ts`), and for each Preview
+// of it (`src/preview/preview.ts`).
 import { Database } from "bun:sqlite";
 
 import { runSync } from "../core/in-write.ts";
-import { type Catboat } from "../core/loop.ts";
-import { type SqliteDocStore, type Who } from "../core/store.ts";
+import type { Catboat } from "../core/loop.ts";
+import type { SqliteDocStore, Who } from "../core/store.ts";
 import { No } from "../core/write.ts";
 import { rowsIn } from "../sqlite/in-write.ts";
 import { enforceEncrypted } from "../sqlite/links.ts";
 import { has, inOne } from "../sqlite/migrations.ts";
 import { quote } from "../sqlite/sql.ts";
 import { makeLiveOnCopy } from "./approval.ts";
-import { CLEARED } from "./catboat-tables.ts";
 import { explain, migrate } from "./sql.ts";
 
 /** Makes a store's docs and rules again, on the store or on a copy of it. `members` gives it. */
 export type Remake = ((on: Database) => void) & {
   /** Get a copy ready for its SQL: links are encrypted and read on it as they are on the store. */
   ready: (on: Database) => void;
-  /** The SQL it runs, for another process to run (`trial.ts`). */
+  /** The SQL it runs, for another process to run (`trials/trial.ts`). */
   parts: (on: Database) => string[];
   /** The secret that links are encrypted with, if they are. */
   seal?: string;
@@ -71,3 +70,43 @@ export const applyToCopy = (remake: Remake, copy: Database, assembly: Who) =>
 /** Write to the store as catboat itself, and tell the pages of it. */
 export const writeAsCatboat = (s: Catboat, write: (on: Database) => unknown) =>
   (s.store as SqliteDocStore).mutate((on) => void write(on) as never);
+
+// Which of catboat's own tables have rows in a copy of the store. A table added to catboat is added here, and a test
+// (`tests/core/catboat-tables.test.ts`) fails where it isn't.
+
+/** Each table, and whether a copy has its rows. An assembly's SQL can read a copy, so it has none that say who did what or how
+ * people sign in, nor those that only a running server uses. A link and a credential are replaced in the copy
+ * itself, above. */
+export const IN_A_COPY: Record<string, boolean> = {
+  catboat_account: false,
+  catboat_assembly: true,
+  catboat_assembly_code: true,
+  catboat_assembly_live: true,
+  catboat_assembly_seen: true,
+  catboat_auth: false,
+  catboat_bag_due: true,
+  catboat_cell: true,
+  catboat_cell_dirty: true,
+  catboat_cell_input: true,
+  catboat_compute_credential: true,
+  catboat_compute_lead: false,
+  catboat_compute_log: true,
+  catboat_credential_posts: true,
+  catboat_file: true,
+  catboat_forward: true,
+  catboat_link: true,
+  catboat_pass: false,
+  catboat_post: true,
+  catboat_present: true,
+  catboat_present_instance: false,
+  catboat_preview: false,
+  catboat_session: false,
+  catboat_source_set: true,
+  catboat_sweeping: true,
+  catboat_trail: false,
+  catboat_trail_limit: true,
+  catboat_undo: false,
+};
+
+/** The tables that are empty in a copy. */
+export const CLEARED = Object.keys(IN_A_COPY).filter((table) => !IN_A_COPY[table]);

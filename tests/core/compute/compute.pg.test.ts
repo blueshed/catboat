@@ -10,8 +10,8 @@ import { app, database } from "../../../src/app/app.ts";
 import { CELL_NAME, MAX_VALUE } from "../../../src/cells/cells.ts";
 import type { Catboat } from "../../../src/core/loop.ts";
 import type { SqliteDocStore } from "../../../src/core/store.ts";
+import type { Timers } from "../../../src/sources/kinds.ts";
 import { type Net } from "../../../src/sources/safe-fetch.ts";
-import type { Timers } from "../../../src/sources/timers.ts";
 import { sealer } from "../../../src/sqlite/seal.ts";
 import type { UndoOptions } from "../../../src/undo/undo.ts";
 import { until, untilMoved } from "../../until.ts";
@@ -130,7 +130,7 @@ async function postgres(options: Options, schema = fresh(), first = true): Promi
     compute: { timers, net },
     ...rest,
   });
-  const { reading } = await import("../../../src/postgres/transaction.ts");
+  const { reading } = await import("../../../src/postgres/sql.ts");
   const { seal } = sealer(rest.secret ?? "");
   if (first) await store.mutate((tx) => tx.unsafe(BRENDA));
   stops.push(stop);

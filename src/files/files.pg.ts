@@ -8,7 +8,7 @@ import { issuePgPass, verifyPgPass } from "../people/pass.pg.ts";
 import { valuesIn } from "../postgres/ask.ts";
 import { runStepPg } from "../postgres/in-write.ts";
 import type { PostgresDocStore } from "../postgres/postgres.ts";
-import { reading } from "../postgres/transaction.ts";
+import { reading } from "../postgres/sql.ts";
 import filesTablesSql from "./files.pg.sql" with { type: "text" };
 import { addresses, fileRoutes, type FilesOptions, type Store } from "./files.ts";
 import type { FileStore } from "./record.ts";

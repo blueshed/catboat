@@ -41,7 +41,7 @@ test("a sorted doc transitioning between nested and flat computes moved deltas a
     await until(() => inbox.some((m) => Array.isArray(m.things)));
     inbox.length = 0;
 
-    // Transition flat -> nested (exercises o.parts.flatMap in src/core/open-doc.ts)
+    // Transition flat -> nested (exercises o.parts.flatMap in src/core/delta.ts)
     on.run(`insert into child_t (id, grp, name) values (10, 1, 'one')`);
     await s.changed();
     await until(() => inbox.some((m) => m.kind === "a-group" && m.key === 1));

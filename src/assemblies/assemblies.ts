@@ -1,7 +1,7 @@
 // An app that grows while it runs, an assembly at a time: the building loop (`docs/spec.md`), on SQLite. An assembly is some
 // SQL, web components and styles, kept in the store. A member or their agent writes one in the `assemblies` doc, as they
-// write anything. It is then tried on a copy of the store (`trial/`), a person looks at it in a Preview, on another copy
-// (`preview.ts`), and once a person approves it, its migrations are run and every page draws it (`approval.ts`).
+// write anything. It is then tried on a copy of the store (`trials/`), a person looks at it in a Preview, on another copy
+// (`preview/preview.ts`), and once a person approves it, its migrations are run and every page draws it (`approval/approval.ts`).
 //
 //   const a = assemblies(db, sql); // the app's SQL, with the assemblies' around it
 //   const remake = members(db, a.sql, { root });
@@ -9,22 +9,21 @@
 //   const routes = a.serve(s, remake);
 //
 // An app that takes this lets whatever its approvers approve run in the store, as the app does, and in every member's page, as
-// that member. PostgreSQL's half is `postgres/assemblies.ts`.
+// that member. PostgreSQL's half is `assemblies.pg.ts`.
 import type { Database } from "bun:sqlite";
 
 import { approveAssembly, isApproval } from "../approval/approval.ts";
 import { type Remake, remakeOn } from "../approval/copy.ts";
 import { migrate, whatIsRepeated } from "../approval/sql.ts";
-import { FILE_AT_VERSION, handleMessage, moduleRoutes } from "../browser/serve.ts";
-import { type Socket } from "../core/auth.ts";
+import { FILE_AT_VERSION, handleMessage, moduleRoutes } from "../browser/browser-modules.ts";
 import { runSync } from "../core/in-write.ts";
 import { type Catboat } from "../core/loop.ts";
-import { isGone } from "../core/pages.ts";
 import { migrationsOn, type SQL, type Who } from "../core/store.ts";
+import { isGone, type Socket } from "../core/who.ts";
 import { No, type Write } from "../core/write.ts";
 import type { Preview } from "../mcp/mcp.ts";
-import { pass, whosePass } from "../people/pass.ts";
-import { createSqlitePreviews } from "../preview/preview-copies.ts";
+import { pass, whosePass } from "../people/links.ts";
+import { createSqlitePreviews } from "../preview/preview.ts";
 import { rowsIn } from "../sqlite/in-write.ts";
 import { inOne } from "../sqlite/migrations.ts";
 import { runTrialStdin } from "../trials/trial.ts";
@@ -94,7 +93,7 @@ export function assemblies(db: Database, sql: SQL, { timeout = 5_000 }: { timeou
     preview: (agent: Who, id: string) => findPreview?.(agent, id),
     /** What `members` is given as the app's SQL. */
     sql: composed,
-    /** What a store from before 0.5.0 runs once more: the SQL that was live there (`schema/tables.ts`). */
+    /** What a store from before 0.5.0 runs once more: the SQL that was live there (`tables.ts`). */
     migrations,
     /** What an agent is told of assemblies. The app says what it is told of the app, in its `instructions` doc. */
     words,
@@ -154,4 +153,4 @@ assemblies.words = words;
 assemblies.told = (compute: boolean) => told(words, compute);
 export { served, told } from "./agent-docs.ts";
 export type { Remake } from "../approval/copy.ts";
-export { preflightRetainedUpgrade } from "./upgrade.ts";
+export { preflightRetainedUpgrade } from "./tables.ts";

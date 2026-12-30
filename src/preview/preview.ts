@@ -7,21 +7,28 @@
 //
 // The words for what is done with an assembly before it is approved:
 //
-//   trial      the server runs its SQL on a copy, by itself, as soon as it is written (`trial/`). `tested` is what that said
+//   trial      the server runs its SQL on a copy, by itself, as soon as it is written (`trials/`). `tested` is what that said
 //   Preview    a person opens the page with it, and uses it. A message for one has `try`, the assembly's key; and an agent joins
 //              it by its id, which people are shown as the trial ID
 //   draft      which writing of the assembly this is, from 1
 //   version    how many assemblies have been approved. `against` is the version this one was written on, and `seen` the one a
 //              person last previewed it on
-import { type Socket } from "../core/auth.ts";
-import { OUT_OF_DATE } from "../core/close-codes.ts";
-import { type Told } from "../core/compare.ts";
+import type { Database } from "bun:sqlite";
+
+import { applyToCopy, copyStore, type Remake, writeAsCatboat } from "../approval/copy.ts";
+import type { Told } from "../core/compare.ts";
+import { joinCopy } from "../core/feature.ts";
 import type { Rows } from "../core/in-write.ts";
-import { type Catboat } from "../core/loop.ts";
+import type { Catboat } from "../core/loop.ts";
 import type { Who } from "../core/store.ts";
+import { OUT_OF_DATE, type Socket } from "../core/who.ts";
 import { logged, No, type Write } from "../core/write.ts";
-import { needsToSetUp } from "../needs/preview-needs.ts";
-import { FAILS } from "../trials/trial-report.ts";
+import type { Preview as FindPreview } from "../mcp/mcp.ts";
+import { needsToSetUp } from "../needs/try-formulas.ts";
+import { catboat } from "../people/catboat.ts";
+import { pass, whosePass } from "../people/links.ts";
+import { rowsIn } from "../sqlite/in-write.ts";
+import { FAILS } from "../trials/trial.ts";
 
 /** How long a Preview stays open, in minutes. */
 export const PREVIEW_MINUTES = 24 * 60;
@@ -41,7 +48,7 @@ export type Preview = Shown & {
 };
 
 /** The one who asks for a Preview, and how what changes in it is told to their page. */
-export type PreviewAsked = Shown & {
+type PreviewAsked = Shown & {
   id: string;
   ws: Socket;
   me: Who;
@@ -56,7 +63,7 @@ export type PreviewAsked = Shown & {
 type Asks = { ws: Socket; me: Who; assembly: Who; draft?: number; version?: number; draw?: string };
 
 /** What each database does for Previews. */
-export type PreviewStore<P extends Preview> = {
+type PreviewStore<P extends Preview> = {
   /** Reads the app's store, never a copy. */
   rows: Rows;
   make: (asked: PreviewAsked) => Promise<P>;
@@ -299,4 +306,65 @@ async function setUpNeeds(rows: Rows, { app, assembly }: Preview, me: Who) {
     } catch {
       // it is left for the member to see in Needs, which says why, as it would in the app
     }
+}
+
+// Previews on SQLite: each on a copy of the store in memory, which only this server has. What a Preview is, and what a page
+// may do in one, is `preview.ts`'s.
+
+export function createSqlitePreviews(s: Catboat, remake: Remake) {
+  const rows: Rows = (sql, ...given) => rowsIn(s.db)(sql, ...given);
+
+  const { open, ...previews } = createPreviews<Preview & { db: Database }>({
+    rows,
+    async make({ id, ws, me, tell, isHeld, ...shown }) {
+      const db = copyStore(s.db, remake);
+      try {
+        applyToCopy(remake, db, shown.assembly);
+        const isTheirs = async () => (await s.whoIs(ws)) === me;
+        const app = catboat(db, undefined, undefined, async (change) => {
+          if (await isTheirs()) tell(change);
+        });
+        await joinCopy(s, app);
+        const isGood = async () => isHeld() && (await isTheirs()) && (await isStillSo(rows, shown));
+        const made = pass(s, me, isGood, PREVIEW_MINUTES, app, "try");
+        return { ...shown, id, db, app, pass: made.pass, expiresAt: made.until };
+      } catch (e) {
+        db.close();
+        throw e;
+      }
+    },
+    hasTimeLeft: async ({ expiresAt }) => expiresAt > Date.now(),
+    drop: ({ db }) => db.close(),
+    async recordSeen(preview, me) {
+      writeAsCatboat(s, (on) => recordSeen(rowsIn(on), preview, me)).catch((e) =>
+        logged("recording preview seen failed:", e),
+      );
+    },
+    isServerUp: () => !s.unavailable(),
+  });
+
+  /** The Preview an agent asks to join by its id, while its pass is still good, if it is one of their own member's. The agent
+   * is never given the pass. */
+  const find: FindPreview = async (agent, id) => {
+    const preview = [...open.values()].find((one) => one.id === id);
+    const holder = preview && (await whosePass(s, preview.pass, "try"));
+    if (holder && (await mayJoin(rows, agent, holder.who))) return { t: preview.app, refuses: isRefusedInPreview };
+  };
+
+  /** What reads the files live in the Preview that a pass opens. */
+  const files = async (previewPass: string) => {
+    const db = (await whosePass(s, previewPass, "try"))?.copy?.db;
+    return (
+      db &&
+      (async (name: string) =>
+        db
+          .query<{ code: string }, [string]>(
+            `select c.code from catboat_assembly_live l join catboat_assembly_code c
+             on c.assembly = l.assembly and c.name = l.name where l.name = ?`,
+          )
+          .get(name)?.code)
+    );
+  };
+
+  return { ...previews, find, files };
 }

@@ -18,8 +18,7 @@ import {
 import { findPart, showStatus } from "./panel.ts";
 import { describeSource } from "./source-says.ts";
 import "./cell-editors.ts";
-import type { CellEditor } from "./cell-editors.ts";
-import { asWords } from "./typed-values.ts";
+import { asWords, type CellEditor } from "./cell-editors.ts";
 
 export class CellForm {
   readonly #root: ShadowRoot;

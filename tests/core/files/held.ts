@@ -1,5 +1,5 @@
 // Lists whose items may hold a file, for the tests of files, and of what reads them by the door.
-import { fileTables } from "../../../src/files/files.ts";
+import { fileTables } from "../../../src/files/sqlite-files.ts";
 import { household, type HouseholdOptions, storeAt } from "../people/household.ts";
 
 const HELD = `

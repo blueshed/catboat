@@ -1,5 +1,5 @@
-// A store on PostgreSQL, which several servers can share. A doc is read through its view (`read/`) and written through the view's
-// triggers (`write/`), and each write tells the other servers what it changed. SQLite's is `src/sqlite/sqlite.ts`.
+// A store on PostgreSQL, which several servers can share. A doc is read through its view (`ask.ts`) and written through the view's
+// triggers (`write.ts`), and each write tells the other servers what it changed. SQLite's is `src/sqlite/sqlite.ts`.
 import { randomUUID } from "node:crypto";
 
 import type { SQL, TransactionSQL } from "bun";
@@ -8,15 +8,13 @@ import { runAsync } from "../core/in-write.ts";
 import { type DocStore, type LinkStore, type Moment, registerHooks, viewOf, type Who } from "../core/store.ts";
 import { isPassing, type Write } from "../core/write.ts";
 import { sealer } from "../sqlite/seal.ts";
-import { postgresAuth } from "./accounts.ts";
 import { createQueries } from "./ask.ts";
-import { createLinksPg, type Features, linkOpensPg } from "./links.ts";
 import { createListener } from "./listen.ts";
 import { createPresence } from "./presence.ts";
-import { checkIdent } from "./sql.ts";
+import { checkIdent, createSchema } from "./sql.ts";
 import { installPgTriggers } from "./touched.ts";
-import { createSchema } from "./transaction.ts";
 import { createViews } from "./views.ts";
+import { createLinksPg, type Features, linkOpensPg, postgresAuth } from "./who.ts";
 import { createPgWriter, type PgAround, type PgRecorded } from "./write.ts";
 
 export type PostgresDocStoreOptions = {

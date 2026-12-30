@@ -9,16 +9,18 @@ import {
   both,
   docKey,
   type DocTexts,
+  type Invalidation,
+  isAny,
   type Recorded,
   type SqliteDocStore,
   viewOf,
+  type Watcher,
   type Who,
   type Writer,
 } from "../core/store.ts";
 import { isAppRefusal, logged, type Outcome, refusal, RevokedError, type Write } from "../core/write.ts";
-import { askParts } from "./ask.ts";
+import { askParts, viewIn } from "./ask.ts";
 import type { ChangeTracker } from "./touched.ts";
-import { viewIn } from "./view.ts";
 
 const totalChanges = (db: Database) => db.query<{ n: number }, []>(`select total_changes() n`).get()!.n;
 
@@ -181,3 +183,25 @@ export const markPresent = (db: Database, who: Who, isHere: boolean) =>
     isHere ? `insert or ignore into catboat_present (who) values (?)` : `delete from catboat_present where who = ?`,
     [who],
   );
+
+// Tells everyone watching a store on SQLite of each write, once it is kept.
+
+export function createWatchers() {
+  const all = new Set<Watcher>();
+  return {
+    /** Answers a function that stops watching. */
+    watch: (watcher: Watcher) => {
+      all.add(watcher);
+      return () => void all.delete(watcher);
+    },
+    notify: (what: Invalidation, skip?: Watcher) => {
+      if (!isAny(what)) return;
+      const tables = what.whole || what.blind ? ["*"] : what.tables;
+      for (const watcher of [...all]) {
+        // one told before it may have stopped this one
+        if (!all.has(watcher) || watcher === skip) continue;
+        void Promise.try(watcher, tables, what).catch((e: Error) => console.error("store watcher failed:", e.message));
+      }
+    },
+  };
+}

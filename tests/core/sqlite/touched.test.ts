@@ -8,9 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Told } from "../../../src/core/compare.ts";
-import { name } from "../../../src/core/json.ts";
 import type { Catboat } from "../../../src/core/loop.ts";
-import { hashThing, revOf } from "../../../src/core/parts.ts";
+import { hashThing, name, revOf } from "../../../src/core/read.ts";
 import { type LocalDocStore, viewOf } from "../../../src/core/store.ts";
 import { Unchanged } from "../../../src/core/write.ts";
 import { trackChanges } from "../../../src/sqlite/touched.ts";

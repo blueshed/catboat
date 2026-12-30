@@ -1,11 +1,10 @@
 // The write, alone: refused in the app's words, answered with what was told, and only while the writer still may.
 import { afterAll, expect, spyOn, test } from "bun:test";
 
-import type { Socket } from "../../../src/core/auth.ts";
+import { isUnread } from "../../../src/core/delta.ts";
 import { runAsync } from "../../../src/core/in-write.ts";
-import { type Invalidation, NOTHING } from "../../../src/core/invalidation.ts";
-import { isUnread } from "../../../src/core/open-doc.ts";
-import type { DocAcross, Who } from "../../../src/core/store.ts";
+import { type DocAcross, type Invalidation, NOTHING, type Who } from "../../../src/core/store.ts";
+import type { Socket } from "../../../src/core/who.ts";
 import { FencedError, No, type Outcome, RevokedError, Unchanged, type Write } from "../../../src/core/write.ts";
 import { createDocWriter } from "../../../src/core/writing.ts";
 import { ANSWERS, auth, fake, page } from "./fake.ts";

@@ -1,11 +1,9 @@
 // The pages that are here, alone: who is present, and which pages are shut out as links and sessions end.
 import { afterAll, expect, spyOn, test } from "bun:test";
 
-import type { Auth } from "../../../src/core/auth.ts";
-import { NOT_ASKED } from "../../../src/core/close-codes.ts";
 import { runAsync } from "../../../src/core/in-write.ts";
-import { createPages } from "../../../src/core/pages.ts";
 import { type Moment, type StoreHooks, type Who } from "../../../src/core/store.ts";
+import { type Auth, createPages, NOT_ASKED } from "../../../src/core/who.ts";
 import { FencedError } from "../../../src/core/write.ts";
 import { ANSWERS, auth, fake, page } from "./fake.ts";
 

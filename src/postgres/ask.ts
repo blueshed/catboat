@@ -2,8 +2,7 @@
 // has, and what a doc holds.
 import { docKey, type Texts, viewOf, type Who } from "../core/store.ts";
 import type { sealer } from "../sqlite/seal.ts";
-import { quoteName } from "./sql.ts";
-import type { Schema } from "./transaction.ts";
+import { quoteName, type Schema } from "./sql.ts";
 import { bindWho, type createViews, type ViewMeta } from "./views.ts";
 
 type AskedDoc = { who: Who; doc: string };

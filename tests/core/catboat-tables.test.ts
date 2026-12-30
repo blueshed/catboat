@@ -1,8 +1,8 @@
-// Each doc of catboat's own is in `src/trail/catboat-docs.ts`, which says what the trail and undo leave out, and each
-// table in `src/approval/catboat-tables.ts`, which says what a copy does: one added and not said there would be kept where it shouldn't be, and nothing would say so.
+// Each doc of catboat's own is in `src/trail/trail.ts`, which says what the trail and undo leave out, and each
+// table in `src/approval/copy.ts`, which says what a copy does: one added and not said there would be kept where it shouldn't be, and nothing would say so.
 import { expect, test } from "bun:test";
 
-import { IN_A_COPY } from "../../src/approval/catboat-tables.ts";
+import { IN_A_COPY } from "../../src/approval/copy.ts";
 import { OWN_DOCS } from "../../src/trail/catboat-docs.ts";
 
 /** What `made` finds in all the SQL of `src/`, in its own files and in its code, but for `not`. */

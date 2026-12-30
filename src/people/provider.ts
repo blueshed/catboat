@@ -2,9 +2,8 @@
 // account, so they still come in by a link.
 import type { BunRequest } from "bun";
 
-import type { Auth, AuthOn, Socket, Visitor } from "../core/auth.ts";
-import { LEASE_LOST } from "../core/close-codes.ts";
 import { ANYONE, type MaybePromise, type StoreHooks, type Who } from "../core/store.ts";
+import { type Auth, type AuthOn, LEASE_LOST, type Socket, type Visitor } from "../core/who.ts";
 import { FencedError, isPassing } from "../core/write.ts";
 import { createLinkLookup, ifSame, linkInAddress, signOutRoute } from "./links.ts";
 
@@ -28,7 +27,7 @@ export type Provider = {
   /** The routes to sign in, added to the app's. One may answer `/in/:link`, which otherwise opens nothing. None can replace `/out` or
    * `/live`. */
   routes?: Record<string, (req: BunRequest) => Response | Promise<Response>>;
-  /** A hash of a session, and who the session of a hash is now. A pass on PostgreSQL is a row (`links/postgres/pass.ts`) that has
+  /** A hash of a session, and who the session of a hash is now. A pass on PostgreSQL is a row (`pass.pg.ts`) that has
    * the page's session: by its hash, given this, and without it as the store keeps a link, which is as it is where there is no
    * `LINK_KEY`. */
   hashed?: Hashed;

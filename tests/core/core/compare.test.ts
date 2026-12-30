@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 
 import { drawnOnce, element, type Held } from "../../../src/core/attrs.ts";
 import { difference, type Said } from "../../../src/core/compare.ts";
-import { createReadings } from "../../../src/core/parts.ts";
+import { createReadings } from "../../../src/core/read.ts";
 import { alone } from "./alone.ts";
 
 type Row = [kind: string, key: number, fields: object, sort?: number | null];

@@ -1,17 +1,12 @@
 // Writes to a doc: gives the write to the doc's view, whose triggers do the work, and tells everybody what it changed before
 // answering. (`docs/spec.md`, runtime 6 and 8.)
-import type { Auth, Socket } from "./auth.ts";
 import type { Told } from "./compare.ts";
-import type { OpenDocs } from "./delta.ts";
+import { answerTo, type OpenDocs } from "./delta.ts";
 import { waitFor } from "./in-write.ts";
-import { merge, NOTHING } from "./invalidation.ts";
-import { answerTo } from "./open-doc.ts";
-import type { Pages } from "./pages.ts";
-import { createReadings } from "./parts.ts";
-import type { OnStore } from "./store-kind.ts";
-import { docKey, type Who, type Writer } from "./store.ts";
-import type { Teller } from "./tell.ts";
-import { turns } from "./turns.ts";
+import { createReadings } from "./read.ts";
+import { docKey, merge, NOTHING, type OnStore, type Who, type Writer } from "./store.ts";
+import { type Teller, turns } from "./tell.ts";
+import type { Auth, Pages, Socket } from "./who.ts";
 import { FencedError, OutOfReach, refusal, RevokedError, Unchanged, validateWrite, type Write } from "./write.ts";
 
 /** Writes that pages sent are made for this long (ms), and then everybody is told of them, before more are made. */

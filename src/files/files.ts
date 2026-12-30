@@ -12,14 +12,14 @@ import type { BunRequest } from "bun";
 import { type Catboat } from "../core/loop.ts";
 import { here, whileUp } from "../core/routes.ts";
 import { isLocalDocStore, type Store, type Who } from "../core/store.ts";
-import { pass } from "../people/pass.ts";
+import { pass } from "../people/links.ts";
 import { type FilesOptions, type FoundFile, keptFiles } from "./kept-files.ts";
 import type { FileStore } from "./record.ts";
 import { fileTables, sqliteFileStore } from "./sqlite-files.ts";
 
 export { readBounded } from "../core/bounded-body.ts";
-export { openKept } from "../core/kept-file.ts";
-export { heldPass, pass, whosePass } from "../people/pass.ts";
+export { openKept } from "../core/store.ts";
+export { heldPass, pass, whosePass } from "../people/links.ts";
 export type { FilesOptions } from "./kept-files.ts";
 export type { FileStore } from "./record.ts";
 export { fileTables } from "./sqlite-files.ts";

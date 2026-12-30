@@ -1,7 +1,7 @@
 // The auth the loop has unless it is given another: everyone comes in, as one `who`.
 import { expect, test } from "bun:test";
 
-import { everyone } from "../../../src/core/auth.ts";
+import { everyone } from "../../../src/core/who.ts";
 import { ANSWERS, fake, page } from "./fake.ts";
 
 test.each(ANSWERS)(

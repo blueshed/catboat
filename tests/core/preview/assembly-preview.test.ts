@@ -2,7 +2,7 @@
 // `assemblies-page.test.ts` and `postgres-assemblies.test.ts`.
 import { expect, spyOn, test } from "bun:test";
 
-import { moduleRoutes } from "../../../src/browser/serve.ts";
+import { moduleRoutes } from "../../../src/browser/browser-modules.ts";
 import type { Rows } from "../../../src/core/in-write.ts";
 import type { Catboat } from "../../../src/core/loop.ts";
 import { createPreviews, type Preview } from "../../../src/preview/preview.ts";

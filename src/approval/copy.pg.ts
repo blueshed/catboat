@@ -9,7 +9,7 @@ import { isPassing } from "../core/write.ts";
 import { copyMadePg, migratedPg } from "../postgres/migrations.ts";
 import { checkIdent, quoteName } from "../postgres/sql.ts";
 import { sealer } from "../sqlite/seal.ts";
-import { CLEARED } from "./catboat-tables.ts";
+import { CLEARED } from "./copy.ts";
 
 const TRIAL_NAME_RE = /^trial_(bg|pv)_([0-9a-z]+)_[0-9a-f]{12}$/;
 

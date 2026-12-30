@@ -18,7 +18,6 @@ import type { Database } from "bun:sqlite";
 
 import type { ChangeTracker } from "../sqlite/touched.ts";
 import type { Step } from "./in-write.ts";
-import type { Invalidation } from "./invalidation.ts";
 import type { Outcome, Write } from "./write.ts";
 
 /** What SQLite answers at once and PostgreSQL later. */
@@ -254,3 +253,75 @@ export const migrationsOn = (sql: string | { migrations?: Migrations }): Migrati
 /** The SQL that a feature makes with its own around the app's (`sql`), and the app's migrations on it still. */
 export const madeAround = <Made extends object>(sql: string | { migrations?: Migrations }, made: Made) =>
   Object.assign(made, { migrations: migrationsOn(sql) });
+
+// The store that an app runs on, as each part of the runtime loop is given it.
+
+export type OnStore = {
+  docStore: DocStore;
+  /** What catboat asks of any store. */
+  store: StoreHooks;
+  /** The same store, if it is on SQLite. */
+  sqlite?: SqliteDocStore;
+  /** The same store, if only this process has it, so that everything written to it is known here at once. */
+  local?: LocalDocStore;
+  /** Whether it can't be asked just now: it is starting or stopping, or another server has it. */
+  unavailable: () => boolean;
+};
+
+export function onStore(docStore: DocStore, unavailable: () => boolean): OnStore {
+  const store = hooksOf(docStore);
+  if (!store)
+    throw new Error("catboat() takes a store made by sqliteDocStore(), snapshotDocStore(), or openPostgresDocStore()");
+  const sqlite = isSqliteDocStore(docStore) ? docStore : undefined;
+  return {
+    docStore,
+    store,
+    sqlite,
+    local: isLocalDocStore(docStore) ? docStore : undefined,
+    unavailable: () => unavailable() || (sqlite?.fenced ?? false),
+  };
+}
+
+// What a write changed. A store says it, and the runtime loop works out from it which open docs may now be different.
+
+export type Invalidation = {
+  /** The tables that were written. */
+  tables: string[];
+  /** Anything may be different: the store's shape changed, or another connection wrote to it. */
+  whole: boolean;
+  /** A table was written that no trigger can watch, so which one isn't known. */
+  blind: boolean;
+  /** A minute has gone by, for docs that read the clock. */
+  clock?: boolean;
+};
+export const NOTHING: Invalidation = { whole: false, blind: false, tables: [] };
+export const EVERYTHING: Invalidation = { ...NOTHING, whole: true };
+
+export const isAny = (i: Invalidation) => i.whole || i.blind || !!i.clock || i.tables.length > 0;
+
+/** What a watcher was told of: PostgreSQL's says only which tables, and `*` for any. */
+export const written = (tables: string[], what?: Invalidation): Invalidation =>
+  what ?? (tables.includes("*") ? EVERYTHING : { ...NOTHING, tables });
+
+export const merge = (a: Invalidation, b: Invalidation): Invalidation => ({
+  whole: a.whole || b.whole,
+  blind: a.blind || b.blind,
+  clock: a.clock || b.clock,
+  tables: [...new Set([...a.tables, ...b.tables])],
+});
+
+/** Whether a part of a doc's view may be different after it. */
+export const couldChange = ({ whole, clock, tables }: Invalidation, part: Pick<DocViewPart, "reads" | "clock">) =>
+  whole || !part.reads || (!!clock && part.clock) || tables.some((t) => part.reads!.has(t));
+
+// How a file is found in the `Store` that an app's files are in, by whatever reads one: the route for files, and an agent's door. A
+// sweep takes a file away in steps, and one that stopped partway may have left only its copy (`src/files/kept-files.ts`).
+
+/** Where a sweep puts its copy of a file while it takes the file away. */
+export const copyOf = (key: string) => `${key}.sweeping`;
+
+/** A file in the store; or its copy, where a sweep stopped before it put the file back. */
+export async function openKept(store: Store, key: string): Promise<Kept | null> {
+  for (const file of [store.file(key), store.file(copyOf(key))]) if (await file.exists()) return file;
+  return null;
+}

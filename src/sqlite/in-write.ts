@@ -3,8 +3,8 @@ import type { Database } from "bun:sqlite";
 
 import { type Hand, handSql, type InWrite, type Rows, runSync, type Step, type WriteHook } from "../core/in-write.ts";
 import { both, type Recorded, viewOf, type Who } from "../core/store.ts";
+import { viewIn } from "./ask.ts";
 import { has } from "./migrations.ts";
-import { viewIn } from "./view.ts";
 import { applyWrite } from "./write.ts";
 
 const OF_KIND = `who in (?, ?) and doc = ? and kind = ?`;

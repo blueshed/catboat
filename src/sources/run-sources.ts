@@ -1,18 +1,13 @@
 // Runs each member's sources from when the server starts, whether or not a page is open, and checks their credentials.
 import type { Database } from "bun:sqlite";
 
-import type { Ground } from "../cells/source-store.ts";
-import type { SourceServices } from "../cells/source-types.ts";
+import type { Ground, SourceServices } from "../cells/source-entry.ts";
 import { FencedError } from "../core/write.ts";
-import { batchWrites } from "./batch-writes.ts";
-import { trackChainDepth } from "./chain-depth.ts";
-import { credentialChecker } from "./checks.ts";
-import { credentials } from "./credentials.ts";
-import { memberCells } from "./member-cells.ts";
-import { followCommits } from "./on-commit.ts";
+import { credentialChecker, credentials } from "./credentials.ts";
+import { TIMERS, type Timers } from "./kinds.ts";
+import { followCommits, memberCells, trackChainDepth } from "./member-cells.ts";
 import { NET, type Net } from "./safe-fetch.ts";
 import { runMemberSources } from "./sources.ts";
-import { TIMERS, type Timers } from "./timers.ts";
 
 /** What compute runs its sources on: a clock (`timers`), and the network that a fetch goes out on (`net`). */
 export type ComputeOptions = { timers?: Timers; net?: Net };
@@ -106,4 +101,50 @@ const membersAndSources = (db: Database) =>
 
 function requireMember(on: Database, member: number) {
   if (!on.query(`select 1 from member where id = ?`).get(member)) throw new Error("its member was taken away");
+}
+
+// Puts the writes that are asked for at once in one commit, as each commit is an upload on a snapshot store.
+
+type Write = { work: (on: Database) => void; resolve: () => void; reject: (why: unknown) => void };
+
+/** Gives what does a piece of work in the next commit (`mutate`), along with all else asked for by then. Work that throws is
+ * refused alone: the rest is done again without it, so nobody hears of what it wrote. Once compute has stopped, all is
+ * refused. */
+export function batchWrites(mutate: Ground["mutate"], isStopped: () => boolean) {
+  let asked: Write[] = [];
+
+  async function commit() {
+    let writes = asked;
+    asked = [];
+    while (writes.length) {
+      const refusal = await tryTogether(writes);
+      if (!refusal) return writes.forEach(({ resolve }) => resolve());
+      const { refused, why } = refusal;
+      for (const { reject } of refused) reject(why);
+      writes = writes.filter((write) => !refused.includes(write));
+    }
+  }
+
+  /** Do all these writes in one commit. Where it fails, gives those to refuse: the one that threw, or, where the commit
+   * itself failed, all of them. */
+  async function tryTogether(writes: Write[]): Promise<{ refused: Write[]; why: unknown } | undefined> {
+    let current: Write | undefined;
+    try {
+      if (isStopped()) throw new Error("compute has stopped");
+      await mutate((on) => {
+        for (current of writes) current.work(on);
+        current = undefined;
+      });
+      return undefined;
+    } catch (why) {
+      return { refused: current ? [current] : writes, why };
+    }
+  }
+
+  return (work: Write["work"]) => {
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    if (!asked.length) setTimeout(() => void commit());
+    asked.push({ work, resolve, reject });
+    return promise;
+  };
 }

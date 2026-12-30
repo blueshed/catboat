@@ -8,10 +8,8 @@ import { assemblies } from "catboat/assemblies";
 import { members } from "catboat/members";
 
 import { MAX_VALUE } from "../../../src/cells/cells.ts";
-import { checkNeeds } from "../../../src/needs/check-needs.ts";
-import { readNeeds } from "../../../src/needs/needs.ts";
-import { needsToSetUp } from "../../../src/needs/preview-needs.ts";
-import { tryFormulas } from "../../../src/needs/try-formulas.ts";
+import { checkNeeds, readNeeds } from "../../../src/needs/needs.ts";
+import { needsToSetUp, tryFormulas } from "../../../src/needs/try-formulas.ts";
 import { approve, assembly, edit, makeAssemblyStore } from "./assemblies-harness.ts";
 
 const WEATHER = { kind: "fetch", url: "https://api.example.com/wind", every: 600_000, into: "~/harbour/weather" };

@@ -5,13 +5,14 @@ import { randomBytes } from "node:crypto";
 import type { TransactionSQL } from "bun";
 
 import { runAsync } from "../core/in-write.ts";
-import { EVERYTHING, NOTHING } from "../core/invalidation.ts";
 import { applyPatch, deepEqual } from "../core/patch.ts";
 import {
   both,
   type DocAcross,
   docKey,
   type DocTexts,
+  EVERYTHING,
+  NOTHING,
   viewOf,
   type Watcher,
   type Who,
@@ -21,9 +22,8 @@ import { isAppRefusal, type Outcome, RevokedError, type Write } from "../core/wr
 import type { sealer } from "../sqlite/seal.ts";
 import type { createQueries } from "./ask.ts";
 import type { Listener } from "./listen.ts";
-import { quoteName } from "./sql.ts";
+import { lockSchema, quoteName, type Schema } from "./sql.ts";
 import { installPgTriggers, readTouched } from "./touched.ts";
-import { lockSchema, type Schema } from "./transaction.ts";
 import { bindWho, type ColKind, type createViews, parseIntWho, type ViewMeta } from "./views.ts";
 
 /** As `Around` and `Recorded` are for SQLite (`src/core/store.ts`), but in the write's transaction, `tx`. */

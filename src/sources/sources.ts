@@ -9,14 +9,25 @@
 //   { kind: "doc", doc: "list/1", into: "~/list" }      a doc's things, as the member's agent reads them
 //   { kind: "post", url, from: "~/ask", into: "~/answer", credential: "anthropic", headers: { … } }
 //                                                       what a service answers a cell's value, each time it changes
-import { readEntries, type Source, type SourceEntry } from "../cells/source-entry.ts";
-import type { SourceCells, SourceServices } from "../cells/source-types.ts";
-import { runBag } from "./bag.ts";
-import { runDoc } from "./doc.ts";
-import { postRunner } from "./post.ts";
-import { ignoreFailure, reportQuietly, type SourceContext, startSourceRun } from "./source-run.ts";
-import { runCron, runFetch } from "./timed.ts";
-import type { Timers } from "./timers.ts";
+import {
+  readEntries,
+  type Source,
+  type SourceCells,
+  type SourceEntry,
+  type SourceServices,
+} from "../cells/source-entry.ts";
+import {
+  ignoreFailure,
+  postRunner,
+  reportQuietly,
+  runBag,
+  runCron,
+  runDoc,
+  runFetch,
+  type SourceContext,
+  startSourceRun,
+  type Timers,
+} from "./kinds.ts";
 
 /** Run a member's sources, each from when it is written until it is changed or taken away, while the rest go on as they
  * were. Gives what stops them all. */

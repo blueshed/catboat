@@ -13,18 +13,14 @@
 import type { Database } from "bun:sqlite";
 
 import { type Migrations, migrationsOn, type SQL } from "../core/store.ts";
-import { enforceEncrypted } from "../sqlite/links.ts";
+import { enforceEncrypted, linkTables } from "../sqlite/links.ts";
 import { has, inOne, making, migrations } from "../sqlite/migrations.ts";
-import { checkLink, plain, seals } from "../sqlite/seal.ts";
-import { quote } from "../sqlite/sql.ts";
-import { giveLinks, seatFirstMember } from "./first-member.ts";
-import { checkKeys, encryptLinks } from "./keys.ts";
+import { checkLink, plain, SEALED_BUT_NO_KEY, sealedWithAnother, seals } from "../sqlite/seal.ts";
+import { foldCase, quote } from "../sqlite/sql.ts";
 import rules from "./members.rules.sql" with { type: "text" };
 import views from "./members.sql" with { type: "text" };
 import { makeMemberTables } from "./tables.ts";
 
-export { type Agent, agentDoor } from "./first-member.ts";
-export { checkKeys } from "./keys.ts";
 export { enforceEncrypted };
 export type { Migrations, SQL };
 
@@ -122,4 +118,116 @@ export function members(db: Database, sql: SQL, { secret, root, owner = {}, migr
   seatFirstMember(db, root, owner);
   giveLinks(db);
   return remake;
+}
+
+// The first member, whom nobody invited. The app gives their link (`ROOT_TOKEN`), and may give an agent of theirs one too.
+// Everybody else is given a link when they are invited.
+
+/** Make the first member, if the store has none, and make `root` their link. If it was another, they are signed out everywhere, and
+ * the account they signed in with is no longer theirs. */
+function seatFirstMember(db: Database, root: string, owner: object) {
+  db.run(`insert into member (id, name, said) values (1, 'Root', ?) on conflict do nothing`, [JSON.stringify(owner)]);
+  for (const table of ["catboat_session", "catboat_account"])
+    db.run(
+      `delete from ${table} where member = 1
+        and not exists (select 1 from catboat_link where member = 1 and label is null and token = encrypt(?))`,
+      [root],
+    );
+  const { changes } = db.run(`update catboat_link set token = encrypt(?) where member = 1 and label is null`, [root]);
+  if (!changes) db.run(`insert into catboat_link (token, member) values (encrypt(?), 1)`, [root]);
+}
+
+/** Give a link to each member who has neither that nor an account. Where people sign in with accounts, it is an invitation, and ends
+ * after a week. */
+function giveLinks(db: Database) {
+  db.run(
+    `insert into catboat_link (token, member, until)
+     select encrypt(lower(hex(randomblob(16)))), id,
+       iif(
+         exists (select 1 from catboat_auth where mode = 'accounts') and not m.agent and m.id <> 1,
+         strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+7 days'),
+         null
+       )
+     from member m
+     where not exists (select 1 from catboat_link where member = m.id and label is null)
+       and not exists (select 1 from catboat_account where member = m.id)`,
+  );
+}
+
+/** An agent of the first member's: its name, and its link if the app gives one, as it gives theirs. */
+export type Agent = { name: string; token?: string };
+
+/** The address of that agent's MCP endpoint, `/mcp/<token>`. The token is the one given, which replaces the agent's last and doesn't
+ * end. If none is given, it is that of the first agent of theirs whose link still works, or a new one. */
+export function agentDoor(db: Database, { name, token }: Agent) {
+  if (token) {
+    db.run(`delete from catboat_link where member = 1 and label = ? and decrypt(token) is not ?`, [name, token]);
+    if (!db.query(`select 1 from catboat_link where decrypt(token) = ?`).get(token))
+      db.run(`insert into catboat_link (token, member, label) values (encrypt(?), 1, ?)`, [token, name]);
+    db.run(`update catboat_link set until = null where decrypt(token) = ?`, [token]);
+    return `/mcp/${token}`;
+  }
+  const working = db.query<{ token: string }, []>(
+    `select decrypt(token) token from catboat_link where member = 1 and label is not null
+       and (until is null or until > strftime('%Y-%m-%dT%H:%M:%SZ')) order by id limit 1`,
+  );
+  const fresh = db.query<{ token: string }, [string]>(
+    `insert into catboat_link (token, member, label) values (encrypt(lower(hex(randomblob(16)))), 1, ?)
+       returning decrypt(token) token`,
+  );
+  return `/mcp/${(working.get() ?? fresh.get(name)!).token}`;
+}
+
+// The secret that a store's links are encrypted with (`LINK_KEY`), at a start: whether it is the right one, and links that were kept
+// before there was one.
+
+/** Tables of links that are all members'. In a table of the app's own, a token is a link only if the view `link` gives it. The second
+ * is the name the first had before 0.4.0. */
+const MEMBER_LINKS = ["catboat_link", "member_link"];
+/** Tables with a `token` that isn't a link. */
+const SESSIONS = ["catboat_session", "member_session"];
+
+/** Refuse a start with no `root`, or with a `secret` that doesn't open the store's links, before anything in the store is changed.
+ * It answers whether links are encrypted. */
+export function checkKeys(on: Database, { root, secret = "" }: Pick<Options, "root" | "secret">) {
+  if (!root) throw new Error("ROOT_TOKEN isn't set: it is the first member's link");
+  const { sealed } = seals(on, secret);
+  const hasLinkView = !!on.query(`select 1 from sqlite_master where type = 'view' and name = 'link'`).get();
+  // the view may be gone, dropped by an upgrade of an old store. Then every table that could have a link is looked in
+  const tables = hasLinkView ? linkTables(on) : tablesWithTokens(on);
+  let unopened = 0;
+  for (const table of tables) {
+    const conditions = [`token like 'sealed.%'`];
+    if (has(on, table, "until")) conditions.push(`(until is null or until > strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))`);
+    if (hasLinkView && !MEMBER_LINKS.includes(foldCase(table))) conditions.push(`token in (select token from link)`);
+    if (sealed) conditions.push(`decrypt(token) is null`);
+    const count = on.query<{ n: number }, []>(
+      `select count(*) n from ${quote(table)} where ${conditions.join(" and ")}`,
+    );
+    unopened += count.get()!.n;
+  }
+  if (unopened) throw new Error(sealed ? sealedWithAnother(unopened) : SEALED_BUT_NO_KEY);
+  return sealed;
+}
+
+function tablesWithTokens(on: Database) {
+  const tables = on.query<{ name: string }, []>(
+    `select name from main.sqlite_master where type = 'table' and name not glob 'sqlite_*'`,
+  );
+  return tables
+    .all()
+    .map(({ name }) => name)
+    .filter((name) => !SESSIONS.includes(foldCase(name)) && has(on, name, "token"));
+}
+
+/** Encrypt each link that isn't yet, which is every one at the first start with a secret. It opens what it did before. So is each
+ * credential that was given to compute. */
+function encryptLinks(db: Database) {
+  for (const table of linkTables(db)) {
+    // a member's link that has ended is encrypted too, as it may be given more days
+    const isLink = table === "catboat_link" ? "" : ` and token in (select token from link)`;
+    db.run(`update ${quote(table)} set token = encrypt(token) where token not like 'sealed.%'${isLink}`);
+  }
+  if (has(db, "catboat_compute_credential"))
+    db.run(`update catboat_compute_credential set value = encrypt(value) where value not like 'sealed.%'`);
 }

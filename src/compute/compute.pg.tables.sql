@@ -1,5 +1,5 @@
 -- Compute's tables for PostgreSQL, made where they aren't, at each start. The first ones are SQLite's too, and `computeTables`
--- (`compute.ts`) says what each is for. The rest are for the copy that each server works on (`postgres/compute.ts`). What each
+-- (`compute.ts`) says what each is for. The rest are for the copy that each server works on (`compute.pg.ts`). What each
 -- formula reads is worked out in that copy, and isn't kept here.
 create table if not exists catboat_cell (
   member integer not null,
@@ -45,7 +45,7 @@ create table if not exists catboat_credential_posts (
 );
 
 -- What each bag is still to keep: what the cell it reads was as each commit left it, `[[commit, value], …]`, with no value
--- where it was gone. `postgres/bags.ts` says why.
+-- where it was gone. `copy.pg.ts` says why.
 create table if not exists catboat_bag_due (
   member integer not null,
   source text not null,
@@ -67,7 +67,7 @@ create table if not exists catboat_compute_credential (
   primary key (who, name)
 );
 
--- Which server runs the members' sources, and until when, by this database's clock (`postgres/source-leader.ts`).
+-- Which server runs the members' sources, and until when, by this database's clock (`source-leader.pg.ts`).
 create table if not exists catboat_compute_lead (
   one integer primary key check (one = 1),
   instance text not null,

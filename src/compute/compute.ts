@@ -7,14 +7,15 @@
 //   sources/    what no formula reaches: the time, an address's answer, a doc. The server brings them in from when it
 //               starts, whether or not a page is open (`runSources`), with the member's credentials.
 //   needs/      what an assembly needs of each member's compute.
-//   postgres/   the same on PostgreSQL, by the same code.
-//   page/       the panels a member sees and sets all this in.
+//   cell-cards/ the panels a member sees and sets all this in.
+//
+// Each is a folder beside this one. PostgreSQL's half, by the same code, is in the files here with `.pg` in their name.
 //
 // A copy of the app, as a Preview has, works its formulas out too (`attachCompute`), and runs no source.
 import type { Database } from "bun:sqlite";
 
 import { settle } from "../cells/recalculate.ts";
-import { readsOf } from "../cells/source-store.ts";
+import { readsOf } from "../cells/source-entry.ts";
 import { onCopy } from "../core/feature.ts";
 import { type Catboat } from "../core/loop.ts";
 import {
@@ -27,9 +28,8 @@ import {
   type Who,
 } from "../core/store.ts";
 import needs from "../needs/needs.sql" with { type: "text" };
-import { placeExamples } from "../needs/preview-needs.ts";
-import { type Asking, credentialWritten } from "../sources/credential-write.ts";
-import { credentialTables } from "../sources/credentials.ts";
+import { placeExamples } from "../needs/try-formulas.ts";
+import { type Asking, credentialTables, credentialWritten } from "../sources/credentials.ts";
 import { type ComputeOptions, runSources } from "../sources/run-sources.ts";
 import { has, left, waiting } from "../sqlite/migrations.ts";
 import { viewsLeft } from "../sqlite/sql.ts";
@@ -37,11 +37,11 @@ import { type ChangeTracker, trackChanges } from "../sqlite/touched.ts";
 import rules from "./compute.sql" with { type: "text" };
 
 export { keepReads, absolute, settle } from "../cells/recalculate.ts";
-export { FUNCTIONS } from "../cells/functions.ts";
+export { FUNCTIONS } from "../cells/cells.ts";
 export { lookup } from "../cells/lookup.ts";
 export { resolve, rowOf } from "../cells/cells.ts";
-export { type Asking, credentialWritten } from "../sources/credential-write.ts";
-export { type Ground, readsOf } from "../cells/source-store.ts";
+export { type Asking, credentialWritten } from "../sources/credentials.ts";
+export { type Ground, readsOf } from "../cells/source-entry.ts";
 export { type ComputeOptions, runSources } from "../sources/run-sources.ts";
 
 const holdsAssemblies = (db: Database) => has(db, "catboat_assembly_live");

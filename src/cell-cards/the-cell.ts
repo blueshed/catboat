@@ -3,11 +3,10 @@
 //   <the-cell name="guests"></the-cell>        the member's own cell, read and written in their `cells` doc
 //   <the-cell name="wind" of="2"></the-cell>   member 2's, as they share it: its front alone
 //
-//   card/cards.ts         the list of cards, and turning one over (`the-cells` shows the member's every cell so)
-//   card/cell-card.ts     a card's front
-//   card/cell-views.ts    the ways a value shows (`show-<way>`); a page adds its own by defining one
-//   edit/cell-form.ts     a card's back
-//   edit/cell-editors.ts  how each kind of cell is written (`edit-<kind>`)
+//   cards.ts         the list of cards, a card's front, and turning one over (`the-cells` shows the member's every cell so)
+//   cell-views.ts    the ways a value shows (`show-<way>`); a page adds its own by defining one
+//   cell-form.ts     a card's back
+//   cell-editors.ts  how each kind of cell is written (`edit-<kind>`)
 import { define } from "../page/thing.ts";
 import { Cards } from "./cards.ts";
 

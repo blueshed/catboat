@@ -5,8 +5,8 @@ import { expect, test } from "bun:test";
 
 import { computeTables, lookup, settle } from "catboat/compute";
 
-import { batchWrites } from "../../../src/sources/batch-writes.ts";
-import { trackChainDepth } from "../../../src/sources/chain-depth.ts";
+import { trackChainDepth } from "../../../src/sources/member-cells.ts";
+import { batchWrites } from "../../../src/sources/run-sources.ts";
 
 /** Cells of member 1's, each a value or a formula, marked changed. */
 function cells(db: Database, said: Record<string, number | string>) {

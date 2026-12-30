@@ -4,8 +4,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 
 import { loop } from "../../../src/core/loop.ts";
-import { byLinks } from "../../../src/people/links.ts";
-import { heldPass, pass, whosePass } from "../../../src/people/pass.ts";
+import { byLinks, heldPass, pass, whosePass } from "../../../src/people/links.ts";
 import { sqliteDocStore } from "../../../src/sqlite/sqlite.ts";
 import { ANSWERS, fake, page } from "../core/fake.ts";
 import { links, request, says } from "./ways-in.ts";

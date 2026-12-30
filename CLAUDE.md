@@ -198,7 +198,7 @@ folder of what it tests, and uses that and what it stands on: a store with that 
 tests (`household.ts` for people, `holding` for files, `keeping` for history, `computing` for compute, `growing` for building).
 Only `tests/core/app/` and PostgreSQL's use an example. A test in `tests/core/` itself is about the whole repository.
 
-What the loop asks about who someone is, is one type, `Auth` (`src/core/auth.ts`): `everyone` answers it for the core,
+What the loop asks about who someone is, is one type, `Auth` (`src/core/who.ts`): `everyone` answers it for the core,
 and `byLinks` and `byProvider` in `src/people/`.
 
 The runtime loop's steps on the server (`docs/spec.md`) are in `src/core/`, and `loop()` puts them together:

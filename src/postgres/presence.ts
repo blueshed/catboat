@@ -2,8 +2,7 @@
 // few seconds, so that if one stops without a word, its people are soon taken to have gone.
 import { type Who } from "../core/store.ts";
 import { logged } from "../core/write.ts";
-import { quoteName } from "./sql.ts";
-import type { Schema } from "./transaction.ts";
+import { quoteName, type Schema } from "./sql.ts";
 import type { createPgWriter } from "./write.ts";
 
 export function createPresence(

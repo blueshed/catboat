@@ -2,8 +2,7 @@
 // runtime 9.) A thing is known by its kind and key, wherever in the doc it is, and things may hold others: a meal its dishes, a
 // dish its cook. Nothing here asks the database, or knows whose doc it is.
 import { drawnOnce, element, every, type Fields, split } from "./attrs.ts";
-import { name, type Thing } from "./json.ts";
-import type { Whole } from "./parts.ts";
+import { name, type Thing, type Whole } from "./read.ts";
 import { compareSort, type Who } from "./store.ts";
 
 /** One change, as a page is told it. `fields` is null for a thing that has gone. */

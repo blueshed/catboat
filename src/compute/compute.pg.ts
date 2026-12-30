@@ -2,28 +2,27 @@
 // out by the same code. That code reads its database at once, and PostgreSQL is read over a connection. So each server keeps
 // a copy of compute's tables in a SQLite database in its memory, and works on that.
 //
-//   copy.ts           a write is worked out on the copy, and what that changed is written back in the same transaction. The
-//                     copy is then put back as it was, so that it only ever holds what is committed.
-//   live-copy.ts      every change to compute's tables is numbered (`catboat_compute_log`). Once a commit is heard, from
-//                     this server or another, the copy asks for the changes after the last it has.
-//   source-leader.ts  one server runs the members' sources for them all, while it says that it is there; another takes over
-//                     once it stops. What a source sets is written only while its server still has them.
-//   bags.ts, tables.ts
+//   copy.pg.ts           a write is worked out on the copy, and what that changed is written back in the same transaction. The
+//                        copy is then put back as it was, so that it only ever holds what is committed. Every change to
+//                        compute's tables is numbered (`catboat_compute_log`), and once a commit is heard, from this server
+//                        or another, the copy asks for the changes after the last it has.
+//   source-leader.pg.ts  one server runs the members' sources for them all, while it says that it is there; another takes over
+//                        once it stops. What a source sets is written only while its server still has them.
+//   tables.pg.ts         what compute's tables are, and what brings an older store's up to this version.
 import type { TransactionSQL } from "bun";
 
 import { onCopy } from "../core/feature.ts";
 import type { Catboat } from "../core/loop.ts";
 import { hooksOf, madeAround } from "../core/store.ts";
-import { placeExamples } from "../needs/preview-needs.ts";
+import { placeExamples } from "../needs/try-formulas.ts";
 import { evalAppSql, type PgAppSql, viewsPg } from "../postgres/migrations.ts";
 import type { PostgresDocStore } from "../postgres/postgres.ts";
-import { PG_SQL } from "../postgres/sql.ts";
-import { reading } from "../postgres/transaction.ts";
-import { type Asking, credentialWritten } from "../sources/credential-write.ts";
+import { PG_SQL, reading } from "../postgres/sql.ts";
+import { type Asking, credentialWritten } from "../sources/credentials.ts";
 import type { ComputeOptions } from "../sources/run-sources.ts";
 import { viewsLeft } from "../sqlite/sql.ts";
 import { mayStart } from "./compute.ts";
-import { type LiveCopy, liveCopy } from "./live-copy.pg.ts";
+import { type LiveCopy, liveCopy } from "./copy.pg.ts";
 import { runSourcesOnOneServer } from "./source-leader.pg.ts";
 import { computeSqlPg, holdsAssemblies } from "./tables.pg.ts";
 

@@ -175,7 +175,7 @@ create trigger catboat_compute_member_gone after delete on member begin
   where exists (select 1 from json_each(shared) s where s.value = old.id);
 end;
 
--- `credentials` is a member's own (`sources/credentials/credentials.ts`). Each is an `a-credential`, keyed by its name, with its
+-- `credentials` is a member's own (`sources/credentials.ts`). Each is an `a-credential`, keyed by its name, with its
 -- `host`, where it goes there (`header` or `query`), and whether a source may post with it (`posts`), which none may until the
 -- member says so. Its value is never told. It is given (`value`) at the member's own page, and never by an agent. Writing
 -- `check`, an address, asks the server how that address answers the credential, and `checked` then says (`{ said, fails }`).

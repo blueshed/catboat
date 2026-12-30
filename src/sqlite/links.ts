@@ -1,13 +1,13 @@
-// Who a sign-in link belongs to, on SQLite. PostgreSQL's is `src/postgres/links.ts`. The store's view `link` says who
+// Who a sign-in link belongs to, on SQLite. PostgreSQL's is `src/postgres/who.ts`. The store's view `link` says who
 // each link is, and an app may have one of its own. Here too, a store that encrypts its links refuses to keep one that isn't.
 import type { Database } from "bun:sqlite";
 
 import { ANYONE, both, type LinkStore, type Who } from "../core/store.ts";
 import { usesAccounts } from "./accounts.ts";
+import { isThere } from "./ask.ts";
 import { has } from "./migrations.ts";
 import { linkOpens, seals } from "./seal.ts";
 import { foldCase, quote } from "./sql.ts";
-import { isThere } from "./view.ts";
 
 /** Who a link is, given as the store keeps it. */
 function whoHas(db: Database, kept: string, agent = false) {

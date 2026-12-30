@@ -2,7 +2,7 @@
 // its session and of each pass, so a copy of the database, or whoever reads it, comes in by none of it.
 import { expect } from "bun:test";
 
-import type { Socket } from "../../../src/core/auth.ts";
+import type { Socket } from "../../../src/core/who.ts";
 import { catboat } from "../../../src/people/catboat.ts";
 import type { SignIn } from "../../../src/people/sign-in.ts";
 import { onPostgres, pgTest } from "../../pg.ts";

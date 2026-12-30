@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 
 import type { Catboat } from "../core/loop.ts";
 import type { SqliteDocStore } from "../core/store.ts";
-import { whosePass } from "../people/pass.ts";
+import { whosePass } from "../people/links.ts";
 import { runStep } from "../sqlite/in-write.ts";
 import { has, migrations } from "../sqlite/migrations.ts";
 import type { FileStore } from "./record.ts";

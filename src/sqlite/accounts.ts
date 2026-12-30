@@ -1,4 +1,4 @@
-// The accounts and sessions of `catboat/sign-in`, on SQLite. PostgreSQL's are in `src/postgres/accounts.ts`.
+// The accounts and sessions of `catboat/sign-in`, on SQLite. PostgreSQL's are in `src/postgres/who.ts`.
 import type { Database } from "bun:sqlite";
 
 import { type AuthStore, DEFAULT_IDLE_MS, DEFAULT_MAX_AGE_MS } from "../core/store.ts";

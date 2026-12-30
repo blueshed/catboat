@@ -1,6 +1,6 @@
 // Who kept each file, and when, in the table `catboat_file`; and which files a sweep has copied and not finished with, in
 // `catboat_sweeping`. The SQL here is the same for SQLite and PostgreSQL. What differs between them is a `FileStore`, one for
-// each, in `sqlite/` and `postgres/`.
+// each, in `sqlite-files.ts` and `files.pg.ts`.
 //
 // `$1`, `$2`… are what is asked with, in order. `yield*` waits for an answer on PostgreSQL, and has it at once on SQLite, whose
 // transactions can't wait (`src/core/in-write.ts`).

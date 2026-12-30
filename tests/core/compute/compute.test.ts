@@ -8,8 +8,8 @@ import { FencedError } from "catboat/snapshot";
 
 import { MAX_VALUE } from "../../../src/cells/cells.ts";
 import type { SqliteDocStore } from "../../../src/core/store.ts";
+import type { Timers } from "../../../src/sources/kinds.ts";
 import { type Net } from "../../../src/sources/safe-fetch.ts";
-import type { Timers } from "../../../src/sources/timers.ts";
 import { until, untilMoved } from "../../until.ts";
 import { household, storeAt } from "../people/household.ts";
 import { computing } from "./computing.ts";

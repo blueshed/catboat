@@ -1,8 +1,7 @@
 // A write to a doc, and the ways it can fail: refused in the app's own words, or changing nothing, or made by someone who no longer
 // may, or on a store that can't be reached.
-import type { Invalidation } from "./invalidation.ts";
 import { checkDepth, PatchError, type PatchOp, validatePatch } from "./patch.ts";
-import type { DocAcross } from "./store.ts";
+import type { DocAcross, Invalidation } from "./store.ts";
 
 /** A write to a doc. With no `key` it adds a thing; with `fields` null it removes one; otherwise it changes the fields given, or
  * applies a `patch`. */

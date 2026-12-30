@@ -1,11 +1,12 @@
-// Sends requests to Google Cloud Storage's JSON API, with a token for whoever the app runs as. What is kept there is a snapshot
-// store's (`google-objects.ts`) or an app's files (`google-files.ts`).
+// Sends requests to Google Cloud Storage's JSON API, with a token for whoever the app runs as. What is kept there is an app's
+// files, or a snapshot store.
 import { sign } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { ConflictError, RejectedError } from "./objects.ts";
+import type { Store } from "../core/store.ts";
+import { ConflictError, type ObjectMeta, type ObjectStore, RejectedError } from "./lease.ts";
 
 export type GcsCredentials =
   | { type: "authorized_user"; client_id: string; client_secret: string; refresh_token: string }
@@ -73,13 +74,7 @@ function tokenRequest(creds: GcsCredentials | null): [what: string, url: string,
 }
 
 /** The bucket, asked by Google's JSON API. */
-export function createBucket({
-  bucket,
-  prefix = "",
-  timeoutMs = 10_000,
-  fetch = globalThis.fetch,
-  ...opts
-}: GcsOptions) {
+function createBucket({ bucket, prefix = "", timeoutMs = 10_000, fetch = globalThis.fetch, ...opts }: GcsOptions) {
   const emulator = opts.endpoint ? undefined : process.env.STORAGE_EMULATOR_HOST;
   const said = (opts.endpoint ?? (emulator || "https://storage.googleapis.com")).replace(/\/$/, "");
   const endpoint = /^https?:\/\//i.test(said) ? said : `http://${said}`;
@@ -123,3 +118,86 @@ export function createBucket({
   };
 }
 type Asked = Omit<RequestInit, "headers"> & { headers?: Record<string, string> };
+
+// Keeps an app's files (`catboat/files`) in Google Cloud Storage.
+
+/** For `files({ store })`. */
+export function gcsFileStore(opts: GcsOptions): Store {
+  const { nameOf, objectUrl, uploadUrl, ask, find } = createBucket(opts);
+  return {
+    file: (name) => ({
+      exists: async () => (await find("GCS file exists", objectUrl(name))) !== null,
+      async write(data: Uint8Array<ArrayBuffer>, options?: { type?: string }) {
+        const url = `${uploadUrl}?uploadType=media&name=${encodeURIComponent(nameOf(name))}`;
+        const headers = { "Content-Type": options?.type || "application/octet-stream" };
+        await ask("GCS file write", url, { method: "POST", headers, body: data });
+        return data.byteLength;
+      },
+      stream() {
+        // with no time limit, as a large file takes as long as whoever reads it does
+        const stop = new AbortController();
+        let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+        return new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            reader ??= (
+              await ask("GCS file get", `${objectUrl(name)}?alt=media`, { signal: stop.signal })
+            ).body!.getReader();
+            const { done, value } = await reader.read();
+            if (done) controller.close();
+            else controller.enqueue(value);
+          },
+          cancel: () => stop.abort(),
+        });
+      },
+      async delete() {
+        await find("GCS file delete", objectUrl(name), { method: "DELETE" });
+      },
+    }),
+  };
+}
+
+// Keeps a snapshot store in Google Cloud Storage.
+
+type GcsObject = { generation: string; metadata?: { opId?: string } };
+const metaOf = async (res: Response): Promise<ObjectMeta> => {
+  const { generation, metadata } = (await res.json()) as GcsObject;
+  return { generation, opId: metadata?.opId };
+};
+
+/** For `openSnapshotStore` and `snapshotApp`. */
+export function gcsObjectStore(opts: GcsOptions): ObjectStore {
+  const { nameOf, objectUrl, uploadUrl, ask, find } = createBucket(opts);
+  const head = async (key: string) => {
+    const res = await find("GCS head", objectUrl(key));
+    return res && metaOf(res);
+  };
+  return {
+    head,
+    async get(key) {
+      const meta = await head(key);
+      if (!meta) return null;
+      // by its generation, so that if another takes its place meanwhile this fails, and doesn't look like an empty store
+      const res = await ask("GCS get", `${objectUrl(key)}?alt=media&generation=${encodeURIComponent(meta.generation)}`);
+      return { ...meta, bytes: await res.bytes() };
+    },
+    async put(key, bytes, { ifGenerationMatch, contentType = "application/octet-stream", opId }) {
+      const boundary = `catboat-${crypto.randomUUID()}`;
+      const about = JSON.stringify({ name: nameOf(key), contentType, metadata: { opId } });
+      const body = Buffer.concat([
+        Buffer.from(
+          `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${about}\r\n` +
+            `--${boundary}\r\nContent-Type: ${contentType}\r\n\r\n`,
+        ),
+        bytes,
+        Buffer.from(`\r\n--${boundary}--`),
+      ]);
+      const url = `${uploadUrl}?uploadType=multipart&ifGenerationMatch=${encodeURIComponent(ifGenerationMatch)}`;
+      const headers = { "Content-Type": `multipart/related; boundary=${boundary}` };
+      return metaOf(await ask("GCS put", url, { method: "POST", headers, body }));
+    },
+    async delete(key, ifGenerationMatch) {
+      const url = `${objectUrl(key)}?ifGenerationMatch=${encodeURIComponent(ifGenerationMatch)}`;
+      await find("GCS delete", url, { method: "DELETE" });
+    },
+  };
+}

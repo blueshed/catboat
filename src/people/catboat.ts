@@ -15,7 +15,7 @@ import { byProvider, type Provider } from "./provider.ts";
 export { here, secure } from "../core/routes.ts";
 export type { Hearer } from "../core/socket.ts";
 export { OPEN } from "../core/socket.ts";
-export type { Socket } from "../core/auth.ts";
+export type { Socket } from "../core/who.ts";
 export { ANYONE, type Around, both, type Recorded, viewOf, type Who } from "../core/store.ts";
 export { USES_ACCOUNTS };
 export type { Provider, Told };

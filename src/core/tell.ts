@@ -8,14 +8,26 @@
 //   catchUp        what code or another program wrote straight to the database, looked for every second
 //   tellTheRest    the docs that a write left for later, because so many were open
 //   tellLater      what couldn't be told: it is kept in `untold`, and told at the next second
+import type { Server } from "bun";
+
 import type { Told } from "./compare.ts";
-import type { OpenDocs } from "./delta.ts";
-import { EVERYTHING, type Invalidation, isAny, merge, NOTHING, written } from "./invalidation.ts";
-import type { OpenDoc } from "./open-doc.ts";
-import type { Publisher } from "./publish.ts";
-import type { OnStore } from "./store-kind.ts";
-import { type Watcher, type Who } from "./store.ts";
-import { turns } from "./turns.ts";
+import { type News, newsOf, type OpenDoc, type OpenDocs, textsOf } from "./delta.ts";
+import { type Step, waitFor } from "./in-write.ts";
+import type { Whole } from "./read.ts";
+import {
+  docKey,
+  EVERYTHING,
+  type Invalidation,
+  isAny,
+  merge,
+  type Moment,
+  NOTHING,
+  type OnStore,
+  type Watcher,
+  type Who,
+  written,
+} from "./store.ts";
+import type { Pages, Socket } from "./who.ts";
 import { isStoreGone } from "./write.ts";
 
 /** A write is answered once this many other docs have been told of it. If there are more, they are told after it, for a few ms at
@@ -188,5 +200,83 @@ export function createTeller(
         await done();
       }
     },
+  };
+}
+
+// Turns: pieces of work done one at a time, in the order they were asked for.
+
+export function turns() {
+  let last: Promise<unknown> = Promise.resolve();
+  let waiting = 0;
+  return {
+    /** Do `work` once everything before it is done. If one piece fails, the next still runs. */
+    inTurn: <T>(work: () => Promise<T>): Promise<T> => {
+      waiting++;
+      const mine = last.then(work).finally(() => waiting--);
+      last = mine.catch(() => {});
+      return mine;
+    },
+    /** Whether any work is being done, or is waiting. */
+    isBusy: () => waiting > 0,
+    /** Settles once nothing is being done or waiting, what was asked for meanwhile included. */
+    done: async () => {
+      while (waiting) await last;
+    },
+  };
+}
+
+// Sends what is new in a doc to every page that has it open. (`docs/spec.md`, runtime 10.)
+
+export type Publisher = ReturnType<typeof createPublisher>;
+
+/** `relay` is sent everything in place of the pages, if there is one. */
+export function createPublisher(
+  { store }: OnStore,
+  { byKey, askAgain, readings }: Pick<OpenDocs, "byKey" | "askAgain" | "readings">,
+  { askAfterAll, maySomeBeShut }: Pick<Pages, "askAfterAll" | "maySomeBeShut">,
+  relay?: (told: Told) => void | Promise<void>,
+) {
+  let server: Pick<Server<Socket["data"]>, "publish"> | undefined;
+
+  function publish({ told, keep }: News) {
+    for (const { who, doc, ...said } of told) server?.publish(docKey(who, doc), JSON.stringify({ doc, ...said }));
+    keep();
+  }
+
+  /** Send what is new in these docs, as `findNews` finds it, and answer it. The pages are asked after at the moment the docs are read, and
+   * any that is shut out by then is closed before the others are sent what was read. If that fails, no doc is changed, so its pages are
+   * told the next time. */
+  async function deliver(
+    docs: OpenDoc[],
+    findNews: (at: Moment, docs: OpenDoc[]) => Step<News[]> = askAgain,
+  ): Promise<Told[]> {
+    if (!docs.length && !(await maySomeBeShut())) return [];
+    const findShutOut = askAfterAll();
+    const news = await store.atOneMoment(
+      function* (at) {
+        return { found: yield* findNews(at, docs), closeShutOut: yield* findShutOut(at) };
+      },
+      ({ found, closeShutOut }) => {
+        closeShutOut();
+        // a doc closed meanwhile has nobody to tell, and one opened again since has been sent whole
+        const news = found.filter(({ o }) => byKey.get(docKey(o.who, o.doc)) === o);
+        if (!relay) news.forEach(publish);
+        return news;
+      },
+    );
+    if (relay)
+      for (const { told, keep } of news) {
+        for (const change of told) await relay(change);
+        keep();
+      }
+    return news.flatMap(({ told }) => told);
+  }
+
+  return {
+    deliver,
+    /** Send what is new in one doc that has just been read whole. */
+    deliverRead: (o: OpenDoc, now: Whole) => deliver([o], () => waitFor([newsOf(o, textsOf(now), readings)])),
+    /** The server whose pages these are, known once the first page comes in. */
+    setServer: (s: typeof server) => void (server = s),
   };
 }

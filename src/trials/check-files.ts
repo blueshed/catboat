@@ -3,7 +3,7 @@
 // against the assembly.
 import { BROWSER_SOURCES, PUBLIC_MODULES, sourceOf } from "../browser/browser-modules.ts";
 import { COMPUTE_MODULES } from "../browser/public-modules.ts";
-import { checkNeeds } from "../needs/check-needs.ts";
+import { checkNeeds } from "../needs/needs.ts";
 import { tryFormulas } from "../needs/try-formulas.ts";
 
 /** The files that are live, by name, and those that would be with the assembly. */

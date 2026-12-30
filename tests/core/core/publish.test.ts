@@ -2,11 +2,11 @@
 import { expect, test } from "bun:test";
 
 import type { Told } from "../../../src/core/compare.ts";
+import { type OpenDoc } from "../../../src/core/delta.ts";
 import { waitFor } from "../../../src/core/in-write.ts";
-import { type OpenDoc } from "../../../src/core/open-doc.ts";
-import { createReadings } from "../../../src/core/parts.ts";
-import { createPublisher } from "../../../src/core/publish.ts";
+import { createReadings } from "../../../src/core/read.ts";
 import { docKey, type Moment } from "../../../src/core/store.ts";
+import { createPublisher } from "../../../src/core/tell.ts";
 import { ANSWERS, fake } from "./fake.ts";
 
 const doc = (who: number, name: string): OpenDoc => ({

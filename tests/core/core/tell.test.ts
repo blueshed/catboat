@@ -3,10 +3,9 @@
 import { afterEach, expect, jest, spyOn, test } from "bun:test";
 
 import type { Told } from "../../../src/core/compare.ts";
-import type { createOpenDocs } from "../../../src/core/delta.ts";
-import { EVERYTHING, type Invalidation, merge, NOTHING } from "../../../src/core/invalidation.ts";
-import type { OpenDoc } from "../../../src/core/open-doc.ts";
-import { createReadings } from "../../../src/core/parts.ts";
+import type { createOpenDocs, OpenDoc } from "../../../src/core/delta.ts";
+import { createReadings } from "../../../src/core/read.ts";
+import { EVERYTHING, type Invalidation, merge, NOTHING } from "../../../src/core/store.ts";
 import { createTeller } from "../../../src/core/tell.ts";
 import { until } from "../../until.ts";
 import { ANSWERS, fake, pass } from "./fake.ts";

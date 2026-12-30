@@ -4,9 +4,8 @@
 // for a browser and for an agent alike, and a test can use it with no server.
 import { readBounded } from "../core/bounded-body.ts";
 import { hourly } from "../core/feature.ts";
-import { copyOf, openKept } from "../core/kept-file.ts";
 import type { Catboat } from "../core/loop.ts";
-import { ANYONE, type Kept, type Store, type Who } from "../core/store.ts";
+import { ANYONE, copyOf, type Kept, openKept, type Store, type Who } from "../core/store.ts";
 import { logged, OutOfReach } from "../core/write.ts";
 import { type FileStore, recordIn } from "./record.ts";
 

@@ -5,12 +5,15 @@ import { expect, onTestFinished, spyOn, test } from "bun:test";
 
 import { CELL_NAME_WORDS } from "../../../src/cells/cells.ts";
 import type { Json } from "../../../src/cells/formula.ts";
-import { MAX_SOURCES } from "../../../src/cells/source-entry.ts";
-import type { CredentialDay, LastPost, SourceCells, SourceServices } from "../../../src/cells/source-types.ts";
-import { POSTS_A_DAY } from "../../../src/sources/post.ts";
-import { LONGEST_CHAIN } from "../../../src/sources/source-run.ts";
+import {
+  type CredentialDay,
+  type LastPost,
+  MAX_SOURCES,
+  type SourceCells,
+  type SourceServices,
+} from "../../../src/cells/source-entry.ts";
+import { LONGEST_CHAIN, LONGEST_TIMEOUT, POSTS_A_DAY, TIMERS, type Timers } from "../../../src/sources/kinds.ts";
 import { runMemberSources } from "../../../src/sources/sources.ts";
-import { LONGEST_TIMEOUT, TIMERS, type Timers } from "../../../src/sources/timers.ts";
 import { until } from "../../until.ts";
 
 /** A clock that stands still until moved, and what waits on it, run in the order it comes due. */
@@ -1068,7 +1071,7 @@ test("a source asked to run runs at once, once: a post asks the same again, and 
 });
 
 test("a wait keeps no process going whose server has stopped", async () => {
-  const from = JSON.stringify(`${import.meta.dir}/../../../src/sources/timers.ts`);
+  const from = JSON.stringify(`${import.meta.dir}/../../../src/sources/kinds.ts`);
   const p = Bun.spawn([process.execPath, "-e", `(await import(${from})).TIMERS.after(60_000, () => {})`], {
     timeout: 4000,
   });

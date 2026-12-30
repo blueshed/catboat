@@ -13,8 +13,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { FormulaError, run } from "../../src/cells/formula.ts";
-import type { Json } from "../../src/cells/formula.ts";
+import { FormulaError, type Json, run } from "../../src/cells/formula.ts";
 
 /** Run a formula; `values` are what its {references} hold, keyed as written. */
 const f = (source: string, values: Record<string, Json> = {}) => run(source, (ref) => values[ref]);

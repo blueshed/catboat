@@ -1,4 +1,4 @@
-// The names `catboat()` answered by before every call answered a promise (`src/core/old-names.ts`).
+// The names `catboat()` answered by before every call answered a promise (`src/core/loop.ts`).
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 

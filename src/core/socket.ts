@@ -2,17 +2,12 @@
 // (`docs/spec.md`, runtime 7.)
 import type { BunRequest, Server } from "bun";
 
-import type { Auth, Socket } from "./auth.ts";
-import { LEASE_LOST, OUT_OF_DATE } from "./close-codes.ts";
-import { NOTHING } from "./invalidation.ts";
-import { isGone, type Pages } from "./pages.ts";
-import { isOldRev } from "./parts.ts";
-import type { Publisher } from "./publish.ts";
+import { isOldRev } from "./read.ts";
 import { here, whileUp } from "./routes.ts";
-import type { OnStore } from "./store-kind.ts";
-import { docKey, viewOf, type Who } from "./store.ts";
+import { docKey, type DocStore, NOTHING, type OnStore, viewOf, type Who } from "./store.ts";
 import type { Opened, Subscriber } from "./subscribe.ts";
-import type { Teller } from "./tell.ts";
+import type { Publisher, Teller } from "./tell.ts";
+import { type Auth, isGone, LEASE_LOST, OUT_OF_DATE, type Pages, type Socket } from "./who.ts";
 import { FencedError, OutOfReach, RevokedError, type Write } from "./write.ts";
 import type { DocWriter } from "./writing.ts";
 
@@ -267,3 +262,22 @@ const WRITE_FIELDS = new Set(["doc", "kind", "key", "fields", "patch", "mark"]);
 /** Whether a message is a write, exactly. If a misspelt `key` were let through, a change would add a thing instead. */
 const isWrite = (message: Message): message is Message & Write =>
   "fields" in message !== "patch" in message && Object.keys(message).every((name) => WRITE_FIELDS.has(name));
+
+// The agents' calls that a server is answering, each of which may read before it writes. A server told to stop finishes them before
+// it closes its store, so they are kept by that store: the door has it, and so has the loop.
+
+const callsOn = new WeakMap<DocStore, Set<Promise<unknown>>>();
+
+/** Answer a call, which a stop is to wait for. */
+export async function finish<T>(store: DocStore, answer: () => Promise<T>): Promise<T> {
+  const calls = callsOn.get(store) ?? new Set();
+  callsOn.set(store, calls);
+  const its = answer();
+  calls.add(its);
+  return its.finally(() => calls.delete(its));
+}
+
+/** Settles once no call is being answered. */
+export async function allFinished(store: DocStore) {
+  for (let calls; (calls = callsOn.get(store))?.size;) await Promise.allSettled(calls);
+}

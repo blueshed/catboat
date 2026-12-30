@@ -7,8 +7,7 @@ import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import type { CatboatDoc } from "catboat/doc";
 
 import { difference, type Told } from "../../../src/core/compare.ts";
-import { nest } from "../../../src/core/json.ts";
-import { createReadings } from "../../../src/core/parts.ts";
+import { createReadings, nest } from "../../../src/core/read.ts";
 import { enter, leave } from "../../dom.ts";
 import { until } from "../../until.ts";
 import { alone } from "./alone.ts";
@@ -445,7 +444,7 @@ test("case-colliding field names deduplicate identically on server HTML and live
 });
 
 test("{ kind, key } holder references resolve single/array/shared/missing/cyclic refs and preserve legacy inline holders", async () => {
-  const { nest } = await import("../../../src/core/json.ts");
+  const { nest } = await import("../../../src/core/read.ts");
 
   // Single ref resolves from row; unmatched ref is dropped; null-fields child and memoized shared child resolve cleanly.
   const single = nest(
@@ -658,7 +657,7 @@ test("nest bounds DAGs/cycles/chains and drops unmatched/cyclic refs", async () 
   }
 
   // holdsThings distinguishes real refs from plain "kind" fields or non-object JSON
-  const { holdsThings } = await import("../../../src/core/json.ts");
+  const { holdsThings } = await import("../../../src/core/read.ts");
   expect(holdsThings(null)).toBe(false);
   expect(holdsThings('{"kind":"plain","text":"hi"}')).toBe(false);
   expect(holdsThings('["kind"]')).toBe(false);

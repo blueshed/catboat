@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import type { CatboatDoc } from "catboat/doc";
 
-import { filled } from "../../../src/core/dom.ts";
+import { filled } from "../../../src/core/routes.ts";
 import { compareSort } from "../../../src/core/store.ts";
 import { enter, leave } from "../../dom.ts";
 import { alone } from "./alone.ts";

@@ -18,8 +18,7 @@ import type { Preview as FindPreview } from "../mcp/mcp.ts";
 import { catboat } from "../people/catboat.ts";
 import { copiesByPass, hashPass, keptOf, whoHolds } from "../people/pass.pg.ts";
 import { openPostgresDocStore, type PostgresDocStore } from "../postgres/postgres.ts";
-import { quoteName, rowsPg } from "../postgres/sql.ts";
-import { reading } from "../postgres/transaction.ts";
+import { quoteName, reading, rowsPg } from "../postgres/sql.ts";
 import { applyToCopy, copyForTrial, runInCopy } from "../trials/trial.pg.ts";
 import { createPreviews, isRefusedInPreview, isStillSo, mayJoin, type Preview, recordSeen } from "./preview.ts";
 

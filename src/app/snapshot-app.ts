@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
 
 import { type Catboat } from "../core/loop.ts";
 import { type Migrations, type SQL } from "../core/store.ts";
-import { fileTables } from "../files/files.ts";
+import { fileTables } from "../files/sqlite-files.ts";
 import { catboat } from "../people/catboat.ts";
 import { hostName } from "../people/links.ts";
 import { signedInBy } from "../people/sign-in.ts";

@@ -1,7 +1,7 @@
 // A doc read from its view, alone, as an approval makes the view again meanwhile.
 import { expect, test } from "bun:test";
 
-import { createReader } from "../../../src/core/query.ts";
+import { createReader } from "../../../src/core/read.ts";
 import { docKey, type DocViewPart, type StoreHooks } from "../../../src/core/store.ts";
 import { ANSWERS, fake } from "./fake.ts";
 

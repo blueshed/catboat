@@ -18,8 +18,15 @@ import { snapshotDocStore, type SqliteDocStore, sqliteDocStore } from "catboat/s
 import { trail } from "catboat/trail";
 
 import { runAsync } from "../../../src/core/in-write.ts";
-import type { Moment } from "../../../src/core/store.ts";
-import { both, type DocStore, hooksOf, registerHooks, type StoreHooks, type Watcher } from "../../../src/core/store.ts";
+import {
+  both,
+  type DocStore,
+  hooksOf,
+  type Moment,
+  registerHooks,
+  type StoreHooks,
+  type Watcher,
+} from "../../../src/core/store.ts";
 import { RevokedError } from "../../../src/core/write.ts";
 import { until } from "../../until.ts";
 import { write } from "../../write.ts";

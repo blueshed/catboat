@@ -62,7 +62,7 @@ create table if not exists catboat_forward (
 );
 alter table catboat_forward add column if not exists made text;
 
--- Passes: words that stand in for a link in an address, for a few minutes (`src/people/pass.ts`). They are kept here so
+-- Passes: words that stand in for a link in an address, for a few minutes (`src/people/links.ts`). They are kept here so
 -- that any server can say who one was given to.
 create table if not exists catboat_pass (
   pass text primary key,

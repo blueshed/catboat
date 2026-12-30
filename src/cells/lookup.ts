@@ -3,8 +3,7 @@ import type { Database } from "bun:sqlite";
 
 import { cellFedBy, type CellRow, overlaps, parsed, pathAndParents, resolve } from "./cells.ts";
 import type { Json } from "./formula.ts";
-import { sourceOf } from "./source-entry.ts";
-import { UNANSWERED } from "./source-types.ts";
+import { sourceOf, UNANSWERED } from "./source-entry.ts";
 
 /** A cell as a formula reads it: its value, who may read it, and, where the value is out of date, why (`stale`), which names
  * the cell where that began. */

@@ -1,6 +1,6 @@
 // A trial of an assembly on PostgreSQL. Its files are checked in a process of their own, as on SQLite
 // (`src/trials/trial.ts`). Its SQL is tried in the database, where a statement that never ends can be stopped, on a copy of
-// the app's schema (`copy.ts`). An app gives a connection for that alone (`trialSql`), whose role can reach nothing but the copy.
+// the app's schema (`approval/copy.pg.ts`). An app gives a connection for that alone (`trialSql`), whose role can reach nothing but the copy.
 //
 //   createPostgresTrials  tries each assembly once it is written, by whichever server takes it first
 //   testAssemblyPg        one trial, whole
@@ -14,12 +14,10 @@ import { runAsync } from "../core/in-write.ts";
 import { type Who } from "../core/store.ts";
 import { logged, No } from "../core/write.ts";
 import { openPostgresDocStore } from "../postgres/postgres.ts";
-import { quoteName, rowsPg } from "../postgres/sql.ts";
-import { reading, settings } from "../postgres/transaction.ts";
+import { quoteName, reading, rowsPg, settings } from "../postgres/sql.ts";
 import type { Serving } from "../preview/preview.pg.ts";
 import type { Files } from "./check-files.ts";
-import { changedViews, type Contents, failed, type Outcome, passed } from "./trial-report.ts";
-import { runTrial } from "./trial.ts";
+import { changedViews, type Contents, failed, type Outcome, passed, runTrial } from "./trial.ts";
 
 /** Answers a function that tries what waits to be tried, one assembly at a time, and ends when none is left. Called again as
  * it goes on, it looks once more before it ends. */

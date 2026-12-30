@@ -22,8 +22,7 @@ import { has } from "../sqlite/migrations.ts";
 import trailTablesSql from "../trail/trail.pg.sql" with { type: "text" };
 import { copyFiles, exportCode, readLiveCode } from "./app-code.ts";
 import { addConstraints, createTable, readAppTables, readIndexes } from "./app-tables.ts";
-import { insertCatboatRows, MOVED, NOT_MOVED } from "./catboat-tables.ts";
-import { continueNumbering, readRows, type Row } from "./rows.ts";
+import { continueNumbering, insertCatboatRows, MOVED, NOT_MOVED, readRows, type Row } from "./rows.ts";
 
 export type SqliteToPostgresOptions = {
   /** Target PostgreSQL schema (default: `"public"`). */

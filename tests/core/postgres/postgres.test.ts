@@ -807,7 +807,7 @@ test.if(!!PG_URL)(
   async () => {
     const { rebuildPgDocsView } = await import("../../../src/members/members.pg.ts");
     const { checkAssemblySql } = await import("../../../src/postgres/sql.ts");
-    const { analyzePgPlan } = await import("../../../src/postgres/plan.ts");
+    const { analyzePgPlan } = await import("../../../src/postgres/views.ts");
     const { pgRefusal } = await import("../../../src/postgres/write.ts");
     const { cloneTrialSchema, dropTrialSchema, makeTrialSchemaName, sweepTrialSchemas } =
       await import("../../../src/approval/copy.pg.ts");

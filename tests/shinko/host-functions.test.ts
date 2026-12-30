@@ -14,8 +14,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { check, FormulaError, MAX_SIZE, run } from "../../src/cells/formula.ts";
-import type { HostFunction, Json } from "../../src/cells/formula.ts";
+import { check, FormulaError, type HostFunction, type Json, MAX_SIZE, run } from "../../src/cells/formula.ts";
 
 /** A date as ISO text, `2026-10-06`, or undefined. */
 const day = (v: Json) =>

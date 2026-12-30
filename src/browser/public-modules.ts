@@ -1,5 +1,5 @@
-// The `catboat/*` modules, by name. One list says which an assembly may import (`trial/check-files.ts`), which Preview's frame
-// has in its import map (`page/preview-page.ts`), and which are served under `/_catboat/` (`browser-modules.ts`).
+// The `catboat/*` modules, by name. One list says which an assembly may import (`trials/check-files.ts`), which Preview's frame
+// has in its import map (`preview/preview-page.ts`), and which are served under `/_catboat/` (`browser-modules.ts`).
 
 /** Those that show a member's compute. An assembly may import them only where the app has compute. */
 export const COMPUTE_MODULES = ["the-credentials", "the-cell", "the-cells", "the-needs"] as const;

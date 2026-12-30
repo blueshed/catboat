@@ -1,16 +1,17 @@
 // An assembly's SQL on SQLite: what it may not do (`checkSql`), how it is run (`migrate`), and what may be told of a fault in it
-// (`explain`). The server uses it to run an assembly that is approved (`assemblies.ts`), and the process that tries one on a
-// copy does too (`trial/trial.ts`). The order things are done in is `approval.ts`'s, and PostgreSQL's half `postgres/sql.ts`.
+// (`explain`). The server uses it to run an assembly that is approved (`assemblies/assemblies.ts`), and the process that tries one on a
+// copy does too (`trials/trial.ts`). The order things are done in is `approval.ts`'s, and PostgreSQL's half is
+// `sql.pg.ts`.
 import type { Database } from "bun:sqlite";
 
 import { settle } from "../cells/recalculate.ts";
 import { runSync } from "../core/in-write.ts";
 import { type Who } from "../core/store.ts";
 import { No } from "../core/write.ts";
+import { viewIn } from "../sqlite/ask.ts";
 import { rowsIn } from "../sqlite/in-write.ts";
 import { guardAssemblyMigration, has } from "../sqlite/migrations.ts";
 import { foldCase, statements, tokens, unquote } from "../sqlite/sql.ts";
-import { viewIn } from "../sqlite/view.ts";
 import { checkGuards, firstRepeated, runMigrations, whyRemade } from "./approval.ts";
 
 /** The statements an assembly may not have. Some would end the transaction it is run in, or open one inside it. The others

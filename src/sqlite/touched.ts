@@ -5,7 +5,7 @@
 // `data_version`), and after either one, any doc may be different.
 import type { Database } from "bun:sqlite";
 
-import { type Invalidation, isAny, merge, NOTHING } from "../core/invalidation.ts";
+import { type Invalidation, isAny, merge, NOTHING } from "../core/store.ts";
 import { quote } from "./sql.ts";
 import { type Part, partQueries, tablesRead } from "./view-parts.ts";
 

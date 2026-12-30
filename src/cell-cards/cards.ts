@@ -4,12 +4,14 @@
 // A card is drawn again only when its cell changes. The one turned over is never moved in the page, so that what someone is
 // typing there keeps the keyboard and stays where they see it, whatever changes around it.
 import type { CatboatDoc } from "../page/catboat-doc.ts";
-import { frontCard } from "./cell-card.ts";
+import { asWords } from "./cell-editors.ts";
 import { CellForm } from "./cell-form.ts";
-import { type Cell, kindOf } from "./cell-kinds.ts";
-import { BACK, CSS } from "./cell-look.ts";
-import { findPart, openDoc } from "./panel.ts";
+import { type Cell, type CellKind, kindOf, readMediaType, wayOf } from "./cell-kinds.ts";
+import { findPart, openDoc, PANEL_CSS, showStatus } from "./panel.ts";
 import { describeSource } from "./source-says.ts";
+import "./cell-views.ts";
+import type { CellView } from "./cell-views.ts";
+import { runCode } from "./chart-sandbox.ts";
 
 /** Cards of cells, in `#cells`, a list in the HTML that a subclass gives. */
 export abstract class Cards extends HTMLElement {
@@ -272,3 +274,182 @@ function readCell(element: HTMLElement): Cell {
     shared: shared == null ? [] : ((JSON.parse(shared) as unknown[] | undefined) ?? []),
   };
 }
+
+// The front of a cell's card: its name, what kind it is, its value drawn the way it shows, and who it is shared with.
+
+const FRONT = `<header><b></b><small></small><button type="button" data-does="edit">Edit</button></header>
+<code hidden></code><output></output>
+<small class="late" data-fails="1" hidden></small><small class="fed" hidden></small><small class="with" hidden></small>
+<button type="button" data-does="run" hidden>Run now</button>`;
+
+/** A code cell's card is given as `onRunning`, with what stops its code. */
+type OnRunning = (card: HTMLLIElement, run: AbortController) => void;
+
+function frontCard(cell: Cell, onRunning: OnRunning) {
+  const card = document.createElement("li");
+  card.dataset.name = cell.key;
+  const front = Object.assign(document.createElement("div"), { className: "front", innerHTML: FRONT });
+  card.append(front);
+
+  const kind = kindOf(cell);
+  const isAnothers = cell.by !== undefined;
+  const sourceKind = kind === "source" ? (cell.value as { kind: string }).kind : undefined;
+  front.querySelector("b")!.textContent = cell.name;
+  front.querySelector("header small")!.textContent = sourceKind
+    ? `source, ${sourceKind}`
+    : `${kind}, shown as ${wayOf(cell)}`;
+
+  labelButton(front, "edit", cell, `Edit ${cell.name}`).hidden = isAnothers;
+  // the other kinds of source keep themselves up to date
+  const canRun = !isAnothers && (sourceKind === "fetch" || sourceKind === "post");
+  labelButton(front, "run", cell, `Run ${cell.name} now`).hidden = !canRun;
+
+  showWritten(front.querySelector("code")!, cell, kind);
+  showValue(front.querySelector("output")!, cell, kind, (run) => onRunning(card, run));
+  showNotes(front, cell);
+  return card;
+}
+
+function labelButton(front: HTMLElement, does: string, { key }: Cell, label: string) {
+  const button = front.querySelector<HTMLButtonElement>(`[data-does="${does}"]`)!;
+  button.dataset.name = key;
+  button.setAttribute("aria-label", label);
+  return button;
+}
+
+/** What the cell is written as, where its value doesn't say it: its code, its formula, or, for another member's, how a
+ * formula names it. */
+function showWritten(where: HTMLElement, cell: Cell, kind: CellKind) {
+  const isListedWithOthers = cell.by !== undefined && cell.key !== cell.name;
+  if (kind === "code") {
+    where.className = "code";
+    where.textContent = asWords(cell.value);
+  } else if (isListedWithOthers) where.textContent = `{${cell.key}}`;
+  else if (cell.formula != null) where.textContent = `= ${cell.formula}`;
+  else return;
+  where.hidden = false;
+}
+
+/** The value, drawn the way it shows; or, where there is none, why. */
+function showValue(where: HTMLElement, cell: Cell, kind: CellKind, onRunning: (run: AbortController) => void) {
+  const { value } = cell;
+  const why = cell.error ?? cell.trouble;
+  if (value === undefined) {
+    if (why == null) where.textContent = "nothing yet";
+    else showStatus(where, why, true);
+  } else if (kind === "source") where.textContent = describeSource(value, cell.by === undefined ? "your" : "their");
+  else if (kind !== "code") where.replaceChildren(viewOf(cell, value));
+  else if (typeof value !== "string") showStatus(where, "code is words, and this cell holds something else", true);
+  else {
+    where.textContent = "running…";
+    const run = new AbortController();
+    onRunning(run);
+    runCode(value, run.signal).then(
+      (numbers) => where.replaceChildren(viewOf(cell, numbers)),
+      (e: Error) => showStatus(where, e.message, true),
+    );
+  }
+}
+
+/** The element that draws a value the way the cell shows (`show-<way>`), or as a tree where the page has none for it. */
+function viewOf(cell: Cell, value: unknown) {
+  const element = `show-${wayOf(cell)}`;
+  const view = document.createElement(customElements.get(element) ? element : "show-tree") as CellView;
+  view.options = readMediaType(cell.type).options;
+  view.value = value;
+  return view;
+}
+
+/** Beneath the value: why it is out of date, when a source last brought anything, and who the cell is shared with. */
+function showNotes(front: HTMLElement, cell: Cell) {
+  const show = (part: string, words: string) =>
+    Object.assign(front.querySelector<HTMLElement>(`.${part}`)!, { hidden: false, textContent: words });
+
+  const why = cell.error ?? cell.trouble;
+  // a source's own cell holds what it is to do, which is never out of date
+  if (why != null && cell.value !== undefined)
+    show("late", cell.name.startsWith("sources/") ? why : `Not up to date: ${why}`);
+  if (cell.fed) {
+    const fed = (cell.value as { into: string }).into.slice(2);
+    show("fed", `${fed} last set ${new Date(cell.fed).toLocaleString()}`);
+  }
+  const sharedWith = cell.shared.includes("*") ? "everyone" : cell.with;
+  if (cell.by !== undefined) show("with", `${cell.by || "a member"}'s, shared with you`);
+  else if (sharedWith) show("with", `shared with ${sharedWith}`);
+}
+
+// How a cell's card looks (`CSS`), and the HTML of its back and of the dialogs it asks in (`BACK`).
+
+export const CSS = `${PANEL_CSS}
+#cells { gap: 0.75rem; }
+#cells > li { display: block; padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: 0.75rem; }
+/* the kind is beneath the name, each as wide as there is room for beside Edit */
+.front header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 0.5rem; }
+.front header b { overflow-wrap: anywhere; }
+.front header small { grid-row: 2; font-size: 0.75rem; opacity: 0.75; }
+.front header button { grid-area: 1 / 2 / span 2; }
+.front code { display: block; margin-block-start: 0.25rem; font-size: 0.85rem; overflow-wrap: anywhere; }
+.front output { display: block; margin-block-start: 0.5rem; overflow-wrap: anywhere; }
+.front .late { display: block; margin-block-start: 0.5rem; font-size: 0.85rem; overflow-wrap: anywhere; }
+.front [data-does="run"] { margin-block-start: 0.5rem; }
+.front .with, .front .fed { display: block; margin-block-start: 0.5rem; font-size: 0.8rem; opacity: 0.75; }
+show-number, show-money { display: block; font-size: 1.6rem; font-weight: 600; }
+show-text { display: block; white-space: pre-wrap; }
+show-markdown { display: block; }
+/* a list or a heading in a cell's own words looks as the browser draws it, not as the panel's rows and title do */
+#cells show-markdown :is(ul, ol, li, p, h2) { all: revert; }
+#cells show-markdown > :first-child { margin-block-start: 0; }
+#cells show-markdown > :last-child { margin-block-end: 0; }
+show-tree { display: block; font-family: ui-monospace, monospace; font-size: 0.85rem; }
+show-tree details { margin-inline-start: 1rem; }
+show-tree summary { margin-inline-start: -1rem; cursor: pointer; }
+show-tree b { font-weight: normal; opacity: 0.75; }
+show-line { display: block; }
+show-line svg { display: block; inline-size: 100%; block-size: 5rem; }
+show-line polyline { fill: none; stroke: var(--blue); stroke-width: 2; vector-effect: non-scaling-stroke; }
+show-line small { font-size: 0.8rem; opacity: 0.75; }
+/* the back turns in each time it is put on a card, as an element put in the page again starts its animation again */
+#cells #edit { animation: turn 0.3s ease-out; }
+@keyframes turn { from { transform: perspective(60rem) rotateY(-90deg); } }
+@media (prefers-reduced-motion: reduce) { #cells #edit { animation: none; } }
+/* the kind and the way are each chosen from buttons, all in sight */
+#as, #ways { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+#ways button { text-transform: capitalize; }
+#as [aria-pressed="true"], #ways [aria-pressed="true"] { color: Canvas; background: var(--blue); border-color: transparent; }
+#remove-this { margin-inline-end: auto; }
+/* on a phone the form's three buttons fit in one row, and a card's kind in one beside Edit */
+@media (max-width: 30rem) { #edit .answers button, .front header button { padding-inline: 0.5rem; } }
+/* JSON, a formula and code are in a fixed width */
+.fixed, .front code.code { font-family: ui-monospace, monospace; }
+.front code.code { white-space: pre-wrap; }
+edit-source { display: grid; gap: 0.25rem; }
+edit-source .when { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+#writing textarea:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+`;
+export const BACK = `<div id="kept" hidden>
+  <form id="edit" aria-labelledby="editing-title">
+    <h2 id="editing-title">Add a cell</h2>
+    <label for="name">Name <small id="name-hint" hidden>(kept under sources/)</small></label><input id="name" required pattern=".*[^ ].*" title="a name, not only spaces" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="price" />
+    <label id="as-is">Type</label><div id="as" role="group" aria-labelledby="as-is"><button type="button" data-as="text">Text</button><button type="button" data-as="number">Number</button><button type="button" data-as="markdown">Markdown</button><button type="button" data-as="json">JSON</button><button type="button" data-as="formula">Formula</button><button type="button" data-as="code">Code</button><button type="button" data-as="source">Source</button></div>
+    <label for="what"><span id="what-is">Value</span> <small id="what-hint"></small></label><div id="writing"></div>
+    <label id="ways-is">Shows as</label><div id="ways" role="group" aria-labelledby="ways-is"></div>
+    <div id="money" hidden><label for="currency">Currency <small>(its three letters, as EUR)</small></label><input id="currency" pattern="[A-Za-z]{3}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="EUR" /></div>
+    <label class="check"><input id="everyone" type="checkbox" /> Shared with everyone</label>
+    <p id="editing-said" role="status"></p>
+    <div class="answers"><button type="button" id="remove-this">Remove</button><button type="button" id="edit-up">Cancel</button><button class="does">Save</button></div>
+  </form>
+</div>
+<dialog id="removing" aria-labelledby="removing-title">
+  <form id="remove">
+    <h2 id="removing-title">Remove <span id="removed"></span>?</h2>
+    <p id="removing-said"></p>
+    <div class="answers"><button type="button" id="keep">Keep it</button><button class="sure">Remove</button></div>
+  </form>
+</dialog>
+<dialog id="asking" aria-labelledby="asking-title">
+  <form id="ask">
+    <h2 id="asking-title">Ask again now?</h2>
+    <p id="asking-said"></p>
+    <div class="answers"><button type="button" id="not-now">Not now</button><button class="does">Ask again</button></div>
+  </form>
+</dialog>`;

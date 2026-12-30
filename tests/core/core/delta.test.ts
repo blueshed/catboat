@@ -2,10 +2,9 @@
 // in each open doc.
 import { afterAll, expect, spyOn, test } from "bun:test";
 
-import { createOpenDocs } from "../../../src/core/delta.ts";
-import { EVERYTHING, NOTHING } from "../../../src/core/invalidation.ts";
-import { type OpenDoc, openDoc } from "../../../src/core/open-doc.ts";
-import { createReader } from "../../../src/core/query.ts";
+import { createOpenDocs, type OpenDoc, openDoc } from "../../../src/core/delta.ts";
+import { createReader } from "../../../src/core/read.ts";
+import { EVERYTHING, NOTHING } from "../../../src/core/store.ts";
 import { ANSWERS, fake } from "./fake.ts";
 
 const error = spyOn(console, "error").mockImplementation(() => {});

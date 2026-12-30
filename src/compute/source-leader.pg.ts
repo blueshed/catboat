@@ -5,15 +5,14 @@ import type { Database } from "bun:sqlite";
 
 import type { TransactionSQL } from "bun";
 
-import { type Ground, readsOf } from "../cells/source-store.ts";
+import { type Ground, readsOf } from "../cells/source-entry.ts";
 import type { Catboat } from "../core/loop.ts";
 import { hooksOf, viewOf } from "../core/store.ts";
 import { FencedError, logged } from "../core/write.ts";
 import type { PostgresDocStore } from "../postgres/postgres.ts";
+import { TIMERS } from "../sources/kinds.ts";
 import { type ComputeOptions, runSources } from "../sources/run-sources.ts";
-import { TIMERS } from "../sources/timers.ts";
-import type { BagValues } from "./bags.pg.ts";
-import type { LiveCopy } from "./live-copy.pg.ts";
+import type { BagValues, LiveCopy } from "./copy.pg.ts";
 
 const LEAD_MS = 60_000;
 const RENEW_EVERY_MS = 20_000;
@@ -120,7 +119,7 @@ async function leadsInStore(tx: TransactionSQL, instance: string) {
   return rows.length > 0;
 }
 
-/** Reads what each bag is still to keep (`bags.ts`): each value once, until the commit that keeps it takes it away. */
+/** Reads what each bag is still to keep (`copy.pg.ts`): each value once, until the commit that keeps it takes it away. */
 function bagReader(db: Database) {
   /** The last commit whose value each bag has been given. */
   const lastGiven = new Map<string, number>();

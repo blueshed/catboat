@@ -2,16 +2,13 @@
 // doc that two pages have is told of together.
 import { expect, test } from "bun:test";
 
-import type { Socket } from "../../../src/core/auth.ts";
 import { createOpenDocs } from "../../../src/core/delta.ts";
 import { waitFor } from "../../../src/core/in-write.ts";
-import { NOTHING } from "../../../src/core/invalidation.ts";
-import { isGone } from "../../../src/core/pages.ts";
-import { createPublisher } from "../../../src/core/publish.ts";
-import { createReader } from "../../../src/core/query.ts";
-import { docKey } from "../../../src/core/store.ts";
+import { createReader } from "../../../src/core/read.ts";
+import { docKey, NOTHING } from "../../../src/core/store.ts";
 import { createSubscriber, type Opened } from "../../../src/core/subscribe.ts";
-import { createTeller } from "../../../src/core/tell.ts";
+import { createPublisher, createTeller } from "../../../src/core/tell.ts";
+import { isGone, type Socket } from "../../../src/core/who.ts";
 import { ANSWERS, fake, page } from "./fake.ts";
 
 /** A list of one item, whose words are `says.text`; each time it is asked is counted. */
