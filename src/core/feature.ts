@@ -4,18 +4,23 @@ import type { Catboat } from "./loop.ts";
 import type { MaybePromise, Who } from "./store.ts";
 import { logged } from "./write.ts";
 
+/** An agent at the door. `who` is the agent itself, as its link says and docs know it (`agent/2`): the number of the member it works for
+ * is `member`, in the view `asks`. `origin` is the address it knows this server by. */
+export type Agent = { who: Who; link: string; origin: string };
+
 /** A tool that a feature gives an app's agents, beside those that read and write docs. It is for the live app: a Preview has none. */
 export type AgentTool = {
   name: string;
   description: string;
-  /** What it takes and what it answers, each a field's name and its JSON Schema. It needs all that it takes. */
+  /** What it takes and what it answers, each a field's name and its JSON Schema. It needs all that it takes, and is given a null as one.
+   * It takes no `trial`, by which an agent names a Preview. */
   takes: Record<string, object>;
   answers: Record<string, object>;
   /** Hints to an agent, as MCP names them: whether the tool only reads, say. */
   annotations: object;
-  /** Use it for an agent: `who` is the member it works for, and `link` its own. The tool has that member's reach and no more, as it
+  /** Use it for an agent, and answer the fields said in `answers`. The tool is to have the reach of the agent's member and no more: it
    * reads by `s.read(who, …)`, and writes by `s.write(who, write, undefined, link)`, which refuses a link that was replaced. */
-  use: (agent: { who: Who; link: string; origin: string }, args: Record<string, unknown>) => MaybePromise<object>;
+  use: (agent: Agent, args: Record<string, unknown>) => MaybePromise<Record<string, unknown>>;
 };
 
 /** What a feature answers, made from the app's SQL and that of the features before it. */

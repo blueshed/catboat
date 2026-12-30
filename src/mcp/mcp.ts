@@ -24,5 +24,5 @@ export function mcp(
   preview?: Preview,
   openWorld?: boolean,
 ) {
-  return endpoint(s, instructions, { tools: file && [filePath(file)], store, preview, openWorld });
+  return endpoint(s, instructions, { tools: file ? [filePath(file)] : [], store, preview, openWorld });
 }

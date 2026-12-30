@@ -2,7 +2,7 @@
 
 What catboat does wrong, and what could be simpler. What it leaves out on purpose is in [deferred.md](deferred.md).
 
-Each line is a todo: its number, the phase of the [spec](spec.md) it is in, and what is so. A new one takes the next number, which is 701. One that
+Each line is a todo: its number, the phase of the [spec](spec.md) it is in, and what is so. A new one takes the next number, which is 703. One that
 is done goes from here in the commit that does it, with a test that fails without the mend. The numbers up to 698 are told at length, with how each might be
 mended, in [the archive](archive/todo-open-0.6.jsonl).
 
@@ -90,3 +90,5 @@ These work as they are. Most are what is left of [review 112](archive/reviews/11
 - **646** (`apps`): The `Async` names (`readAsync`, `writeAsync` and the rest) go in 0.7.
 - **648** (`apps`): On SQLite a need is set up by statements that are right only in their order (`needs.sql`).
 - **650** (`apps`): `undoOptionsOf` is kept only as an app may import it. It goes with the next version that breaks something.
+- **701** (`apps`): A feature's tool reads and writes for its agent by giving `who` and `link` itself (`AgentTool`). A `read` and a `write` that have them already would leave it no way to forget. The first tool that reads or writes a doc is to have them: `file_path` does neither.
+- **702** (`apps`): A feature that turns itself off once it is made, as compute does where an app has a doc called `cells`, would still have its tools at the door. Compute has none.

@@ -7,15 +7,16 @@
 import type { BunRequest } from "bun";
 
 import { version } from "../../package.json";
+import type { Agent } from "../core/feature.ts";
 import type { Catboat } from "../core/loop.ts";
 import { secure, whileUp } from "../core/routes.ts";
 import { finish } from "../core/socket.ts";
 import type { Who } from "../core/store.ts";
 import { FencedError, isPassing, RevokedError } from "../core/write.ts";
 import { appInstructions, type Instructions } from "./instructions.ts";
-import { type Agent, agentTools, type Uses } from "./tools.ts";
+import { agentTools, type Uses } from "./tools.ts";
 
-/** The route `/mcp/:token`, with all that an app has for its agents. `mcp` (`mcp.ts`) says what each is. */
+/** The route `/mcp/:token`, with all that an app has for its agents (`Uses`, in `tools.ts`). */
 export function endpoint(
   s: Catboat,
   instructions: Instructions,

@@ -2,21 +2,18 @@
 //
 // This is the part that does the work. It is told which agent is asking and never sees a request, so a test can use it with no
 // server. A tool reads and writes docs just as a page does, through the same app, so an agent can do no more than the views and
-// triggers let its member do. How each tool is described to an agent is in `described.ts`. A
-// feature's own tools are given to it (`AgentTool`, `src/core/feature.ts`), and none is named here.
+// triggers let its member do. How each tool is described to an agent is in `described.ts`.
+// A feature's own tools are given to it (`AgentTool`, `src/core/feature.ts`), and none is named here.
 import { every } from "../core/attrs.ts";
 import { readBounded } from "../core/bounded-body.ts";
 import { fieldsOf, isUnread } from "../core/delta.ts";
-import type { AgentTool } from "../core/feature.ts";
+import type { Agent, AgentTool } from "../core/feature.ts";
 import type { Catboat } from "../core/loop.ts";
 import type { Thing } from "../core/read.ts";
 import { openKept, type Store, type Who } from "../core/store.ts";
 import { FencedError, isPassing, logged, OutOfReach, RevokedError, Unchanged, type Write } from "../core/write.ts";
 import { describeTools, type DocToolName, type Tool } from "./described.ts";
 import type { AppInstructions } from "./instructions.ts";
-
-/** An agent: the member it works for, its link, and the address it knows this server by. */
-export type Agent = { who: Who; link: string; origin: string };
 
 /** A Preview that a member has open: an assembly, shown on a copy of the app before it is approved (`src/preview/preview.ts`). `t` is that
  * copy, and `refuses` says which docs a tool can't be used on there. An agent names it by its id, a tool's `trial`. */
@@ -50,6 +47,8 @@ export function agentTools(
   const twice = list.find(({ name }, at) => list.findIndex((one) => one.name === name) < at);
   if (twice)
     throw new Error(`two of this app's tools are called ${twice.name}, and an agent couldn't say which it means`);
+  const tried = given.find(({ takes }) => Object.hasOwn(takes, "trial"));
+  if (tried) throw new Error(`${tried.name} can't take a "trial", as an agent names a Preview by that`);
 
   const docTools: Record<DocToolName, (call: Call) => Promise<object>> = {
     async read_instructions({ app, agent, args }) {
@@ -88,9 +87,11 @@ export function agentTools(
     if (!tool) throw new Error(`no tool called ${name}`);
     const { t: app, refuses } =
       args.trial === undefined ? { t: s, refuses: () => false } : await openTrial(agent, tool.name, args);
-    const missing = tool.inputSchema.required.find((field) => args[field] == null);
-    if (missing) throw new Error(`${tool.name} needs ${missing}`);
     const feature = given.find((one) => one.name === name);
+    // a feature's tool may take a null, as its schema says. Those of docs take none
+    const isGiven = (field: string) => (feature ? Object.hasOwn(args, field) : args[field] != null);
+    const missing = tool.inputSchema.required.find((field) => !isGiven(field));
+    if (missing) throw new Error(`${tool.name} needs ${missing}`);
     if (feature) {
       const answered = await feature.use(agent, args);
       return answer(answered, answered);

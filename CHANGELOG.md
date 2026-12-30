@@ -57,6 +57,6 @@ This is to be 0.6.0. It says what changes for an app; [each change as it was mad
   on PostgreSQL compiled to one file tries an assembly, where it started a second time. A start asks once where files are kept.
 - What brings a 0.3 store's assemblies forward is one file (`src/assemblies/carry.ts`), and so are their routes (`routes.ts`). `docs/contracts.md`
   draws which layer uses which.
-- A feature gives an agent tools of its own (`tools`), and the door names none, so a new one changes 11 files outside its folder and not 15. Two
-  tools of one name stop the start. `mcp()` is called as it was, and an app has the same tools (699).
+- A feature gives an agent tools of its own (`tools`), and the door names none, so a new one needs no change there. Two
+  tools of one name stop the start, and so does one that takes a `trial`. `mcp()` is called as it was, and an app has the same tools (699).
 - [What is open](docs/open.md) is one short list. The changelog is short again, and the long one is archived.

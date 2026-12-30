@@ -75,8 +75,8 @@ type Feature<Sql, Store> = {
 
 **`tools` is how a feature is at the door.** Each tool says its name, what it takes and answers, and what it does for an agent, whose
 member's reach it has and no more (`AgentTool`, in `src/core/feature.ts`). The door asks every feature that was made, and names none
-of them, so a tool added later needs no change there. `file_path` is files' own (`src/files/tool.ts`). Two of one name stop the start.
-A Preview has none of them, as it has no files of its own.
+of them, so a tool added later needs no change there. `file_path` is files' own (`src/files/tool.ts`). Two of one name stop the start, and so
+does one that takes a `trial`, which is how an agent names a Preview. A Preview has none of them, as it runs on a copy of the app.
 
 On SQLite `serve` answers at once, as the start doesn't wait: what a promise answered there would be lost. On PostgreSQL it is waited
 for.
@@ -178,7 +178,9 @@ images in a doc, and finds one half swept away as files do: by the store (`src/c
 | undo → trail       | Both are history. What a write does (`doing`), as the trail says it, and which of catboat's own docs can't be undone (`trail/catboat-docs.ts`).                                       |
 
 History knows the names of catboat's eight docs (`trail/catboat-docs.ts`), to leave private fields out. It is one table, and a test fails if
-a doc is missing. Spread over the features, a forgotten `credentials` would be harder to see _(inferred)_.
+a doc is missing. Spread over the features, a forgotten `credentials` would be harder to see _(inferred)_. Building has the same for catboat's tables
+(`approval/copy.ts`), to clear what an assembly's SQL may not read in a copy. Neither can be told by the features that are on, as a store may
+still hold the rows of one that was turned off.
 
 ## 3. Decisions
 
@@ -203,27 +205,16 @@ agreed before the code, with a reason for each decision and what was rejected.
 1. Write it in `src/<name>/`, one folder with none inside: what answers `{ sql, serve, tools }`, its page elements, and PostgreSQL's half in
    `<name>.pg.ts`. It calls `onCopy` as it is served, if Previews are to have it. Its tests are in `tests/core/<name>/`.
 2. Say what it adds in `src/<name>/feature.ts`, and at the end of `<name>.pg.ts`.
-3. Put it in the two lists (`src/app/features.ts` and `src/app/features.pg.ts`), and give the app a way to ask for it (`AppOptions`,
+3. Put it in the two lists (`src/app/features.ts` and `src/app/features.pg.ts`) and the test of their order, and give the app a way to ask for it (`AppOptions`,
    in `src/app/parts.ts`).
 4. Give it its layer (`tests/core/layers.ts`), and draw above what that layer newly imports.
 5. If it has a doc, add that to `src/trail/catboat-docs.ts`; if it has tables, to `src/approval/copy.ts`
-   and to the move to PostgreSQL (`src/to-postgres/`). If it has page elements, add them to `src/browser/`.
+   and to the move to PostgreSQL (`src/to-postgres/`). If it has page elements, add them to `src/browser/` and `package.json`.
 6. Give it its place in `CLAUDE.md`'s table of folders, and run `bun run exports`.
 
-So a feature with a doc, a table and a tool changes 11 files outside its own two folders, a line or two in each, and the CHANGELOG. Each stays because one
-list is read in one place:
-
-- **The two lists, and the test of them,** are the order that features are made in, which types can't hold.
-- **`AppOptions`** is what an app imports, and every option is read there.
-- **`trail/catboat-docs.ts` and `approval/copy.ts`** are what is kept private: fields that the trail leaves out, and tables that an
-  assembly's SQL may not read in a copy. They can't be told by the features that are on, as a store may still hold the rows of one
-  that was turned off, and that one would say nothing. A test fails if a doc or a table is missing.
-- **The two files of `to-postgres/`** are for a feature whose rows are to move, after those that they point at. The move warns of rows that it
-  leaves behind.
-- **`layers.ts`, `CLAUDE.md` and `exports.txt`** are the tests' and the reader's own lists of what there is.
-
-A page element changes three more: `package.json`, which names it for an app, and two in `browser/`, as an app compiled to one file
-has only what is imported by name.
+So a feature with a doc, a table and a tool changes 11 files outside its own two folders, a line or two in each, and this one too where it
+is a new layer. Each is one list, read in one place. Section 2 says why of most. Of the rest, `AppOptions` is what an app imports, and
+the move to PostgreSQL is told only of rows that are to move, in the order they point at one another, and warns of any it leaves behind.
 
 ## 5. What may come between two steps
 

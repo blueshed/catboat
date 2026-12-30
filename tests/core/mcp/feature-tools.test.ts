@@ -121,6 +121,47 @@ test("two tools of one name stop the start, whether both are features' or one is
     );
 });
 
+test("a tool that takes a `trial` stops the start, as it could never be used", () => {
+  const { s } = noted();
+  const tried = { ...counting(s), takes: { trial: { type: "string" } } };
+  expect(() => doorOf(s, { notes: { tools: () => [tried] } })).toThrow(`count_notes can't take a "trial"`);
+});
+
+test("a null that it takes is given to it, and one for a doc's tool is still missing", async () => {
+  const { s } = noted();
+  const takes = { more: { type: ["integer", "null"] } };
+  const routes = doorOf(s, { notes: { tools: () => [{ ...counting(s), takes }] } });
+  expect((await use(routes, "pats", "count_notes", { more: null })).result.structuredContent).toEqual({ notes: 2 });
+  expect((await use(routes, "pats", "count_notes")).result.content[0].text).toBe("count_notes needs more");
+  expect((await use(routes, "pats", "read_doc", { doc: null })).result.content[0].text).toBe("read_doc needs doc");
+});
+
+test("it is told who the agent is, which isn't its member's number, and answers fields and never a list", async () => {
+  const { db, s } = noted();
+  let told: unknown;
+  const routes = doorOf(s, {
+    notes: { tools: () => [{ ...counting(s), takes: {}, use: (agent) => ((told = agent), { notes: 0 }) }] },
+  });
+  await use(routes, "sams", "count_notes");
+  const { id } = db.query(`select rowid as id from catboat_link where label = 'claude' and member = 2`).get() as {
+    id: number;
+  };
+  expect(told).toEqual({ who: `agent/${id}`, link: "sams", origin: expect.stringMatching(/^http:/) });
+  // @ts-expect-error MCP has an answer be an object, and what `s.read` answers is a list
+  const listing: AgentTool = { ...counting(s), use: ({ who }) => s.read(who, "notes") };
+  expect(listing.name).toBe("count_notes");
+});
+
+test("a door made by hand where files are turned off has the tools of docs alone", async () => {
+  const { s } = noted();
+  for (const off of [undefined, null, false, 0, ""] as undefined[]) {
+    const routes = { "/mcp/:token": mcp(s, "", off, undefined, undefined, true) };
+    const { tools } = (await ask(routes, "pats", "tools/list")).result;
+    expect(tools.map((one: { name: string }) => one.name)).toEqual(ALL);
+    expect((await use(routes, "pats", "file_path")).result.content[0].text).toBe("no tool called file_path");
+  }
+});
+
 test("a Preview has none of them", async () => {
   const { s } = noted();
   const preview = () => ({ t: household().s, refuses: () => false });
