@@ -27,7 +27,7 @@ import { checkFiles, type Files } from "./check-files.ts";
 type Task = { bytes: Uint8Array; assembly: Who; parts: string[]; seal?: string };
 
 /** The command that starts the process. An app compiled to one file has no script to run, and is started again itself:
- * `catboat/assemblies` runs the trial there, and ends it. */
+ * `catboat/assemblies` runs the trial there as it is imported, or `postgresApp()` as it is called, and ends it. */
 export const trialSpawnArgs = (scriptUrl: string, execPath = process.execPath) =>
   scriptUrl.startsWith("file:///$bunfs/") ? [execPath] : [execPath, "--no-env-file", new URL(scriptUrl).pathname];
 

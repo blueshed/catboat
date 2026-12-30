@@ -147,4 +147,7 @@ process.once("SIGTERM", () => void stop().finally(() => server.stop(true)));
   `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`.
 - **`LINK_KEY`** is never sent to PostgreSQL. Links kept before there was one are encrypted at the next start. A start without
   it, or with another, stops.
+- **An app compiled to one file** (`bun build --compile`) tries an assembly's files by running itself again, with none of its settings, and
+  `postgresApp()` answers that run. What comes before it runs then too, so it prints nothing, opens no port and needs no
+  setting. Where it can't be so, `import "catboat/assemblies"` is the app's first line, and the run ends there.
 - **Call `stop()`** as the server ends, so that its listener and timers close.

@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
+import { BROWSER_SOURCES } from "../../src/browser/browser-modules.ts";
 import { LAYER_OF, layered, layerOf, LAYERS } from "./layers.ts";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -32,14 +33,16 @@ test("no layer asks anything of one that stands on it, nor do its tests", async 
   expect(wrong).toEqual([]);
 });
 
+/** The part of docs/contracts.md's drawing that a file is in: a feature's PostgreSQL half with the rest of it, the store on PostgreSQL with
+ * the core, and the move to it by itself. */
+function partOf(path: string) {
+  const folder = /^src\/([\w-]+)\//.exec(path)?.[1];
+  if (!folder || folder === "to-postgres") return folder;
+  return folder === "postgres" ? "core" : LAYER_OF.get(folder);
+}
+
 test("a layer imports another only where docs/contracts.md draws it", async () => {
   const [drawing] = /```mermaid\n[\s\S]*?```/.exec(await Bun.file(join(ROOT, "docs/contracts.md")).text())!;
-  // a feature's PostgreSQL half is drawn with the rest of it, the store on PostgreSQL with the core, and the move to it by itself
-  const partOf = (path: string) => {
-    const folder = /^src\/([\w-]+)\//.exec(path)?.[1];
-    if (!folder || folder === "to-postgres") return folder;
-    return folder === "postgres" ? "core" : LAYER_OF.get(folder);
-  };
   const drawn = [...drawing.matchAll(/^ *([\w-]+) --> ([\w-]+)$/gm)].flatMap(([, from, to]) =>
     to === "core" ? [] : [`${from} --> ${to}`],
   );
@@ -50,6 +53,28 @@ test("a layer imports another only where docs/contracts.md draws it", async () =
       if (from && to && from !== to && to !== "core") imported.add(`${from} --> ${to}`);
     }
   expect([...imported].sort()).toEqual(drawn.sort());
+});
+
+test("what docs/contracts.md says of an arrow is so: how little of one part another has", async () => {
+  /** What the files of one part import of another's, each once. */
+  const taken = async (isFrom: (path: string) => boolean, isTo: (path: string) => boolean) => {
+    const asked = await Promise.all(code.filter(isFrom).map(importsOf));
+    return [...new Set(asked.flat().filter(isTo))].sort();
+  };
+  const isPart = (part: string) => (path: string) => partOf(path) === part;
+  const isIn = (folder: string) => (path: string) => path.startsWith(`src/${folder}/`);
+  // undo → trail, and not back
+  expect(await taken(isIn("undo"), isIn("trail"))).toEqual(["src/trail/catboat-docs.ts", "src/trail/trail.ts"]);
+  expect(await taken(isIn("trail"), isIn("undo"))).toEqual([]);
+  // building → history: page modules alone
+  const pageModules = new Set(Object.keys(BROWSER_SOURCES).map((path) => `src${path}`));
+  const ofHistory = await taken(isPart("building"), isPart("history"));
+  expect(ofHistory.filter((path) => !pageModules.has(path))).toEqual([]);
+  // door → compute: one document, and no code
+  expect(await taken(isPart("door"), isPart("compute"))).toEqual(["src/compute/compute.md"]);
+  // building → door: types alone
+  for (const path of code.filter(isPart("building")))
+    expect(await Bun.file(join(ROOT, path)).text()).not.toMatch(/^import (?!type )[^;]*from "\.\.\/mcp\//m);
 });
 
 test("each folder of src/ is one feature, or what they stand on, and has no folder inside", () => {

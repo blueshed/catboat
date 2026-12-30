@@ -53,7 +53,8 @@ This is to be 0.6.0. It says what changes for an app; [each change as it was mad
 - The code is laid out by feature, each in one folder of `src/`. What an app imports has the same names.
 - A step is finished by a red pass and a green one (`CLAUDE.md`, A finished step is reviewed), which leave tests and lines in the list of what is
   open, and no numbered reviews.
-- `catboat/postgres` loads none of what starts an app on SQLite, so it can be built as CommonJS. A start asks once where files are kept.
+- `catboat/postgres` loads none of what starts an app on SQLite, so it can be built as CommonJS. An app
+  on PostgreSQL compiled to one file tries an assembly, where it started a second time. A start asks once where files are kept.
 - What brings a 0.3 store's assemblies forward is one file (`src/assemblies/carry.ts`), and so are their routes (`routes.ts`). `docs/contracts.md`
   draws which layer uses which.
 - [What is open](docs/open.md) is one short list. The changelog is short again, and the long one is archived.

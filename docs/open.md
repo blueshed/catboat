@@ -77,7 +77,7 @@ These work as they are. Most are what is left of [review 112](archive/reviews/11
 - **566** (`trail`): The trail keeps a table to give its view one number, which could be written into the view.
 - **569** (`frame`): SHA-256 is written by hand, as a page on plain http has none.
 - **575** (`apps`): Some 480 lines (`src/assemblies/carry.ts`) bring a 0.3 store's assemblies to 0.4, by patterns. When they can go is Peter's to decide.
-- **577** (`trial`): Importing `catboat/assemblies` runs a trial and ends the program where `CATBOAT_TRIAL=1` is set.
+- **577** (`trial`): Importing `catboat/assemblies`, or calling `postgresApp()`, runs a trial and ends the program where `CATBOAT_TRIAL=1` is set.
 - **580** (`frame`): Preview could be an element of its own, which an assembly's row opens.
 - **647** (`dom`): `<an-assembly>` is a row and its Preview in one element, some 300 lines whose states have to be kept in mind together. It goes with 580.
 - **581** (`trial`): A start checks that catboat's own documents are laid out as it expects, which a test could do.

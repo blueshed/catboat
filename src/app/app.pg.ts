@@ -19,6 +19,7 @@ import { hostName } from "../people/links.ts";
 import { sessionLimits, signedInBy } from "../people/sign-in.ts";
 import type { PgAppSql } from "../postgres/migrations.ts";
 import { openPostgresDocStore, type PostgresDocStore } from "../postgres/postgres.ts";
+import { runTrialStdin } from "../trials/trial.ts";
 import { FEATURES_PG } from "./features.pg.ts";
 import { featuresGiven } from "./given.ts";
 import type { AppOptions } from "./parts.ts";
@@ -41,6 +42,9 @@ export type PostgresAppOptions = Partial<Omit<PostgresMembersOptions, "migration
 /** Start an app on PostgreSQL. Its SQL is given as `app()` takes it: migrations, each run once, or SQL run at every start. The
  * answer is `app()`'s too, with the `store`, and `stop`, which closes the pages and waits for what they wrote. */
 export async function postgresApp(sql: SQL, appSql: PgAppSql | Migrations, options: PostgresAppOptions) {
+  // An app compiled to one file tries an assembly's files by running itself again with this set (`src/trials/trial.ts`). That process
+  // ends here, before the database is asked anything. It can't be as this file is imported: CommonJS can't wait there.
+  if (process.env.CATBOAT_TRIAL === "1") await runTrialStdin(process.exit.bind(process));
   const { schema = "public", root = ROOT, secret = SECRET, signIn = chosen(), session, owner, agent } = options;
   const { channel = `catboat_${schema}`, instance, heartbeatMs, guestLinks, publicFiles } = options;
   hostName(); // one that can't be stops the start here, before the store is changed or listened on
