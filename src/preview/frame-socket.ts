@@ -1,6 +1,7 @@
-// The `WebSocket` of a page in Preview's frame. The frame can't reach the server, so this sends to the page that holds it, which
-// passes it on (`assemblies/an-assembly.ts`). It takes the place of the browser's own before any doc asks for a socket (`frame.ts`).
+// What carries the messages of a page in Preview's frame. The frame can't reach the server, so this sends to the page that holds
+// it, which passes it on (`assemblies/an-assembly.ts`). The page's docs are told to use it before any asks for a socket (`frame.ts`).
 // Each message has the mark of the drawing it is of (`data-draw`), so that none from an earlier one is taken for this one's.
+import { carriedBy, type Carrier, OPEN } from "../page/socket.ts";
 
 const drawing = () => document.documentElement.dataset.draw;
 
@@ -10,13 +11,10 @@ export const pendingOpens = () => opening;
 
 type FromHolder = { draw?: string; said?: { opened?: unknown; pass?: string; [field: string]: unknown } };
 
-/** As much of a WebSocket as a doc uses. */
-class FrameSocket {
-  static readonly OPEN = 1;
+class FrameSocket implements Carrier {
   readyState = 0;
   onopen?: () => void;
   onmessage?: (e: { data: string }) => void;
-  onclose?: () => void;
 
   constructor() {
     addEventListener("message", (e: MessageEvent<FromHolder | null | undefined>) => {
@@ -33,7 +31,7 @@ class FrameSocket {
     });
     // it is open at once, but whoever made it has first to set `onopen`
     queueMicrotask(() => {
-      this.readyState = FrameSocket.OPEN;
+      this.readyState = OPEN;
       this.onopen?.();
     });
   }
@@ -43,4 +41,4 @@ class FrameSocket {
     parent.postMessage({ draw: drawing(), say }, "*");
   }
 }
-globalThis.WebSocket = FrameSocket as unknown as typeof WebSocket;
+carriedBy(() => new FrameSocket());

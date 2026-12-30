@@ -1,12 +1,14 @@
 // <catboat-doc doc="…">: a doc on the page, kept up to date over a websocket. Each thing in the doc is an element inside this
-// one: named by the thing's kind, with its `key`, and its fields as `data-*` attributes. How each kind looks and behaves is the
-// app's to say, by its own custom elements.
+// one: named by the thing's kind, with its `key`, and its fields as `data-*` attributes (`draw.ts` draws them). How each kind
+// looks and behaves is the app's to say, by its own custom elements.
 //
-// All the docs on a page share one websocket. If it drops, the page tries again until it is back, and nothing in a doc can be
-// used meanwhile.
-import { attrs, drawnOnce, element, type Fields, type Held, split } from "../core/attrs.ts";
+// All the docs on a page share one websocket, or whatever else the page says carries its messages (`socket.ts`). If it drops,
+// the page tries again until it is back, and nothing in a doc can be used meanwhile.
+import type { Fields, Held } from "../core/attrs.ts";
 import type { Said } from "../core/compare.ts";
 import type { PatchOp } from "../core/patch.ts";
+import { drawChange, drawWhole } from "./draw.ts";
+import { type Carrier, carrier, OPEN } from "./socket.ts";
 
 /** What the server sends: a change to one thing of a doc (`Said`), or one of these. */
 type Message = Said & {
@@ -35,7 +37,7 @@ const FIRST_WAIT = 1000;
 const LONGEST_WAIT = 30000;
 
 const docs = new Set<CatboatDoc>();
-let socket: Promise<WebSocket> | undefined;
+let socket: Promise<Carrier> | undefined;
 let wait = FIRST_WAIT;
 
 /** How the page stands with the server: `in`, its websocket is open; `lost`, it dropped, and the page is trying again; `out`, the
@@ -68,10 +70,10 @@ const isGuest = () => [...docs].some((d) => d.hasAttribute("guest"));
 const connect = () => (socket ??= new Promise(dial));
 
 /** Connect, and give the websocket to whoever is waiting for it (`ready`) once it opens. */
-function dial(ready: (ws: WebSocket) => void) {
+function dial(ready: (ws: Carrier) => void) {
   const page = location.pathname === "/" ? "" : location.pathname;
   const path = isGuest() ? `/_live${page}${location.search}` : "/live";
-  const ws = new WebSocket(`${location.origin.replace("http", "ws")}${path}`);
+  const ws = carrier(`${location.origin.replace("http", "ws")}${path}`);
   let hasOpened = false;
   ws.onopen = () => {
     hasOpened = true;
@@ -80,7 +82,7 @@ function dial(ready: (ws: WebSocket) => void) {
     ready(ws);
     for (const doc of docs) void doc.open();
   };
-  ws.onmessage = (e) => receive(JSON.parse(e.data as string) as Message);
+  ws.onmessage = (e) => receive(JSON.parse(e.data) as Message);
   ws.onclose = (e) => {
     if (e.code === 4401) return shutOut(e.reason);
     setState("lost");
@@ -120,8 +122,8 @@ function shutOut(reason: string) {
 }
 
 /** Send a message if the websocket is open, and answer whether it was sent. */
-const send = (ws: WebSocket, message: object) => {
-  if (ws.readyState !== WebSocket.OPEN) return false;
+const send = (ws: Carrier, message: object) => {
+  if (ws.readyState !== OPEN) return false;
   ws.send(JSON.stringify(message));
   return true;
 };
@@ -141,7 +143,7 @@ export class CatboatDoc extends HTMLElement {
   readonly states = this.attachInternals().states;
   /** The doc it has open, and the websocket it is open on. */
   #open = "";
-  #openOn?: WebSocket;
+  #openOn?: Carrier;
   /** Whether it has asked for its doc whole and not been sent it. Any change that comes first is from before it asked. */
   #isWaiting = false;
 
@@ -282,108 +284,22 @@ export class CatboatDoc extends HTMLElement {
     if (this.#isWaiting && !things) return;
     if (rev) this.setAttribute("rev", rev);
     if (things) return this.#showAll(things);
-    if (!element(kind)) return;
-
-    const elements = elementsOf(this, kind, key);
-    const atTop = elements.find((el) => el.parentElement === this);
-    if (!fields) {
-      // gone from the top. Where another thing holds it, it goes when that one is told
-      for (const el of elements) if (el.parentElement === this) el.remove();
-      this.dispatchEvent(new Event("changed"));
-      return this.#sayGone(kind, key);
-    }
-    const isMissing = held ? !elements.length : !atTop;
-    if (some && isMissing) return void this.#openAgain();
-    if (!held && !atTop) elements.push(this.#putAtTop(createThing(kind, key), after));
-    else if (atTop && after !== undefined) this.#putAtTop(atTop, after);
-    for (const el of elements) draw(el, key, fields, some, holds);
+    const drawn = drawChange(this, { kind, key, fields, some, holds, held, after });
+    if (drawn === "missing") return void this.#openAgain();
+    if (drawn === "ignored") return;
     this.dispatchEvent(new Event("changed"));
+    if (!fields) this.#sayGone(kind, key);
   }
 
   #showAll(things: Held[]) {
     this.#isWaiting = false;
-    const before = thingsIn(this);
-    drawInside(
-      this,
-      things.filter((thing) => element(thing.kind)),
-    );
-    for (const el of before) if (!this.contains(el)) this.#sayGone(el.localName, el.getAttribute("key")!);
+    const gone = drawWhole(this, things);
+    for (const { kind, key } of gone) this.#sayGone(kind, key);
     this.dispatchEvent(new Event("changed"));
   }
   #sayGone(kind: string, key: string | number) {
     this.dispatchEvent(new CustomEvent("gone", { detail: { kind, key } }));
   }
-  /** Put a thing at the top of this doc, after the one the server names. `null` is before every other thing. With none named, or
-   * one that isn't here, it goes last. */
-  #putAtTop(el: Element, after: Said["after"]) {
-    const previous = after && this.querySelector(`:scope > ${selector(...after)}`);
-    const first = after === null && this.querySelector(":scope > [key]");
-    const last = this.lastElementChild;
-    if (first !== el) place(el, this, previous || (first ? first.previousElementSibling : last));
-    return el;
-  }
-}
-
-// ─── Drawing things as elements ───
-
-const selector = (kind: string, key: string | number) => `${kind}[key="${CSS.escape(String(key))}"]`;
-/** Every element that is this thing, wherever it is in a doc, but not in another doc inside it. */
-const elementsOf = (doc: Element, kind: string, key: string | number) =>
-  [...doc.querySelectorAll(selector(kind, key))].filter((el) => el.closest("catboat-doc") === doc);
-/** The elements of the things right inside another. A child with no key is the app's own. */
-const thingsIn = (el: Element) => [...el.children].filter((child) => child.hasAttribute("key"));
-const createThing = (kind: string, key: string | number) => {
-  const el = document.createElement(kind);
-  el.setAttribute("key", String(key));
-  return el;
-};
-
-/** Draw a thing on its element: its own fields as `data-*` attributes, and the things it holds as its children. Told only `some`
- * fields, the others stay, and so do its children unless it `holds` something else now. The app's own attributes and children
- * are never touched. */
-function draw(el: Element, key: string | number, fields: Fields, some?: 1, holds?: 1) {
-  const { own, inside } = split(fields);
-  const now = new Map(attrs(key, own));
-  const told = some
-    ? Object.keys(fields).map((name) => `data-${name.toLowerCase()}`)
-    : el.getAttributeNames().filter((name) => name.startsWith("data-"));
-  for (const name of told) if (!now.has(name)) el.removeAttribute(name);
-  for (const [name, value] of now) if (el.getAttribute(name) !== value) el.setAttribute(name, value);
-  if (!some || holds) drawInside(el, inside);
-}
-
-/** Draw these things inside an element, in this order, and take away any that are no longer there. An element already on the page
- * is used again, so that what somebody is doing in it isn't lost. */
-function drawInside(el: Element, all: Held[]) {
-  const things = drawnOnce(all);
-  const before = thingsIn(el);
-  const byName = (els: Element[]) => new Map(els.map((c) => [`${c.localName} ${c.getAttribute("key")}`, c]));
-  const here = byName(before);
-  // a thing that was at the doc's top may be held here now, and is moved. But not one that this element is itself inside:
-  // where the two change places, the server says that it has gone from the top
-  let top: typeof here | undefined;
-  const atTop = () => (top ??= byName(thingsIn(el.closest("catboat-doc")!).filter((c) => !c.contains(el))));
-  const children = things.map(({ kind, key }) => {
-    const name = `${kind} ${key}`;
-    return here.get(name) ?? atTop().get(name) ?? createThing(kind, key);
-  });
-  const kept = new Set(children);
-  for (const child of before) if (!kept.has(child)) child.remove();
-  children.forEach((child, i) => place(child, el, children[i - 1] ?? null));
-  // drawn once it is on the page, as it asks its doc for the address of a file
-  things.forEach((thing, i) => draw(children[i]!, thing.key, thing.fields ?? {}));
-}
-
-/** Put an element inside another, after one of its children, or first. An element that is taken out and put back loses the
- * keyboard, so if somebody is typing in this one, the others are moved past it instead. */
-function place(el: Element, within: Element, after: Element | null) {
-  if (after === el || (el.parentElement === within && el.previousElementSibling === after)) return;
-  const focused = (within.getRootNode() as Document | ShadowRoot).activeElement;
-  if (el.parentElement !== within || !el.contains(focused)) return after ? after.after(el) : within.prepend(el);
-  const goesLater = after && el.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING;
-  while (el.previousElementSibling !== after)
-    if (goesLater) el.before(el.nextElementSibling!);
-    else el.after(el.previousElementSibling!);
 }
 
 if (!customElements.get("catboat-doc")) customElements.define("catboat-doc", CatboatDoc);

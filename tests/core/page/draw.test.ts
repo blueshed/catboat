@@ -1,0 +1,205 @@
+// What draws a doc's things (`src/page/draw.ts`), in happy-dom, with no `<catboat-doc>`, no socket and no store: told by two
+// sources that aren't catboat's. One knows each change it makes and says it by hand; the other has only what it held before and
+// what it holds now, and so needs what compares two readings (`src/core/compare.ts`). Told only what changed, the page is to be
+// what a page drawn then is.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+
+import type { Fields, Held } from "../../../src/core/attrs.ts";
+import { difference } from "../../../src/core/compare.ts";
+import { createReadings } from "../../../src/core/read.ts";
+import { type Change, drawChange, drawWhole } from "../../../src/page/draw.ts";
+import { enter, leave } from "../../dom.ts";
+
+beforeAll(() => enter("http://localhost/"));
+afterAll(leave);
+
+/** The things in an element, each with its attributes in one order. What isn't a thing is the page's own, and isn't said. */
+const seen = (el: Element): string =>
+  [...el.children]
+    .filter((child) => child.hasAttribute("key"))
+    .map((child) => {
+      const attributes = [...child.attributes].filter(({ name }) => name === "key" || name.startsWith("data-"));
+      const said = attributes.map(({ name, value }) => ` ${name}=${JSON.stringify(value)}`).sort();
+      return `<${child.localName}${said.join("")}>${seen(child)}`;
+    })
+    .join("");
+/** A page drawn now, all at once. */
+const fresh = (things: Held[]) => {
+  const root = document.createElement("div");
+  drawWhole(root, things);
+  return seen(root);
+};
+const random = (seed: number) => {
+  let x = seed;
+  return (n: number) => ((x = (Math.imul(x, 1103515245) + 12345) >>> 0), Math.floor((x / 2 ** 32) * n));
+};
+
+// ─── A source that says its own changes ───
+
+type Item = { kind: "an-item"; key: number; own: Fields };
+type Box = { kind: "a-box"; key: number; own: Fields; lead?: Item; items: Item[] };
+/** What a box holds, in the one order it is always said in: an element's children are in the order of its fields. */
+const holds = (box: Box) => ({ ...(box.lead && { lead: whole(box.lead) }), items: box.items.map(whole) });
+const whole = (thing: Item | Box): Held => ({
+  kind: thing.kind,
+  key: thing.key,
+  fields: "items" in thing ? { ...thing.own, ...holds(thing) } : { ...thing.own },
+});
+
+test.each([1, 2, 3])(
+  "said by a hand that knows each change it makes, a page is what one drawn then is (seed %i)",
+  (seed) => {
+    const r = random(seed);
+    let keys = 0;
+    const item = (): Item => ({ kind: "an-item", key: ++keys, own: { text: `word ${r(9)}` } });
+    const pinned: Item = { kind: "an-item", key: 0, own: { text: "typed in" } };
+    const top: (Item | Box)[] = [pinned, item(), { kind: "a-box", key: ++keys, own: { name: "box" }, items: [item()] }];
+
+    const root = document.body.appendChild(document.createElement("div"));
+    drawWhole(root, top.map(whole));
+    // the page's own: a rule between the things, a mark on one of them, and somebody typing in it
+    root.prepend(document.createElement("hr"));
+    const its = root.querySelector('an-item[key="0"]')!;
+    its.classList.add("mine");
+    const input = its.appendChild(document.createElement("input"));
+    input.focus();
+    input.value = "half a wo";
+
+    const tell = (change: Change) => expect(drawChange(root, change)).toBe("drawn");
+    const after = (at: number): Change["after"] => (at ? [top[at - 1]!.kind, top[at - 1]!.key] : null);
+    const boxes = () => top.filter((thing): thing is Box => "items" in thing);
+    const toldBox = (box: Box) => tell({ kind: box.kind, key: box.key, fields: holds(box), some: 1, holds: 1 });
+    const putAtTop = (thing: Item | Box) => {
+      const at = r(top.length + 1);
+      top.splice(at, 0, thing);
+      return after(at);
+    };
+
+    const ops = [
+      // a field of a thing, wherever it is: said, said otherwise, or no longer said
+      () => {
+        const held: (Item | Box)[] = boxes().flatMap((box) => [...(box.lead ? [box.lead] : []), ...box.items]);
+        const all = [...top, ...held];
+        const thing = all[r(all.length)]!;
+        const name = ["text", "n", "tags"][r(3)]!;
+        const value = [`word ${r(9)}`, r(9), { n: r(3) }, null][r(4)]!;
+        if (value === null) delete thing.own[name];
+        else thing.own[name] = value;
+        tell({
+          kind: thing.kind,
+          key: thing.key,
+          fields: { [name]: value },
+          some: 1,
+          ...(held.includes(thing) && { held: 1 }),
+        });
+      },
+      // a new thing at the top, or a box with a thing in it
+      () => {
+        const thing = r(2) ? item() : ({ kind: "a-box", key: ++keys, own: {}, items: [item()] } satisfies Box);
+        tell({ ...whole(thing), after: putAtTop(thing) });
+      },
+      // one gone from the top, but never the one that somebody is in
+      () => {
+        const others = top.filter((thing) => thing !== pinned);
+        const gone = others[r(others.length)];
+        if (!gone) return;
+        top.splice(top.indexOf(gone), 1);
+        tell({ kind: gone.kind, key: gone.key, fields: null });
+      },
+      // one moved at the top, the one that somebody is in too
+      () => {
+        const [moved] = top.splice(r(top.length), 1) as [Item | Box];
+        tell({ kind: moved.kind, key: moved.key, fields: {}, some: 1, after: putAtTop(moved) });
+      },
+      // what a box holds: one more, one fewer, in another order, another at its head
+      () => {
+        const box = boxes()[r(boxes().length)];
+        if (!box) return;
+        const how = r(4);
+        if (how === 0) box.items.splice(r(box.items.length + 1), 0, item());
+        else if (how === 1) box.items.splice(r(box.items.length), 1);
+        else if (how === 2) box.items.reverse();
+        else box.lead = box.lead ? undefined : item();
+        toldBox(box);
+      },
+      // a thing at the top put in a box: nobody says it has gone, and it is the same element
+      () => {
+        const box = boxes()[r(boxes().length)];
+        const loose = top.filter((thing): thing is Item => !("items" in thing) && thing !== pinned);
+        const moved = loose[r(loose.length)];
+        if (!box || !moved) return;
+        const was = root.querySelector(`:scope > an-item[key="${moved.key}"]`);
+        top.splice(top.indexOf(moved), 1);
+        box.items.push(moved);
+        toldBox(box);
+        expect(root.querySelector(`a-box[key="${box.key}"] > an-item[key="${moved.key}"]`)).toBe(was);
+      },
+      // and one taken out of a box, to the top
+      () => {
+        const box = boxes().find((one) => one.items.length);
+        if (!box) return;
+        const moved = box.items.pop()!;
+        tell({ ...whole(moved), after: putAtTop(moved) });
+        toldBox(box);
+      },
+    ];
+    for (let n = 0; n < 400; n++) {
+      ops[r(ops.length)]!();
+      if (seen(root) !== fresh(top.map(whole)))
+        expect({ n, page: seen(root) }).toEqual({ n, page: fresh(top.map(whole)) });
+    }
+
+    // what was the page's own all the while still is, and whoever was typing still is
+    expect([root.querySelector(":scope > hr") !== null, its.isConnected, its.className]).toEqual([true, true, "mine"]);
+    expect([document.activeElement === input, input.value]).toEqual([true, "half a wo"]);
+    // some fields of a thing that isn't there: nothing is drawn, and the page is told that it is out of step
+    const before = seen(root);
+    expect(drawChange(root, { kind: "an-item", key: -1, fields: { text: "lost" }, some: 1 })).toBe("missing");
+    expect(drawChange(root, { kind: "an-item", key: -1, fields: { text: "lost" }, some: 1, held: 1 })).toBe("missing");
+    expect(drawChange(root, { kind: "script", key: 1, fields: { text: "alert(1)" } })).toBe("ignored");
+    expect(seen(root)).toBe(before);
+    root.remove();
+  },
+);
+
+// ─── A source that has only what it holds ───
+
+type Row = [kind: string, key: number, fields: Fields, sort: number];
+/** A reading of rows that no database gave, as a store's answer would be read. */
+const read = (rows: Row[]) =>
+  createReadings().read("held", [
+    JSON.stringify(rows.map(([kind, key, fields, sort]) => [kind, key, JSON.stringify(fields), sort])),
+  ]);
+
+test.each([1, 2, 3])(
+  "said from two readings of what a source holds, with no store, a page is what one drawn then is (seed %i)",
+  (seed) => {
+    const r = random(seed);
+    /** Some of nine items, each in a place of its own, and boxes that name some of them: one item may be in two. */
+    const held = (): Row[] => {
+      const places = Array.from({ length: 12 }, (_, i) => i).sort(() => r(3) - 1);
+      const items = Array.from({ length: 9 }, (_, key) => key).filter(() => r(3));
+      const named = () => items.filter(() => !r(3)).map((key) => ({ kind: "an-item", key }));
+      return [
+        ...items.map((key): Row => ["an-item", key, { n: r(3), ...(r(2) && { text: `word ${r(9)}` }) }, places[key]!]),
+        ...[9, 10, 11]
+          .filter(() => r(2))
+          .map((key): Row => ["a-box", key, { name: `box ${r(3)}`, items: named() }, places[key]!]),
+      ];
+    };
+
+    const root = document.createElement("div");
+    let was = read(held());
+    drawWhole(root, was.top);
+    const gone: string[] = [];
+    for (let n = 0; n < 300; n++) {
+      const now = read(held());
+      const said = difference(was, now);
+      for (const change of said) if (drawChange(root, change) !== "drawn") gone.push(`${n}: ${JSON.stringify(change)}`);
+      if (seen(root) !== fresh(now.top))
+        expect({ n, said, page: seen(root) }).toEqual({ n, said, page: fresh(now.top) });
+      was = now;
+    }
+    expect(gone).toEqual([]);
+  },
+);

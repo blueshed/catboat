@@ -204,7 +204,7 @@ a start. `app/features.ts` lists them, in order, and a start makes that list; Po
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | `core/`                                        | The runtime loop: a doc read, opened, written and told; and what it asks of a store                        | `loop.ts`, `store.ts`                                          |
 | `sqlite/`, `postgres/`                         | A store on each                                                                                            | `sqlite.ts`, `postgres.ts`                                     |
-| `page/`                                        | The page's side of the loop: `<catboat-doc>`, and what every element is made with                          | `catboat-doc.ts`, `thing.ts`                                   |
+| `page/`                                        | The page's side of the loop: `<catboat-doc>`, and what every element is made with                          | `catboat-doc.ts`, `draw.ts`, `thing.ts`                        |
 | `people/`                                      | How people come in, by a link or an account. `catboat()` is here                                           | `catboat.ts`                                                   |
 | `members/`                                     | Who they are, their links, and what each may do to the others                                              | `members.ts`                                                   |
 | `trail/`, `undo/`, `files/`                    | A record of who did what; changes taken back; files that a doc's things refer to                           | `feature.ts`                                                   |
@@ -245,7 +245,7 @@ The runtime loop's steps on the server (`docs/spec.md`) are in `src/core/`, and 
 | 9, the delta                    | `delta.ts`, and how two readings of a doc are compared in `compare.ts` |
 | 10, the publish                 | `tell.ts`, and when a write is told                                    |
 
-Phases 4, 5, 11 and 12 are the page's, in `src/page/` (`catboat-doc.ts` and `thing.ts`), and in what the page shares with the server:
+Phases 4, 5, 11 and 12 are the page's, in `src/page/` (`catboat-doc.ts`, `draw.ts`, which draws what it is told, and `thing.ts`), and in what the page shares with the server:
 `src/core/attrs.ts` and `patch.ts`.
 
 The loop is plain async: every store answers a promise, and the loop doesn't ask which store it has to read that answer. What

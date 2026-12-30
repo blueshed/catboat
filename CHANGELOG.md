@@ -6,6 +6,11 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- A page asks for one more small file, and an app changes nothing. What draws a doc's things is a module of its own
+  (`src/page/draw.ts`), which knows no socket and no doc's name, and a test tells it from two sources that aren't catboat's. A
+  page's docs are given what carries their messages (`src/page/socket.ts`), so Preview's frame says its own, and no longer puts it in
+  place of the frame's `WebSocket`.
+
 ## [0.6.0] - 2026-12-30
 
 This says what changes for an app; [each change as it was made](docs/archive/changelog-0.6-in-full.md) is in the archive.

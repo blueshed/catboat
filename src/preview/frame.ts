@@ -40,8 +40,8 @@ addEventListener("no", (e) => {
   if (element && PAGE_PARTS.has(element)) failures.push((e as CustomEvent<string>).detail);
 });
 
-// These draw the docs that are on the page, so they are imported here, once `frame-socket.ts` has replaced `WebSocket`: a build
-// may put imports at the top in another order.
+// These draw the docs that are on the page, so they are imported here, once `frame-socket.ts` has said what carries their
+// messages: a doc asks for that as it is defined, and a build may put imports at the top in another order.
 const imports = Promise.all([
   import("../page/catboat-doc.ts"),
   import("../page/said.ts"),

@@ -21,9 +21,11 @@ import qr from "../members/qr.ts" with { type: "bytes" };
 import theMembers from "../members/the-members.ts" with { type: "bytes" };
 import theNeeds from "../needs/the-needs.ts" with { type: "bytes" };
 import catboatDoc from "../page/catboat-doc.ts" with { type: "bytes" };
+import draw from "../page/draw.ts" with { type: "bytes" };
 import route from "../page/route.ts" with { type: "bytes" };
 import said from "../page/said.ts" with { type: "bytes" };
 import sha256 from "../page/sha256.ts" with { type: "bytes" };
+import socket from "../page/socket.ts" with { type: "bytes" };
 import thing from "../page/thing.ts" with { type: "bytes" };
 import code from "../preview/code.ts" with { type: "bytes" };
 import frameSocket from "../preview/frame-socket.ts" with { type: "bytes" };
@@ -60,9 +62,11 @@ export const BROWSER_SOURCES: Record<string, string> = {
   "/members/the-members.ts": utf8.decode(theMembers),
   "/needs/the-needs.ts": utf8.decode(theNeeds),
   "/page/catboat-doc.ts": utf8.decode(catboatDoc),
+  "/page/draw.ts": utf8.decode(draw),
   "/page/route.ts": utf8.decode(route),
   "/page/said.ts": utf8.decode(said),
   "/page/sha256.ts": utf8.decode(sha256),
+  "/page/socket.ts": utf8.decode(socket),
   "/page/thing.ts": utf8.decode(thing),
   "/preview/code.ts": utf8.decode(code),
   "/preview/frame-socket.ts": utf8.decode(frameSocket),
