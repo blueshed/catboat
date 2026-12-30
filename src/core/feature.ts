@@ -1,5 +1,5 @@
-// What a feature is (`docs/contracts.md`), and what it uses beside the loop's own hooks: a way to join each copy of the app too,
-// and work done every hour while the app is up.
+// What a feature is (`docs/contracts.md`), how the ones an app asks for are made, and what a feature uses beside the loop's own
+// hooks: a way to join each copy of the app too, and work done every hour while the app is up.
 import type { Catboat } from "./loop.ts";
 import type { MaybePromise } from "./store.ts";
 import { logged } from "./write.ts";
@@ -11,6 +11,50 @@ export type Feature<Sql, Store> = {
   /** Join the live app, by the loop's hooks, and answer the feature's routes if it has any. `store` is the app's. */
   serve?(s: Catboat, store: Store): MaybePromise<object | void>;
 };
+
+/** A feature that an app may ask for, as its folder's `feature.ts` says it. `make` answers it for one start, or `undefined` where
+ * the app hasn't asked for it. */
+export type AppFeature<Name extends string, Start, Made> = {
+  name: Name;
+  /** It is served after all the others, whatever its place in the list. */
+  isServedLast?: true;
+  make: (start: Start) => Made | undefined;
+};
+
+/** What the features of a list have made so far in a start, by name. */
+export type MadeOf<List extends readonly AppFeature<string, never, unknown>[]> = {
+  [One in List[number] as One["name"]]?: NonNullable<ReturnType<One["make"]>>;
+};
+
+/** What a feature is asked for with: its options, or `true` for none. */
+export const optionsOf = <Options extends object>(asked: true | Options): Partial<Options> =>
+  asked === true ? {} : asked;
+
+/** Make the features of `list` that an app asks for, in the order of the list, each from the SQL of the app and of those before it.
+ * `start` is what they are given beside that SQL and what is made so far. `sql` is then the app's with all of theirs around it,
+ * and `served` is each in the order to serve them. */
+export function makeFeatures<
+  Sql,
+  Store,
+  Start extends object,
+  const List extends readonly AppFeature<
+    string,
+    Start & { sql: NoInfer<Sql>; made: MadeOf<List> },
+    Feature<NoInfer<Sql>, Store>
+  >[],
+>(list: List, appSql: Sql, start: Start) {
+  const made: Record<string, Feature<Sql, Store>> = {};
+  let sql = appSql;
+  for (const { name, make } of list) {
+    const feature = make({ ...start, sql, made: made as MadeOf<List> });
+    if (!feature) continue;
+    made[name] = feature;
+    sql = feature.sql ?? sql;
+  }
+  const inOrder = [...list.filter((one) => !one.isServedLast), ...list.filter((one) => one.isServedLast)];
+  const served = inOrder.flatMap(({ name }) => made[name] ?? []);
+  return { sql, served, made: made as MadeOf<List> };
+}
 
 type Join = (copy: Catboat) => MaybePromise<void>;
 const joins = new WeakMap<Catboat, Join[]>();

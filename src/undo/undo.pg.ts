@@ -1,7 +1,7 @@
 // Undo on PostgreSQL: what `src/undo/undo.ts` has for SQLite.
 import type { TransactionSQL } from "bun";
 
-import { onCopy } from "../core/feature.ts";
+import { type AppFeature, onCopy, optionsOf } from "../core/feature.ts";
 import { runAsync } from "../core/in-write.ts";
 import type { Catboat } from "../core/loop.ts";
 import { madeAround, viewOf } from "../core/store.ts";
@@ -63,3 +63,9 @@ export const postgresUndo = (appSql: PgAppSql = "", options: UndoOptions = {}) =
   }),
   serve: (s: Catboat, store: PostgresDocStore) => attachUndoPg(s, store, options),
 });
+
+/** What undo adds to an app on PostgreSQL, as `feature.ts` has it for SQLite. */
+export const undoFeaturePg = {
+  name: "undo",
+  make: ({ sql, asked }) => (asked.undo ? postgresUndo(sql, optionsOf(asked.undo)) : undefined),
+} satisfies AppFeature<"undo", { sql: PgAppSql; asked: { undo?: boolean | UndoOptions } }, unknown>;

@@ -11,7 +11,7 @@
 //   tables.pg.ts         what compute's tables are, and what brings an older store's up to this version.
 import type { TransactionSQL } from "bun";
 
-import { onCopy } from "../core/feature.ts";
+import { type AppFeature, onCopy, optionsOf } from "../core/feature.ts";
 import type { Catboat } from "../core/loop.ts";
 import { hooksOf, madeAround } from "../core/store.ts";
 import { placeExamples } from "../needs/try-formulas.ts";
@@ -101,3 +101,12 @@ export function postgresCompute(appSql: PgAppSql, secret: string, options: Compu
     },
   };
 }
+
+type Start = { sql: PgAppSql; secret: string; asked: { compute?: boolean | ComputeOptions } };
+
+/** What compute adds to an app on PostgreSQL, as `feature.ts` has it for SQLite. */
+export const computeFeaturePg = {
+  name: "compute",
+  make: ({ sql, secret, asked }) =>
+    asked.compute ? postgresCompute(sql, secret, optionsOf(asked.compute)) : undefined,
+} satisfies AppFeature<"compute", Start, unknown>;

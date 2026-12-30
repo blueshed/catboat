@@ -1,6 +1,7 @@
 // The trail on PostgreSQL: what `src/trail/trail.ts` has for SQLite.
 import type { TransactionSQL } from "bun";
 
+import { type AppFeature, optionsOf } from "../core/feature.ts";
 import type { Catboat } from "../core/loop.ts";
 import { madeAround } from "../core/store.ts";
 import { recordedByPg, runStepPg } from "../postgres/in-write.ts";
@@ -27,3 +28,9 @@ export function postgresTrail(appSql: PgAppSql = "", options: TrailOptions = {})
     },
   };
 }
+
+/** What the trail adds to an app on PostgreSQL, as `feature.ts` has it for SQLite. */
+export const trailFeaturePg = {
+  name: "trail",
+  make: ({ sql, asked }) => (asked.trail ? postgresTrail(sql, optionsOf(asked.trail)) : undefined),
+} satisfies AppFeature<"trail", { sql: PgAppSql; asked: { trail?: boolean | TrailOptions } }, unknown>;

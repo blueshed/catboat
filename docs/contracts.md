@@ -124,10 +124,25 @@ type Feature<Sql, Store> = {
 On SQLite `serve` answers at once, as the start doesn't wait: what a promise answered there would be lost. On PostgreSQL it is waited
 for.
 
-It isn't new. `trail()` and `undo()` answered it already, on both databases, and `assemblies()` did but for wanting `remake`. An app
-can still call them by hand. What is new is that every feature is joined by it. `src/app/features.ts` makes and orders them for both
-databases, and is given how each is made on one (`src/app/parts.ts`, `src/app/app.pg.ts`), where a public function of
-another shape is fitted to it.
+`trail()` and `undo()` answer it, on both databases, and `assemblies()` does but for wanting `remake`. An app can call them by hand.
+Where it starts by `app()`, each feature it asks for is joined by it, from a list.
+
+**Each feature has a file that says what it adds, `feature.ts` in its folder:** its docs, routes and page elements, in words, and how
+it is made at a start (`AppFeature`, in `src/core/feature.ts`). There a public function of another shape is fitted to the contract. How it is
+made on PostgreSQL is at the end of its `<name>.pg.ts`, as an app on SQLite is to load none of that.
+
+```ts
+type AppFeature<Name extends string, Start, Made> = {
+  name: Name;
+  /** It is served after all the others, whatever its place in the list. */
+  isServedLast?: true;
+  make: (start: Start) => Made | undefined;
+};
+```
+
+`Start` is what this feature needs of a start, and no more: the database, the SQL so far (`sql`), what the app asked for (`asked`), and what the
+features before it made (`made`). The lists are `src/app/features.ts` and, for PostgreSQL, `src/app/features.pg.ts`. The types hold each
+list to giving every feature what it needs, and `makeFeatures` (`src/core/feature.ts`) makes a list, knowing none of them.
 
 ```mermaid
 flowchart LR
@@ -178,11 +193,11 @@ being changed.
    leaves none. (One that fails later, as it begins to serve, leaves what its SQL made, the app's migrations too.) A store from 0.3 has them by older names: they are copied into the new ones and dropped, as SQLite renames none while a
    view reads what isn't there. A store in a bucket has them made before the app's migrations as well, as it always did, and a migration may read
    them.
-4. **Assemblies need `remake` to serve**, which members make after them. No other feature does, so the app hands it over where it makes
-   assemblies, and `serve` doesn't take it.
+4. **Assemblies need `remake` to serve**, which members make after them. No other feature does, so assemblies are given a function that
+   answers it, to call as they are served, and `serve` doesn't take it.
 5. **Assemblies have SQL to run before the app's migrations**, for stores from before 0.5: `migrations` on SQLite, and `promote`
    on PostgreSQL. It is an upgrade and not a way of joining. On SQLite it goes with the app's SQL, as the app's own migrations do
-   (`madeAround`). On PostgreSQL members are given it by name (`beforeMigrate`).
+   (`madeAround`). On PostgreSQL the app gives it to members by name (`beforeMigrate`).
 6. **`app()` answers at once, and `postgresApp()` later.** So each has its own few lines that serve the list. One written as
    a `Step` for both was longer to read than the two.
 
@@ -207,14 +222,15 @@ a doc is missing. Spread over the features, a forgotten `credentials` would be h
 
 ## 3. Decisions
 
-| Topic                               | Decision                                           | Why, and what was rejected                                                                                                                                                                                                                                               |
-| ----------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| The contract's shape                | What the public functions answer already           | An app put together by hand goes on working, and no public function has to change. Rejected: a new contract of `tables`, `rules`, `serve` and `preview`. It is tidier alone, but each public function would be kept as a wrapper around it, or go in a breaking release. |
-| How a feature gets what another has | By arguments, in the one place that makes the list | Each need can be read there. Rejected: a registry that features put things in, as catboat-slim's `ServerWiring` is. Two features here need anything of another.                                                                                                          |
-| How a feature joins a Preview       | It says so as it is served (`onCopy`)              | Rejected: giving building the list. An app put together by hand gives it none, and its Previews would lose undo and formulas without a word.                                                                                                                             |
-| Recording a write                   | In the write's own transaction                     | A write and its record stand or fall together. Rejected: keeping the record after the commit, as a crash between the two loses it.                                                                                                                                       |
-| Which features are on               | The list says                                      | Rejected: a table of capabilities. One question is asked, whether compute is on.                                                                                                                                                                                         |
-| Commands that describe themselves   | No                                                 | An agent has a few tools that write to any doc. What a doc takes is its view and triggers, which the agent reads in the doc `code`, and a refusal is in the trigger's own words. A description beside them would say each rule twice, and the two would drift.           |
+| Topic                               | Decision                                                                              | Why, and what was rejected                                                                                                                                                                                                                                               |
+| ----------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The contract's shape                | What the public functions answer already                                              | An app put together by hand goes on working, and no public function has to change. Rejected: a new contract of `tables`, `rules`, `serve` and `preview`. It is tidier alone, but each public function would be kept as a wrapper around it, or go in a breaking release. |
+| How a feature gets what another has | By `made`, what the features before it made, of which its own type says what it needs | Each need can be read in the feature that has it, and the types refuse a list that doesn't meet it. Rejected: a registry that features put things in by a string, as catboat-slim's `ServerWiring` is, where a need that nothing meets is found as it runs.              |
+| What makes the list                 | The app's own two files, one for each database                                        | Rejected: one list for both, as an app on SQLite would then load PostgreSQL's code; and features that add themselves as they are imported, as their order would be that of the imports.                                                                                  |
+| How a feature joins a Preview       | It says so as it is served (`onCopy`)                                                 | Rejected: giving building the list. An app put together by hand gives it none, and its Previews would lose undo and formulas without a word.                                                                                                                             |
+| Recording a write                   | In the write's own transaction                                                        | A write and its record stand or fall together. Rejected: keeping the record after the commit, as a crash between the two loses it.                                                                                                                                       |
+| Which features are on               | The list says                                                                         | Rejected: a table of capabilities. One question is asked, whether compute is on.                                                                                                                                                                                         |
+| Commands that describe themselves   | No                                                                                    | An agent has a few tools that write to any doc. What a doc takes is its view and triggers, which the agent reads in the doc `code`, and a refusal is in the trigger's own words. A description beside them would say each rule twice, and the two would drift.           |
 
 **Not taken from catboat-slim:** documents kept as JSON and changed by JSON Patch (SQL keeps the rows, and the views say who sees
 what); `DocProvider` (a view and its triggers are that boundary); `StorageBackend`, a store of keys and values (features keep rows, and
@@ -223,14 +239,14 @@ agreed before the code, with a reason for each decision and what was rejected.
 
 ## 4. Adding a feature
 
-1. Write it in `src/<name>/`, one folder with none inside, answering `{ sql, serve }`, with PostgreSQL's half in `<name>.pg.ts`. It calls `onCopy` as it is
-   served, if Previews are to have it.
-2. Give the app a way to ask for it (`AppOptions`, in `src/app/parts.ts`).
-3. Put it in the order (`src/app/features.ts`), and say how each database makes it (`src/app/parts.ts`,
-   `src/app/app.pg.ts`).
+1. Write it in `src/<name>/`, one folder with none inside: what answers `{ sql, serve }`, its page elements, and PostgreSQL's half in
+   `<name>.pg.ts`. It calls `onCopy` as it is served, if Previews are to have it. Its tests are in `tests/core/<name>/`.
+2. Say what it adds in `src/<name>/feature.ts`, and at the end of `<name>.pg.ts`.
+3. Put it in the two lists (`src/app/features.ts` and `src/app/features.pg.ts`), and give the app a way to ask for it (`AppOptions`,
+   in `src/app/parts.ts`).
 4. Give it its layer (`tests/core/layers.ts`), and draw it above.
-5. If it has a doc, add that to `src/trail/trail.ts`; if it has tables, to `src/approval/copy.ts`
-   and to the move to PostgreSQL (`src/app/to-postgres/`).
+5. If it has a doc, add that to `src/trail/catboat-docs.ts`; if it has tables, to `src/approval/copy.ts`
+   and to the move to PostgreSQL (`src/to-postgres/`). If it has page elements, add them to `src/browser/`.
 
 ## 5. What may come between two steps
 

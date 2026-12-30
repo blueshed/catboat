@@ -1,28 +1,11 @@
-// The order that an app's features are made and served in, whichever database it is on: `makeFeatures`, given features that
-// only say who they are.
+// The features that an app may ask for, in the one order that they are made in. `makeFeatures` has tests of its own
+// (`tests/core/core/make-features.test.ts`).
 import { expect, test } from "bun:test";
 
-import { makeFeatures } from "../../../src/app/features.ts";
-import { folder } from "../../../src/files/files.ts";
+import { FEATURES } from "../../../src/app/features.ts";
 
-test("each feature is made round the SQL of those before it, and served in that order, but assemblies last", () => {
-  const named = (name: string) => (sql: string) => ({ name, sql: `${name}(${sql})` });
-  const { sql, served } = makeFeatures(
-    "app",
-    { assemblies: true, compute: true, trail: true, undo: true, files: folder("nowhere"), mcp: true },
-    {
-      assemblies: (sql) => ({ ...named("assemblies")(sql), preview: () => undefined }),
-      told: "",
-      compute: (sql) => ({ ...named("compute")(sql), on: () => true }),
-      trail: named("trail"),
-      undo: named("undo"),
-      files: named("files"),
-      paths: () => undefined,
-    },
-  );
-  expect(sql).toBe("files(undo(trail(compute(assemblies(app)))))");
-  // the door is made here, not by a database, so it has no name. Assemblies try what waits as soon as they are served, so
-  // what any other feature refuses has to be refused before them
-  const names = served.map((feature) => ("name" in feature ? feature.name : "door"));
-  expect(names).toEqual(["compute", "trail", "undo", "files", "door", "assemblies"]);
+test("the features are made in this order, and assemblies are served last", () => {
+  expect(FEATURES.map(({ name }) => name)).toEqual(["assemblies", "compute", "trail", "undo", "files", "mcp"]);
+  // assemblies try what waits as soon as they are served, so what any other feature refuses has to be refused before them
+  expect(FEATURES.flatMap((one) => ("isServedLast" in one ? one.name : []))).toEqual(["assemblies"]);
 });

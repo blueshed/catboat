@@ -6,20 +6,19 @@
 //   serveParts   put each feature's routes on the server, and have it told of writes
 import type { Database } from "bun:sqlite";
 
-import { assemblies } from "../assemblies/assemblies.ts";
-import { besides, compute, type ComputeOptions } from "../compute/compute.ts";
+import type { ComputeOptions } from "../compute/compute.ts";
+import { makeFeatures } from "../core/feature.ts";
 import { type Catboat } from "../core/loop.ts";
-import { madeAround, type Migrations, type SQL } from "../core/store.ts";
-import { files, type FilesOptions, paths, type Store } from "../files/files.ts";
-import { fileTables } from "../files/sqlite-files.ts";
+import type { Migrations, SQL } from "../core/store.ts";
+import type { FilesOptions, Store } from "../files/files.ts";
 import type { Briefing } from "../mcp/mcp.ts";
 import { type Agent, agentDoor, checkKeys, members, type Options } from "../members/members.ts";
 import { refuseLinkModeOnAccountStore } from "../people/catboat.ts";
 import { sessionLimits, type SessionOptions, type SignIn } from "../people/sign-in.ts";
 import { markAccountsIn } from "../sqlite/accounts.ts";
-import { trail, type TrailOptions } from "../trail/trail.ts";
-import { undo, type UndoOptions } from "../undo/undo.ts";
-import { makeFeatures } from "./features.ts";
+import type { TrailOptions } from "../trail/trail.ts";
+import type { UndoOptions } from "../undo/undo.ts";
+import { FEATURES, featuresGiven } from "./features.ts";
 import { ROOT } from "./settings.ts";
 
 export type AppOptions = Partial<Options> & {
@@ -64,31 +63,11 @@ export function prepareParts(db: Database, appSql: SQL | Migrations, options: Ap
   const { root = ROOT, secret, owner, agent, signIn, session } = options;
   const [everyStart, migrations] = typeof appSql === "object" ? ["", appSql] : [appSql, {}];
 
-  const features = makeFeatures(everyStart, options, {
-    assemblies(sql) {
-      const made = assemblies(db, sql);
-      // `remake` is made below, before anything is served
-      return { ...made, serve: (s: Catboat) => made.serve(s, remake) };
-    },
-    told: assemblies.told,
-    compute(sql, asked) {
-      const beside = besides(db, sql, migrations, asked);
-      return {
-        sql: beside.sql,
-        on: () => !!beside.compute,
-        serve: (s: Catboat) => void (beside.compute && compute(s, beside.compute)),
-      };
-    },
-    trail: (sql, asked) => trail(db, sql, asked),
-    undo: (sql, asked) => undo(db, sql, asked),
-    files: (sql, store, asked) => ({
-      sql: madeAround(sql, (on: Database) => {
-        fileTables(on);
-        return typeof sql === "string" ? sql : sql(on);
-      }),
-      serve: (s) => files(s, store, asked),
-    }),
-    paths,
+  const features = makeFeatures(FEATURES, everyStart, {
+    db,
+    migrations,
+    asked: options,
+    remake: (): ReturnType<typeof members> => remake,
   });
   const remake = members(db, features.sql, { root, secret, owner, migrations });
 
@@ -107,6 +86,6 @@ export function serveParts(s: Catboat, { features }: Parts) {
 /** What a start gives an app of its parts, beside the server. */
 export const partsGiven = ({ features, remake, door }: Parts) => ({
   remake,
-  ...features.given(),
+  ...featuresGiven(features.made),
   ...(door && { door }),
 });

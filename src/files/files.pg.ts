@@ -2,13 +2,16 @@
 // route for them.
 import type { TransactionSQL } from "bun";
 
+import type { AppFeature } from "../core/feature.ts";
 import type { Catboat } from "../core/loop.ts";
-import { hooksOf, type Who } from "../core/store.ts";
+import { hooksOf, madeAround, type Who } from "../core/store.ts";
 import { issuePgPass, verifyPgPass } from "../people/pass.pg.ts";
 import { valuesIn } from "../postgres/ask.ts";
 import { runStepPg } from "../postgres/in-write.ts";
+import { evalAppSql, type PgAppSql } from "../postgres/migrations.ts";
 import type { PostgresDocStore } from "../postgres/postgres.ts";
 import { reading } from "../postgres/sql.ts";
+import { type AskedFiles, askedFiles } from "./feature.ts";
 import filesTablesSql from "./files.pg.sql" with { type: "text" };
 import { addresses, fileRoutes, type FilesOptions, type Store } from "./files.ts";
 import type { FileStore } from "./record.ts";
@@ -57,3 +60,21 @@ export function postgresFiles(s: Catboat, store: PostgresDocStore, blobStore: St
     throw new Error("files need a pool of two connections or more: a sweep holds one, and writes on another");
   return fileRoutes(s, blobStore, options, postgresFileStore(s, store));
 }
+
+/** What files add to an app on PostgreSQL, as `feature.ts` has it for SQLite. */
+export const filesFeaturePg = {
+  name: "files",
+  make({ sql, asked }) {
+    const kept = askedFiles(asked);
+    if (!kept) return undefined;
+    return {
+      sql: madeAround(sql, async (tx: TransactionSQL) => {
+        await postgresFileTables(tx);
+        return evalAppSql(sql, tx);
+      }),
+      serve: (s: Catboat, store: PostgresDocStore) => postgresFiles(s, store, kept.store, kept),
+      paths: (s: Catboat) => postgresFilePaths(s.store as PostgresDocStore),
+      store: kept.store,
+    };
+  },
+} satisfies AppFeature<"files", { sql: PgAppSql; asked: AskedFiles }, unknown>;

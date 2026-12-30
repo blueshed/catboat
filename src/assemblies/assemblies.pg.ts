@@ -8,7 +8,7 @@ import { approveAssembly, isApproval } from "../approval/approval.ts";
 import { sweepTrialSchemas } from "../approval/copy.pg.ts";
 import { explainPg, FileError, migratePg } from "../approval/sql.pg.ts";
 import { FILE_AT_VERSION, handleMessage, moduleRoutes } from "../browser/browser-modules.ts";
-import { hourly } from "../core/feature.ts";
+import { type AppFeature, hourly, optionsOf } from "../core/feature.ts";
 import { runAsync } from "../core/in-write.ts";
 import type { Catboat } from "../core/loop.ts";
 import { madeAround, type Who } from "../core/store.ts";
@@ -243,6 +243,32 @@ export function postgresAssemblies(
 postgresAssemblies.words = pgWords;
 /** What an app gives as its `mcp`, told whether it has compute. */
 postgresAssemblies.told = (compute: boolean) => told(pgWords, compute);
+
+type Start = {
+  connection: SQL;
+  sql: PgAppSql;
+  schema: string;
+  secret: string;
+  remake: () => PostgresRemake;
+  asked: { assemblies?: boolean | PostgresAssembliesOptions };
+  made: { compute?: { on: () => boolean } };
+};
+
+/** What assemblies add to an app on PostgreSQL, as `feature.ts` has it for SQLite. */
+export const assembliesFeaturePg = {
+  name: "assemblies",
+  isServedLast: true,
+  make({ connection, sql, schema, secret, remake, asked, made }) {
+    if (!asked.assemblies) return undefined;
+    const its = postgresAssemblies(connection, sql, { ...optionsOf(asked.assemblies), schema, secret });
+    return {
+      ...its,
+      told: postgresAssemblies.told,
+      // compute is made after this, and served before it
+      serve: (s: Catboat, store: PostgresDocStore) => its.serve(s, store, remake(), !!made.compute?.on()),
+    };
+  },
+} satisfies AppFeature<"assemblies", Start, unknown>;
 
 // Brings assemblies in an older PostgreSQL store up to this version.
 

@@ -10,6 +10,8 @@ What each version of catboat changes, newest first; how a line is written is [CL
   `files/`, `members/`, `sources/`…), with its page elements, its SQL and its PostgreSQL half (`undo.pg.ts`) in it, round a core that is read by
   itself (`core/`). Its tests are in `tests/core/` under the same name. Only where files are has changed: an app imports the same names,
   and stores are as they were.
+- **Each feature says what it adds in one file, `feature.ts`**, and an app starts from a list of them (`src/app/features.ts`, and
+  `features.pg.ts`). The core makes the list (`makeFeatures`) and names no feature.
 - Files of `src/` that were only read together are one file: 249 files are now 182, and most features are ten files or fewer.
 - **What is new in a doc is worked out in one way.** The server keeps what a page was last told of each doc, as the text its view
   answered, and compares that with what the view says now: flat or with things inside things, told or answered to a write, by the same
