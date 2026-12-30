@@ -2,5 +2,4 @@
 /docs/artwork/*.jpeg export-ignore
 /docs/movie export-ignore
 /docs/archive export-ignore
-/feedback export-ignore
 /tests export-ignore

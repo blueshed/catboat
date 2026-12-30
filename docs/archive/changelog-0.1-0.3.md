@@ -79,7 +79,7 @@
   and organisation lock-down), the finished `docs/12/` research archive removed (preserved in git at `v0.3.14`),
   `docs/presence.md` moved to [tests/bench/presence.md](../../tests/bench/presence.md) beside
   [tests/bench/results.md](../../tests/bench/results.md), [docs/deferred.md](../deferred.md) synced with built work
-  (`catboat/trail`, batched asking, provider `/out`), and [todo.jsonl](../../todo.jsonl) references refreshed.
+  (`catboat/trail`, batched asking, provider `/out`), and [todo.jsonl](todo-open-0.6.jsonl) references refreshed.
 
 ## [0.3.14] - 2026-12-17
 

@@ -104,8 +104,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="424" y="379">4 · The DOM</text>
 <text class="xf" x="424" y="401">HTMLRewriter (SSR)</text>
 <text class="xf" x="424" y="416">→ &lt;kind key data-*&gt;</text>
-<rect class="todo-bg" x="349.85" y="434" width="148.29999999999998" height="18" rx="9"/>
-<text class="todo-t" x="424" y="443">todos 559 · 621 · 647</text>
+<rect class="todo-bg" x="368.75" y="434" width="110.5" height="18" rx="9"/>
+<text class="todo-t" x="424" y="443">todos 559 · 621</text>
 </g>
 <g class="ls"><rect x="576" y="358" width="208" height="108" rx="9"/>
 <text class="h" x="680" y="379">7 · The websocket</text>
@@ -232,8 +232,8 @@ svg>text.t{fill:#1F1F1E}
 <text class="h" x="936" y="781">4 · The frame</text>
 <text class="xf" x="936" y="803">CSP srcdoc iframe · viewer copy</text>
 <text class="xf" x="936" y="818">postMessage relay · records seen</text>
-<rect class="todo-bg" x="861.85" y="836" width="148.29999999999998" height="18" rx="9"/>
-<text class="todo-t" x="936" y="845">todos 569 · 580 · 669</text>
+<rect class="todo-bg" x="842.95" y="836" width="186.1" height="18" rx="9"/>
+<text class="todo-t" x="936" y="845">todos 569 · 580 · 647 · 669</text>
 </g>
 <g class="note"><rect x="1088" y="760" width="208" height="108" rx="9"/>
 <text class="nh" x="1192" y="782">Agent in Preview</text>
@@ -323,5 +323,5 @@ svg>text.t{fill:#1F1F1E}
 <rect class="todo-bg" x="202.13333333333333" y="1423" width="66.4" height="18" rx="9"/>
 <text class="todo-t" x="235.33333333333334" y="1432">21 todos</text>
 </g>
-<text class="foot l" x="30" y="1486">Generated from docs/spec.md &amp; todo.jsonl. Badges show open todos; solid arrows show primary flow, dashed show branches/relays.</text>
+<text class="foot l" x="30" y="1486">Generated from docs/spec.md &amp; docs/open.md. Badges show open todos; solid arrows show primary flow, dashed show branches/relays.</text>
 </svg>

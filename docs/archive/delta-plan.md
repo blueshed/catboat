@@ -409,7 +409,7 @@ Package the fenced GCS persistence mode as an easy Cloud Run deploy path for `bl
 3. **JS `accept` / `shape` callbacks (Phase 2):** fail compilation outright unless replaced by
    SQL-expressible declarations, or support an opt-in "Delta-runtime-only" mode for callback docs.
 4. **Incoming wire alignment (Phase 3):** keep a batch-preserving `delta` JSON Pointer adapter over
-   compiled views alongside CatBoat's planned JSON Patch incoming writes ([todo 294](../../todo.jsonl)),
+   compiled views alongside CatBoat's planned JSON Patch incoming writes ([todo 294](todo-open-0.6.jsonl)),
    or build both on one shared RFC 6902 write layer.
 
 ## Review addendum — 18 December 2026

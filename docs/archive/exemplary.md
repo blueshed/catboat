@@ -46,13 +46,13 @@ once) is the right first test of the practice.
 "None of us complained" is too kind. I don't remember those reviews, so I went by what they say. We asked for the worst
 of it.
 
-**Lists.** [Review 044](../../feedback/archive/044-c40da02.md), by Claude, finding 27, said an item's file could be a foreign
+**Lists.** [Review 044](reviews/044-c40da02.md), by Claude, finding 27, said an item's file could be a foreign
 key. That became todo 275, and `03b69b5` closed it by rebuilding the `item` table in `server.ts`, which went from 48 lines
-to 75. [Review 052](../../feedback/archive/052-03b69b5.md) checked the rebuild and listed it under "What holds". The
+to 75. [Review 052](reviews/052-03b69b5.md) checked the rebuild and listed it under "What holds". The
 repository names two stores that could need it, one on Railway and one on Peter's machine. The upgrade belonged with those
 two. We put it in the file a newcomer copies, and I found no review that asks whose store it was for.
 
-**`src/`.** [Review 093](../../feedback/archive/093-3ce1498.md), finding 3, found that undo on PostgreSQL had fallen behind
+**`src/`.** [Review 093](reviews/093-3ce1498.md), finding 3, found that undo on PostgreSQL had fallen behind
 SQLite's. The mend, `61d128d`, brought the second copy up to date and added a test that holds both to the same answers.
 After that, keeping two copies was what passing looked like. At `06be716`, 16 functions have the same name in `undo.ts` and
 `postgres-extras.ts` (`kin`, `spendRemoved`, `nextStep`, `take`…). `06be716` also added `step.ts`, which runs one function
@@ -96,8 +96,8 @@ them what they might be left with after the hundredth change. **At `06be716` I w
 
 I think all three of us mistook our ability to explain the code for the code being clear. I can follow a dozen calls,
 read the history and write a tidy paragraph. The next reader has to do all that work again. The next agent copies
-what it finds. In [059](../../feedback/archive/059-5f0ffe8.md) I explicitly defended the table rebuild in Lists’ `server.ts`.
-In [105](../../feedback/archive/105-06be716.md) I praised a clearer account of how Lists works and ducked the question about
+what it finds. In [059](reviews/059-5f0ffe8.md) I explicitly defended the table rebuild in Lists’ `server.ts`.
+In [105](reviews/105-06be716.md) I praised a clearer account of how Lists works and ducked the question about
 the quality of the source.
 
 What I’d want someone to notice in Lists is that when I stop sharing with Sam, the same query that put milk on

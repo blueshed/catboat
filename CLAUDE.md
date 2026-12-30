@@ -47,22 +47,18 @@ tests run the app in `src/assemblies/assemblies.md` (and `src/assemblies/assembl
 - **Every commit carries its CHANGELOG line**, under `## [Unreleased]`, in plain words: what changed and
   why, said of the code. A version, on Peter's word, puts them under its number and date, with `package.json`'s
   `version` and a tag `v<number>`. How a version is released, to the blank template and public presets too, is the
-  `releasing-catboat` skill (`.claude/skills/releasing-catboat/SKILL.md`). What isn't done is a todo: a line in `todo.jsonl` with its number, and the CHANGELOG says the number. Nothing is "not yet" without one. Each todo names its `phase` (`docs/spec.md`).
-  A todo in `todo.jsonl` is `open` (the spec's picture shows it). The commit that does it, or finds it no longer so, marks
-  it `fixed` with a note and moves it to `docs/archive/todo-closed.jsonl`; a new todo takes the next number after the
-  highest in either file. What is deferred (a limit kept, or an idea not built until an app needs it) isn't a todo: it is
+  `releasing-catboat` skill (`.claude/skills/releasing-catboat/SKILL.md`). What isn't done is a todo, a line in
+  [`docs/open.md`](docs/open.md): its number, its phase (`docs/spec.md`), and what is so, in plain words. Nothing is "not yet" without one.
+  The commit that does it, or finds it no longer so, takes the line away, and its CHANGELOG line gives the number. A number isn't used again:
+  `docs/open.md` says the next. What is deferred (a limit kept, or an idea not built until an app needs it) isn't a todo: it is
   in `docs/deferred.md`, which says how it is kept.
 - **What is finished is archived, so what is open is all there is to read.** `CHANGELOG.md` holds the versions of one
-  minor (0.5.0, 0.5.1…): the next minor's release moves them to `docs/archive/changelog-<minor>.md`. A closed todo, a
-  settled review, a deferred entry since built or dropped and a plan since built each go in the commit that closes them. A link in what is
-  moved is made to work from where it now is.
-- **`feedback/` is reviews, and only reviews.** A review is `feedback/NNN-<commit>.md`, numbered continuously across
-  `feedback/` and `feedback/archive/` (a new review takes the next number after the highest in either folder), naming
-  who wrote it and the commit it reviewed. What a "no" to its straight answer holds up is the `releasing-catboat` skill's (Before).
-  `feedback/` keeps the last review, and any with something found that is neither yet, or a "no" that stands; the rest are
-  in `feedback/archive/` (flat). How a step comes to be reviewed is [below](#a-finished-step-is-reviewed). Specs, stories and design notes are in `docs/`, and in
-  `docs/movie/` the films' page (`index.html`), words and posters: the films themselves (`*.mp4`) aren't in the
-  repository, so the page plays them only where they have been put beside it.
+  minor (0.5.0, 0.5.1…): the next minor's release moves them to `docs/archive/changelog-<minor>.md`. A deferred
+  entry since built or dropped and a plan since built each go in the commit that closes them. A link in what is moved is made to work from where
+  it now is. The reviews up to 134 are in `docs/archive/reviews/`, and the todos up to 698 in `docs/archive/todo-closed.jsonl` and
+  `todo-open-0.6.jsonl`: nothing is added to those.
+- **Specs, stories and design notes are in `docs/`**, and in `docs/movie/` the films' page (`index.html`), words and posters: the films
+  themselves (`*.mp4`) aren't in the repository, so the page plays them only where they have been put beside it.
 - **Commits, pushes and deploys are on Peter's word**, each time. Work lands on `main`.
 - **What is written down is about the code, not the conversation.** Commit messages, the CHANGELOG, docs, todos
   and reviews say what changed and why. They don't quote Peter or anyone else, say whose word a change was made

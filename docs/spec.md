@@ -272,7 +272,7 @@ These capabilities plug into the loops at the phases noted without adding new in
 - **Files** (`files`): Content-addressed blobs named `file:<sha256>.<ext>` in doc fields, `catboat_file`, and `/file/<name>`. Uploaded by authenticated users and served to anyone who holds a doc referencing the file — or publicly when a doc exposes it to `anyone` (runtime 2). Agents upload and read files via short-lived passes (`file_path`).
 - **The trail** (`trail`): Optional audit log recording every database-changing write in the same transaction (runtime 8), capturing who wrote it and through which agent, readable as the `trail` doc by members allowed by `auditors`. Paired with per-member undo/redo, which replays inverse writes through the same doc triggers.
 - **Routes** (`routes`): Maps URL paths to the doc and `<*-page>` element a page opens (runtime 1).
-- **Apps and process** (`apps`, `process`): The example apps (Blank among them), the verification gate, deployment, and `todo.jsonl` (each open item names its `phase` from this specification and is held to it before being built).
+- **Apps and process** (`apps`, `process`): The example apps (Blank among them), the verification gate, deployment, and `docs/open.md` (each todo names its `phase` from this specification and is held to it before being built).
 
 ## Words
 

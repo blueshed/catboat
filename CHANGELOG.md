@@ -6,6 +6,9 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- **What is open is one short list, `docs/open.md`**, in plain words: 34 faults, and 27 things that could be simpler, by the numbers they had in
+  `todo.jsonl`. The spec's picture is drawn from it. Each is still told at length in `docs/archive/todo-open-0.6.jsonl`. The reviews, all
+  settled, are in `docs/archive/reviews/`.
 - **The code is laid out by feature.** Each feature is one folder of `src/` with a plain name and no folder inside (`undo/`, `trail/`,
   `files/`, `members/`, `sources/`…), with its page elements, its SQL and its PostgreSQL half (`undo.pg.ts`) in it, round a core that is read by
   itself (`core/`). Its tests are in `tests/core/` under the same name. Only where files are has changed: an app imports the same names,
@@ -14,7 +17,7 @@ What each version of catboat changes, newest first; how a line is written is [CL
   `features.pg.ts`). The core makes the list (`makeFeatures`) and names no feature.
 - A finished step is reviewed by two passes, in place of the `reviewing-catboat` skill's five lenses: the `red-pass` skill finds what is
   wrong, and `green-pass` what can be taken away. Each runs once for a step, and mends have one look (`CLAUDE.md`, A finished step is
-  reviewed). Reviews are still numbered in `feedback/`, and what isn't mended is still a todo.
+  reviewed). What isn't mended is a todo.
 - Files of `src/` that were only read together are one file: 249 files are now 189, with those that say what a feature adds.
 - **What is new in a doc is worked out in one way.** The server keeps what a page was last told of each doc, as the text its view
   answered, and compares that with what the view says now: flat or with things inside things, told or answered to a write, by the same

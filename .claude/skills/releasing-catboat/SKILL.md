@@ -19,7 +19,7 @@ Nibrun's `catboat-cafe` preset pin refs in it.
 4. **Public preset (`catboat-cafe`)**, when `src/` or `examples/cafe/` changed and a new pin is being recommended to
    [Nibrun](https://nibrun.com/apps/catboat-cafe).
 
-What a version is, its CHANGELOG, its tag, and the `feedback/` and `todo.jsonl` archive rules are
+What a version is, its CHANGELOG, its tag, and the archive's rules are
 [CLAUDE.md](../../../CLAUDE.md)'s; how the template is made and what a visitor walks is
 [docs/create.md](../../../docs/create.md)'s. This says the order, and what to check at each.
 

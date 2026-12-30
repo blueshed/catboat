@@ -165,7 +165,7 @@ export function loop(
 }
 
 // The names that `catboat()` had for its calls before every one of them answered a promise. They are kept for one version, for
-// apps that use them, and go in 0.7 (`todo.jsonl`, 646).
+// apps that use them, and go in 0.7 (`docs/open.md`, 646).
 
 type Call = (...given: never[]) => Promise<unknown>;
 type Renamed = "read" | "open" | "write" | "changed" | "list" | "holds" | "called" | "hasView" | "hasAssembliesFor";

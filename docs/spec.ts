@@ -1,8 +1,7 @@
 // The spec's picture, `docs/spec.svg`: each loop's steps, data transforms, boundaries (Browser, Server + DocStore,
-// isolated in-memory copies, person-only approval gate), branches, and open todos from `todo.jsonl`.
-// `bun run phases` draws it again; `tests/core/spec.test.ts` fails while it is behind `docs/spec.md` or `todo.jsonl`.
+// isolated in-memory copies, person-only approval gate), branches, and open todos from `docs/open.md`.
+// `bun run phases` draws it again; `tests/core/spec.test.ts` fails while it is behind `docs/spec.md` or `docs/open.md`.
 
-type Todo = { n: number; status: string; phase: string };
 type Box = { title: string; slugs: string[]; n?: number };
 type Role = "app" | "ls" | "human" | "side";
 
@@ -72,13 +71,18 @@ export function phases(spec: string) {
 
 const esc = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
+/** The todos of `docs/open.md`, a line each: "- **550 and 649** (`apps`): what is so". */
+export const todosIn = (open: string) =>
+  [...open.matchAll(/^- \*\*([^*]+)\*\* \(`([a-z-]+)`\): /gm)].map((m) => ({
+    n: m[1]!.split(" and ").map(Number),
+    phase: m[2]!,
+  }));
+
 /** The picture, drawn from the spec's words and the todos. */
 export function draw(spec: string, todos: string) {
   const open = new Map<string, number[]>();
-  for (const line of todos.split("\n").filter(Boolean)) {
-    const t = JSON.parse(line) as Todo;
-    if (t.status === "open") open.set(t.phase, [...(open.get(t.phase) ?? []), t.n]);
-  }
+  for (const { n, phase } of todosIn(todos)) open.set(phase, [...(open.get(phase) ?? []), ...n]);
+  for (const n of open.values()) n.sort((a, b) => a - b);
   const { loops, beside } = phases(spec);
   const bySlug = new Map<string, Box>();
   for (const loop of loops) for (const b of loop.boxes) bySlug.set(b.slugs[0]!, b);
@@ -411,7 +415,7 @@ export function draw(spec: string, todos: string) {
 
   const H = y + 32;
   out.push(
-    `<text class="foot l" x="30" y="${H - 16}">Generated from docs/spec.md &amp; todo.jsonl. Badges show open todos; solid arrows show primary flow, dashed show branches/relays.</text>`,
+    `<text class="foot l" x="30" y="${H - 16}">Generated from docs/spec.md &amp; docs/open.md. Badges show open todos; solid arrows show primary flow, dashed show branches/relays.</text>`,
   );
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-labelledby="t d">
@@ -469,5 +473,5 @@ ${out.join("\n")}
 /** The picture as the spec and the todos say it now: `bun run phases` writes it to `docs/spec.svg`. */
 export const drawn = async () => {
   const at = (p: string) => new URL(p, import.meta.url);
-  return draw(await Bun.file(at("spec.md")).text(), await Bun.file(at("../todo.jsonl")).text());
+  return draw(await Bun.file(at("spec.md")).text(), await Bun.file(at("open.md")).text());
 };
