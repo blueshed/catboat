@@ -2,8 +2,8 @@
 // where a page's websocket comes in.
 import type { BunRequest, HTMLBundle, Server } from "bun";
 
-import { drawThings, type Into } from "./attrs.ts";
-import type { Thing, Whole } from "./read.ts";
+import { drawn, type Held } from "./attrs.ts";
+import type { Whole } from "./read.ts";
 import type { OnStore, Who } from "./store.ts";
 import type { Auth, CameBy, Socket } from "./who.ts";
 import { FencedError, isPassing, logged, OutOfReach } from "./write.ts";
@@ -139,21 +139,13 @@ function bundle(shellPath: string, without: string, fresh: boolean) {
 // Puts docs into a page's HTML before it is sent, so that they are there at once, with no script run. The browser draws a thing in
 // the same way (`attrs.ts`). (`docs/spec.md`, runtime 4.)
 
-/** Writes things as HTML: each element's opening tag as it is begun, and its closing tag (`end`) once what is inside it is
- * written. */
-const written = (out: string[], end = ""): Into => ({
-  open({ kind, attrs }) {
-    out.push(`<${kind}${attrs.map(([name, value]) => ` ${name}="${Bun.escapeHTML(value)}"`).join("")}>`);
-    return written(out, `</${kind}>`);
-  },
-  close: () => void out.push(end),
-});
-
-function html(things: Thing[]): string {
-  const out: string[] = [];
-  drawThings(things, written(out));
-  return out.join("");
-}
+const html = (things: Held[]): string =>
+  drawn(things)
+    .map(({ kind, attrs, inside }) => {
+      const attributes = attrs.map(([name, value]) => ` ${name}="${Bun.escapeHTML(value)}"`).join("");
+      return `<${kind}${attributes}>${html(inside)}</${kind}>`;
+    })
+    .join("");
 
 /** A page with each `<catboat-doc>` filled in with what `read` answers for it, and given the attribute `mark`, if any. Given a
  * `linkHost`, its `<html>` says so (`data-link-host`), for the links that the page copies and shows (`address`, in `page/thing.ts`). */

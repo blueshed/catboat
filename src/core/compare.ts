@@ -176,7 +176,8 @@ export function changedFields(thing: Thing, was: FieldsSaid | undefined, is: Fie
   const isHolder = (field: string) => was.holds?.includes(field) || is.holds?.includes(field);
   const holdsChanged = changed.some(isHolder);
   // HTML has no capitals in an attribute's name, so `Name` and `name` are one attribute, and are told together
-  const names = new Set(changed.map((field) => field.toLowerCase()));
+  const told = holdsChanged ? [...changed, ...(is.holds ?? [])] : changed;
+  const names = new Set(told.map((field) => field.toLowerCase()));
 
   const gone = changed.filter((field) => !Object.hasOwn(now, field)).map((field) => [field, null]);
   const kept = Object.entries(now).filter(([field]) =>

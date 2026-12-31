@@ -2,7 +2,7 @@
 
 What catboat does wrong, and what could be simpler. What it leaves out on purpose is in [deferred.md](deferred.md).
 
-Each line is a todo: its number, the phase of the [spec](spec.md) it is in, and what is so. A new one takes the next number, which is 706. One that
+Each line is a todo: its number, the phase of the [spec](spec.md) it is in, and what is so. A new one takes the next number, which is 707. One that
 is done goes from here in the commit that does it, with a test that fails without the mend. The numbers up to 698 are told at length, with how each might be
 mended, in [the archive](archive/todo-open-0.6.jsonl).
 
@@ -41,6 +41,7 @@ Most need two things to meet at one moment, or an app to do something unusual.
 - **617** (`component`): One doc that can't be read stops its whole page from being served, with a 500. Over a socket the other docs go on.
 - **621** (`dom`): An address with a broken `%` in it stops a page's routing.
 - **700** (`component`): The page's styles for the parts of catboat's own elements (`catboat-doc ::part(row)`, `name`, `words` and others) reach an app's elements inside a doc too, where they have parts by the same names.
+- **706** (`dom-change`): A thing at a doc's top that goes into another while somebody types in it is the same element there, but the field loses the keyboard, and what `fillIn` shows in it is the saved words again. What was typed and not yet saved is lost, unless its form has a Save button.
 - **612** (`component-again`): In Lists, Undo can share a list with the wrong person: where somebody a list was shared with changes their name and another member takes it, undoing the end of the sharing shares it with the second.
 
 ### Compute

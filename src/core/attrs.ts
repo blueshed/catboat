@@ -5,8 +5,8 @@
 //
 // Every field is `data-` something, so none can be mistaken for one of HTML's own attributes (`id`, `class`, `onclick`).
 //
-// What is drawn is decided here once (`drawThings`), and written by whoever is given it: a page, on its elements
-// (`page/draw.ts`), or a server, as text (`routes.ts`).
+// What is drawn is decided here once (`drawn`), and written two ways: by a page, on its elements (`page/draw.ts`), and
+// by a server, as text (`routes.ts`).
 
 export type Fields = Record<string, unknown>;
 
@@ -79,22 +79,11 @@ export function attrs(key: string | number, own: Fields): [string, string][] {
 /** A thing as it is drawn: its element's name, that element's attributes, and the things inside it. */
 export type Drawn = { kind: string; key: string | number; attrs: [string, string][]; inside: Held[] };
 
-/** A thing as it is drawn, or undefined where its kind is no element's name. */
-export function drawn({ kind, key, fields }: Held): Drawn | undefined {
-  if (!element(kind)) return;
-  const { own, inside } = split(fields);
-  return { kind, key, attrs: attrs(key, own), inside };
-}
-
-/** Where things are drawn. `open` begins a thing's element, and answers where the things inside it are drawn. `close` ends
- * what was opened, once all inside it are drawn. */
-export type Into = { open(thing: Drawn): Into; close(): void };
-
-/** Draw things in their order, each once, and in each the things inside it. */
-export function drawThings(things: Held[], into: Into) {
-  for (const thing of drawnOnce(things)) {
-    const it = drawn(thing);
-    if (it) drawThings(it.inside, into.open(it));
-  }
-  into.close();
-}
+/** Things as they are drawn in one place, in their order: each once, and none whose kind is no element's name. */
+export const drawn = (things: Held[]): Drawn[] =>
+  drawnOnce(things)
+    .filter(({ kind }) => element(kind))
+    .map(({ kind, key, fields }) => {
+      const { own, inside } = split(fields);
+      return { kind, key, attrs: attrs(key, own), inside };
+    });

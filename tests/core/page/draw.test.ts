@@ -224,6 +224,64 @@ test("drawn whole again, a thing at the top that another now holds is the same e
   root.remove();
 });
 
+test("a thing at the top that goes into two others at once, one inside the other, is in both", () => {
+  const note = { kind: "an-item", key: 1 };
+  const was = read([
+    ["an-item", 1, {}, 0],
+    ["a-box", 4, {}, 1],
+  ]);
+  const now = read([
+    ["a-box", 4, { trays: [{ kind: "a-tray", key: 1 }], notes: [note] }, 0],
+    ["a-tray", 1, { notes: [note] }, 1],
+    ["an-item", 1, {}, 2],
+  ]);
+  const both = `<a-box key="4"><a-tray key="1"><an-item key="1"><an-item key="1">`;
+  const told = document.createElement("div");
+  drawWhole(told, was.top);
+  for (const change of difference(was, now)) expect(drawChange(told, change)).toBe("drawn");
+  const again = document.createElement("div");
+  drawWhole(again, was.top);
+  drawWhole(again, now.top);
+  expect([seen(told), seen(again), fresh(now.top)]).toEqual([both, both, both]);
+});
+
+test("a field named as one that holds things is, but for its capitals, stays as what the thing holds changes", () => {
+  const items = [1, 2, 3].map((key): Row => ["an-item", key, {}, key]);
+  const box = (...keys: number[]): Row => {
+    const [lead, ...others] = keys.map((key) => ({ kind: "an-item", key }));
+    return ["a-box", 9, { Lead: "Captain", lead, items: others }, 0];
+  };
+  const [was, now] = [read([box(1, 2, 3), ...items]), read([box(1, 3, 2), ...items])];
+  const root = document.createElement("div");
+  drawWhole(root, was.top);
+  for (const change of difference(was, now)) drawChange(root, change);
+  expect(root.querySelector("a-box")!.getAttribute("data-lead")).toBe("Captain");
+  expect(seen(root)).toBe(fresh(now.top));
+});
+
+test("as one thing goes, those after it stay on the page, and aren't taken out and put back", () => {
+  const moves: string[] = [];
+  class Placed extends HTMLElement {
+    connectedCallback() {
+      moves.push(`${this.getAttribute("key")} in`);
+    }
+    disconnectedCallback() {
+      moves.push(`${this.getAttribute("key")} out`);
+    }
+  }
+  customElements.define("a-placed", Placed);
+  const placed = (key: number): Held => ({ kind: "a-placed", key, fields: {} });
+  const box = (...keys: number[]): Held => ({ kind: "a-box", key: 9, fields: { items: keys.map(placed) } });
+  const root = document.body.appendChild(document.createElement("div"));
+  drawWhole(root, [placed(1), placed(2), placed(3), box(4, 5, 6)]);
+  moves.length = 0;
+  drawWhole(root, [placed(2), placed(3), box(4, 5, 6)]);
+  expect(moves.splice(0)).toEqual(["1 out"]);
+  drawChange(root, { ...box(5, 6), some: 1, holds: 1 });
+  expect(moves).toEqual(["4 out"]);
+  root.remove();
+});
+
 test("what a server writes of a doc is what a page draws of it, as both are told by one walk", async () => {
   const { filled } = await import("../../../src/core/routes.ts");
   const things: Held[] = [
