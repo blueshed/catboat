@@ -203,3 +203,50 @@ test.each([1, 2, 3])(
     expect(gone).toEqual([]);
   },
 );
+
+// ─── One walk, written two ways ───
+
+test("drawn whole again, a thing at the top that another now holds is the same element, and one no longer said goes", () => {
+  const item = (key: number, text: string): Held => ({ kind: "an-item", key, fields: { text } });
+  const box = (items: Held[]): Held => ({ kind: "a-box", key: 9, fields: { items } });
+  const root = document.body.appendChild(document.createElement("div"));
+  drawWhole(root, [item(1, "one"), item(2, "two"), box([])]);
+  const one = root.querySelector('an-item[key="1"]')!;
+  const input = one.appendChild(document.createElement("input"));
+  input.focus();
+  // the first is in the box now, and the second is gone: nothing says which, but what the doc is now
+  expect(drawWhole(root, [box([item(1, "one")])])).toEqual([{ kind: "an-item", key: "2" }]);
+  expect(seen(root)).toBe(`<a-box key="9"><an-item data-text="one" key="1">`);
+  expect([root.querySelector("a-box > an-item"), one.contains(input)]).toEqual([one, true]);
+  // and out again, before the box
+  drawWhole(root, [item(1, "one"), box([])]);
+  expect(seen(root)).toBe(`<an-item data-text="one" key="1"><a-box key="9">`);
+  root.remove();
+});
+
+test("what a server writes of a doc is what a page draws of it, as both are told by one walk", async () => {
+  const { filled } = await import("../../../src/core/routes.ts");
+  const things: Held[] = [
+    { kind: "an-item", key: 1, fields: { text: `a "quote" & <b>`, tags: ["x"], none: null } },
+    { kind: "script", key: 1, fields: { text: "alert(1)" } },
+    {
+      kind: "a-box",
+      key: 2,
+      fields: {
+        Name: "A",
+        name: "b",
+        lead: { kind: "an-item", key: 3, fields: {} },
+        items: [{ kind: "an-item", key: 3, fields: { n: 1 } }],
+      },
+    },
+    { kind: "an-item", key: 1, fields: { text: "said twice" } },
+  ];
+  const served = document.createElement("div");
+  served.innerHTML = await filled(`<catboat-doc doc="x"></catboat-doc>`, () =>
+    Promise.resolve({ top: things, rev: "~1" }),
+  );
+  expect(seen(served.firstElementChild!)).toBe(fresh(things));
+  expect(fresh(things)).toBe(
+    `<a-box data-name="b" key="2"><an-item data-n="1" key="3"><an-item data-text="said twice" key="1">`,
+  );
+});

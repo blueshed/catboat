@@ -4,7 +4,7 @@
 //
 // Nothing here knows what says the changes, the doc's name, or whose it is: `<catboat-doc>` is told by the page's websocket, and
 // tells this.
-import { attrs, drawnOnce, element, type Fields, type Held, split } from "../core/attrs.ts";
+import { drawn, drawThings, type Held, type Into } from "../core/attrs.ts";
 import type { Said } from "../core/compare.ts";
 
 /** A change to one thing, as it is drawn. `fields` is null for a thing that has gone. */
@@ -25,11 +25,7 @@ const createThing = (kind: string, key: string | number) => {
 /** Draw all of a doc's top-level things inside its root, and answer those that were there and have gone. */
 export function drawWhole(root: Element, things: Held[]): Pick<Held, "kind" | "key">[] {
   const before = thingsIn(root);
-  drawInside(
-    root,
-    root,
-    things.filter((thing) => element(thing.kind)),
-  );
+  drawThings(things, inside(root, root));
   return before.flatMap((el) => (root.contains(el) ? [] : { kind: el.localName, key: el.getAttribute("key")! }));
 }
 
@@ -39,7 +35,8 @@ export function drawChange(
   root: Element,
   { kind, key, fields, some, holds, held, after }: Change,
 ): "drawn" | "missing" | "ignored" {
-  if (!element(kind)) return "ignored";
+  const thing = drawn({ kind, key, fields });
+  if (!thing) return "ignored";
   const elements = elementsOf(root, kind, key);
   const atTop = elements.find((el) => el.parentElement === root);
   if (!fields) {
@@ -51,7 +48,12 @@ export function drawChange(
   if (some && isMissing) return "missing";
   if (!held && !atTop) elements.push(putAtTop(root, createThing(kind, key), after));
   else if (atTop && after !== undefined) putAtTop(root, atTop, after);
-  for (const el of elements) draw(root, el, key, fields, some, holds);
+  // told only `some` fields, the others stay, and so do its children unless it `holds` something else now
+  const told = some && Object.keys(fields).map((name) => `data-${name.toLowerCase()}`);
+  for (const el of elements) {
+    setAttributes(el, thing.attrs, told || undefined);
+    if (!some || holds) drawThings(thing.inside, inside(root, el));
+  }
   return "drawn";
 }
 
@@ -65,24 +67,22 @@ function putAtTop(root: Element, el: Element, after: Change["after"]) {
   return el;
 }
 
-/** Draw a thing on its element: its own fields as `data-*` attributes, and the things it holds as its children. Told only `some`
- * fields, the others stay, and so do its children unless it `holds` something else now. The app's own attributes and children
- * are never touched. */
-function draw(root: Element, el: Element, key: string | number, fields: Fields, some?: 1, holds?: 1) {
-  const { own, inside } = split(fields);
-  const now = new Map(attrs(key, own));
-  const told = some
-    ? Object.keys(fields).map((name) => `data-${name.toLowerCase()}`)
-    : el.getAttributeNames().filter((name) => name.startsWith("data-"));
+/** Give an element a thing's attributes. Those it has and is `told` of no longer, it loses: every `data-*` one, unless told
+ * which. The app's own attributes are never touched. */
+function setAttributes(
+  el: Element,
+  attrs: [string, string][],
+  told = el.getAttributeNames().filter((name) => name.startsWith("data-")),
+) {
+  const now = new Map(attrs);
   for (const name of told) if (!now.has(name)) el.removeAttribute(name);
   for (const [name, value] of now) if (el.getAttribute(name) !== value) el.setAttribute(name, value);
-  if (!some || holds) drawInside(root, el, inside);
 }
 
-/** Draw these things inside an element, in this order, and take away any that are no longer there. An element already on the page
- * is used again, so that what somebody is doing in it isn't lost. */
-function drawInside(root: Element, el: Element, all: Held[]) {
-  const things = drawnOnce(all);
+/** Where things are drawn inside an element: each on the element it has there already, so that what somebody is doing in it
+ * isn't lost, in the order they come. Once all are drawn, those that were there and didn't come are taken away. The app's own
+ * children, which have no key, are never touched. */
+function inside(root: Element, el: Element): Into {
   const before = thingsIn(el);
   const byName = (els: Element[]) => new Map(els.map((c) => [`${c.localName} ${c.getAttribute("key")}`, c]));
   const here = byName(before);
@@ -90,15 +90,24 @@ function drawInside(root: Element, el: Element, all: Held[]) {
   // where the two change places, the root is told that it has gone from the top
   let top: typeof here | undefined;
   const atTop = () => (top ??= byName(thingsIn(root).filter((c) => !c.contains(el))));
-  const children = things.map(({ kind, key }) => {
-    const name = `${kind} ${key}`;
-    return here.get(name) ?? atTop().get(name) ?? createThing(kind, key);
-  });
-  const kept = new Set(children);
-  for (const child of before) if (!kept.has(child)) child.remove();
-  children.forEach((child, i) => place(child, el, children[i - 1] ?? null));
-  // drawn once it is on the page, as it asks its doc for the address of a file
-  things.forEach((thing, i) => draw(root, children[i]!, thing.key, thing.fields ?? {}));
+  const kept = new Set<Element>();
+  let last: Element | null = null;
+  return {
+    open({ kind, key, attrs }) {
+      const name = `${kind} ${key}`;
+      const child = here.get(name) ?? atTop().get(name) ?? createThing(kind, key);
+      kept.add(child);
+      place(child, el, last);
+      last = child;
+      // drawn once it is on the page, as it asks its doc for the address of a file
+      setAttributes(child, attrs);
+      return inside(root, child);
+    },
+    close() {
+      // one that has been moved into another thing since is that thing's now
+      for (const child of before) if (!kept.has(child) && child.parentElement === el) child.remove();
+    },
+  };
 }
 
 /** Put an element inside another, after one of its children, or first. An element that is taken out and put back loses the

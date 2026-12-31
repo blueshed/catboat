@@ -10,6 +10,9 @@ What each version of catboat changes, newest first; how a line is written is [CL
   (`src/page/draw.ts`), which knows no socket and no doc's name, and a test tells it from two sources that aren't catboat's. A
   page's docs are given what carries their messages (`src/page/socket.ts`), so Preview's frame says its own, and no longer puts it in
   place of the frame's `WebSocket`.
+- A doc sent whole again keeps the element of a thing that was at its top and is now inside another, with what is typed in it:
+  it was made anew. What is drawn of a doc is decided once (`drawThings` in `src/core/attrs.ts`), and written two ways: by the
+  server as text, and by a page on its elements. Each had its own walk of the things, which tests held to the same answer.
 
 ## [0.6.0] - 2026-12-30
 
