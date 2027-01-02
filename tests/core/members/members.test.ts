@@ -22,7 +22,7 @@ test("the trust network is a document: inviting, links, and removing", async () 
   /** One told by what changed of it. */
   const some = (id: number, fields: object) => ({ doc: "members", kind: "a-member", key: id, fields, some: 1 });
   const link = expect.stringMatching(/^\/in\/[0-9a-f]{32}$/);
-  // a member is one thing: who they are, and their link where it's mine to see
+  // a member is one thing: who they are, and their link, which every person is shown
   expect(await root.say({ open: "members" })).toEqual(
     member(1, { name: "Root", by: null, me: 1, yours: 0, path: "/in/foo", present: 1 }),
   );
@@ -34,7 +34,7 @@ test("the trust network is a document: inviting, links, and removing", async () 
   expect(await root.say(member(1, { name: " Peter " }))).toEqual(no("nothing changed"));
   expect(await root.say(member(1, { name: "  " }))).toEqual(no("a member needs a name"));
 
-  // an invitation is a member, and their link is seen by whoever invited them
+  // an invitation is a member, and their link is their way in
   const sams = await root.say({ doc: "members", kind: "a-member", fields: { name: "Sam" } });
   expect(sams).toEqual(member(2, { name: "Sam", by: "Peter", me: 0, yours: 1, path: link }));
   expect(await root.say({ doc: "members", kind: "a-member", fields: { name: "Sam" } })).toEqual(
@@ -47,7 +47,7 @@ test("the trust network is a document: inviting, links, and removing", async () 
     no("a link for an agent needs a name"),
   );
 
-  // Sam comes in by it and sees her own link, not Peter's; Peter hears she is here; a second tab stays silent,
+  // Sam comes in by it; Peter hears she is here; a second tab stays silent,
   // closing one keeps her here, closing both says she left
   let sam = await page(sams.fields!.path.slice(4));
   expect(await root.next()).toEqual([some(2, { present: 1 })]);
@@ -59,36 +59,42 @@ test("the trust network is a document: inviting, links, and removing", async () 
   sam.close();
   await sam.closed;
   expect(await root.next()).toEqual([some(2, { present: null })]);
-  // Sam comes back; she invites Luke and sees his; Peter doesn't
+  // Sam comes back, and sees Peter's link as her own; she invites Luke, and Peter sees his as she does
   sam = await page(sams.fields!.path.slice(4));
   expect(await root.next()).toEqual([some(2, { present: 1 })]);
   expect(await sam.says({ open: "members" }, 2)).toEqual([
-    member(1, { name: "Peter", by: null, me: 0, yours: 0, path: null, present: 1 }),
+    member(1, { name: "Peter", by: null, me: 0, yours: 0, path: "/in/foo", present: 1 }),
     member(2, { name: "Sam", by: "Peter", me: 1, yours: 0, path: sams.fields!.path, present: 1 }),
   ]);
   const lukes = await sam.say({ doc: "members", kind: "a-member", fields: { name: "Luke" } });
   expect(lukes).toEqual(member(3, { name: "Luke", by: "Sam", me: 0, yours: 1, path: link }));
   // the first member may remove anyone
-  expect(await root.next()).toEqual([member(3, { name: "Luke", by: "Sam", me: 0, yours: 1, path: null })]);
+  expect(await root.next()).toEqual([
+    member(3, { name: "Luke", by: "Sam", me: 0, yours: 1, path: lukes.fields!.path }),
+  ]);
   await root.quiet();
 
   // the rules, in the app's words
   expect(await sam.say(member(1, { name: "Mine" }))).toEqual(no("you name only yourself"));
   for (const id of [1, 2]) expect(await sam.say(member(id, null))).toEqual(no("you remove only those you invited"));
   expect(await root.say(member(1, { replace: 1 }))).toEqual(no("the first link is ROOT_TOKEN"));
-  expect(await sam.say(member(1, { replace: 1 }))).toEqual(no("you replace only your own link, or one you gave"));
-  expect(await root.say(member(3, { replace: 1 }))).toEqual(no("you replace only your own link, or one you gave"));
+  const theirs = no("you replace only your own link, or that of somebody you may remove");
+  expect(await sam.say(member(1, { replace: 1 }))).toEqual(theirs);
   // `path` is read-only; non-1 `replace` is refused
   expect(await sam.say(member(3, { path: "" }))).toEqual(no("nothing changed"));
   expect(await sam.say(member(3, { replace: "x" }))).toEqual(no("write { replace: 1 } to replace a link"));
   expect(await sam.say(member(3, { replace: 0 }))).toEqual(no("write { replace: 1 } to replace a link"));
 
   // a link replaced: the old one opens nothing, the new one does
-  const replaced = await sam.say(member(3, { replace: 1 }));
-  expect(replaced.fields!.path).not.toBe(lukes.fields!.path);
+  const first = await sam.say(member(3, { replace: 1 }));
+  expect(first.fields!.path).not.toBe(lukes.fields!.path);
   expect(await visit(lukes.fields!.path)).toBe(401);
-  expect(await visit(replaced.fields!.path)).toBe(302);
-  await root.quiet(); // it was never Peter's to see
+  expect(await visit(first.fields!.path)).toBe(302);
+  expect(await root.next()).toEqual([some(3, { path: first.fields!.path })]);
+  // Peter may remove Luke, so he may replace his link too, and Sam is shown the new one
+  const replaced = await root.say(member(3, { replace: 1 }));
+  expect(await visit(first.fields!.path)).toBe(401);
+  expect(await sam.next()).toEqual([some(3, { path: replaced.fields!.path })]);
 
   // her own link replaced by Sam: the page that asked stays in, by the new one, and hears it (to go in by
   // it); another page of hers, still on the old one, is closed
@@ -111,7 +117,7 @@ test("the trust network is a document: inviting, links, and removing", async () 
   expect(await root.says(member(2, null), 3)).toEqual(
     expect.arrayContaining([
       member(2, null),
-      some(3, { by: "Peter", path: replaced.fields!.path }),
+      some(3, { by: "Peter" }),
       { doc: "lists", kind: "a-list", key: 1, fields: { name: "Sam's", by: "Peter" } },
     ]),
   );

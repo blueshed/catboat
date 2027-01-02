@@ -560,6 +560,22 @@ test.if(!!PG_URL)(
           .find((c) => c.startsWith("session="))!;
         expect(sessionCookie).toBeDefined();
 
+        // Ann has signed in with an account, so nobody is shown a link of hers, and nobody but her the account. Sam hasn't taken
+        // up the invitation, so that link is shown to every person: to Pat, who didn't give it
+        for (const name of ["Sam", "Pat"])
+          await appA.s.write(1, { doc: "members", kind: "a-member", fields: { name } });
+        const told = async (who: string, name: string) =>
+          (await appA.s.read(who, "members")).find((t) => t.fields?.name === name)!;
+        const pat = String((await told("1", "Pat")).key);
+        const anns = (await told(pat, "Ann")).fields!;
+        expect([anns.path, anns.account, (await told("1", "Ann")).fields!.account]).toEqual([
+          null,
+          undefined,
+          "https://example.test:ann-sub",
+        ]);
+        expect((await told(pat, "Sam")).fields!.path).toBe((await told("1", "Sam")).fields!.path);
+        expect((await told(pat, "Sam")).fields!.path).toMatch(/^\/in\/[0-9a-f]{32}$/);
+
         const sessInfo = await (await fetch(`${srvB.url}session`, { headers: { cookie: sessionCookie } })).json();
         expect((sessInfo as { sid: string }).sid).toHaveLength(16);
 

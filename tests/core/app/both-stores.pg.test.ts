@@ -35,29 +35,41 @@ function onBoth(name: string, walk: (s: Catboat) => Promise<void>, more = { lite
   });
 }
 
-/** An invitation of Sam's that has ended, as Sam's inviter, Sam and another member are each told of it, and then replaced. */
+/** An invitation of Sam's that has ended, as every person is told of it and an agent isn't, and then replaced. */
 async function endedInvitation(s: Catboat, end: () => Promise<unknown>) {
   const m = among(s);
   for (const name of ["Sam", "Pat"]) expect(await m.member(1, { name })).toBe("");
   const [sam, pat] = [await m.id("Sam"), await m.id("Pat")];
+  expect(await m.link(pat, { name: "Tide" })).toBe("");
+  const agent = `agent/${await m.id("Tide", pat)}`;
   const told = async (who: Who) => {
     const { path, ended } = (await m.called("Sam", who))!.fields!;
     return [typeof path, ended ?? null];
   };
-  expect([await told(1), await told(sam), await told(pat)]).toEqual([
+  // Pat didn't invite Sam, and is shown Sam's link as Sam and the owner are; Pat's agent is told none
+  expect([await told(1), await told(sam), await told(pat), await told(agent)]).toEqual([
+    ["string", null],
     ["string", null],
     ["string", null],
     ["object", null],
   ]);
+  expect(await m.path("Sam", pat)).toBe(await m.path("Sam"));
   await end();
-  expect([await told(1), await told(sam), await told(pat)]).toEqual([
+  expect([await told(1), await told(sam), await told(pat), await told(agent)]).toEqual([
+    ["object", 1],
     ["object", 1],
     ["object", 1],
     ["object", null],
   ]);
-  // whoever invited them gives them another
+  // whoever may remove them gives them another, which Pat may not
+  expect(await m.member(pat, { replace: 1 }, sam)).toBe(
+    "you replace only your own link, or that of somebody you may remove",
+  );
   expect(await m.member(1, { replace: 1 }, sam)).toBe("");
-  expect(await told(1)).toEqual(["string", null]);
+  expect([await told(1), await told(pat)]).toEqual([
+    ["string", null],
+    ["string", null],
+  ]);
 }
 const END = `update catboat_link set until = '2000-01-01T00:00:00Z' where member = (select id from member where name = 'Sam')`;
 
@@ -124,7 +136,7 @@ onBoth("a member invites, names themself, and removes those they invited", async
   expect(await m.member(1, null, luke)).toBe("");
 });
 
-onBoth("a link is replaced by whose it is, or who gave it, and the old one opens nothing", async (s) => {
+onBoth("a link is replaced by whose it is, or who may remove them, and the old one opens nothing", async (s) => {
   const m = among(s);
   await m.member(1, { name: "Sam" });
   await m.member(1, { name: "Ann" });
@@ -133,8 +145,17 @@ onBoth("a link is replaced by whose it is, or who gave it, and the old one opens
 
   const was = await m.path("Sam");
   expect(await opens(was)).toBe(sam);
-  expect(await m.member(ann, { replace: 1 }, sam)).toBe("you replace only your own link, or one you gave");
+  const theirs = "you replace only your own link, or that of somebody you may remove";
+  expect(await m.member(ann, { replace: 1 }, sam)).toBe(theirs);
   expect(await m.member(1, { replace: 1 }, 1)).toBe("the first link is ROOT_TOKEN");
+  // the owner may remove somebody Sam invited, and so replaces their link as Sam does; Ann does neither
+  await m.member(sam, { name: "Luke" });
+  const luke = await m.id("Luke");
+  const lukes = await m.path("Luke", ann);
+  expect(await m.member(ann, { replace: 1 }, luke)).toBe(theirs);
+  expect(await m.member(1, { replace: 1 }, luke)).toBe("");
+  expect([await opens(lukes), await opens(await m.path("Luke", ann))]).toEqual([null, luke]);
+  expect(await m.member(sam, { replace: 1 }, luke)).toBe("");
   for (const bad of [0, 2, "1", false, "yes"])
     expect(await m.member(1, { replace: bad }, sam)).toBe("write { replace: 1 } to replace a link");
   expect(await m.member(1, { replace: null }, sam)).toBe("nothing changed");
@@ -181,7 +202,9 @@ onBoth("a link for an agent is its member's, and the agent may do nothing among 
   expect(await m.member(agent, { name: "Mallory" })).toBe("an agent doesn't invite");
   expect(await m.link(agent, { name: "another" })).toBe("links are a person's to give");
   expect(await m.member(agent, { name: "Samantha" }, sam)).toBe("an agent doesn't name members");
-  expect(await m.member(agent, { replace: 1 }, sam)).toBe("you replace only your own link, or one you gave");
+  expect(await m.member(agent, { replace: 1 }, sam)).toBe(
+    "you replace only your own link, or that of somebody you may remove",
+  );
   expect(await m.member(agent, null, sam)).toBe("an agent doesn't remove members");
 
   expect(await m.link(1, { name: "Gale", replace: 1 }, tide)).toBe("");

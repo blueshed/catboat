@@ -6,6 +6,12 @@ What each version of catboat changes, newest first; how a line is written is [CL
 
 ## [Unreleased]
 
+- Every person in an app is shown each member's link, where only the member and whoever invited them were. So anybody copies it, or
+  shows its QR code, for somebody who has lost theirs or has another device, and copies the address of an agent that is a member. An
+  agent's row, and a link made for one, has a button that copies it, where only its name did. An
+  agent is still told none, and a link somebody made for their own agent is still theirs alone. A link is replaced by its member or
+  by whoever may remove them, so the owner replaces anyone's, and the refusal says so: "you replace only your own link, or that of
+  somebody you may remove".
 - A page asks for one more small file, and an app changes nothing. What draws a doc's things is a module of its own
   (`src/page/draw.ts`), which knows no socket and no doc's name, and a test tells it from two sources that aren't catboat's. A
   page's docs are given what carries their messages (`src/page/socket.ts`), so Preview's frame says its own, and no longer puts it in

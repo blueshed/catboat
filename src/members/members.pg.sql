@@ -92,8 +92,8 @@ select 'compute/' || id::text, id, 1 from member where agent = 0 and to_regclass
 create or replace view catboat_member_colour (member, colour) as
 select id, ((id - 1) % 6) + 1 from member;
 
--- The doc `members`. `path` has the link as it is kept. If that is encrypted, the server decrypts it as the doc is read, so PostgreSQL is
--- never told the secret.
+-- The doc `members`. `path` has the link as it is kept, for every person and never for an agent, as on SQLite (`members.sql`). If
+-- that is encrypted, the server decrypts it as the doc is read, so PostgreSQL is never told the secret.
 create or replace view members (who, doc, kind, key, fields) as
 select
   a.who,
@@ -122,13 +122,13 @@ select
       'present', case when p.who is not null then 1 else null end,
       'yours', case when a.agent = 0 and m.id <> me.id and i.id is not null and (i.id = me.id or me.inviter is null) then 1 else 0 end,
       'path', case
-        when a.agent = 0 and me.id in (m.id, m.inviter) and l.token is not null
+        when a.agent = 0 and l.token is not null and not (acc.member is not null and exists (select 1 from catboat_auth where mode = 'accounts'))
           and (l.until is null or l.until > to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))
         then (case when m.agent <> 0 then '/mcp/' else '/in/' end) || l.token
         else null
       end
     ) || case
-      when a.agent = 0 and me.id in (m.id, m.inviter)
+      when a.agent = 0 and not (acc.member is not null and exists (select 1 from catboat_auth where mode = 'accounts'))
         and l.until <= to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
       then jsonb_build_object('ended', 1)
       else '{}'::jsonb

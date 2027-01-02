@@ -36,14 +36,16 @@ when old.kind = 'a-member' and trim(new.fields ->> 'name') is not old.fields ->>
   update member set name = trim(new.fields ->> 'name') where id = old.key;
 end;
 
--- `{ replace: 1 }` gives a member another link. The old one stops working, and they are signed out everywhere.
+-- `{ replace: 1 }` gives a member another link: your own, or that of somebody you may remove. The old one stops working, and they are
+-- signed out everywhere.
 create trigger catboat_replace_member_link instead of update on doc_members
 when old.kind = 'a-member' and new.fields ->> 'replace' is not null begin
   select raise(abort, 'write { replace: 1 } to replace a link')
     where typeof(new.fields ->> 'replace') <> 'integer' or new.fields ->> 'replace' <> 1;
-  select raise(abort, 'you replace only your own link, or one you gave')
+  select raise(abort, 'you replace only your own link, or that of somebody you may remove')
     where exists (select 1 from asks where who = old.who and agent)
-       or not exists (select 1 from member m join asks a on a.who = old.who where m.id = old.key and a.member in (m.id, m.inviter));
+       or not exists (select 1 from member m join asks a on a.who = old.who join member me on me.id = a.member
+         where m.id = old.key and (me.id in (m.id, m.inviter) or me.inviter is null));
   select raise(abort, 'the first link is ROOT_TOKEN') where old.fields ->> 'by' is null;
   update catboat_link set token = encrypt(lower(hex(randomblob(16)))),
     until = iif(exists (select 1 from catboat_auth where mode = 'accounts') and not (select agent from member where id = old.key),

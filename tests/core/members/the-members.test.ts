@@ -296,6 +296,21 @@ test("an agent invited is drawn as one, apart from a person, and its name copies
   part(claude, "words").click();
   await until(() => document.getElementById("said")?.textContent === "Claude’s link is copied", "the notice");
   expect(copied).toEqual([`${location.origin}/mcp/0123`]);
+  // it scans nothing, so where a person has a QR code it has a button that copies the same; a person has the code and no such button
+  const copy = part(claude, "copy");
+  expect([copy.hidden, copy.getAttribute("aria-label"), part(claude, "qr").hidden]).toEqual([
+    false,
+    "Copy Claude’s address",
+    true,
+  ]);
+  expect(part(sam, "copy").hidden).toBe(true);
+  copy.click();
+  await until(() => copied.length === 2, "the second copy");
+  expect(copied[1]).toBe(`${location.origin}/mcp/0123`);
+  // told no link, as an agent's own page or a member who signs in with an account, it has nothing to copy
+  claude.removeAttribute("data-path");
+  await drawn();
+  expect(copy.hidden).toBe(true);
   clipboard.mockRestore();
 });
 

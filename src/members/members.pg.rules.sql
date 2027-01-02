@@ -144,9 +144,10 @@ begin
         raise exception 'write { replace: 1 } to replace a link' using errcode = 'P0001';
       end if;
       if actor_agent <> 0 or not exists (
-        select 1 from member m where m.id = target_id and actor_member in (m.id, m.inviter)
+        select 1 from member m join member me on me.id = actor_member
+        where m.id = target_id and (me.id in (m.id, m.inviter) or me.inviter is null)
       ) then
-        raise exception 'you replace only your own link, or one you gave' using errcode = 'P0001';
+        raise exception 'you replace only your own link, or that of somebody you may remove' using errcode = 'P0001';
       end if;
       if old.fields ->> 'by' is null then
         raise exception 'the first link is ROOT_TOKEN' using errcode = 'P0001';

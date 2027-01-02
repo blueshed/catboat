@@ -18,8 +18,8 @@ https://github.com/user-attachments/assets/738bd05c-98cc-4b90-a65a-260ea717d3e7
 
 ## What you have before you ask for anything
 
-- **People, by invitation.** The first member is the owner. Anyone who is in can invite someone else, with a private link.
-  There are no passwords and no sign-up forms.
+- **People, by invitation.** The first member is the owner. Anyone who is in can invite someone else with a link, and give
+  anybody theirs again: copied, or as a QR code for another device. There are no passwords and no sign-up forms.
 - **Everything live.** What one person writes, the others see at once.
 - **Your agent beside you.** Give an agent a link of its own, and it sees what you see and can change what you can change. It
   can't invite people or approve a change to the app.

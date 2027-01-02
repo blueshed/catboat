@@ -212,12 +212,15 @@ test("account mode locks store, expires invitations, hides bound links, shows ac
     .get()!;
   expect([typeof bea.until, bot.until]).toEqual(["string", null]);
 
-  // Bound member hides path and shows account to self and inviter, never to agent or unrelated member.
+  // A member who has signed in with an account has no link to show anybody. The account is shown to them and to whoever invited
+  // them, and never to an agent or another member (Bea).
   const samDesk = browser();
   await samSignsIn(samDesk);
   const forRoot = (await s.read(1, "members")).find((t) => t.kind === "a-member" && t.key === 2)!.fields!;
   const forSam = (await s.read(2, "members")).find((t) => t.kind === "a-member" && t.key === 2)!.fields!;
   const forAgent = (await s.read("agent/3", "members")).find((t) => t.kind === "a-member" && t.key === 2)!.fields!;
+  const forBea = async () =>
+    (await s.read(bea.id, "members")).find((t) => t.kind === "a-member" && t.key === 2)!.fields!;
   expect([forRoot.path, forRoot.account, forSam.path, forSam.account, forAgent.account]).toEqual([
     null,
     "stand-in:sam",
@@ -225,6 +228,7 @@ test("account mode locks store, expires invitations, hides bound links, shows ac
     "stand-in:sam",
     undefined,
   ]);
+  expect([(await forBea()).path, (await forBea()).account]).toEqual([null, undefined]);
 
   // Rebind validation and execution: clears account & sessions, closes open page, rotates link with expiry.
   await expect(s.write(2, { doc: "members", kind: "a-member", key: 2, fields: { rebind: 1 } })).rejects.toThrow(
@@ -240,6 +244,7 @@ test("account mode locks store, expires invitations, hides bound links, shows ac
   expect(db.query(`select * from catboat_account where member = 2`).all()).toEqual([]);
   const rebound = (await s.read(1, "members")).find((t) => t.kind === "a-member" && t.key === 2)!.fields!;
   expect([rebound.path, rebound.account]).toEqual([expect.stringMatching(/^\/in\/[0-9a-f]{32}$/), undefined]);
+  expect((await forBea()).path).toBe(rebound.path); // an invitation not yet taken up is shown to every person
   const next = browser();
   await next.go(String(rebound.path));
   expect((await next.go("/sign-in?as=sam-new")).status).toBe(302);

@@ -19,9 +19,10 @@ it is `src/members/members.sql` and `src/members/members.rules.sql`, and `asks` 
 
 - What goes with a member who is removed is a trigger `before delete on member`. In lists, their lists move up to whoever
   invited them.
-- A member's row is `catboat/a-member`, in `<the-members>` or in the page's own `<catboat-doc doc="members">`. Where a person's
-  link is yours to see, their name copies it, and the button beside it shows it as a QR code for their phone to scan. An invitation
-  past its end has `ended`, and its `path` is null: neither is offered, and ↻ gives them another. Two attributes of
+- A member's row is `catboat/a-member`, in `<the-members>` or in the page's own `<catboat-doc doc="members">`. Every person is
+  shown each member's link: their name copies it, and the button beside it shows a person's as a QR code for a phone to scan,
+  and copies an agent's address. An invitation past its end has `ended`, and its `path` is null: neither is offered, and
+  ↻ gives them another, where they are yours to remove. Two attributes of
   that doc's element are for the app: `data-asks`, the question before one is removed (`{name}` is theirs; lists' says where
   their lists go), and `data-roles`, the fields shown by name beside theirs where they say 1 (the café's `front kitchen`).
 - What an invitation said is kept in `member.said`, for the app to read. The café keeps a member's roles so

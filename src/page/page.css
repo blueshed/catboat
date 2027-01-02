@@ -476,6 +476,7 @@ a-member:not([data-yours="1"])::part(drop),
 a-member:not([data-me="1"])::part(rename),
 a-member:not([data-me="1"])::part(out),
 a-member:not([data-path], [data-ended])::part(replace),
+a-member:not([data-me="1"], [data-yours="1"])::part(replace),
 a-member:not([data-by])::part(replace),
 a-member:not([data-present="1"])::part(present) {
   display: none;
@@ -491,7 +492,9 @@ a-member::part(mark) {
 a-member::part(kind) {
   margin-inline-start: 0;
 }
-a-member::part(qr-icon) {
+a-member::part(qr-icon),
+a-member::part(copy-icon),
+a-link::part(copy-icon) {
   inline-size: 1rem;
   block-size: 1rem;
 }

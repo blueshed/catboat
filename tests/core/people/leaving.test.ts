@@ -57,7 +57,9 @@ for (const first of ["fred", "sam"]) {
     const mine = changes.find((m) => m.key === 2)!;
     expect(await s.whoHas(mine.fields.path.slice(4))).toBe(2);
     expect(await s.whoHas("sam")).toBeNull();
-    expect(changes.find((m) => m.key === 3)!.fields.present).toBeNull();
+    // Fred's link, which every person is shown, went behind catboat's back: she hears that with her own, and then that he left
+    expect(changes.find((m) => m.key === 3)!.fields.path).toBeNull();
+    expect((await sam()).fields.present).toBeNull();
     expect(await sam()).toEqual({ doc: "members", done: 7 });
     expect(await other()).toEqual(shut);
     expect(await fred()).toEqual(shut);

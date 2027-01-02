@@ -167,17 +167,19 @@ it is if not.
 
 ## The trust network
 
-`members` is a doc like any other: the people who are in, and the sign-in links you may see. `app()` puts it in every app.
+`members` is a doc like any other: the people who are in, and their sign-in links. `app()` puts it in every app.
 What an app adds to it is in [the skill](../.claude/skills/catboat/reference/members-and-links.md).
 
 An `a-member` has `name`; `by`, who invited them; `me`, 1 on your own; `yours`, 1 if you may remove them; `colour`, 1 to 6;
-`agent`; `present`, 1 while they have a page open; and `path`, their link, for them and whoever invited them (`account` in
-its place, once they have signed in with one). An `a-link` is a link you made for an agent, and only you see it. The rules:
+`agent`; `present`, 1 while they have a page open; and `path`, their link, which every person is shown. The people in an app
+trust each other, so any of them gives somebody their link again when it is lost, or shows it to another device of theirs.
+Once they have signed in with an account they have no link, and `account` is in its place, for them and whoever invited them.
+An `a-link` is a link you made for an agent, and only you see it. The rules:
 
 - You invite as yourself. The invitation is the new member's sign-in link.
 - You name only yourself.
 - You remove only those you invited. The owner removes anyone. Those they had invited pass to whoever invited them.
-- `{ "replace": 1 }` on a member replaces their link: yours, or one you gave. The old one opens nothing. The owner's is
+- `{ "replace": 1 }` on a member replaces their link: yours, or that of somebody you may remove. The old one opens nothing. The owner's is
   `ROOT_TOKEN`, and is replaced by starting with another.
 - You make links for your agents. An agent has a `who` of its own, `agent/<id>`, never given to another. It sees and does
   what you may, with three exceptions: it is told no link, makes none, and invites, names and removes nobody.

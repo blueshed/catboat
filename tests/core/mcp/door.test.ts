@@ -180,7 +180,7 @@ test("an agent comes through the door by a link of its member's own", async () =
   expect(await members("a-member", { name: "Mallory" })).toEqual({ no: "an agent doesn't invite" });
   expect(await members("a-link", { name: "another" })).toEqual({ no: "links are a person's to give" });
   expect(await members("a-member", { replace: 1 }, 1)).toEqual({
-    no: "you replace only your own link, or one you gave",
+    no: "you replace only your own link, or that of somebody you may remove",
   });
   // what it makes is its member's: a list it makes is Peter's
   const [mine] = await claude.call("add_thing", { doc: "lists", kind: "a-list", fields: { name: "By claude" } });

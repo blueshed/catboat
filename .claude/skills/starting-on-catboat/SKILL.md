@@ -10,8 +10,9 @@ is empty. Don't write a server, a database or a sign-in.
 
 ## What is already there
 
-- **Members.** The first is the owner, who may remove anyone. Each member invites others by a private link, and may remove
-  those they invited. There are no passwords. This is what people mean by a trust network.
+- **Members.** The first is the owner, who may remove anyone. Each member invites others by a link, and may remove
+  those they invited. Every member is shown each one's link, to give it again or to open it on another device. There are no
+  passwords. This is what people mean by a trust network.
 - **Live updates.** What one person writes, the others see at once.
 - **Who sees what.** Each person sees and changes only what the app's rules allow.
 - **A way in for you**, as an agent of the person who asked. You see what they see. You can't invite anyone.

@@ -177,11 +177,11 @@ test("the page arrives with its documents filled, for its viewer alone, and rev 
   expect(p.html).toContain(`name="Say &quot;hi&quot; &amp; &lt;b&gt;bold&lt;/b&gt; &amp;amp;"`);
   expect(p.html).toContain(`name="claude"`);
 
-  // Sam's HTML holds none of Peter's lists, none of Peter's links
+  // Sam's HTML holds none of Peter's lists, and not the link he made for an agent. His own link it has, as every person's
   const s = await get(samToken);
   expect(revs(s.html).lists).toEqual(expect.any(String));
   expect(s.html).not.toContain("Shopping");
-  expect(s.html).not.toContain("/in/foo");
+  expect(s.html).toContain(`data-path="/in/foo"`);
   expect(s.html).not.toContain("claude");
   expect(s.html).toContain(`name="Sam"`);
 

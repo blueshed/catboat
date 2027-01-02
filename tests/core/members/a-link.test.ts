@@ -18,7 +18,7 @@ beforeAll(async () => {
 });
 afterAll(leave);
 
-test("a link made for an agent: its name copies it, its day ends it, ↻ replaces it, × asks first", async () => {
+test("a link made for an agent: its name and its button copy it, its day ends it, ↻ replaces it, × asks first", async () => {
   await drawn();
   const until_ = part<HTMLInputElement>(link, "until");
   expect([part(link, "words").textContent, part(link, "kind").getAttribute("aria-label"), until_.value]).toEqual([
@@ -30,6 +30,10 @@ test("a link made for an agent: its name copies it, its day ends it, ↻ replace
   part(link, "words").click();
   await until(() => told.length, "the notice");
   expect([told, clipboard.mock.calls]).toEqual([["claude’s link is copied"], [["http://localhost/mcp/abc"]]]);
+  expect(part(link, "copy").getAttribute("aria-label")).toBe("Copy this link");
+  part(link, "copy").click();
+  await until(() => told.length === 2, "the second notice");
+  expect(clipboard.mock.calls).toEqual([["http://localhost/mcp/abc"], ["http://localhost/mcp/abc"]]);
   clipboard.mockRestore();
 
   // the last day it opens: it ends as that day does, by the world's clock; cleared, it doesn't end

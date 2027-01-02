@@ -29,13 +29,14 @@ select 'agent/' || id, label from catboat_link where label is not null;
 create view catboat_member_colour (member, colour) as
 select id, (id - 1) % 6 + 1 from member;
 
--- The doc `members`. Everyone sees who is in the app, and who invited each of them.
+-- The doc `members`. Everyone sees who is in the app, and who invited each of them, and every person sees each one's link: they
+-- trust each other, so any of them can give somebody theirs again, or show it to another device.
 --
 --   yours     1 if I may remove them, which an agent never may
 --   present   1 while they have a page open
---   path      their link while it works, shown to them and to whoever invited them, and never to an agent
---   ended     1, to the same people in place of `path`, once it is an invitation past its end
---   account   the account they sign in with, shown to the same people, in place of `path`
+--   path      their link while it works, shown to every person, and never to an agent
+--   ended     1, in place of `path`, once it is an invitation past its end
+--   account   the account they sign in with, in place of `path`, shown to them and to whoever invited them
 create view members (who, doc, kind, key, fields) as
 select a.who, 'members', 'a-member', m.id,
   -- `json_patch` leaves `account` and `ended` out if they are null
@@ -44,10 +45,10 @@ select a.who, 'members', 'a-member', m.id,
       'agent', iif(m.agent, 1, null), 'colour', c.colour,
       'present', iif(p.who is not null, 1, null),
       'yours', not a.agent and m.id <> me.id and i.id is not null and (i.id = me.id or me.inviter is null),
-      'path', iif(not a.agent and me.id in (m.id, m.inviter) and acc.member is null and (l.until is null or l.until > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      'path', iif(not a.agent and acc.member is null and (l.until is null or l.until > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
         iif(m.agent, '/mcp/', '/in/') || decrypt(l.token), null)),
     json_object('account', iif(not a.agent and me.id in (m.id, m.inviter), acc.issuer || ':' || acc.subject, null),
-      'ended', iif(not a.agent and me.id in (m.id, m.inviter) and acc.member is null and l.until <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 1, null)))
+      'ended', iif(not a.agent and acc.member is null and l.until <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 1, null)))
   from asks a join member me on me.id = a.member join member m join catboat_member_colour c on c.member = m.id
   left join member i on i.id = m.inviter
   left join catboat_link l on l.member = m.id and l.label is null
